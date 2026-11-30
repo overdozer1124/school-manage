@@ -545,7 +545,11 @@ describe("quick-entry popover (Issue #36)", () => {
       endsAt: null,
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(within(cell(DATE, 0)).getByText("09:30 運動会")).toBeInTheDocument();
+    // The table's re-read is a step of its own after the dialog
+    // closes: wait for the entry to stand in the cell with its
+    // new time instead of reading the cell at that moment
+    // (Issue #137 — read at once, this flaked under load).
+    expect(await within(cell(DATE, 0)).findByText("09:30 運動会")).toBeInTheDocument();
   });
 
   it("a directly typed end time saves on a single Enter", async () => {

@@ -58,8 +58,11 @@ export interface EventDragContext {
     label: string,
     e: ReactPointerEvent,
   ): void;
-  /** True while the click trailing a finished drag must be
-   *  ignored (the prototype's 400 ms window). */
+  /** True exactly once for the click that trails a finished
+   *  drag: that click is the drop, not an opening. The flag is
+   *  a one-shot, not a clock window, so how long the reader (or
+   *  a slow test run) takes to deliver the click cannot change
+   *  the answer (Issue #137). */
   shouldSuppressClick(): boolean;
   /** The props that mark one day cell as a drop target. */
   dropTargetProps(date: string): { "data-drop-date": string };
@@ -77,7 +80,6 @@ interface DragCandidate {
 /** How far the pointer must travel before a press becomes a
  *  drag (the prototype's threshold). */
 const DRAG_THRESHOLD_PX = 8;
-const CLICK_SUPPRESS_MS = 400;
 /** How long the landed entry stays marked. */
 const MOVED_MARK_MS = 2000;
 
@@ -99,12 +101,30 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
   const [notice, setNotice] = useState<string | null>(null);
   const candidateRef = useRef<DragCandidate | null>(null);
   const dropDateRef = useRef<string | null>(null);
-  const suppressUntilRef = useRef(0);
+  const suppressClickRef = useRef(false);
   const movedTimerRef = useRef<number | null>(null);
   // The window listeners live for the app's life and run
   // through refs, so a pointermove never re-registers them.
   const editorRef = useRef(editor);
   editorRef.current = editor;
+  // Set false by the unmount cleanup below: a save that lands
+  // after the screen is gone must not touch state, and the
+  // moved mark's timer must not fire into a torn-down tree
+  // (Issue #137 — the timer outliving the screen is what made
+  // the test suite fail with "window is not defined" after
+  // every test had passed).
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (movedTimerRef.current !== null) {
+        window.clearTimeout(movedTimerRef.current);
+        movedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const moveEvent = useCallback(
     async (record: Record<string, unknown>, grabDate: string, targetDate: string) => {
@@ -115,12 +135,19 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
       if (!next || !id || revision === null) return;
       try {
         await ed.api.updateEvent({ id, revision, event: next });
+        // The reply can land after the screen has closed; a
+        // closed screen takes no state updates (Issue #137).
+        if (!mountedRef.current) return;
         ed.onSaved();
         setNotice(null);
         setJustMovedId(id);
         if (movedTimerRef.current !== null) window.clearTimeout(movedTimerRef.current);
-        movedTimerRef.current = window.setTimeout(() => setJustMovedId(null), MOVED_MARK_MS);
+        movedTimerRef.current = window.setTimeout(() => {
+          movedTimerRef.current = null;
+          setJustMovedId(null);
+        }, MOVED_MARK_MS);
       } catch (cause) {
+        if (!mountedRef.current) return;
         if (cause instanceof UnauthorizedError) {
           ed.onUnauthorizedError();
           return;
@@ -174,18 +201,26 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
       setDropDate(null);
       setDraggingId(null);
       if (!commit || !cur.active) return;
-      suppressUntilRef.current = Date.now() + CLICK_SUPPRESS_MS;
+      suppressClickRef.current = true;
       if (target) void moveEventRef.current(cur.record, cur.grabDate, target);
     };
     const onUp = () => finish(true);
     const onCancel = () => finish(false);
+    // A fresh press starts a fresh gesture: a suppression the
+    // trailing click never consumed (it landed somewhere that
+    // does not ask) must not eat this press's own click.
+    const onDown = () => {
+      suppressClickRef.current = false;
+    };
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("pointerdown", onDown);
     return () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("pointerdown", onDown);
     };
   }, []);
 
@@ -204,7 +239,11 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
     [],
   );
 
-  const shouldSuppressClick = useCallback(() => Date.now() < suppressUntilRef.current, []);
+  const shouldSuppressClick = useCallback(() => {
+    if (!suppressClickRef.current) return false;
+    suppressClickRef.current = false;
+    return true;
+  }, []);
 
   const clearNotice = useCallback(() => setNotice(null), []);
 
