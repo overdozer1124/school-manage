@@ -5,7 +5,7 @@
 
 - **本番サーバーでの作業は荒木が行います。** この手順書はその作業のためのものです。
 - 常駐のさせ方は時間割の本番にそろえました：**PM2** でプロセスを常駐させ、環境変数の正本は**リポジトリの外**（`/etc/school-manage/`）に置きます（時間割は `/etc/school-timetable/` に正本を置く運用です）。
-- nginx の振り分けと TLS は、この手順の後に 8 で行います（Issue #133）。バックアップは Issue #134、監視は Issue #135 です。時間割の本番の設定は変えません（nginx は、時間割のサイトに別のファイルを読み込む形で足します。8 を見てください）。
+- nginx の振り分けと TLS は、この手順の後に 8 で行います（Issue #133）。バックアップは、この手順の後に 9 で行います（Issue #134）。監視は Issue #135 です。時間割の本番の設定は変えません（nginx は、時間割のサイトに別のファイルを読み込む形で足します。8 を見てください）。
 
 ## 全体の流れ
 
@@ -292,3 +292,110 @@ sudo nginx -t && sudo systemctl reload nginx
 - サイトファイルの中にある既存の正規表現の location（`location ~` や `~*`、静的ファイル向けのものなど）の有無と、`include` を置く位置の前後関係。`/{slug}/schedule/` は正規表現の location で受けるため、正規表現どうしでは先に書かれたものが勝ちます。既存の正規表現が schedule のパスにも当てはまる場合は、`include` をそれより前に置いてください（platform の `/platform/` は `^~` で受けるので、正規表現に先を越されることはありません）。
 - `sudo certbot certificates` で、`school-manage.jp` の証明書が有効期限内にあること。
 - DNS で `school-manage.jp` がこの VPS を向いていること。
+
+## 9. 毎日のバックアップと復元（Issue #134）
+
+1〜8 で本番が動くようになったら、DB の毎日のバックアップを設定します。**この作業も荒木が行います。** 設計の根拠は DESIGN-INTEGRATION §8-3-2（毎日のフルバックアップを VPS の外に保管、時間割の既存の手順を共通化、復元の練習を定期的に行う）です。
+
+### 9.1 仕組み（時間割との対応）
+
+時間割の本番バックアップ（school-timetable の `docs/deploy-shin-vps.md` §16、`scripts/backup-postgres.ts`、`scripts/vps-backup-pg.sh`）と同じ考え方にそろえています。
+
+| 項目 | 時間割 | school-manage |
+|---|---|---|
+| 取り方 | `pg_dump` カスタム形式（`--no-owner --no-acl`） | 同じ |
+| ファイル名 | `timetable-pg-<日時>.dump` | `platform-pg-<日時>.dump` / `schedule-pg-<日時>.dump` |
+| 保存先 | `BACKUP_PG_DIR`（既定 `<リポジトリ>/backups/pg`） | 同じ（名前も既定も同じ） |
+| 世代 | `BACKUP_PG_KEEP_DAYS` 日（既定 30、0 で消さない） | 同じ |
+| 定期実行 | cron 毎日 3:15、ラッパースクリプト経由 | cron 毎日 3:35、`deploy/backup/backup-db.sh` を直接 |
+| 復元 | `pg_restore --clean --if-exists --no-owner --no-acl` | 同じ（9.4） |
+
+時間割と違うところと、その理由です。
+
+- **対象が2つの DB です。** platform と schedule の両方を取り、片方でも失敗したら全体を失敗として知らせます。
+- **検証とマニフェストを毎回行います。** dump が `pg_restore` で読めることを確かめ、sha256 と一緒に `backup-manifest-<日時>.json` に記録します（時間割の完全バックアップにある manifest / sha256 の考え方を、毎日のバックアップにも入れた形です）。「ファイルはあるが中身が壊れている」状態で成功扱いにしないためです。
+- **VPS の外へのコピーを自動で行います。** 時間割の手順では「別ディスク・別マシン・オブジェクトストレージへ定期的にコピーしてください」という運用上の注意でしたが、設計 8-3-2 の「VPS の外に保管」を確実にするため、`BACKUP_OFFSITE_DIR` を設定すると毎回コピーまで行います（コピーできなければ失敗として知らせます）。
+- **失敗したらメールで知らせます。** 時間割の仕組みには無い追加です（設計 8-3-3：バックアップの失敗も監視と同じくメールで知らせる）。設定は 9.2 の `backup.env` です。
+- **実行時刻を 3:35 にずらしています。** 同じ Postgres への `pg_dump` が時間割（3:15）と重ならないようにするためです。
+
+### 9.2 設定の手順
+
+前提：`postgresql-client`（`pg_dump` / `pg_restore`）が入っていること。無ければ `sudo apt install postgresql-client` で入れます。
+
+```sh
+# 1. バックアップの設定ファイルを置く（値はここにだけ書く）
+sudo cp /opt/school-manage/deploy/backup/backup.env.example /etc/school-manage/backup.env
+sudo nano /etc/school-manage/backup.env
+sudo chmod 600 /etc/school-manage/backup.env
+```
+
+`backup.env` に書くのは、保存先・世代・VPS 外の保管先・失敗通知の宛先と SMTP です（変数の一覧は [ENVIRONMENT.md](ENVIRONMENT.md) の「バックアップ」）。DB の接続文字列は、既存の `/etc/school-manage/platform.env` と `schedule.env` から読むので、ここには書きません。`BACKUP_OFFSITE_DIR` には、VPS の外の保管先（マウントした外部ストレージや別ディスク）のパスを書いてください。**この設定をしないと、バックアップは VPS の中だけに残ります。**
+
+```sh
+# 2. 先に手で1回実行して、成功することを確かめる（9.3）
+sudo -u school-manage -H /opt/school-manage/deploy/backup/backup-db.sh
+
+# 3. cron に登録する（雛形は deploy/backup/crontab.example）
+sudo touch /var/log/school-manage-backup.log
+sudo chown school-manage /var/log/school-manage-backup.log
+sudo -u school-manage crontab -e
+#   35 3 * * * /opt/school-manage/deploy/backup/backup-db.sh >> /var/log/school-manage-backup.log 2>&1
+```
+
+### 9.3 実行結果の確認
+
+```sh
+ls -lt /opt/school-manage/backups/pg | head        # BACKUP_PG_DIR を変えた場合はその場所
+cat /opt/school-manage/backups/pg/backup-manifest-<日時>.json
+cd /opt/school-manage/backups/pg && sha256sum -c backup-<日時>.sha256   # → 両方 OK
+tail /var/log/school-manage-backup.log
+```
+
+マニフェストには、DB ごとにファイル名・大きさ・sha256・dump の目次件数が記録されます。失敗したときは、スクリプトが 0 以外で終わり、`backup.env` の宛先に「[school-manage] バックアップ失敗」という件名のメールが届きます（SMTP が未設定の場合はメールは送られず、ログにその旨が残ります）。
+
+### 9.4 復元の手順
+
+**本番の DB を上書きする前に、必ず 9.5 の練習の形で別 DB に戻して確かめてください。** いきなり本番へ戻すのは最後の手段です。
+
+```sh
+# 1. 戻すファイルを決め、壊れていないことを確かめる
+cd /opt/school-manage/backups/pg        # VPS 外の保管先から取る場合はそちらのフォルダで
+sha256sum -c backup-<日時>.sha256       # → 両方 OK であること
+
+# 2. 別 DB に戻す（接続文字列は /etc/school-manage/*.env のものを使い、
+#    DB 名だけを復元用に変えます）
+pg_restore --clean --if-exists --no-owner --no-acl \
+  -d "postgresql://platform_app@127.0.0.1:5432/platform_restore_check" \
+  platform-pg-<日時>.dump
+pg_restore --clean --if-exists --no-owner --no-acl \
+  -d "postgresql://schedule_app@127.0.0.1:5432/schedule_restore_check" \
+  schedule-pg-<日時>.dump
+```
+
+（復元用の DB は先に作っておきます。`CREATE DATABASE platform_restore_check OWNER platform_app;` など。パスワードを含む接続文字列を履歴に残したくない場合は、`psql` の `\password` ではなく、各サービスの env ファイルを読み込んで DB 名だけ差し替える形でも構いません。）
+
+本番へ戻す場合は、対象を本番の DB 名（`platform` / `schedule`）に変えて同じコマンドを実行します。その前に、**今の本番の状態も先にバックアップ**しておいてください（`backup-db.sh` を手で1回実行する）。戻した後は、両サービスの `/healthz` と、ログインして行事予定の画面が開くことを確かめます。
+
+### 9.5 復元の練習の手順
+
+設計 8-3-2 のとおり、復元の練習を定期的に（目安：月に1回）行います。練習は本番に触りません。
+
+1. 9.4 の 1 で、最新のバックアップの sha256 が合うことを確かめる。
+2. 復元用の DB（`platform_restore_check` / `schedule_restore_check`）を作る。
+3. 9.4 の 2 で、両方の dump を復元用の DB に戻す。
+4. 中身を確かめる。学校の数と、行事の件数が、本番と大きくずれていないこと。
+
+```sql
+-- platform_restore_check で
+SELECT count(*) FROM schools;
+-- schedule_restore_check で
+SELECT count(*) FROM events;
+```
+
+5. 復元用の DB を消す（`DROP DATABASE platform_restore_check;` など）。
+
+練習で失敗したら、本番の障害のときに復元できないということです。原因を直し、バックアップの取り方から見直してください。
+
+### 9.6 戻し方
+
+バックアップの設定を止める場合は、cron の1行を消す（または行頭に `#` を付ける）だけです。サービス本体には影響しません。`/etc/school-manage/backup.env` と保存先の dump は、復元に使うことがあるので消さないでください。

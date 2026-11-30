@@ -1,0 +1,14 @@
+# school-manage 本番 DB の毎日バックアップ（Issue #134）
+#
+# 導入のしかた（docs/DEPLOY.md の 9 章）:
+#   sudo -u school-manage crontab -e
+# で開いたファイルに、下の1行を足します。
+#
+# 時間割のバックアップ（毎日 3:15、scripts/vps-backup-pg.sh）と同じ
+# 「cron + スクリプト + ログファイル」の仕組みです。時刻を 3:35 に
+# ずらしているのは、同じ Postgres への pg_dump が時間割と重ならない
+# ようにするためです。
+# ログファイルは先に作って所有者を合わせておいてください:
+#   sudo touch /var/log/school-manage-backup.log
+#   sudo chown school-manage /var/log/school-manage-backup.log
+35 3 * * * /opt/school-manage/deploy/backup/backup-db.sh >> /var/log/school-manage-backup.log 2>&1
