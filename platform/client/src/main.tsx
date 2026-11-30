@@ -6,7 +6,7 @@ import "./theme.css";
 
 /**
  * Entry point of the login screens (Issue #129). The platform
- * server serves this build under /login; the API口 is the HTTP
+ * server serves this build under /platform/login; the API口 is the HTTP
  * client for the platform's login API on the same domain.
  */
 const rootEl = document.getElementById("root");

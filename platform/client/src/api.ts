@@ -218,7 +218,7 @@ export function createMembersApi(fetchImpl: typeof fetch = fetch): MembersApi {
  *  (Issue #128 — the administrator passes it to the invitee; the
  *  invitee signs in there with the invited address). */
 export function loginPageUrl(): string {
-  return `${window.location.origin}/login`;
+  return `${window.location.origin}/platform/login`;
 }
 
 interface RawLoginBody {
@@ -343,7 +343,9 @@ export function safeReturnPath(raw: string | null | undefined): string | null {
     return null;
   }
   if (url.origin !== window.location.origin) return null;
-  if (url.pathname === "/login" || url.pathname.startsWith("/login/")) return null;
+  if (url.pathname === "/platform/login" || url.pathname.startsWith("/platform/login/")) {
+    return null;
+  }
   return url.pathname + url.search + url.hash;
 }
 
