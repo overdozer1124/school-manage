@@ -81,6 +81,7 @@ sudo chmod 600 /etc/school-manage/platform.env /etc/school-manage/schedule.env
 - 秘密の値は、その場で生成します。例：`openssl rand -base64 32`（`JWT_SECRET` 用）。
 - 接続文字列は、1で作った利用者と DB の組み合わせになります（`PLATFORM_DATABASE_URL` は `platform_app` で `platform` へ、`SCHEDULE_DATABASE_URL` は `schedule_app` で `schedule` へ）。
 - `PUBLIC_READ_SERVICE_TOKEN` は、platform と schedule の両方のファイルに**同じ値**を書きます。
+- Google ログインを使う場合は、Google のクライアント（OAuth）に**承認済みのリダイレクト URI** として `https://school-manage.jp/platform/login` を登録してください。ログイン画面は `/platform/login` にあります（Issue #149：`/login` は時間割 v4 のログインの入口なので、共通基盤は使いません）。
 - `PLATFORM_DEV_AUTH` と `VITE_SCHEDULE_DEV_ADAPTER` は開発専用です。本番のファイルには書かないでください。
 
 ## 4. 起動（PM2）

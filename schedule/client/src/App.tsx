@@ -55,7 +55,7 @@ import type { BootstrapData, RangeData, SummaryData } from "./types";
  * platform's /auth/me, relayed by this server), a school switch
  * when the person belongs to more than one school — it leads to
  * the login page's school selection — and the logout button,
- * which ends the platform session and moves to /login.
+ * which ends the platform session and moves to /platform/login.
  */
 export function App({
   api,
@@ -68,7 +68,7 @@ export function App({
   initialAnchor?: string;
   /** Tests observe the redirect instead of navigating. */
   onUnauthorized?: () => void;
-  /** Tests observe the move to /login after a logout. */
+  /** Tests observe the move to /platform/login after a logout. */
   onLogout?: () => void;
 }) {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
@@ -252,17 +252,17 @@ export function App({
   }, [clearDragNotice, viewId, anchor]);
 
   // Logout (Issue #131): end the platform session, then move to
-  // /login either way — a failed call must not strand the person
-  // on a screen whose cookie may already be gone (the login
+  // /platform/login either way — a failed call must not strand the
+  // person on a screen whose cookie may already be gone (the login
   // screens take the same stance).
   const handleLogout = useCallback(async () => {
     try {
       await api.logout();
     } catch {
-      /* the move to /login is the way back in, whatever happened */
+      /* the move to /platform/login is the way back in, whatever happened */
     }
     if (onLogout) onLogout();
-    else window.location.assign("/login");
+    else window.location.assign("/platform/login");
   }, [api, onLogout]);
 
   if (forbiddenMessage) {
@@ -339,7 +339,7 @@ export function App({
         <h1>{bootstrap.school.name ?? "行事予定"}</h1>
         <div className="session-area">
           {bootstrap.user.name && <span className="user-name">{bootstrap.user.name} さん</span>}
-          {bootstrap.schools.length >= 2 && <a href="/login">学校を選び直す</a>}
+          {bootstrap.schools.length >= 2 && <a href="/platform/login">学校を選び直す</a>}
           <button type="button" onClick={() => void handleLogout()}>
             ログアウト
           </button>
@@ -407,7 +407,7 @@ export function App({
               only to a school administrator (Admin in either
               product, as the platform's /me reports), and the
               members API checks again on every call. */}
-          {bootstrap.isSchoolAdmin && <a href="/login?members=1">所属の管理</a>}
+          {bootstrap.isSchoolAdmin && <a href="/platform/login?members=1">所属の管理</a>}
           {/* Issuing and the version list (Issue #40): the list
               and the preview are view.read, open to every role;
               the publish form inside is offered only to holders

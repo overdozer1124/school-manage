@@ -62,7 +62,7 @@
 ```
 school-manage.jp
  ├─ 共通基盤（新設）        … 学校・利用者・ログイン・所属承認・製品ごとの役割・契約・公開トークン
- │    ├─ /login, /{slug}/          ← 入口
+ │    ├─ /platform/login, /{slug}/  ← 入口（/login は時間割 v4 の入口。Issue #149）
  │    └─ 認証 API（JWT 発行・検証）
  ├─ 時間割  /{slug}/timetable  … 自前の DB（Postgres）。学校 ID と利用者は共通基盤を参照
  └─ 行事予定 /{slug}/schedule  … 自前の DB。学校 ID と利用者は共通基盤を参照

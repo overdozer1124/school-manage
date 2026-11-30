@@ -17,8 +17,8 @@ import { MembersScreen } from "./MembersScreen";
 import { PasswordForm } from "./PasswordForm";
 
 /**
- * The login screens (Issue #129): one page under /login that walks
- * the person through the platform's login flow (Issue #5's API,
+ * The login screens (Issue #129): one page under /platform/login
+ * that walks the person through the platform's login flow (Issue #5's API,
  * DESIGN-INTEGRATION 8-2-1) — sign in (Google or password), set a
  * first password when an invited person has none yet, change a
  * password an administrator set (Issue #140), choose a school when
@@ -42,7 +42,7 @@ import { PasswordForm } from "./PasswordForm";
  * After a login the person goes back to the page they came from:
  * the return path arrives as the `return` query parameter (the
  * schedule screens attach it on a 401) or, across the Google round
- * trip that lands on a bare /login, from the value stashed in
+ * trip that lands on a bare /platform/login, from the value stashed in
  * sessionStorage before leaving. Only same-domain paths are ever
  * honoured (safeReturnPath).
  */
@@ -66,7 +66,7 @@ export interface AppProps {
 }
 
 function googleRedirectUri(): string {
-  return `${window.location.origin}/login`;
+  return `${window.location.origin}/platform/login`;
 }
 
 export function App({
@@ -134,7 +134,7 @@ export function App({
 
     const params = new URLSearchParams(window.location.search);
     // An explicit parameter wins; the stash is the fallback,
-    // because Google returns to a bare /login and the parameter
+    // because Google returns to a bare /platform/login and the parameter
     // does not survive the round trip.
     const returnPath =
       safeReturnPath(params.get("return")) ??

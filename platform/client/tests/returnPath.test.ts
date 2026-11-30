@@ -49,8 +49,8 @@ describe("safeReturnPath", () => {
     expect(safeReturnPath(null)).toBeNull();
     expect(safeReturnPath(undefined)).toBeNull();
     expect(safeReturnPath("")).toBeNull();
-    expect(safeReturnPath("/login")).toBeNull();
-    expect(safeReturnPath("/login?return=/school-a/schedule/")).toBeNull();
+    expect(safeReturnPath("/platform/login")).toBeNull();
+    expect(safeReturnPath("/platform/login?return=/school-a/schedule/")).toBeNull();
   });
 });
 

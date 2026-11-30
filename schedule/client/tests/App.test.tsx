@@ -183,7 +183,7 @@ describe("401 / 403 handling", () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
     const link = screen.getByRole("link", { name: "所属の管理" });
-    expect(link).toHaveAttribute("href", "/login?members=1");
+    expect(link).toHaveAttribute("href", "/platform/login?members=1");
 
     cleanup();
 
@@ -208,7 +208,7 @@ describe("the header's session area (Issue #131)", () => {
     expect(screen.getByRole("button", { name: "ログアウト" })).toBeInTheDocument();
   });
 
-  it("logout ends the session and hands over to /login", async () => {
+  it("logout ends the session and hands over to /platform/login", async () => {
     const base = createDevApi();
     const logout = vi.fn(async () => {});
     const onLogout = vi.fn();
@@ -219,7 +219,7 @@ describe("the header's session area (Issue #131)", () => {
     await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
   });
 
-  it("still hands over to /login when the logout call itself fails", async () => {
+  it("still hands over to /platform/login when the logout call itself fails", async () => {
     const base = createDevApi();
     const logout = vi.fn(async () => {
       throw new Error("network down");
@@ -244,7 +244,7 @@ describe("the header's session area (Issue #131)", () => {
     render(<App api={twoSchools} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
     const link = screen.getByRole("link", { name: "学校を選び直す" });
-    expect(link).toHaveAttribute("href", "/login");
+    expect(link).toHaveAttribute("href", "/platform/login");
   });
 
   it("offers no school switch to a person at one school", async () => {

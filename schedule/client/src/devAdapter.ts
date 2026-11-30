@@ -2022,7 +2022,7 @@ export function createDevApi(): ScheduleApi {
     },
     async logout() {
       // No session exists to end in the fixture world (Issue #131);
-      // the screen's move to /login is the caller's own step.
+      // the screen's move to /platform/login is the caller's own step.
     },
     async getRange(input) {
       return devRange(input);

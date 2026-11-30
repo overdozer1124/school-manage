@@ -105,13 +105,15 @@ describe("schedule api client", () => {
 
 describe("platformLoginUrl (Issue #129)", () => {
   it("attaches the given page as the return path", () => {
-    expect(platformLoginUrl("/school-a/schedule/")).toBe("/login?return=%2Fschool-a%2Fschedule%2F");
+    expect(platformLoginUrl("/school-a/schedule/")).toBe(
+      "/platform/login?return=%2Fschool-a%2Fschedule%2F",
+    );
   });
 
   it("defaults to the current page, query included", () => {
     window.history.pushState({}, "", "/school-a/schedule/?view=month");
     expect(platformLoginUrl()).toBe(
-      `/login?return=${encodeURIComponent("/school-a/schedule/?view=month")}`,
+      `/platform/login?return=${encodeURIComponent("/school-a/schedule/?view=month")}`,
     );
     window.history.pushState({}, "", "/");
   });
