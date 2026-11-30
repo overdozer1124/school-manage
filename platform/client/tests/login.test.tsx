@@ -28,6 +28,8 @@ const meWithPassword: MeResult = {
   school: schoolA,
   teacherId: null,
   hasPassword: true,
+  passwordScopeRestricted: false,
+  googleSession: false,
 };
 const meNoPassword: MeResult = { ...meWithPassword, hasPassword: false };
 
@@ -373,5 +375,83 @@ describe("the change an administrator-set password demands (Issue #140)", () => 
     await fillAndSubmitLogin();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
     expect(screen.queryByRole("heading", { name: "学校の選択" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the signed-in screen's password re-set (Issue #143)", () => {
+  it("offers the re-set entry, and an ordinary change asks for the current password", async () => {
+    const api = fakeApi({ me: vi.fn(async () => meWithPassword) });
+    renderApp(api);
+    expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
+    // No scope, no notice: just the entry.
+    expect(screen.queryByText(/入れる学校が限られています/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "パスワードを設定し直す" }));
+    expect(
+      await screen.findByRole("heading", { name: "パスワードの設定し直し" }),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("今のパスワード"), {
+      target: { value: "password-1" },
+    });
+    fireEvent.change(screen.getByLabelText("新しいパスワード"), {
+      target: { value: "brand-new-pass" },
+    });
+    fireEvent.change(screen.getByLabelText("新しいパスワード（確認）"), {
+      target: { value: "brand-new-pass" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "設定し直す" }));
+    await waitFor(() =>
+      expect(api.setPassword).toHaveBeenCalledWith("brand-new-pass", "password-1"),
+    );
+    expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
+    expect(screen.getByText("パスワードを設定し直しました。")).toBeInTheDocument();
+  });
+
+  it("shows the scope notice, and in a Google session the re-set needs no current password and lifts it", async () => {
+    const scopedGoogle: MeResult = {
+      ...meWithPassword,
+      passwordScopeRestricted: true,
+      googleSession: true,
+    };
+    const me = vi.fn().mockResolvedValueOnce(scopedGoogle).mockResolvedValue(meWithPassword);
+    const api = fakeApi({ me });
+    renderApp(api);
+    expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
+    expect(screen.getByText(/入れる学校が限られています/)).toBeInTheDocument();
+    expect(screen.getByText(/設定し直すと、限りが外れます/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "パスワードを設定し直す" }));
+    expect(
+      await screen.findByRole("heading", { name: "パスワードの設定し直し" }),
+    ).toBeInTheDocument();
+    // Google is the proof: no current-password field is offered.
+    expect(screen.queryByLabelText("今のパスワード")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("新しいパスワード"), {
+      target: { value: "my-own-pass-1" },
+    });
+    fireEvent.change(screen.getByLabelText("新しいパスワード（確認）"), {
+      target: { value: "my-own-pass-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "設定し直す" }));
+    await waitFor(() => expect(api.setPassword).toHaveBeenCalledWith("my-own-pass-1"));
+    // Back on the signed-in screen, the refreshed /me shows the
+    // scope gone.
+    expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
+    expect(screen.queryByText(/入れる学校が限られています/)).not.toBeInTheDocument();
+    expect(screen.getByText("パスワードを設定し直しました。")).toBeInTheDocument();
+  });
+
+  it("in a password session the notice says the scope lifts only through Google, and the re-set asks for the current password", async () => {
+    const scopedPassword: MeResult = { ...meWithPassword, passwordScopeRestricted: true };
+    const api = fakeApi({ me: vi.fn(async () => scopedPassword) });
+    renderApp(api);
+    expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
+    expect(
+      screen.getByText(/限りは、Googleでログインしたときにパスワードを設定し直すと外れます/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "パスワードを設定し直す" }));
+    expect(
+      await screen.findByRole("heading", { name: "パスワードの設定し直し" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/今設定し直しても限りは外れません/)).toBeInTheDocument();
+    expect(screen.getByLabelText("今のパスワード")).toBeInTheDocument();
   });
 });

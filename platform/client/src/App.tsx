@@ -22,6 +22,11 @@ import { PasswordForm } from "./PasswordForm";
  * used. The screens route by state, not by URL; the only URL input
  * is the return path and the Google callback's code/state.
  *
+ * The signed-in screen carries the password re-set entry (Issue
+ * #143): a person whose password an administrator scoped is told
+ * so there, and the re-set that lifts the scope — in a Google
+ * session — asks for no current password.
+ *
  * After a login the person goes back to the page they came from:
  * the return path arrives as the `return` query parameter (the
  * schedule screens attach it on a 401) or, across the Google round
@@ -38,7 +43,8 @@ type Phase =
   | { name: "notice"; message: string }
   | { name: "select"; user: UserSummary; schools: SchoolSummary[] }
   | { name: "password"; mode: "first" | "required"; destination: string }
-  | { name: "signed-in"; me: MeResult };
+  | { name: "password-reset"; me: MeResult }
+  | { name: "signed-in"; me: MeResult; notice?: string };
 
 export interface AppProps {
   api?: LoginApi;
@@ -288,6 +294,53 @@ export function App({ api: apiProp, navigate: navigateProp }: AppProps) {
     );
   }
 
+  if (phase.name === "password-reset") {
+    const { me } = phase;
+    // The one shape that needs no current password (Issue #143):
+    // a Google session while the password is scoped — Google is
+    // the proof, and the person may never have learned the
+    // password the administrator set. Every other shape is an
+    // owner's change and asks for the current password, as the
+    // server does.
+    const liftsScope = me.passwordScopeRestricted && me.googleSession;
+    return (
+      <main>
+        <PasswordForm
+          api={api}
+          heading="パスワードの設定し直し"
+          description={
+            liftsScope
+              ? "Googleでログインしているので、今のパスワードを入力しなくても設定し直せます。設定し直すと、入れる学校の限りが外れます。"
+              : me.passwordScopeRestricted
+                ? "このパスワードには、入れる学校の限りがあります。限りは、Googleでログインしたときにパスワードを設定し直すと外れます。パスワードでログインしている今は今のパスワードが必要で、今設定し直しても限りは外れません。"
+                : "今のパスワードを入力して、新しいパスワードを設定してください。"
+          }
+          submitLabel="設定し直す"
+          withCurrentPassword={!liftsScope}
+          onDone={() => {
+            void (async () => {
+              // Read /me back so the signed-in screen shows the
+              // state the re-set left behind — above all, whether
+              // the scope is gone.
+              let next = me;
+              try {
+                const refreshed = await api.me();
+                if (refreshed) next = refreshed;
+              } catch {
+                /* the re-set itself succeeded; keep the me we have */
+              }
+              setPhase({
+                name: "signed-in",
+                me: next,
+                notice: "パスワードを設定し直しました。",
+              });
+            })();
+          }}
+        />
+      </main>
+    );
+  }
+
   if (phase.name === "signed-in") {
     const { me } = phase;
     return (
@@ -297,11 +350,31 @@ export function App({ api: apiProp, navigate: navigateProp }: AppProps) {
           <p>
             {me.user.name} さん（{me.school.name}）
           </p>
+          {phase.notice ? (
+            <p className="notice" role="status">
+              {phase.notice}
+            </p>
+          ) : null}
+          {me.passwordScopeRestricted ? (
+            <p>
+              このパスワードは管理者や運営者が設定したもので、入れる学校が限られています。
+              {me.googleSession
+                ? "Googleでログインしています。「パスワードを設定し直す」から設定し直すと、限りが外れます。"
+                : "限りは、Googleでログインしたときにパスワードを設定し直すと外れます。"}
+            </p>
+          ) : null}
           <button
             type="button"
             onClick={() => navigate(afterLoginPath(returnPathRef.current, me.school))}
           >
             {me.school.name}の画面を開く
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setPhase({ name: "password-reset", me })}
+          >
+            パスワードを設定し直す
           </button>
           <button type="button" className="secondary" onClick={() => void handleLogout()}>
             ログアウト

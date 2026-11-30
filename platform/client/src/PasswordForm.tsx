@@ -14,6 +14,14 @@ import { ApiError, type LoginApi } from "./api";
  * Which moment it is arrives as props (heading, description,
  * whether onSkip exists); the form itself only knows how to set a
  * password through the API口.
+ *
+ * A third moment is the re-set from the signed-in screen (Issue
+ * #143): a person who already has a password changes it as its
+ * owner, which asks for the current password — except in a Google
+ * session while the password is scoped, where Google is the proof
+ * and the current password may be unknown to the person. The
+ * caller, which knows the session and the scope from /me, says
+ * which shape applies through withCurrentPassword.
  */
 export interface PasswordFormProps {
   api: LoginApi;
@@ -23,6 +31,12 @@ export interface PasswordFormProps {
   onDone: () => void;
   /** Present only when the step may be skipped (the first setup). */
   onSkip?: () => void;
+  /**
+   * Ask for the current password and send it with the new one.
+   * Only the signed-in screen's re-set passes this, and only when
+   * the server will require it (Issue #143).
+   */
+  withCurrentPassword?: boolean;
 }
 
 export function PasswordForm({
@@ -32,7 +46,9 @@ export function PasswordForm({
   submitLabel,
   onDone,
   onSkip,
+  withCurrentPassword = false,
 }: PasswordFormProps) {
+  const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +67,11 @@ export function PasswordForm({
     setBusy(true);
     setError(null);
     try {
-      await api.setPassword(password);
+      if (withCurrentPassword) {
+        await api.setPassword(password, currentPassword);
+      } else {
+        await api.setPassword(password);
+      }
       onDone();
     } catch (cause) {
       setError(
@@ -68,6 +88,18 @@ export function PasswordForm({
       <h1>{heading}</h1>
       <p>{description}</p>
       <form onSubmit={handleSubmit}>
+        {withCurrentPassword ? (
+          <label>
+            今のパスワード
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              required
+            />
+          </label>
+        ) : null}
         <label>
           新しいパスワード
           <input
