@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   createAbsenceStore,
   createAbsenceSubdivisionStore,
@@ -71,6 +72,18 @@ export function createAbsenceSubdivisionStoreFromEnv(): AbsenceSubdivisionStore 
 export function createWebhookStoreFromEnv(): WebhookStore {
   const { db } = createDb();
   return createWebhookStore(db);
+}
+
+/**
+ * The /healthz database probe (Issue #135): one connection of its
+ * own, answering a trivial query per call. It lives here so the
+ * entry point never imports the raw client (see the module comment).
+ */
+export function createDatabaseHealthCheckFromEnv(): () => Promise<void> {
+  const { db } = createDb();
+  return async () => {
+    await db.execute(sql`select 1`);
+  };
 }
 
 export function createMembershipAdminStoreFromEnv(): MembershipAdminStore {

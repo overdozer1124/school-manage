@@ -33,6 +33,16 @@
 | `WEBHOOK_SCHEDULE_SECRET` | 任意 | 秘密 | 行事予定向け webhook の署名鍵。受信側と**同じ値**にします。 |
 | `WEBHOOK_TIMETABLE_URL` | 任意 | ― | 時間割向け webhook の送り先。`WEBHOOK_TIMETABLE_SECRET` と組で設定します。 |
 | `WEBHOOK_TIMETABLE_SECRET` | 任意 | 秘密 | 時間割向け webhook の署名鍵。受信側と同じ値にします。 |
+| `ALERT_EMAIL_TO` | 任意 | ― | 配送の滞留の知らせ（Issue #135）の送り先（運営者のメールアドレス）。`SMTP_HOST` と組で設定します。未設定だと知らせはログに出ます。 |
+| `SMTP_HOST` | 任意 | ― | 滞留の知らせを送る SMTP サーバーのホスト名。 |
+| `SMTP_PORT` | 任意 | ― | SMTP のポート。未設定なら `SMTP_SECURE=true` のとき 465、それ以外は 587。 |
+| `SMTP_SECURE` | 任意 | ― | `true` で接続直後から TLS（465 番の形）。未設定なら STARTTLS が使えれば使います。 |
+| `SMTP_STARTTLS` | 任意 | ― | `false` で STARTTLS を使いません。 |
+| `SMTP_USER` | 任意 | ― | SMTP の認証の利用者名。`SMTP_PASS` と組で設定します。 |
+| `SMTP_PASS` | 任意 | 秘密 | SMTP の認証のパスワード。 |
+| `SMTP_FROM` | 任意 | ― | 知らせの送信元アドレス。未設定なら `SMTP_USER`、それも無ければ `ALERT_EMAIL_TO` と同じになります。 |
+| `ALERT_LAG_THRESHOLD_MINUTES` | 任意（既定 30） | ― | 配送の滞りとみなす、一番古い未配送の変更の待ち時間（分）。 |
+| `ALERT_CHECK_INTERVAL_SECONDS` | 任意（既定 60） | ― | 滞留を確かめる間隔（秒）。 |
 | `PLATFORM_DEV_AUTH` | 開発専用 | ― | `1` で開発用の認証アダプタを有効にします。**本番では絶対に設定しません。** |
 
 ## schedule（行事予定）

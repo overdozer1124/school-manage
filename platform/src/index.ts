@@ -3,11 +3,14 @@ import { createApp } from "./app.js";
 import { loadAuthConfig } from "./auth/config.js";
 import { loadChangesServiceConfig } from "./changes/routes.js";
 import { loadPublicReadConfig } from "./publicRead/routes.js";
+import { createLagMonitor, loadLagAlertConfig } from "./alerts/lag.js";
+import { loadAlertMailer } from "./alerts/mail.js";
 import {
   createAbsenceStoreFromEnv,
   createAbsenceSubdivisionStoreFromEnv,
   createAuthStoreFromEnv,
   createChangeStoreFromEnv,
+  createDatabaseHealthCheckFromEnv,
   createDayStoreFromEnv,
   createEventStoreFromEnv,
   createHolidayStoreFromEnv,
@@ -47,6 +50,10 @@ const membershipStore = createMembershipAdminStoreFromEnv();
 const { port, host } = loadServerConfig();
 
 const app = createApp({
+  // /healthz probes the database (Issue #135), so the external
+  // monitoring notices a platform whose database is gone, not only
+  // one whose process stopped.
+  checkDatabase: createDatabaseHealthCheckFromEnv(),
   auth: { store, config: authConfig },
   changes: { config: authConfig, authStore: store, changeStore, ...loadChangesServiceConfig() },
   masters: { config: authConfig, authStore: store, masterStore },
@@ -81,11 +88,25 @@ if (host === undefined) {
 // platform behaves exactly as before.
 const webhookDestinations = loadWebhookDestinations();
 if (webhookDestinations.length > 0) {
+  const webhookStore = createWebhookStoreFromEnv();
   createWebhookDispatcher({
-    store: createWebhookStoreFromEnv(),
+    store: webhookStore,
     destinations: webhookDestinations,
   }).start();
   console.log(
     `webhook delivery enabled for: ${webhookDestinations.map((d) => d.product).join(", ")}`,
+  );
+  // Delivery-lag alerts (Issue #135): the same destinations are
+  // watched for changes that wait too long, and the operator is
+  // told by mail (or, with no mail configured, in this log).
+  const alertMailer = loadAlertMailer();
+  createLagMonitor({
+    store: webhookStore,
+    products: webhookDestinations.map((d) => d.product),
+    ...(alertMailer ? { mailer: alertMailer } : {}),
+    config: loadLagAlertConfig(),
+  }).start();
+  console.log(
+    `delivery lag alerts enabled (mail: ${alertMailer ? "configured" : "not configured"})`,
   );
 }

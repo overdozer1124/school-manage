@@ -72,6 +72,23 @@ export type DeliveryOutcome =
  */
 export type SendBatch = (events: ChangeEvent[]) => Promise<string | null>;
 
+/**
+ * How far one destination is behind (Issue #135, DESIGN-INTEGRATION
+ * 8-3-3): the gap between the outbox's latest seq and the seq the
+ * destination has been delivered through, counting only the changes
+ * the destination may see (its entitled schools' — the rest move the
+ * position without a send, so they are not a lag). oldestPendingAt
+ * is when the oldest such waiting change happened; the lag monitor
+ * measures the wait from it.
+ */
+export interface DeliveryLag {
+  product: Product;
+  lastDeliveredSeq: number;
+  latestSeq: number;
+  pendingCount: number;
+  oldestPendingAt: Date | null;
+}
+
 export interface WebhookStore {
   /**
    * Creates the destination's state row if it has none, starting at
@@ -81,6 +98,12 @@ export interface WebhookStore {
   ensureDestination(product: Product): Promise<void>;
   /** The destination's delivery state, or undefined before it exists. */
   getState(product: Product): Promise<WebhookDeliveryRow | undefined>;
+  /**
+   * The destination's lag (Issue #135), or undefined before its
+   * state row exists — a destination that was never configured has
+   * nothing waiting for it.
+   */
+  getLag(product: Product, now?: Date): Promise<DeliveryLag | undefined>;
   /**
    * One delivery run for a destination: reads what is waiting past
    * its position, filters it to entitled schools, sends what remains
@@ -152,6 +175,45 @@ export function createWebhookStore(
         .where(eq(webhookDeliveries.product, product))
         .limit(1);
       return rows[0];
+    },
+
+    async getLag(product, now = new Date()) {
+      return db.transaction(async (tx) => {
+        const states = await tx
+          .select()
+          .from(webhookDeliveries)
+          .where(eq(webhookDeliveries.product, product))
+          .limit(1);
+        const state = states[0];
+        if (!state) return undefined;
+        const latestRows = await tx
+          .select({ latest: sql<number>`coalesce(max(${outbox.seq}), 0)` })
+          .from(outbox);
+        const latestSeq = Number(latestRows[0]?.latest ?? 0);
+        const pending = await tx
+          .select({
+            seq: outbox.seq,
+            schoolId: outbox.schoolId,
+            occurredAt: outbox.occurredAt,
+          })
+          .from(outbox)
+          .where(gt(outbox.seq, state.lastDeliveredSeq))
+          .orderBy(asc(outbox.seq));
+        const entitled = await entitledSchoolIds(
+          tx,
+          product,
+          [...new Set(pending.map((row) => row.schoolId))],
+          todayString(now),
+        );
+        const deliverable = pending.filter((row) => entitled.has(row.schoolId));
+        return {
+          product,
+          lastDeliveredSeq: state.lastDeliveredSeq,
+          latestSeq,
+          pendingCount: deliverable.length,
+          oldestPendingAt: deliverable[0]?.occurredAt ?? null,
+        } as DeliveryLag;
+      });
     },
 
     async runDelivery(product, send, now = new Date()) {

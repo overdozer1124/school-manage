@@ -3,7 +3,11 @@ import { createApp } from "./app.js";
 import { createScheduleAuth } from "./auth.js";
 import { createScheduleActions, createSchedulePublicActions } from "./composition.js";
 import { loadScheduleConfig } from "./config.js";
-import { createDbFromEnv, runMigrationsFromEnv } from "./db/runtime.js";
+import {
+  createDatabaseHealthCheckFromEnv,
+  createDbFromEnv,
+  runMigrationsFromEnv,
+} from "./db/runtime.js";
 import { createPlatformApiClient } from "./platformClient.js";
 import { createPublicPlatformClient } from "./publicViews/publicPlatform.js";
 
@@ -38,6 +42,10 @@ const auth = await createScheduleAuth({
 });
 
 const app = createApp({
+  // /healthz probes the database (Issue #135), so the external
+  // monitoring notices a schedule whose database is gone, not only
+  // one whose process stopped.
+  checkDatabase: createDatabaseHealthCheckFromEnv(),
   auth,
   // TRUST_PROXY (Issue #41 re-review): behind the reverse proxy
   // this is what makes req.ip — and with it the public route's
