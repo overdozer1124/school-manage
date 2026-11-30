@@ -3,13 +3,17 @@ import {
   ApiError,
   afterLoginPath,
   createLoginApi,
+  createMembersApi,
+  isSchoolAdmin,
   safeReturnPath,
   type LoginApi,
   type LoginOutcome,
   type MeResult,
+  type MembersApi,
   type SchoolSummary,
   type UserSummary,
 } from "./api";
+import { MembersScreen } from "./MembersScreen";
 import { PasswordForm } from "./PasswordForm";
 
 /**
@@ -25,7 +29,11 @@ import { PasswordForm } from "./PasswordForm";
  * The signed-in screen carries the password re-set entry (Issue
  * #143): a person whose password an administrator scoped is told
  * so there, and the re-set that lifts the scope — in a Google
- * session — asks for no current password.
+ * session — asks for no current password. It also carries the
+ * membership administration entry (Issue #130), offered only to a
+ * school administrator; the administration screen itself is
+ * MembersScreen, and a ?members arrival (the schedule header's
+ * link) opens it directly.
  *
  * After a login the person goes back to the page they came from:
  * the return path arrives as the `return` query parameter (the
@@ -44,10 +52,12 @@ type Phase =
   | { name: "select"; user: UserSummary; schools: SchoolSummary[] }
   | { name: "password"; mode: "first" | "required"; destination: string }
   | { name: "password-reset"; me: MeResult }
+  | { name: "members"; me: MeResult }
   | { name: "signed-in"; me: MeResult; notice?: string };
 
 export interface AppProps {
   api?: LoginApi;
+  membersApi?: MembersApi;
   navigate?: (url: string) => void;
 }
 
@@ -55,8 +65,13 @@ function googleRedirectUri(): string {
   return `${window.location.origin}/login`;
 }
 
-export function App({ api: apiProp, navigate: navigateProp }: AppProps) {
+export function App({
+  api: apiProp,
+  membersApi: membersApiProp,
+  navigate: navigateProp,
+}: AppProps) {
   const [api] = useState<LoginApi>(() => apiProp ?? createLoginApi());
+  const [membersApi] = useState<MembersApi>(() => membersApiProp ?? createMembersApi());
   const [navigate] = useState<(url: string) => void>(
     () => navigateProp ?? ((url: string) => window.location.assign(url)),
   );
@@ -160,6 +175,12 @@ export function App({ api: apiProp, navigate: navigateProp }: AppProps) {
             mode: "first",
             destination: afterLoginPath(returnPath, me.school),
           });
+        } else if (params.has("members")) {
+          // A direct arrival at the administration screen (the
+          // schedule header's link, Issue #130). The screen itself
+          // asks the members API, which refuses a non-administrator
+          // — the refusal is the screen's no-permission view.
+          setPhase({ name: "members", me });
         } else {
           setPhase({ name: "signed-in", me });
         }
@@ -341,6 +362,15 @@ export function App({ api: apiProp, navigate: navigateProp }: AppProps) {
     );
   }
 
+  if (phase.name === "members") {
+    const { me } = phase;
+    return (
+      <main>
+        <MembersScreen api={membersApi} onBack={() => setPhase({ name: "signed-in", me })} />
+      </main>
+    );
+  }
+
   if (phase.name === "signed-in") {
     const { me } = phase;
     return (
@@ -369,6 +399,15 @@ export function App({ api: apiProp, navigate: navigateProp }: AppProps) {
           >
             {me.school.name}の画面を開く
           </button>
+          {isSchoolAdmin(me) ? (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setPhase({ name: "members", me })}
+            >
+              所属の管理
+            </button>
+          ) : null}
           <button
             type="button"
             className="secondary"

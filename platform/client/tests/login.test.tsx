@@ -30,6 +30,7 @@ const meWithPassword: MeResult = {
   hasPassword: true,
   passwordScopeRestricted: false,
   googleSession: false,
+  roles: [],
 };
 const meNoPassword: MeResult = { ...meWithPassword, hasPassword: false };
 
