@@ -26,12 +26,14 @@ const sessionA: LoginOutcome = { kind: "session", user, school: schoolA };
 const meWithPassword: MeResult = {
   user,
   school: schoolA,
+  schools: [schoolA],
   teacherId: null,
   hasPassword: true,
   passwordScopeRestricted: false,
   googleSession: false,
   roles: [],
 };
+const meTwoSchools: MeResult = { ...meWithPassword, schools: [schoolA, schoolB] };
 const meNoPassword: MeResult = { ...meWithPassword, hasPassword: false };
 
 function fakeApi(overrides: Partial<LoginApi> = {}): LoginApi {
@@ -454,5 +456,29 @@ describe("the signed-in screen's password re-set (Issue #143)", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/今設定し直しても限りは外れません/)).toBeInTheDocument();
     expect(screen.getByLabelText("今のパスワード")).toBeInTheDocument();
+  });
+});
+
+describe("the signed-in screen's school switch (Issue #131)", () => {
+  it("offers the switch only at several schools, and choosing switches the session", async () => {
+    const sessionB: LoginOutcome = { kind: "session", user, school: schoolB };
+    const api = fakeApi({
+      me: vi.fn(async () => meTwoSchools),
+      selectSchool: vi.fn(async () => sessionB),
+    });
+    const { navigate } = renderApp(api);
+    expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "学校を選び直す" }));
+    expect(await screen.findByRole("heading", { name: "学校の選択" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "B学校" }));
+    await waitFor(() => expect(api.selectSchool).toHaveBeenCalledWith("s-b"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-b/schedule/"));
+  });
+
+  it("does not offer the switch to a person at one school", async () => {
+    const api = fakeApi({ me: vi.fn(async () => meWithPassword) });
+    renderApp(api);
+    expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "学校を選び直す" })).not.toBeInTheDocument();
   });
 });

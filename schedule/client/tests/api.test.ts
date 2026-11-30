@@ -9,7 +9,9 @@ import {
 
 // The API口's status handling (Issue #34, DESIGN-AUTH-TENANCY 4.8):
 // 401 and 403 must stay apart — 401 sends the person to the
-// platform login, 403 shows 「権限がありません」.
+// platform login, 403 shows the server's wording for the refusal
+// (Issue #131: the platform names the cause — a lapsed contract,
+// a missing role — and the screen reads it as it came).
 function fetchReturning(status: number, body: unknown): typeof fetch {
   return vi.fn(
     async () =>
@@ -63,6 +65,32 @@ describe("schedule api client", () => {
     expect(error).toBeInstanceOf(ForbiddenError);
     expect(error).not.toBeInstanceOf(UnauthorizedError);
     expect((error as ForbiddenError).message).toBe("権限がありません");
+  });
+
+  it("keeps the server's own 403 wording (Issue #131)", async () => {
+    const wording =
+      "この学校では、行事予定の契約が有効ではありません。学校の管理者に相談してください。";
+    const api = createScheduleApi({ fetchImpl: fetchReturning(403, { error: wording }) });
+    const error = await api.getBootstrap().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ForbiddenError);
+    expect((error as ForbiddenError).message).toBe(wording);
+  });
+
+  it("falls back to 「権限がありません」 when a 403 carries no wording", async () => {
+    const api = createScheduleApi({ fetchImpl: fetchReturning(403, {}) });
+    const error = await api.getBootstrap().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ForbiddenError);
+    expect((error as ForbiddenError).message).toBe("権限がありません");
+  });
+
+  it("ends the platform session on logout (Issue #131)", async () => {
+    const fetchImpl = fetchReturning(200, { success: true });
+    const api = createScheduleApi({ fetchImpl, baseUrl: "./api" });
+    await expect(api.logout()).resolves.toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/platform/api/v1/auth/logout",
+      expect.objectContaining({ method: "POST", credentials: "same-origin" }),
+    );
   });
 
   it("throws a plain ApiError on other failures, keeping the server's message", async () => {

@@ -46,9 +46,15 @@ describe("the student view on the staff screen (Issue #46)", () => {
 
     // Student-facing events stand; staff dynamics do not: no
     // teacher's name, no leave, no trip purpose, no provisional
-    // staff entry anywhere on the screen.
+    // staff entry anywhere in the view's content. The header is
+    // outside that content: since Issue #131 it carries the
+    // signed-in person's own name (here 田中先生, the fixture's
+    // user), which is the staff screen's furniture, not the
+    // student view leaking a name.
     expect(screen.getByText("授業参観")).toBeInTheDocument();
-    const text = document.body.textContent ?? "";
+    const text = [...document.querySelectorAll("main > *:not(header)")]
+      .map((el) => el.textContent ?? "")
+      .join("");
     for (const hidden of [
       "田中先生",
       "佐藤先生",

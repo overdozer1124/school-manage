@@ -431,6 +431,14 @@ export async function selectSchool(
 export interface MeResult {
   user: PersonSummary;
   school: SchoolSummary;
+  /**
+   * Every school the person may open with this session's proof —
+   * the same candidates the login's selection step offers (Issue
+   * #131). The signed-in screens use the list to offer a school
+   * switch when there is more than one; a scoped password sees
+   * only its in-scope school, exactly as at login (Issue #140).
+   */
+  schools: SchoolSummary[];
   teacherId: string | null;
   /**
    * Whether the person has a password at all. The login screens
@@ -482,6 +490,8 @@ export async function getMe(ctx: Ctx, claims: SessionClaims): Promise<MeResult> 
   if (!membership) throw new AuthError(401, "認証が必要です");
   const school = await ctx.store.findSchool(claims.schoolId);
   if (!school) throw new AuthError(401, "認証が必要です");
+  const candidateSchools = await ctx.store.findSchoolsByIds(candidates.map((m) => m.schoolId));
+  const schoolById = new Map(candidateSchools.map((s) => [s.schoolId, s]));
   const roles: MeResult["roles"] = [];
   for (const product of PRODUCTS) {
     const roleRow = await ctx.store.findProductRole(membership.id, product);
@@ -490,6 +500,10 @@ export async function getMe(ctx: Ctx, claims: SessionClaims): Promise<MeResult> 
   return {
     user: personSummary(person),
     school: schoolSummary(school),
+    schools: candidates
+      .map((m) => schoolById.get(m.schoolId))
+      .filter((s): s is School => s !== undefined)
+      .map(schoolSummary),
     teacherId: membership.teacherId,
     hasPassword: person.passwordHash !== null,
     passwordScopeRestricted: person.passwordScopeRestricted,
@@ -517,7 +531,8 @@ const PRODUCTS: readonly Product[] = ["schedule", "timetable"];
  * not entitled to — an unapproved or out-of-period membership, a
  * missing product role, a stopped or out-of-period entitlement — is
  * 403. The client distinguishes the two (4.8): 401 sends the person to
- * the login page, 403 shows "no permission".
+ * the login page, 403 shows why — each cause below words its own
+ * message (Issue #131).
  */
 export async function getAuthContext(
   ctx: Ctx,
@@ -534,16 +549,37 @@ export async function getAuthContext(
 
   const candidates = await candidatesFor(ctx, person, authMethodOf(claims));
   const membership = candidates.find((m) => m.schoolId === claims.schoolId);
-  if (!membership) throw new AuthError(403, "権限がありません");
+  // Each refusal names its cause in words the person can act on
+  // (Issue #131): the products carry this message to their
+  // "cannot open" screen as-is, so a bare 「権限がありません」
+  // would leave the person unable to tell a lapsed contract from
+  // a missing role.
+  const productLabel = product === "schedule" ? "行事予定" : "時間割";
+  if (!membership) {
+    throw new AuthError(
+      403,
+      "この学校への所属が確認できませんでした。所属の承認や在籍の期間について、学校の管理者に相談してください。",
+    );
+  }
 
   const roleRow = await ctx.store.findProductRole(membership.id, product);
-  if (!roleRow) throw new AuthError(403, "権限がありません");
+  if (!roleRow) {
+    throw new AuthError(
+      403,
+      `この学校では、${productLabel}を使う役割が割り当てられていません。学校の管理者に相談してください。`,
+    );
+  }
 
   // The store returns only an entitlement in force today (active and
   // in period); a school with no such row is not entitled, whatever
   // old or future rows it may also hold.
   const entitlement = await ctx.store.findValidEntitlement(claims.schoolId, product, todayString());
-  if (!entitlement) throw new AuthError(403, "権限がありません");
+  if (!entitlement) {
+    throw new AuthError(
+      403,
+      `この学校では、${productLabel}の契約が有効ではありません。契約の期間が過ぎている可能性があります。学校の管理者に相談してください。`,
+    );
+  }
 
   return {
     userId: person.id,

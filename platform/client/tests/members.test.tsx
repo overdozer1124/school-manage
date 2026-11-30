@@ -24,6 +24,7 @@ const schoolA: SchoolSummary = { schoolId: "s-a", name: "A学校", slug: "school
 const adminMe: MeResult = {
   user,
   school: schoolA,
+  schools: [schoolA],
   teacherId: null,
   hasPassword: true,
   passwordScopeRestricted: false,

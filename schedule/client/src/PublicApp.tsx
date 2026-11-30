@@ -31,6 +31,10 @@ function todayText(): string {
 function asTableBootstrap(boot: PublicBootstrapData): BootstrapData {
   return {
     school: boot.school,
+    // No session area on the public screen (Issue #131): no
+    // person is signed in, and there is no school to switch to.
+    user: { name: null },
+    schools: [],
     userId: "",
     teacherId: null,
     role: "",

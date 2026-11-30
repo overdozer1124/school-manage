@@ -151,6 +151,11 @@ const CLUB_TARGETS = [
 
 export const DEV_BOOTSTRAP: BootstrapData = {
   school: { id: "dev-school", name: "開発用小学校" },
+  // The header's session area (Issue #131): one fixture person,
+  // signed in at the one fixture school — a single school, so the
+  // header offers no school switch here.
+  user: { name: "田中先生" },
+  schools: [{ schoolId: "dev-school", name: "開発用小学校", slug: null }],
   userId: "dev-user",
   teacherId: "teacher-1",
   role: "Admin",
@@ -2015,6 +2020,10 @@ export function createDevApi(): ScheduleApi {
     async getBootstrap() {
       return bootstrapNow();
     },
+    async logout() {
+      // No session exists to end in the fixture world (Issue #131);
+      // the screen's move to /login is the caller's own step.
+    },
     async getRange(input) {
       return devRange(input);
     },
@@ -3197,17 +3206,8 @@ function resolveDevPrintSettings(
   return { ...resolved, ...(override ?? {}) };
 }
 
-/** Whether the page should use the development adapter: a build
- *  made with the env flag, or — in a development build only — an
- *  explicit `?dev=1` in the URL. A production build never switches
- *  to the fake data from the URL alone (PR #73 review): the flag is
- *  a build-time choice, the query is not. */
-export function devAdapterEnabled(
-  search: string,
-  envFlag: string | undefined,
-  isDevBuild: boolean,
-): boolean {
-  if (envFlag === "1") return true;
-  if (!isDevBuild) return false;
-  return new URLSearchParams(search).get("dev") === "1";
-}
+// The adapter switch lives in devSwitch.ts (Issue #131), apart
+// from this module's fixture data, so the entry point can ask it
+// without bundling the fixtures; it is re-exported here for the
+// imports that already name this module.
+export { devAdapterEnabled } from "./devSwitch";

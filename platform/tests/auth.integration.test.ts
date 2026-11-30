@@ -294,6 +294,9 @@ describe.skipIf(!url)("auth API", () => {
     // Issue #129: the login screens read this to offer the first
     // password setup; a person with a password reports true.
     expect(me.json.hasPassword).toBe(true);
+    // Issue #131: /me names every school the person may open, so
+    // the signed-in screens can offer the switch; one school here.
+    expect((me.json.schools ?? []).map((s) => s.schoolId)).toEqual([A]);
   });
 
   it("session tokens carry person and school but no role", async () => {
@@ -379,6 +382,9 @@ describe.skipIf(!url)("auth API", () => {
     });
     expect(me.status).toBe(200);
     expect(me.json.school?.schoolId).toBe(A);
+    // Issue #131: both of the person's schools are named, so the
+    // signed-in screens can offer the switch from /me alone.
+    expect((me.json.schools ?? []).map((s) => s.schoolId).sort()).toEqual([A, B]);
   });
 
   it("honours an explicit schoolId at login and refuses a non-candidate school", async () => {
@@ -615,6 +621,9 @@ describe.skipIf(!url)("auth API", () => {
     // No role for the other product.
     const noRole = await get("/platform/api/v1/auth/context?product=timetable", { cookie });
     expect(noRole.status).toBe(403);
+    // Issue #131: the refusal names its cause in words the person
+    // can act on — the products show this wording as it came.
+    expect(noRole.json.error).toContain("時間割を使う役割が割り当てられていません");
 
     // The product must be named and known.
     expect((await get("/platform/api/v1/auth/context", { cookie })).status).toBe(400);
@@ -716,6 +725,9 @@ describe.skipIf(!url)("auth API", () => {
       cookie: cookieOf(chosen.setCookie),
     });
     expect(stopped.status).toBe(403);
+    // Issue #131: a stopped entitlement is named as a contract
+    // problem, not a bare 「権限がありません」.
+    expect(stopped.json.error).toContain("行事予定の契約が有効ではありません");
   });
 
   it("writes audit rows for success and failure, without secrets", async () => {

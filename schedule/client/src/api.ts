@@ -39,8 +39,10 @@ import type {
  *
  * 401 and 403 are kept apart, as DESIGN-AUTH-TENANCY 4.8 requires:
  * a 401 throws UnauthorizedError (the app sends the person to the
- * platform's login), a 403 throws ForbiddenError (the app shows
- * 「権限がありません」). Any other failure is a plain ApiError.
+ * platform's login), a 403 throws ForbiddenError carrying the
+ * server's own wording — for a caller the platform does not
+ * entitle, that wording names the cause (Issue #131). Any other
+ * failure is a plain ApiError.
  */
 export class ApiError extends Error {
   readonly status: number;
@@ -83,6 +85,11 @@ export interface DutyChangeProposal {
 
 export interface ScheduleApi {
   getBootstrap(): Promise<BootstrapData>;
+  /** Ends the platform session (Issue #131): the session cookie
+   *  is the platform's, so the logout is the platform's own
+   *  endpoint — the same one the login screens call — and the
+   *  caller navigates to /login afterwards either way. */
+  logout(): Promise<void>;
   getRange(input: { from: string; to: string; viewId: string }): Promise<RangeData>;
   // Issue #47: the derived summary (school days and the
   // aggregatable items' day counts) of one view over one
@@ -285,10 +292,15 @@ export interface ScheduleApiOptions {
   fetchImpl?: typeof fetch;
   /** Where a 401 sends the person (the platform's login page). */
   loginUrl?: string;
+  /** Base of the platform's auth endpoints, for the logout call:
+   *  the platform lives on the same domain (8-3-1), so the default
+   *  is its absolute path. */
+  authBaseUrl?: string;
 }
 
 export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi {
   const baseUrl = (options.baseUrl ?? "./api").replace(/\/+$/, "");
+  const authBaseUrl = (options.authBaseUrl ?? "/platform/api/v1/auth").replace(/\/+$/, "");
   const fetchImpl = options.fetchImpl ?? fetch;
 
   async function call<T>(action: string, request: unknown): Promise<T> {
@@ -312,7 +324,11 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
       throw new UnauthorizedError(message);
     }
     if (res.status === 403) {
-      throw new ForbiddenError();
+      const message =
+        body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
+          ? ((body as { error: string }).error as string)
+          : undefined;
+      throw new ForbiddenError(message);
     }
     if (res.status < 200 || res.status >= 300) {
       const message =
@@ -326,6 +342,26 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
 
   return {
     getBootstrap: () => call<BootstrapData>("getBootstrap", {}),
+    logout: async () => {
+      // The platform's logout clears the shared session cookie
+      // (Issue #131). It is not one of this server's actions: the
+      // session belongs to the platform, and the login screens end
+      // it at this same endpoint.
+      let res: Response;
+      try {
+        res = await fetchImpl(`${authBaseUrl}/logout`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({}),
+        });
+      } catch {
+        throw new ApiError(0, "サーバーに接続できませんでした");
+      }
+      if (res.status < 200 || res.status >= 300) {
+        throw new ApiError(res.status, `サーバーが ${res.status} を返しました`);
+      }
+    },
     getRange: (input) => call<RangeData>("getRange", input),
     getSummary: (input) => call<SummaryData>("getSummary", input),
     createEvent: (input) => call<RelaySaveResult>("createEvent", input),

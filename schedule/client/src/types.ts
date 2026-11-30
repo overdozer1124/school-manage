@@ -182,6 +182,14 @@ export interface EventValueData {
 
 export interface BootstrapData {
   school: { id: string; name: string | null };
+  /** The signed-in person, for the header's session area (Issue
+   *  #131): their name as the platform's /auth/me reports it,
+   *  relayed by this server's bootstrap. */
+  user: { name: string | null };
+  /** The schools this person may open (Issue #131): the header
+   *  offers the school switch only when there is another school
+   *  to switch to. The shape is the platform's school summary. */
+  schools: { schoolId: string; name: string; slug: string | null }[];
   userId: string;
   teacherId: string | null;
   role: string;

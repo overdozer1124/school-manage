@@ -176,6 +176,12 @@ class FakePlatform {
       return jsonResponse(200, {
         user: { id: "user-a", name: "先生A", email: "a@example.test" },
         school: { schoolId: A, name: "テスト学校", slug: "test" },
+        // The schools the person may open (Issue #131): the fake
+        // person belongs to both fixture schools.
+        schools: [
+          { schoolId: A, name: "テスト学校", slug: "test" },
+          { schoolId: B, name: "テスト中学校", slug: "test-b" },
+        ],
         teacherId: "teacher-a1",
         roles: this.meRoles,
       });
@@ -623,6 +629,13 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
       cookie: COOKIE,
     });
     expect(result.school).toEqual({ id: A, name: "テスト学校" });
+    // The header's session area (Issue #131): the person's name
+    // and the schools they may switch to, relayed from /auth/me.
+    expect(result.user).toEqual({ name: "先生A" });
+    expect(result.schools).toEqual([
+      { schoolId: A, name: "テスト学校", slug: "test" },
+      { schoolId: B, name: "テスト中学校", slug: "test-b" },
+    ]);
     expect(result.role).toBe("Editor");
     expect(result.teacherId).toBe("teacher-a1");
     // Issue #130: an Editor in both products is no administrator.

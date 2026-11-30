@@ -78,6 +78,8 @@ function makeBootstrap(
   });
   return {
     school: { id: "school-1", name: "テスト学校" },
+    user: { name: "山田先生" },
+    schools: [{ schoolId: "school-1", name: "テスト学校", slug: "school-1" }],
     userId: "user-1",
     teacherId,
     role,
@@ -257,6 +259,7 @@ function makeFakeApi(bootstrap: BootstrapData, seedEvents: Record<string, unknow
   const itemsById = new Map(bootstrap.itemDefinitions.map((i) => [i.id, i]));
   const api: ScheduleApi = {
     getBootstrap: async () => bootstrap,
+    logout: async () => {},
     getSummary: async (): Promise<never> => {
       throw new Error("not used");
     },

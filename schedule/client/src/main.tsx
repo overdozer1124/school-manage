@@ -2,8 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { PublicApp } from "./PublicApp";
-import { createPublicApi, createScheduleApi } from "./api";
-import { createDevApi, createDevPublicApi, devAdapterEnabled } from "./devAdapter";
+import { createPublicApi, createScheduleApi, type PublicApi, type ScheduleApi } from "./api";
+import { devAdapterEnabled } from "./devSwitch";
 import "./theme.css";
 
 /**
@@ -12,6 +12,15 @@ import "./theme.css";
  * only when explicitly enabled (`?dev=1` in a development build, or
  * a build with VITE_SCHEDULE_DEV_ADAPTER=1), so a production build
  * always talks to the server.
+ *
+ * The adapter module is imported dynamically, behind a guard the
+ * bundler can fold at build time: in a production build made
+ * without the env flag both halves of the guard are build-time
+ * constants (not a development build, no flag), the branch is
+ * dead, and the fixture data never reaches the built files at
+ * all — Issue #131's production-build check reads the build
+ * output for exactly that. A build made with the flag keeps the
+ * adapter, as the flag intends.
  *
  * The public viewing page (Issue #41) is served by the same entry:
  * the server answers every path under /{slug}/schedule/ with this
@@ -30,18 +39,27 @@ if (!rootEl) throw new Error("missing root element");
 
 const publicMatch = /\/public-view\/([^/?#]+)/.exec(window.location.pathname);
 
-createRoot(rootEl).render(
-  <StrictMode>
-    {publicMatch ? (
-      <PublicApp
-        api={
-          useDev
-            ? createDevPublicApi(decodeURIComponent(publicMatch[1] as string))
-            : createPublicApi(decodeURIComponent(publicMatch[1] as string))
-        }
-      />
-    ) : (
-      <App api={useDev ? createDevApi() : createScheduleApi()} />
-    )}
-  </StrictMode>,
-);
+async function start(root: HTMLElement): Promise<void> {
+  let api: ScheduleApi;
+  let publicApi: PublicApi | null = null;
+  if (useDev && (import.meta.env.DEV || import.meta.env.VITE_SCHEDULE_DEV_ADAPTER === "1")) {
+    const dev = await import("./devAdapter");
+    api = dev.createDevApi();
+    if (publicMatch) {
+      publicApi = dev.createDevPublicApi(decodeURIComponent(publicMatch[1] as string));
+    }
+  } else {
+    api = createScheduleApi();
+    if (publicMatch) {
+      publicApi = createPublicApi(decodeURIComponent(publicMatch[1] as string));
+    }
+  }
+
+  createRoot(root).render(
+    <StrictMode>
+      {publicMatch && publicApi ? <PublicApp api={publicApi} /> : <App api={api} />}
+    </StrictMode>,
+  );
+}
+
+void start(rootEl);
