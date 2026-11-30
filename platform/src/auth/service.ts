@@ -464,6 +464,16 @@ export interface MeResult {
    * exposed.
    */
   googleSession: boolean;
+  /**
+   * The person's per-product roles at the session's school (D-4).
+   * The screens use it to offer the membership administration
+   * screen (Issue #130) to administrators only — a person holding
+   * Admin in either product is a school administrator, the same
+   * judgment requireSchoolAdmin makes on the members API. Only the
+   * roles are exposed; the administration itself is checked again
+   * by that API on every call.
+   */
+  roles: { product: Product; role: Role }[];
 }
 
 /**
@@ -482,6 +492,11 @@ export async function getMe(ctx: Ctx, claims: SessionClaims): Promise<MeResult> 
   if (!school) throw new AuthError(401, "認証が必要です");
   const candidateSchools = await ctx.store.findSchoolsByIds(candidates.map((m) => m.schoolId));
   const schoolById = new Map(candidateSchools.map((s) => [s.schoolId, s]));
+  const roles: MeResult["roles"] = [];
+  for (const product of PRODUCTS) {
+    const roleRow = await ctx.store.findProductRole(membership.id, product);
+    if (roleRow) roles.push({ product, role: roleRow.role });
+  }
   return {
     user: personSummary(person),
     school: schoolSummary(school),
@@ -493,6 +508,7 @@ export async function getMe(ctx: Ctx, claims: SessionClaims): Promise<MeResult> 
     hasPassword: person.passwordHash !== null,
     passwordScopeRestricted: person.passwordScopeRestricted,
     googleSession: authMethodOf(claims) === "google",
+    roles,
   };
 }
 

@@ -77,6 +77,24 @@ export interface MeResult {
   passwordScopeRestricted: boolean;
   /** Whether this session came from a Google login (Issue #143). */
   googleSession: boolean;
+  /**
+   * The person's per-product roles at the session's school. The
+   * signed-in screen offers the membership administration screen
+   * (Issue #130) only to a school administrator — Admin in either
+   * product, the server's own judgment on the members API.
+   */
+  roles: MemberRoleView[];
+}
+
+/** One product's role for a member (D-4: roles are per product). */
+export interface MemberRoleView {
+  product: "schedule" | "timetable";
+  role: "Admin" | "Editor" | "Viewer";
+}
+
+/** Whether the /me describes a school administrator (Issue #130). */
+export function isSchoolAdmin(me: MeResult): boolean {
+  return me.roles.some((entry) => entry.role === "Admin");
 }
 
 export class ApiError extends Error {
@@ -89,6 +107,119 @@ export class ApiError extends Error {
 }
 
 const AUTH_BASE = "/platform/api/v1/auth";
+const API_BASE = "/platform/api/v1";
+
+/**
+ * One membership as the administration API returns it (Issue
+ * #128's MemberView): the person, the membership's state and
+ * enrolment period, the shared staff-master link, and the
+ * per-product roles.
+ */
+export interface MemberView {
+  membershipId: string;
+  personId: string;
+  email: string;
+  displayName: string;
+  status: "invited" | "approved" | "suspended";
+  approvedAt: string | null;
+  approvedBy: string | null;
+  startsOn: string | null;
+  endsOn: string | null;
+  teacherId: string | null;
+  roles: MemberRoleView[];
+}
+
+export interface InviteMemberInput {
+  email: string;
+  name?: string;
+  roles: MemberRoleView[];
+  startsOn?: string;
+}
+
+/**
+ * The membership administration screens' API口 (Issue #130): the
+ * members API of Issue #128 under /platform/api/v1/members. Every
+ * call is checked again by the server — only an administrator of
+ * the session's school may use it, and the school is always the
+ * session's own. A refusal arrives as an ApiError whose message is
+ * the server's wording (403 権限がありません, 409 for a state
+ * conflict such as removing the school's last administrator), and
+ * the screens show it as it came.
+ */
+export interface MembersApi {
+  list(): Promise<MemberView[]>;
+  invite(input: InviteMemberInput): Promise<MemberView>;
+  approve(membershipId: string): Promise<MemberView>;
+  suspend(membershipId: string): Promise<MemberView>;
+  unsuspend(membershipId: string): Promise<MemberView>;
+  end(membershipId: string, endsOn: string): Promise<MemberView>;
+  setRole(
+    membershipId: string,
+    product: MemberRoleView["product"],
+    role: MemberRoleView["role"] | null,
+  ): Promise<MemberView>;
+  setTeacher(membershipId: string, teacherId: string | null): Promise<MemberView>;
+}
+
+async function callApi<T>(
+  fetchImpl: typeof fetch,
+  base: string,
+  path: string,
+  init?: RequestInit,
+): Promise<{ status: number; body: T }> {
+  const res = await fetchImpl(`${base}${path}`, {
+    ...init,
+    // The session cookie is the credential; it must ride along.
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new ApiError(res.status, body.error ?? "サーバーエラーが発生しました");
+  }
+  return { status: res.status, body };
+}
+
+export function createMembersApi(fetchImpl: typeof fetch = fetch): MembersApi {
+  async function memberCall(path: string, init?: RequestInit): Promise<MemberView> {
+    const { body } = await callApi<MemberView>(fetchImpl, API_BASE, path, init);
+    return body;
+  }
+  const post = (payload?: unknown): RequestInit => ({
+    method: "POST",
+    body: JSON.stringify(payload ?? {}),
+  });
+  return {
+    async list() {
+      const { body } = await callApi<{ items: MemberView[] }>(fetchImpl, API_BASE, "/members");
+      return body.items;
+    },
+    invite: (input) => memberCall("/members/invite", post(input)),
+    approve: (membershipId) => memberCall(`/members/${membershipId}/approve`, post()),
+    suspend: (membershipId) => memberCall(`/members/${membershipId}/suspend`, post()),
+    unsuspend: (membershipId) => memberCall(`/members/${membershipId}/unsuspend`, post()),
+    end: (membershipId, endsOn) => memberCall(`/members/${membershipId}/end`, post({ endsOn })),
+    async setRole(membershipId, product, role) {
+      return memberCall(`/members/${membershipId}/roles`, {
+        method: "PUT",
+        body: JSON.stringify({ product, role }),
+      });
+    },
+    async setTeacher(membershipId, teacherId) {
+      return memberCall(`/members/${membershipId}/teacher`, {
+        method: "PUT",
+        body: JSON.stringify({ teacherId }),
+      });
+    },
+  };
+}
+
+/** The URL an invited person is handed: the login page itself
+ *  (Issue #128 — the administrator passes it to the invitee; the
+ *  invitee signs in there with the invited address). */
+export function loginPageUrl(): string {
+  return `${window.location.origin}/login`;
+}
 
 interface RawLoginBody {
   user?: UserSummary;

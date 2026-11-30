@@ -438,6 +438,20 @@ export function createRangeActions(
           name: s.name,
           slug: typeof s.slug === "string" ? s.slug : null,
         }));
+      // The platform's /me carries the person's per-product roles
+      // (Issue #130): Admin in either product makes them a school
+      // administrator, the same judgment the platform's members
+      // API makes. The header offers the administration link only
+      // then; the platform checks again on every members call.
+      const meRoles = (me as { roles?: unknown } | null)?.roles;
+      const isSchoolAdmin =
+        Array.isArray(meRoles) &&
+        meRoles.some(
+          (entry) =>
+            entry !== null &&
+            typeof entry === "object" &&
+            (entry as { role?: unknown }).role === "Admin",
+        );
       const permissions = Object.entries(schedulePermissions)
         .filter(([, roles]) => (roles as readonly string[]).includes(auth.role))
         .map(([name]) => name);
@@ -451,6 +465,7 @@ export function createRangeActions(
         userId: auth.userId,
         teacherId: auth.teacherId,
         role: auth.role,
+        isSchoolAdmin,
         permissions,
         views,
         itemDefinitions: definitionSet.itemDefinitions,

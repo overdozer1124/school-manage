@@ -159,6 +159,7 @@ export const DEV_BOOTSTRAP: BootstrapData = {
   userId: "dev-user",
   teacherId: "teacher-1",
   role: "Admin",
+  isSchoolAdmin: true,
   permissions: [
     "view.read",
     "daily.write",

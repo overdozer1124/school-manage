@@ -31,6 +31,7 @@ const meWithPassword: MeResult = {
   hasPassword: true,
   passwordScopeRestricted: false,
   googleSession: false,
+  roles: [],
 };
 const meTwoSchools: MeResult = { ...meWithPassword, schools: [schoolA, schoolB] };
 const meNoPassword: MeResult = { ...meWithPassword, hasPassword: false };

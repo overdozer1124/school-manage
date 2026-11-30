@@ -125,3 +125,91 @@ main {
   color: var(--text);
   border-color: var(--border);
 }
+
+/* The membership administration screen (Issue #130): a working
+   list, wider than the login card, with the same plain styling. */
+
+.card.wide {
+  max-width: 44rem;
+}
+
+.card h2 {
+  margin: 0.6rem 0 0;
+  font-size: 1.1rem;
+}
+
+.card select {
+  font: inherit;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.card .invite-form {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.card .invite-result {
+  background: var(--notice-bg);
+  border-radius: 8px;
+  padding: 0.8rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+
+.card .invite-url {
+  font-family: ui-monospace, monospace;
+  word-break: break-all;
+}
+
+.card .members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.card .member {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.card .member-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  align-items: baseline;
+}
+
+.card .member-status {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.card .member-period {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.card .member-actions,
+.card .member-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: flex-end;
+}
+
+.card .member-fields label {
+  min-width: 9rem;
+}

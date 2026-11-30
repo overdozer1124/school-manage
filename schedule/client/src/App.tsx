@@ -402,6 +402,12 @@ export function App({
               設定
             </button>
           )}
+          {/* The platform's membership administration (Issue
+              #130) lives on the login page; the link is offered
+              only to a school administrator (Admin in either
+              product, as the platform's /me reports), and the
+              members API checks again on every call. */}
+          {bootstrap.isSchoolAdmin && <a href="/login?members=1">所属の管理</a>}
           {/* Issuing and the version list (Issue #40): the list
               and the preview are view.read, open to every role;
               the publish form inside is offered only to holders

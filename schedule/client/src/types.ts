@@ -193,6 +193,13 @@ export interface BootstrapData {
   userId: string;
   teacherId: string | null;
   role: string;
+  /**
+   * Whether the person administers the school on the platform
+   * (Admin in either product, Issue #130). The header offers the
+   * membership administration link only then. Optional because
+   * older fixtures omit it; the server always sends it.
+   */
+  isSchoolAdmin?: boolean;
   permissions: string[];
   views: ViewDefinitionData[];
   itemDefinitions: ItemDefinitionData[];

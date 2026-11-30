@@ -528,6 +528,25 @@ describe.skipIf(!url)("membership administration (Issue #128)", () => {
     expect(cleared.json.teacherId).toBeNull();
   });
 
+  it("reports the per-product roles on /auth/me (Issue #130)", async () => {
+    // The screens offer the membership administration from these
+    // roles: the first administrator holds schedule Admin (the
+    // setup command's grant), the invited teacher schedule Editor.
+    const admin = await adminCookieA();
+    const adminMe = await request("GET", "/platform/api/v1/auth/me", undefined, {
+      cookie: admin,
+    });
+    expect(adminMe.status).toBe(200);
+    expect(adminMe.json.roles).toEqual([{ product: "schedule", role: "Admin" }]);
+
+    const teacher = await googleLogin(TEACHER, "google-teacher-1");
+    const teacherMe = await request("GET", "/platform/api/v1/auth/me", undefined, {
+      cookie: teacher,
+    });
+    expect(teacherMe.status).toBe(200);
+    expect(teacherMe.json.roles).toEqual([{ product: "schedule", role: "Editor" }]);
+  });
+
   it("suspends and restores a member, and closes an enrolment with its end date", async () => {
     const admin = await adminCookieA();
 

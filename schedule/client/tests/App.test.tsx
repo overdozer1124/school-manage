@@ -177,6 +177,27 @@ describe("401 / 403 handling", () => {
     render(<App api={failingApi(new ForbiddenError(wording))} />);
     expect(await screen.findByText(wording)).toBeInTheDocument();
   });
+
+  it("offers the membership administration link only to a school administrator (Issue #130)", async () => {
+    // The development adapter's user administers the school.
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const link = screen.getByRole("link", { name: "所属の管理" });
+    expect(link).toHaveAttribute("href", "/login?members=1");
+
+    cleanup();
+
+    // The same screens without the administrator standing: the
+    // link is not offered (the platform checks again regardless).
+    const inner = createDevApi();
+    const api: ScheduleApi = {
+      ...inner,
+      getBootstrap: async () => ({ ...(await inner.getBootstrap()), isSchoolAdmin: false }),
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    expect(screen.queryByRole("link", { name: "所属の管理" })).not.toBeInTheDocument();
+  });
 });
 
 describe("the header's session area (Issue #131)", () => {

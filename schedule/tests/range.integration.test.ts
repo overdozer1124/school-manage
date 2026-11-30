@@ -53,6 +53,9 @@ class FakePlatform {
   /** How many times the absences list was asked for (Issue #69:
    *  a non-staff range must not ask at all). */
   absenceRequests = 0;
+  /** The roles the fake /auth/me reports (Issue #130): the
+   *  bootstrap's isSchoolAdmin follows Admin in either product. */
+  meRoles: { product: string; role: string }[] = [{ product: "schedule", role: "Editor" }];
   days: Record_[] = [
     {
       ...meta,
@@ -180,6 +183,7 @@ class FakePlatform {
           { schoolId: B, name: "テスト中学校", slug: "test-b" },
         ],
         teacherId: "teacher-a1",
+        roles: this.meRoles,
       });
     }
     if (method === "GET" && path === "/platform/api/v1/calendar/absence-subdivisions") {
@@ -634,6 +638,8 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     ]);
     expect(result.role).toBe("Editor");
     expect(result.teacherId).toBe("teacher-a1");
+    // Issue #130: an Editor in both products is no administrator.
+    expect(result.isSchoolAdmin).toBe(false);
     expect(result.permissions).toContain("view.read");
     expect(result.permissions).toContain("daily.write");
     expect(result.permissions).not.toContain("definition.write");
@@ -662,6 +668,18 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     expect(result.locations.map((l) => l.id)).toEqual(["loc-gym"]);
     expect(result.absenceSubdivisions.map((s) => s.key)).toEqual(["annual", "sick"]);
     expect(result.inputOpener).toBe("popover");
+  });
+
+  it("bootstrap marks a school administrator from either product's Admin (Issue #130)", async () => {
+    fakePlatform.meRoles = [{ product: "timetable", role: "Admin" }];
+    try {
+      const result = await range.getBootstrap.run(auth(A, "Editor", "teacher-a1"), {
+        cookie: COOKIE,
+      });
+      expect(result.isSchoolAdmin).toBe(true);
+    } finally {
+      fakePlatform.meRoles = [{ product: "schedule", role: "Editor" }];
+    }
   });
 
   it("bootstrap reports the modal for a school that chose it (Issue #36)", async () => {
