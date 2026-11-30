@@ -1,12 +1,13 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { ApiError, type ScheduleApi } from "../src/api";
+import { ApiError, type RelaySaveResult, type ScheduleApi } from "../src/api";
 import { CalendarGrid } from "../src/CalendarGrid";
 import type { CellEditorContext } from "../src/cells";
 import { createDevApi } from "../src/devAdapter";
-import { useEventDrag } from "../src/drag";
+import { useEventDrag, type EventDragContext } from "../src/drag";
 import { dayDiff, movedEventRecord, rangeFor } from "../src/lib";
 import type { BootstrapData, RangeData } from "../src/types";
 
@@ -230,14 +231,19 @@ describe("drag & drop moving in the rows tables (L1 / L2)", () => {
     expect(document.querySelector(".drag-ghost")?.textContent).toContain("ドラッグ会議");
     fireEvent.pointerUp(window);
     // The click trailing the drop is the drop, not an opening:
-    // fired at once, while the suppression window stands, it
-    // does not open the detail modal.
+    // it does not open the detail modal. (Issue #137: the
+    // suppression is a one-shot flag, not a clock window, so
+    // this no longer depends on the click arriving quickly.)
     fireEvent.click(button);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() => expect(calls).toHaveLength(1));
     await waitFor(() => {
       expect(within(rowOf("2026-11-18")).queryByText(/ドラッグ会議/)).not.toBeNull();
     });
+    // The suppression was spent on the trailing click alone: a
+    // later, genuine click on the moved entry opens it as usual.
+    fireEvent.click(entryButton(rowOf("2026-11-18"), "ドラッグ会議"));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
   it("a conflict (409) puts the display back to the latest content, with a notice", async () => {
@@ -424,5 +430,164 @@ describe("drag & drop moving in the week timeline (L5)", () => {
       startsAt: "09:00",
       endsAt: "10:30",
     });
+  });
+});
+
+/** The drag hook alone, with its current context handed out:
+ *  the cleanup tests (Issue #137) drive the hook directly
+ *  instead of through the whole app shell. */
+function DragHarness({
+  editor,
+  holder,
+}: {
+  editor: CellEditorContext;
+  holder: { drag: EventDragContext | null };
+}) {
+  const drag = useEventDrag(editor);
+  holder.drag = drag;
+  return <div data-drop-date="2026-11-18" />;
+}
+
+function harnessEditor(updateEvent: ScheduleApi["updateEvent"]): {
+  editor: CellEditorContext;
+  onSaved: ReturnType<typeof vi.fn>;
+} {
+  const onSaved = vi.fn();
+  const api = { updateEvent } as unknown as ScheduleApi;
+  return {
+    editor: { api, onSaved, onUnauthorizedError: vi.fn() },
+    onSaved,
+  };
+}
+
+/** One full drag gesture against the harness's drop cell. */
+function driveHarnessDrag(drag: EventDragContext, target: Element) {
+  document.elementFromPoint = () => target;
+  drag.startDrag(eventRecord({ revision: 1 }), "2026-11-16", "ドラッグ会議", {
+    clientX: 10,
+    clientY: 10,
+    button: 0,
+    pointerType: "mouse",
+  } as unknown as ReactPointerEvent);
+  fireEvent.pointerMove(window, { clientX: 90, clientY: 60 });
+  fireEvent.pointerUp(window);
+}
+
+describe("drag cleanup when the screen closes (Issue #137)", () => {
+  it("clears the landed mark's timer on unmount, so it never fires afterwards", async () => {
+    vi.useFakeTimers();
+    try {
+      const setSpy = vi.spyOn(window, "setTimeout");
+      const clearSpy = vi.spyOn(window, "clearTimeout");
+      const { editor } = harnessEditor(async () => ({ record: {}, values: null }));
+      const holder: { drag: EventDragContext | null } = { drag: null };
+      const { container, unmount } = render(<DragHarness editor={editor} holder={holder} />);
+      const cell = container.querySelector("[data-drop-date]");
+      if (!cell || !holder.drag) throw new Error("harness did not stand up");
+      driveHarnessDrag(holder.drag, cell);
+      // The save lands: the entry is marked and the mark's
+      // timer is standing.
+      await act(async () => {});
+      expect(holder.drag?.justMovedId).toBe("ev-drag");
+      const markCall = setSpy.mock.calls.findIndex((call) => call[1] === 2000);
+      expect(markCall).toBeGreaterThanOrEqual(0);
+      const timerId = setSpy.mock.results[markCall]?.value as number;
+      // Closing the screen clears that very timer; nothing is
+      // left to fire into the torn-down tree (the failure this
+      // Issue is about: the suite ended 1 with "window is not
+      // defined" after every test had passed).
+      unmount();
+      expect(clearSpy).toHaveBeenCalledWith(timerId);
+      expect(() => vi.advanceTimersByTime(10_000)).not.toThrow();
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("a save that lands after the screen closes updates nothing", async () => {
+    let settle: ((ok: boolean) => void) | null = null;
+    const { editor, onSaved } = harnessEditor(
+      () =>
+        new Promise<RelaySaveResult>((resolve, reject) => {
+          settle = (ok: boolean) =>
+            ok ? resolve({ record: {}, values: null }) : reject(new Error("boom"));
+        }),
+    );
+    const holder: { drag: EventDragContext | null } = { drag: null };
+    const { container, unmount } = render(<DragHarness editor={editor} holder={holder} />);
+    const cell = container.querySelector("[data-drop-date]");
+    if (!cell || !holder.drag) throw new Error("harness did not stand up");
+    driveHarnessDrag(holder.drag, cell);
+    if (!settle) throw new Error("the save never started");
+    unmount();
+    // Both the success and the failure reply arrive too late:
+    // neither re-reads the range nor leaves a notice behind.
+    await act(async () => {
+      settle?.(true);
+    });
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it("a failed save that lands after the screen closes updates nothing either", async () => {
+    let settle: ((ok: boolean) => void) | null = null;
+    const { editor, onSaved } = harnessEditor(
+      () =>
+        new Promise<RelaySaveResult>((resolve, reject) => {
+          settle = (ok: boolean) =>
+            ok ? resolve({ record: {}, values: null }) : reject(new Error("boom"));
+        }),
+    );
+    const holder: { drag: EventDragContext | null } = { drag: null };
+    const { container, unmount } = render(<DragHarness editor={editor} holder={holder} />);
+    const cell = container.querySelector("[data-drop-date]");
+    if (!cell || !holder.drag) throw new Error("harness did not stand up");
+    driveHarnessDrag(holder.drag, cell);
+    if (!settle) throw new Error("the save never started");
+    unmount();
+    await act(async () => {
+      settle?.(false);
+    });
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(holder.drag?.notice ?? null).toBeNull();
+  });
+});
+
+describe("the trailing click's suppression (Issue #137)", () => {
+  it("swallows the trailing click no matter how much time has passed, exactly once", () => {
+    vi.useFakeTimers();
+    try {
+      // The save never settles: the suppression is set by the
+      // drop itself, before any of that.
+      const { editor } = harnessEditor(() => new Promise<never>(() => {}));
+      const holder: { drag: EventDragContext | null } = { drag: null };
+      const { container } = render(<DragHarness editor={editor} holder={holder} />);
+      const cell = container.querySelector("[data-drop-date]");
+      if (!cell || !holder.drag) throw new Error("harness did not stand up");
+      expect(holder.drag.shouldSuppressClick()).toBe(false);
+      driveHarnessDrag(holder.drag, cell);
+      // Far beyond the old 400 ms clock window: the answer is
+      // the same, because no clock is consulted.
+      vi.advanceTimersByTime(60_000);
+      expect(holder.drag.shouldSuppressClick()).toBe(true);
+      // And it is spent: the next click is a real one.
+      expect(holder.drag.shouldSuppressClick()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a new press clears a suppression the trailing click never used", () => {
+    const { editor } = harnessEditor(() => new Promise<never>(() => {}));
+    const holder: { drag: EventDragContext | null } = { drag: null };
+    const { container } = render(<DragHarness editor={editor} holder={holder} />);
+    const cell = container.querySelector("[data-drop-date]");
+    if (!cell || !holder.drag) throw new Error("harness did not stand up");
+    driveHarnessDrag(holder.drag, cell);
+    // The trailing click landed somewhere that never asks (a
+    // plain cell, say): the flag must not survive into the
+    // reader's next press and eat that press's click.
+    fireEvent.pointerDown(window);
+    expect(holder.drag.shouldSuppressClick()).toBe(false);
   });
 });
