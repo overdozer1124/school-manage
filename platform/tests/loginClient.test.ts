@@ -6,9 +6,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 
 // The login screens' delivery (Issue #129): the platform server
-// serves the built platform/client under /login, like the schedule
-// server serves its screens. No database is involved — a fixture
-// directory stands in for the build output.
+// serves the built platform/client under /platform/login, like
+// the schedule server serves its screens. The path moved off
+// /login with Issue #149: the timetable v4 uses a bare /login as
+// its sign-in entry on the same domain, so the platform answers
+// nothing there. No database is involved — a fixture directory
+// stands in for the build output.
 const INDEX_HTML = '<!doctype html><html lang="ja"><body>ログイン画面</body></html>\n';
 const APP_JS = "console.log('login');\n";
 
@@ -36,7 +39,7 @@ beforeAll(async () => {
 
   ({ server, baseUrl } = await listen(createApp({ loginClientDistDir: fixtureDir })));
   // An app whose build output does not exist (a checkout that never
-  // built the client) leaves /login unserved.
+  // built the client) leaves /platform/login unserved.
   ({ server: bareServer, baseUrl: bareBaseUrl } = await listen(
     createApp({ loginClientDistDir: path.join(fixtureDir, "missing") }),
   ));
@@ -49,11 +52,15 @@ afterAll(async () => {
   rmSync(fixtureDir, { recursive: true, force: true });
 });
 
-describe("the login screens under /login", () => {
-  it("serves the entry page at /login, query string included", async () => {
-    // The Google callback returns to /login?code=…&state=…; the
-    // page itself must answer there, not a redirect.
-    for (const url of [`${baseUrl}/login`, `${baseUrl}/login?code=fake&state=fake`]) {
+describe("the login screens under /platform/login", () => {
+  it("serves the entry page at /platform/login, query string included", async () => {
+    // The Google callback returns to
+    // /platform/login?code=…&state=…; the page itself must answer
+    // there, not a redirect.
+    for (const url of [
+      `${baseUrl}/platform/login`,
+      `${baseUrl}/platform/login?code=fake&state=fake`,
+    ]) {
       const res = await fetch(url);
       expect(res.status).toBe(200);
       expect(await res.text()).toBe(INDEX_HTML);
@@ -61,19 +68,26 @@ describe("the login screens under /login", () => {
   });
 
   it("serves the built assets beside the entry page", async () => {
-    const res = await fetch(`${baseUrl}/login/assets/app.js`);
+    const res = await fetch(`${baseUrl}/platform/login/assets/app.js`);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(APP_JS);
   });
 
-  it("answers an unknown path under /login with the entry page", async () => {
-    const res = await fetch(`${baseUrl}/login/anything/at/all`);
+  it("answers an unknown path under /platform/login with the entry page", async () => {
+    const res = await fetch(`${baseUrl}/platform/login/anything/at/all`);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(INDEX_HTML);
   });
 
-  it("leaves /login unserved when the build output does not exist", async () => {
-    const res = await fetch(`${bareBaseUrl}/login`);
+  it("answers nothing at /login (Issue #149: the timetable v4 owns it)", async () => {
+    for (const url of [`${baseUrl}/login`, `${baseUrl}/login?code=fake&state=fake`]) {
+      const res = await fetch(url);
+      expect(res.status).toBe(404);
+    }
+  });
+
+  it("leaves /platform/login unserved when the build output does not exist", async () => {
+    const res = await fetch(`${bareBaseUrl}/platform/login`);
     expect(res.status).toBe(404);
   });
 });

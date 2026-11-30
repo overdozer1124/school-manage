@@ -81,6 +81,7 @@ sudo chmod 600 /etc/school-manage/platform.env /etc/school-manage/schedule.env
 - 秘密の値は、その場で生成します。例：`openssl rand -base64 32`（`JWT_SECRET` 用）。
 - 接続文字列は、1で作った利用者と DB の組み合わせになります（`PLATFORM_DATABASE_URL` は `platform_app` で `platform` へ、`SCHEDULE_DATABASE_URL` は `schedule_app` で `schedule` へ）。
 - `PUBLIC_READ_SERVICE_TOKEN` は、platform と schedule の両方のファイルに**同じ値**を書きます。
+- Google ログインを使う場合は、Google のクライアント（OAuth）に**承認済みのリダイレクト URI** として `https://school-manage.jp/platform/login` を登録してください。ログイン画面は `/platform/login` にあります（Issue #149：`/login` は時間割 v4 のログインの入口なので、共通基盤は使いません）。
 - `PLATFORM_DEV_AUTH` と `VITE_SCHEDULE_DEV_ADAPTER` は開発専用です。本番のファイルには書かないでください。
 - **この VPS ではポートを変えます。** 既定の 3001（platform）と 3002（schedule）は、時間割の v4（3001）と v5（3002）がすでに使っています。そのままでは起動時にポートがぶつかるので、`platform.env` に `PLATFORM_PORT=3101`、`schedule.env` に `SCHEDULE_PORT=3102` を書いてください（8.1）。以下の確認コマンドも 3101 / 3102 で書いてあります。
 - nginx の後ろで動かすので、両方のファイルに `TRUST_PROXY=loopback` を書いてください（接続元の判定と、ログイン試行回数の数え方のためです）。
@@ -182,14 +183,17 @@ curl -s http://127.0.0.1:3102/healthz
 
 | パス | 振り分け先 |
 |---|---|
-| `/login` と `/login/…` | platform（3101） |
-| `/platform/api/v1/…` | platform（3101） |
+| `/platform/…`（ログイン画面 `/platform/login` と API `/platform/api/v1/…`） | platform（3101） |
 | `/{slug}/schedule/…` | schedule（3102） |
-| `/{slug}/timetable/…` と `/` | 時間割（既存の設定のまま、この手順では触らない） |
+| `/{slug}/timetable/…` と `/`、`/login` | 時間割（既存の設定のまま、この手順では触らない） |
+
+ログイン画面は `/platform/login` です（Issue #149）。`/login` は時間割 v4 がログインの入口に使っているため、この雛形では振り分けません（設計 8-3-1 の「ログインは共通基盤に寄せる」は、時間割が共通基盤へ移ったあとの話です）。platform の前置一致には `^~` を付け、時間割のサイトファイルにある正規表現の location（静的ファイル向けなど）に先を越されないようにしています。
 
 ログインの Cookie は `Secure` 属性つきで発行されるため、**HTTPS でないとブラウザが Cookie を送らず、ログインできません**。HTTP から HTTPS への転送（certbot が設定済み）が効いていることが前提です。nginx は `X-Forwarded-Proto` などを各サービスへ渡し、各サービスは `TRUST_PROXY=loopback`（3 で設定）でそれを受けます。
 
 ### 8.2 反映の手順
+
+Google ログインを使う場合は、反映の前に、3 で書いた承認済みのリダイレクト URI（`https://school-manage.jp/platform/login`）が Google のクライアントに登録済みであることを確かめてください。未登録だと、nginx の振り分けが正しくても Google ログインだけが失敗します。
 
 ```sh
 # 1. サイトファイルの控えを取る（戻すときに使います）
@@ -227,16 +231,22 @@ curl -s http://127.0.0.1:3002/health    # v5 → 応答が返ればよい
 curl -sI https://school-manage.jp/ | head -1                 # → HTTP/2 200 など、応答が返ればよい
 curl -sI https://school-manage.jp/hashitatekaisei/timetable/ | head -1   # v5 の時間割が返ればよい
 
+# 時間割 v4 のログイン（/login が時間割の入口のままであること）
+#   反映の前にも同じコマンドで今の答えを控えておき、反映後と見比べてください。
+#   前後とも時間割 v4 のログインが返ること（school-manage のログイン画面に
+#   ならないこと）。コードだけでは見分けにくいので、最後にブラウザでも確かめます。
+curl -s https://school-manage.jp/login -o /dev/null -w '%{http_code}\n'   # → 反映の前と同じコード
+
 # school-manage
 curl -s http://127.0.0.1:3101/healthz   # platform
 curl -s http://127.0.0.1:3102/healthz   # schedule
-curl -sI http://school-manage.jp/login | head -1    # → 301（HTTPS への転送）
-curl -s https://school-manage.jp/login -o /dev/null -w '%{http_code}\n'   # → 200（ログイン画面）
+curl -sI http://school-manage.jp/platform/login | head -1    # → 301（HTTPS への転送）
+curl -s https://school-manage.jp/platform/login -o /dev/null -w '%{http_code}\n'   # → 200（ログイン画面）
 curl -s https://school-manage.jp/platform/api/v1/auth/me -o /dev/null -w '%{http_code}\n'   # → 401（未ログイン。platform が答えている証拠）
 curl -s https://school-manage.jp/<学校の slug>/schedule/ -o /dev/null -w '%{http_code}\n'   # → 200（行事予定の画面）
 ```
 
-最後に、ブラウザで `https://school-manage.jp/login` から実際にログインできること（Cookie の `Secure` が効くのは HTTPS だけなので、この確認が要ります）と、ログイン後に行事予定の画面が開くことを確かめてください。
+最後に、ブラウザで `https://school-manage.jp/platform/login` から実際にログインできること（Cookie の `Secure` が効くのは HTTPS だけなので、この確認が要ります）と、ログイン後に行事予定の画面が開くことを確かめてください。あわせて、`https://school-manage.jp/login` が時間割 v4 のログイン画面のままであることも、目で確かめてください。
 
 ### 8.4 TLS（証明書）
 
@@ -279,5 +289,6 @@ sudo nginx -t && sudo systemctl reload nginx
 この手順はリポジトリと時間割の本番資料から作りました。本番のサイトファイルそのものはここから読めないため、8.2 の前に次を本番で確認してください。
 
 - `/etc/nginx/sites-available/timetable` の現在の内容（certbot 反映後の HTTPS ブロックの形、`server_name` の行、既存の `include` の置き場所）。足す 1 行の位置は、実際のファイルに合わせて決めてください。
+- サイトファイルの中にある既存の正規表現の location（`location ~` や `~*`、静的ファイル向けのものなど）の有無と、`include` を置く位置の前後関係。`/{slug}/schedule/` は正規表現の location で受けるため、正規表現どうしでは先に書かれたものが勝ちます。既存の正規表現が schedule のパスにも当てはまる場合は、`include` をそれより前に置いてください（platform の `/platform/` は `^~` で受けるので、正規表現に先を越されることはありません）。
 - `sudo certbot certificates` で、`school-manage.jp` の証明書が有効期限内にあること。
 - DNS で `school-manage.jp` がこの VPS を向いていること。

@@ -64,7 +64,7 @@ function meAfterLogin(me: MeResult) {
   return vi.fn().mockResolvedValueOnce(null).mockResolvedValue(me);
 }
 
-function renderApp(api: LoginApi, url = "/login") {
+function renderApp(api: LoginApi, url = "/platform/login") {
   window.history.pushState({}, "", url);
   const navigate = vi.fn();
   render(<App api={api} navigate={navigate} />);
@@ -83,7 +83,7 @@ async function fillAndSubmitLogin() {
 
 beforeEach(() => {
   window.sessionStorage.clear();
-  window.history.pushState({}, "", "/login");
+  window.history.pushState({}, "", "/platform/login");
 });
 
 afterEach(cleanup);
@@ -94,7 +94,7 @@ describe("password login", () => {
       login: vi.fn(async () => sessionA),
       me: meAfterLogin(meWithPassword),
     });
-    const { navigate } = renderApp(api, "/login?return=/school-a/schedule/");
+    const { navigate } = renderApp(api, "/platform/login?return=/school-a/schedule/");
     await fillAndSubmitLogin();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
     expect(api.login).toHaveBeenCalledWith("yamada@example.jp", "password-1");
@@ -117,7 +117,7 @@ describe("password login", () => {
     });
     const { navigate } = renderApp(
       api,
-      `/login?return=${encodeURIComponent("https://evil.example/phish")}`,
+      `/platform/login?return=${encodeURIComponent("https://evil.example/phish")}`,
     );
     await fillAndSubmitLogin();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
@@ -133,7 +133,7 @@ describe("password login", () => {
       login: vi.fn(async () => sessionA),
       me: meAfterLogin(meWithPassword),
     });
-    const { navigate } = renderApp(api, "/login?return=/%09/evil.example");
+    const { navigate } = renderApp(api, "/platform/login?return=/%09/evil.example");
     await fillAndSubmitLogin();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
     expect(navigate).not.toHaveBeenCalledWith(expect.stringContaining("evil.example"));
@@ -194,7 +194,7 @@ describe("school selection", () => {
       })),
       me: meAfterLogin({ ...meWithPassword, school: schoolB }),
     });
-    const { navigate } = renderApp(api, "/login?return=/school-b/schedule/");
+    const { navigate } = renderApp(api, "/platform/login?return=/school-b/schedule/");
     await fillAndSubmitLogin();
     expect(await screen.findByRole("heading", { name: "学校の選択" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "B学校" }));
@@ -258,16 +258,16 @@ describe("school selection under a scoped password (Issue #140)", () => {
 describe("Google login", () => {
   it("starts by asking the API for the Google URL and going there", async () => {
     const api = fakeApi();
-    const { navigate } = renderApp(api, "/login?return=/school-a/schedule/");
+    const { navigate } = renderApp(api, "/platform/login?return=/school-a/schedule/");
     fireEvent.click(await screen.findByRole("button", { name: "Googleでログイン" }));
     await waitFor(() =>
-      expect(api.googleAuthUrl).toHaveBeenCalledWith(`${window.location.origin}/login`),
+      expect(api.googleAuthUrl).toHaveBeenCalledWith(`${window.location.origin}/platform/login`),
     );
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?fake=1"),
     );
     // The return path rides in sessionStorage across the round
-    // trip: Google returns to a bare /login.
+    // trip: Google returns to a bare /platform/login.
     expect(window.sessionStorage.getItem("platform-login-return")).toBe("/school-a/schedule/");
   });
 
@@ -277,12 +277,12 @@ describe("Google login", () => {
       googleCallback: vi.fn(async () => sessionA),
       me: vi.fn(async () => meWithPassword),
     });
-    const { navigate } = renderApp(api, "/login?code=fake-code&state=fake-state");
+    const { navigate } = renderApp(api, "/platform/login?code=fake-code&state=fake-state");
     await waitFor(() =>
       expect(api.googleCallback).toHaveBeenCalledWith(
         "fake-code",
         "fake-state",
-        `${window.location.origin}/login`,
+        `${window.location.origin}/platform/login`,
       ),
     );
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
@@ -295,7 +295,7 @@ describe("the invited person's first password setup", () => {
       googleCallback: vi.fn(async () => sessionA),
       me: vi.fn(async () => meNoPassword),
     });
-    const { navigate } = renderApp(api, "/login?code=fake-code&state=fake-state");
+    const { navigate } = renderApp(api, "/platform/login?code=fake-code&state=fake-state");
     expect(await screen.findByRole("heading", { name: "パスワードの設定" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("新しいパスワード"), {
       target: { value: "new-password-1" },
@@ -313,7 +313,7 @@ describe("the invited person's first password setup", () => {
       googleCallback: vi.fn(async () => sessionA),
       me: vi.fn(async () => meNoPassword),
     });
-    const { navigate } = renderApp(api, "/login?code=fake-code&state=fake-state");
+    const { navigate } = renderApp(api, "/platform/login?code=fake-code&state=fake-state");
     expect(await screen.findByRole("heading", { name: "パスワードの設定" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "後で設定する" }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));

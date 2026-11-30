@@ -120,7 +120,7 @@ function fakeMembersApi(overrides: Partial<MembersApi> = {}): MembersApi {
   };
 }
 
-function renderApp(me: MeResult, membersApi: MembersApi, url = "/login") {
+function renderApp(me: MeResult, membersApi: MembersApi, url = "/platform/login") {
   window.history.pushState({}, "", url);
   const navigate = vi.fn();
   render(<App api={fakeLoginApi(me)} membersApi={membersApi} navigate={navigate} />);
@@ -165,7 +165,7 @@ describe("membership administration (Issue #130)", () => {
     // The login URL to hand to the invitee is shown, with a copy
     // button.
     expect(await screen.findByText(/を招待しました/)).toBeInTheDocument();
-    expect(screen.getByText(`${window.location.origin}/login`)).toBeInTheDocument();
+    expect(screen.getByText(`${window.location.origin}/platform/login`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "URLをコピー" })).toBeInTheDocument();
 
     // The invited member appears as 招待中 and is approved on
@@ -182,7 +182,7 @@ describe("membership administration (Issue #130)", () => {
 
   it("manages a member: suspend and resume, teacher link, role change and enrolment end", async () => {
     const membersApi = fakeMembersApi();
-    renderApp(adminMe, membersApi, "/login?members=1");
+    renderApp(adminMe, membersApi, "/platform/login?members=1");
     const row = (await screen.findByText("yamada@example.jp")).closest("li") as HTMLElement;
     expect(row).not.toBeNull();
 
@@ -226,7 +226,7 @@ describe("membership administration (Issue #130)", () => {
         throw refusal;
       }),
     });
-    renderApp(adminMe, membersApi, "/login?members=1");
+    renderApp(adminMe, membersApi, "/platform/login?members=1");
     const row = (await screen.findByText("yamada@example.jp")).closest("li") as HTMLElement;
     fireEvent.change(within(row).getByLabelText("山田先生の行事予定の役割"), {
       target: { value: "Editor" },
@@ -242,7 +242,7 @@ describe("membership administration (Issue #130)", () => {
     });
     // A direct arrival (?members=1, the schedule header's link
     // shape) meets the refusal view, not the member list.
-    renderApp(editorMe, membersApi, "/login?members=1");
+    renderApp(editorMe, membersApi, "/platform/login?members=1");
     expect(await screen.findByText("権限がありません")).toBeInTheDocument();
     expect(screen.getByText(/学校の管理者だけが開けます/)).toBeInTheDocument();
     expect(screen.queryByText("所属の一覧")).not.toBeInTheDocument();

@@ -88,7 +88,7 @@ export interface ScheduleApi {
   /** Ends the platform session (Issue #131): the session cookie
    *  is the platform's, so the logout is the platform's own
    *  endpoint — the same one the login screens call — and the
-   *  caller navigates to /login afterwards either way. */
+   *  caller navigates to /platform/login afterwards either way. */
   logout(): Promise<void>;
   getRange(input: { from: string; to: string; viewId: string }): Promise<RangeData>;
   // Issue #47: the derived summary (school days and the
@@ -430,14 +430,15 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
 }
 
 /** The platform login URL a 401 sends the person to (8-3-1: the
- *  platform lives on the same domain, at /login). The current page
- *  rides along as the return path (Issue #129), so a completed
- *  login lands back here instead of at a doorway; the login page
- *  accepts only same-domain paths, so what is attached here can
- *  never become an open redirect. */
+ *  platform lives on the same domain, at /platform/login — Issue
+ *  #149 moved it off /login, which the timetable v4 uses). The
+ *  current page rides along as the return path (Issue #129), so a
+ *  completed login lands back here instead of at a doorway; the
+ *  login page accepts only same-domain paths, so what is attached
+ *  here can never become an open redirect. */
 export function platformLoginUrl(returnPath?: string): string {
   const target = returnPath ?? `${window.location.pathname}${window.location.search}`;
-  return `/login?return=${encodeURIComponent(target)}`;
+  return `/platform/login?return=${encodeURIComponent(target)}`;
 }
 
 // ---- the public viewing client (Issue #41) ------------------------
