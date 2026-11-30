@@ -27,7 +27,11 @@
  *   the scope lifts only when the person re-sets the password in
  *   a Google-login session. The screens need no branch for any of
  *   this: they render the schools the server returns, and show
- *   the server's 403 wording as the notice.
+ *   the server's 403 wording as the notice. The signed-in screen
+ *   adds the re-set entry (Issue #143): /me reports whether the
+ *   password is scoped and whether the session is Google's, and
+ *   only in a Google session under a scope may the re-set omit
+ *   the current password — the server judges the rest.
  * Failures are { error } with the status: 401 is a credential
  * failure (the server words a wrong password and an unknown email
  * identically), 403 is the unconfirmed-membership notice (invited,
@@ -57,6 +61,15 @@ export interface MeResult {
   school: SchoolSummary;
   teacherId: string | null;
   hasPassword: boolean;
+  /**
+   * Whether the person's password is scoped to one school (Issue
+   * #140). The signed-in screen shows the scope notice and the
+   * re-set entry from this; which school it is scoped to never
+   * reaches the client.
+   */
+  passwordScopeRestricted: boolean;
+  /** Whether this session came from a Google login (Issue #143). */
+  googleSession: boolean;
 }
 
 export class ApiError extends Error {
@@ -97,7 +110,7 @@ export interface LoginApi {
   googleAuthUrl(redirectUri: string): Promise<string>;
   googleCallback(code: string, state: string, redirectUri: string): Promise<LoginOutcome>;
   selectSchool(schoolId: string): Promise<LoginOutcome>;
-  setPassword(newPassword: string): Promise<void>;
+  setPassword(newPassword: string, currentPassword?: string): Promise<void>;
   /** The current session's identity, or null when there is none. */
   me(): Promise<MeResult | null>;
   logout(): Promise<void>;
@@ -140,8 +153,14 @@ export function createLoginApi(fetchImpl: typeof fetch = fetch): LoginApi {
     googleCallback: (code, state, redirectUri) =>
       loginCall("/google/callback", { code, state, redirectUri }),
     selectSchool: (schoolId) => loginCall("/select-school", { schoolId }),
-    async setPassword(newPassword) {
-      await call("/set-password", { method: "POST", body: JSON.stringify({ newPassword }) });
+    async setPassword(newPassword, currentPassword) {
+      await call("/set-password", {
+        method: "POST",
+        body: JSON.stringify({
+          newPassword,
+          ...(currentPassword !== undefined ? { currentPassword } : {}),
+        }),
+      });
     },
     async me() {
       try {

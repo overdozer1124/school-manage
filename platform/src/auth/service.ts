@@ -440,6 +440,22 @@ export interface MeResult {
    * The hash itself never leaves the store.
    */
   hasPassword: boolean;
+  /**
+   * Whether the person's password is scoped to one school (Issue
+   * #140, lifted by Issue #143's route). The login screens use it
+   * to show the scope notice on the signed-in screen and to place
+   * the re-set entry there. Only the fact is exposed — never which
+   * school the password is scoped to.
+   */
+  passwordScopeRestricted: boolean;
+  /**
+   * Whether this session itself came from a Google login. The
+   * screens use it together with the scope flag: the re-set that
+   * lifts the scope needs no current password only in a Google
+   * session (Issue #143). The method itself is all that is
+   * exposed.
+   */
+  googleSession: boolean;
 }
 
 /**
@@ -461,6 +477,8 @@ export async function getMe(ctx: Ctx, claims: SessionClaims): Promise<MeResult> 
     school: schoolSummary(school),
     teacherId: membership.teacherId,
     hasPassword: person.passwordHash !== null,
+    passwordScopeRestricted: person.passwordScopeRestricted,
+    googleSession: authMethodOf(claims) === "google",
   };
 }
 
@@ -545,7 +563,16 @@ export async function getAuthContext(
  *   administrator the person's password at the other school too.
  * - When a password already exists, changing it as its owner needs
  *   the current password; an administrator's reset may omit it (when
- *   one is supplied, it must verify).
+ *   one is supplied, it must verify). One exception (Issue #143):
+ *   while the password is scoped, the owner's re-set in a
+ *   Google-login session needs no current password — Google is the
+ *   proof of the person themselves, and demanding the current
+ *   password there would lock the person out of the one route that
+ *   lifts the scope whenever the administrator has already walked
+ *   the forced change and the person never learned the password.
+ *   A password session is not exempt: it rests on the scoped
+ *   password itself, so the current password is still required
+ *   there, as before.
  * - A reset by somebody else marks the person
  *   passwordChangeRequired (Issue #140): the password belongs to
  *   the person, so the copy the administrator knows must not stay
@@ -625,7 +652,19 @@ export async function setPassword(
     }
   }
 
-  if (target.passwordHash) {
+  // Issue #143: while the password is scoped, the owner's re-set
+  // in a Google-login session is exempt from the current-password
+  // requirement — Google already proved the person themselves, and
+  // the administrator who set the password may have completed the
+  // forced change, leaving the person with no password they know.
+  // The exemption is narrow on purpose: it needs all three of
+  // self, a Google session and the scope; a password session (which
+  // rests on the scoped password) and an unscoped password both
+  // keep the requirement.
+  const googleScopeLift =
+    isSelf && target.passwordScopeRestricted && authMethodOf(claims) === "google";
+
+  if (target.passwordHash && !googleScopeLift) {
     if (isSelf || input.currentPassword !== undefined) {
       if (input.currentPassword === undefined) {
         throw new AuthError(400, "現在のパスワードを入力してください");
