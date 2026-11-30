@@ -5,7 +5,7 @@
 
 - **本番サーバーでの作業は荒木が行います。** この手順書はその作業のためのものです。
 - 常駐のさせ方は時間割の本番にそろえました：**PM2** でプロセスを常駐させ、環境変数の正本は**リポジトリの外**（`/etc/school-manage/`）に置きます（時間割は `/etc/school-timetable/` に正本を置く運用です）。
-- ここでは nginx の設定はしません（Issue #133）。バックアップは Issue #134、監視は Issue #135 です。時間割の本番の設定は変えません。
+- nginx の振り分けと TLS は、この手順の後に 8 で行います（Issue #133）。バックアップは Issue #134、監視は Issue #135 です。時間割の本番の設定は変えません（nginx は、時間割のサイトに別のファイルを読み込む形で足します。8 を見てください）。
 
 ## 全体の流れ
 
@@ -82,6 +82,8 @@ sudo chmod 600 /etc/school-manage/platform.env /etc/school-manage/schedule.env
 - 接続文字列は、1で作った利用者と DB の組み合わせになります（`PLATFORM_DATABASE_URL` は `platform_app` で `platform` へ、`SCHEDULE_DATABASE_URL` は `schedule_app` で `schedule` へ）。
 - `PUBLIC_READ_SERVICE_TOKEN` は、platform と schedule の両方のファイルに**同じ値**を書きます。
 - `PLATFORM_DEV_AUTH` と `VITE_SCHEDULE_DEV_ADAPTER` は開発専用です。本番のファイルには書かないでください。
+- **この VPS ではポートを変えます。** 既定の 3001（platform）と 3002（schedule）は、時間割の v4（3001）と v5（3002）がすでに使っています。そのままでは起動時にポートがぶつかるので、`platform.env` に `PLATFORM_PORT=3101`、`schedule.env` に `SCHEDULE_PORT=3102` を書いてください（8.1）。以下の確認コマンドも 3101 / 3102 で書いてあります。
+- nginx の後ろで動かすので、両方のファイルに `TRUST_PROXY=loopback` を書いてください（接続元の判定と、ログイン試行回数の数え方のためです）。
 
 ## 4. 起動（PM2）
 
@@ -113,19 +115,19 @@ env PATH=$PATH pm2 startup systemd -u school-manage --hp /home/school-manage
 VPS の中で、両方のサービスが答えることを確認します。
 
 ```sh
-curl -s http://127.0.0.1:3001/healthz   # platform → {"status":"ok"} が返ればよい
-curl -s http://127.0.0.1:3002/healthz   # schedule → {"status":"ok"} が返ればよい
+curl -s http://127.0.0.1:3101/healthz   # platform → {"status":"ok"} が返ればよい
+curl -s http://127.0.0.1:3102/healthz   # schedule → {"status":"ok"} が返ればよい
 ```
 
 どちらも HTTP 200 で `{"status":"ok"}` が返れば、起動はできています。ドメイン経由の確認は nginx（Issue #133）の後に行います。
 
 ### 外から直接届かないことの確認
 
-本番では、両サービスは `127.0.0.1` でだけ待ち受けます（nginx と同じサーバー内からしか届かない形です）。VPS のファイアウォールが 3001・3002 を開けていても、nginx と TLS を通さずに外から直接届くことはありません。待ち受けているアドレスを確認してください。
+本番では、両サービスは `127.0.0.1` でだけ待ち受けます（nginx と同じサーバー内からしか届かない形です）。VPS のファイアウォールが 3101・3102 を開けていても、nginx と TLS を通さずに外から直接届くことはありません。待ち受けているアドレスを確認してください。
 
 ```sh
-ss -ltnp | grep -E ':(3001|3002)'
-# → 127.0.0.1:3001 / 127.0.0.1:3002 のように出ればよい
+ss -ltnp | grep -E ':(3101|3102)'
+# → 127.0.0.1:3101 / 127.0.0.1:3102 のように出ればよい
 ```
 
 `0.0.0.0:3001` のように出た場合は全アドレスで待ち受けているので、`/etc/school-manage/` の env ファイルに `PLATFORM_HOST` / `SCHEDULE_HOST` の指定が無いか（あれば外すか `127.0.0.1` にする）、`NODE_ENV=production` で起動しているかを確認してください。
@@ -156,8 +158,126 @@ pnpm --filter @school-manage/platform setup:school:prod \
 sudo -u school-manage -H git -C /opt/school-manage pull
 sudo -u school-manage -H bash -c 'cd /opt/school-manage && pnpm install --frozen-lockfile && pnpm build'
 sudo -u school-manage -H pm2 restart school-manage-platform school-manage-schedule
-curl -s http://127.0.0.1:3001/healthz
-curl -s http://127.0.0.1:3002/healthz
+curl -s http://127.0.0.1:3101/healthz
+curl -s http://127.0.0.1:3102/healthz
 ```
 
 再起動時にもマイグレーションは自動で適用されます。
+
+## 8. nginx の振り分けと TLS（Issue #133）
+
+1〜7 でサービスが VPS の中で動くようになったら、ドメイン `school-manage.jp` からの振り分けを nginx に足します。**この作業も荒木が行います。** 時間割の本番は同じ nginx で動いているので、手順は「時間割の設定を変えずに、別のファイルを読み込む形で足す」形にしてあります（時間割の v5 の振り分けが、同じやり方で足されています）。
+
+### 8.1 前提（この VPS の今の形）
+
+時間割のリポジトリの本番資料（`docs/deploy-shin-vps.md` §10、`docs/v5-planning/29`・`40`）から読み取れる、今の形です。
+
+- サイトの設定は `/etc/nginx/sites-available/timetable`（`sites-enabled/` からリンク）。`server_name` は `school-manage.jp www.school-manage.jp` です。
+- 証明書は certbot（Let's Encrypt）で入っていて、HTTPS の server ブロックと HTTP から HTTPS への転送は、このサイトファイルの中に certbot が書いています。
+- 時間割 v4 は `location /` → `127.0.0.1:3001`、v5 は別のファイル `/etc/nginx/snippets/v5-school-slug-timetable.conf` を HTTPS の server ブロックに読み込んで `/{slug}/timetable/` → `127.0.0.1:3002` に振り分けています。
+- school-manage はこの形に相乗りします。新しい振り分けは別のファイル `/etc/nginx/snippets/school-manage.conf`（雛形はリポジトリの `deploy/nginx/school-manage.conf`）に置き、HTTPS の server ブロックに読み込みを 1 行足すだけにします。時間割の location は書き換えません。
+- ポートは 3 のとおり、platform が 3101、schedule が 3102 です（3001 / 3002 は時間割が使用中）。
+
+振り分けの対応は次のとおりです（8-3-1）。どちらのサービスもパスの付け替えなしで受けます。
+
+| パス | 振り分け先 |
+|---|---|
+| `/login` と `/login/…` | platform（3101） |
+| `/platform/api/v1/…` | platform（3101） |
+| `/{slug}/schedule/…` | schedule（3102） |
+| `/{slug}/timetable/…` と `/` | 時間割（既存の設定のまま、この手順では触らない） |
+
+ログインの Cookie は `Secure` 属性つきで発行されるため、**HTTPS でないとブラウザが Cookie を送らず、ログインできません**。HTTP から HTTPS への転送（certbot が設定済み）が効いていることが前提です。nginx は `X-Forwarded-Proto` などを各サービスへ渡し、各サービスは `TRUST_PROXY=loopback`（3 で設定）でそれを受けます。
+
+### 8.2 反映の手順
+
+```sh
+# 1. サイトファイルの控えを取る（戻すときに使います）
+sudo cp /etc/nginx/sites-available/timetable /etc/nginx/sites-available/timetable.bak-$(date +%Y%m%d%H%M%S)
+
+# 2. 雛形を置く
+sudo cp /opt/school-manage/deploy/nginx/school-manage.conf /etc/nginx/snippets/school-manage.conf
+
+# 3. HTTPS の server ブロックに読み込みを足す
+sudo nano /etc/nginx/sites-available/timetable
+```
+
+3 では、**443 を listen している server ブロックの中**（`v5-school-slug-timetable.conf` の読み込みがあるブロック）に、次の 1 行を足してください。HTTP（80）のブロックには足さないでください（そちらは HTTPS への転送だけをするブロックです）。
+
+```nginx
+    include /etc/nginx/snippets/school-manage.conf;
+```
+
+```sh
+# 4. 設定の確認と再読み込み
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+`nginx -t` でエラーが出たら、再読み込みはせずに 8.5 の戻し方で戻してください。
+
+### 8.3 確認の手順
+
+先に時間割が止まっていないことを確かめ、次に school-manage を確かめます。
+
+```sh
+# 時間割（既存の動きが変わっていないこと）
+curl -s http://127.0.0.1:3001/health    # v4 → DB 名 timetable の応答が返ればよい
+curl -s http://127.0.0.1:3002/health    # v5 → 応答が返ればよい
+curl -sI https://school-manage.jp/ | head -1                 # → HTTP/2 200 など、応答が返ればよい
+curl -sI https://school-manage.jp/hashitatekaisei/timetable/ | head -1   # v5 の時間割が返ればよい
+
+# school-manage
+curl -s http://127.0.0.1:3101/healthz   # platform
+curl -s http://127.0.0.1:3102/healthz   # schedule
+curl -sI http://school-manage.jp/login | head -1    # → 301（HTTPS への転送）
+curl -s https://school-manage.jp/login -o /dev/null -w '%{http_code}\n'   # → 200（ログイン画面）
+curl -s https://school-manage.jp/platform/api/v1/auth/me -o /dev/null -w '%{http_code}\n'   # → 401（未ログイン。platform が答えている証拠）
+curl -s https://school-manage.jp/<学校の slug>/schedule/ -o /dev/null -w '%{http_code}\n'   # → 200（行事予定の画面）
+```
+
+最後に、ブラウザで `https://school-manage.jp/login` から実際にログインできること（Cookie の `Secure` が効くのは HTTPS だけなので、この確認が要ります）と、ログイン後に行事予定の画面が開くことを確かめてください。
+
+### 8.4 TLS（証明書）
+
+- 証明書は時間割のサイトで使っているもの（Let's Encrypt、`school-manage.jp` と `www.school-manage.jp`）をそのまま使います。新しい振り分けは同じ server ブロックの中なので、証明書の追加作業はありません。
+- 更新は certbot の自動更新（systemd のタイマー）に任せます。状態は次で確認できます。更新のときに nginx の再読み込みは certbot が行います。
+
+```sh
+sudo certbot certificates          # 証明書の期限
+systemctl status certbot.timer     # 自動更新のタイマー
+sudo certbot renew --dry-run       # 更新の練習（実際には更新しない）
+```
+
+- もし証明書がまだ無い状態から始める場合は、時間割の手順（`docs/deploy-shin-vps.md` §10）と同じく、サイトを置いてから次で取ります。certbot が HTTPS のブロックと HTTP からの転送をサイトファイルに書き込みます。
+
+```sh
+sudo certbot --nginx -d school-manage.jp -d www.school-manage.jp
+```
+
+### 8.5 戻し方
+
+振り分けを足したことで問題が出たら、読み込みを外せば元の状態に戻ります（時間割には影響しません）。
+
+```sh
+sudo nano /etc/nginx/sites-available/timetable
+# 8.2 の 3 で足した include の 1 行を消す（または行頭に # を付ける）
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+サイトファイル自体が壊れたときは、8.2 の 1 で取った控えから戻します。
+
+```sh
+sudo cp /etc/nginx/sites-available/timetable.bak-<日時> /etc/nginx/sites-available/timetable
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+戻した後は、8.3 の時間割の確認だけを行ってください。`/etc/nginx/snippets/school-manage.conf` は、読み込みが無ければ効かないので、置いたままで問題ありません。
+
+### 8.6 本番で確認する項目
+
+この手順はリポジトリと時間割の本番資料から作りました。本番のサイトファイルそのものはここから読めないため、8.2 の前に次を本番で確認してください。
+
+- `/etc/nginx/sites-available/timetable` の現在の内容（certbot 反映後の HTTPS ブロックの形、`server_name` の行、既存の `include` の置き場所）。足す 1 行の位置は、実際のファイルに合わせて決めてください。
+- `sudo certbot certificates` で、`school-manage.jp` の証明書が有効期限内にあること。
+- DNS で `school-manage.jp` がこの VPS を向いていること。
