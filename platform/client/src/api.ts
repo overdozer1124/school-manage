@@ -59,6 +59,13 @@ export type LoginOutcome =
 export interface MeResult {
   user: UserSummary;
   school: SchoolSummary;
+  /**
+   * Every school the person may open with this session (Issue
+   * #131): the signed-in screen offers the school switch when
+   * there is more than one. A scoped password's list holds only
+   * its in-scope school, as at login (Issue #140).
+   */
+  schools: SchoolSummary[];
   teacherId: string | null;
   hasPassword: boolean;
   /**

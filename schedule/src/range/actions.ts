@@ -418,6 +418,26 @@ export function createRangeActions(
         dutiesStore.getDutyDefinitions(db, auth.schoolId),
       ]);
       const school = (me as { school?: { name?: unknown } } | null)?.school;
+      // The header's session area (Issue #131): the signed-in
+      // person's name and the schools they may switch to, both
+      // read from the platform's /auth/me the bootstrap already
+      // fetches — the screens keep talking only to this server
+      // (DESIGN-INTEGRATION 10, implementation 1).
+      const meUser = (me as { user?: { name?: unknown } } | null)?.user;
+      const meSchools = (me as { schools?: unknown } | null)?.schools;
+      const schools = (Array.isArray(meSchools) ? meSchools : [])
+        .filter(
+          (s): s is { schoolId: string; name: string; slug: unknown } =>
+            typeof s === "object" &&
+            s !== null &&
+            typeof (s as { schoolId?: unknown }).schoolId === "string" &&
+            typeof (s as { name?: unknown }).name === "string",
+        )
+        .map((s) => ({
+          schoolId: s.schoolId,
+          name: s.name,
+          slug: typeof s.slug === "string" ? s.slug : null,
+        }));
       const permissions = Object.entries(schedulePermissions)
         .filter(([, roles]) => (roles as readonly string[]).includes(auth.role))
         .map(([name]) => name);
@@ -426,6 +446,8 @@ export function createRangeActions(
           id: auth.schoolId,
           name: typeof school?.name === "string" ? school.name : null,
         },
+        user: { name: typeof meUser?.name === "string" ? meUser.name : null },
+        schools,
         userId: auth.userId,
         teacherId: auth.teacherId,
         role: auth.role,

@@ -25,7 +25,11 @@ import { PasswordForm } from "./PasswordForm";
  * The signed-in screen carries the password re-set entry (Issue
  * #143): a person whose password an administrator scoped is told
  * so there, and the re-set that lifts the scope — in a Google
- * session — asks for no current password.
+ * session — asks for no current password. It also carries the
+ * school switch (Issue #131): a person at several schools goes
+ * back to the selection step from there — the schedule screens'
+ * 学校を選び直す entry leads to this page — and choosing with a
+ * live session is the switch the auth API has always allowed.
  *
  * After a login the person goes back to the page they came from:
  * the return path arrives as the `return` query parameter (the
@@ -369,6 +373,15 @@ export function App({ api: apiProp, navigate: navigateProp }: AppProps) {
           >
             {me.school.name}の画面を開く
           </button>
+          {me.schools.length >= 2 ? (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setPhase({ name: "select", user: me.user, schools: me.schools })}
+            >
+              学校を選び直す
+            </button>
+          ) : null}
           <button
             type="button"
             className="secondary"

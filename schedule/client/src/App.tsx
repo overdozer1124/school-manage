@@ -46,18 +46,30 @@ import type { BootstrapData, RangeData, SummaryData } from "./types";
  * what the server holds.
  *
  * A 401 from the API sends the person to the platform's login
- * (DESIGN-AUTH-TENANCY 4.8); a 403 shows 「権限がありません」.
+ * (DESIGN-AUTH-TENANCY 4.8); a 403 shows the server's own wording
+ * for it — a caller the platform does not entitle reads why there
+ * (Issue #131).
+ *
+ * The header carries the session area (Issue #131): the school's
+ * name, the signed-in person's name from the bootstrap (the
+ * platform's /auth/me, relayed by this server), a school switch
+ * when the person belongs to more than one school — it leads to
+ * the login page's school selection — and the logout button,
+ * which ends the platform session and moves to /login.
  */
 export function App({
   api,
   initialAnchor,
   onUnauthorized,
+  onLogout,
 }: {
   api: ScheduleApi;
   /** Tests and screenshots pin the first period; the default is today. */
   initialAnchor?: string;
   /** Tests observe the redirect instead of navigating. */
   onUnauthorized?: () => void;
+  /** Tests observe the move to /login after a logout. */
+  onLogout?: () => void;
 }) {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [range, setRange] = useState<RangeData | null>(null);
@@ -68,7 +80,7 @@ export function App({
   const [viewId, setViewId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<string>(initialAnchor ?? todayText());
   const [error, setError] = useState<string | null>(null);
-  const [forbidden, setForbidden] = useState(false);
+  const [forbiddenMessage, setForbiddenMessage] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [pendingOpen, setPendingOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
@@ -90,7 +102,7 @@ export function App({
         return;
       }
       if (cause instanceof ForbiddenError) {
-        setForbidden(true);
+        setForbiddenMessage(cause.message);
         return;
       }
       setError(
@@ -239,11 +251,25 @@ export function App({
     clearDragNotice();
   }, [clearDragNotice, viewId, anchor]);
 
-  if (forbidden) {
+  // Logout (Issue #131): end the platform session, then move to
+  // /login either way — a failed call must not strand the person
+  // on a screen whose cookie may already be gone (the login
+  // screens take the same stance).
+  const handleLogout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      /* the move to /login is the way back in, whatever happened */
+    }
+    if (onLogout) onLogout();
+    else window.location.assign("/login");
+  }, [api, onLogout]);
+
+  if (forbiddenMessage) {
     return (
       <main className="schedule-app">
         <p className="forbidden" role="alert">
-          権限がありません
+          {forbiddenMessage}
         </p>
       </main>
     );
@@ -311,6 +337,13 @@ export function App({
     <main className="schedule-app">
       <header className="app-header">
         <h1>{bootstrap.school.name ?? "行事予定"}</h1>
+        <div className="session-area">
+          {bootstrap.user.name && <span className="user-name">{bootstrap.user.name} さん</span>}
+          {bootstrap.schools.length >= 2 && <a href="/login">学校を選び直す</a>}
+          <button type="button" onClick={() => void handleLogout()}>
+            ログアウト
+          </button>
+        </div>
         <div className="controls">
           <label>
             ビュー{" "}

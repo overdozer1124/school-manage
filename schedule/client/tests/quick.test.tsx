@@ -80,6 +80,8 @@ function makeBootstrap(inputOpener: "popover" | "modal" = "popover"): BootstrapD
   });
   return {
     school: { id: "school-1", name: "テスト学校" },
+    user: { name: "山田先生" },
+    schools: [{ schoolId: "school-1", name: "テスト学校", slug: "school-1" }],
     userId: "user-1",
     teacherId: "staff-1",
     role: "Admin",
@@ -181,6 +183,7 @@ function makeFakeApi(bootstrap: BootstrapData) {
   };
   const api: ScheduleApi = {
     getBootstrap: async () => bootstrap,
+    logout: async () => {},
     getSummary: async (): Promise<never> => {
       throw new Error("not used");
     },

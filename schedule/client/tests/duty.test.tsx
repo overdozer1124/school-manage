@@ -13,6 +13,7 @@ afterEach(cleanup);
 // The cell editors' write actions (Issue #35) are not exercised
 // by these tests; the fakes refuse them like an unused endpoint.
 const unusedWrites = {
+  logout: async () => {},
   createPublication: async (): Promise<never> => {
     throw new Error("not used");
   },

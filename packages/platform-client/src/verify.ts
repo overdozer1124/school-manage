@@ -105,7 +105,16 @@ export function createPlatformClient(options: PlatformClientOptions): PlatformCl
       throw new Error("共通基盤への問い合わせに失敗しました", { cause });
     }
     if (res.status === 401) throw new AuthAccessError(401, "認証が必要です");
-    if (res.status === 403) throw new AuthAccessError(403, "権限がありません");
+    if (res.status === 403) {
+      // The platform words the cause itself (a membership that does
+      // not hold, a missing product role, a lapsed entitlement —
+      // Issue #131), and the product's screen shows that wording, so
+      // it travels with the verdict instead of being replaced here.
+      const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
+      const message =
+        typeof body?.error === "string" && body.error !== "" ? body.error : "権限がありません";
+      throw new AuthAccessError(403, message);
+    }
     if (res.status !== 200) {
       throw new Error(`共通基盤への問い合わせが失敗しました (HTTP ${res.status})`);
     }

@@ -124,6 +124,8 @@ const periodView: ViewDefinitionData = {
 function makeBootstrap(views: ViewDefinitionData[] = [timelineView]): BootstrapData {
   return {
     school: { id: "school-1", name: "テスト学校" },
+    user: { name: "山田先生" },
+    schools: [{ schoolId: "school-1", name: "テスト学校", slug: "school-1" }],
     userId: "user-1",
     teacherId: "staff-1",
     role: "Editor",

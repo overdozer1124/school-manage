@@ -43,6 +43,19 @@ function fakePlatform(): { fetchImpl: typeof fetch; calls: { url: string }[] } {
     if (token.startsWith("stopped-")) {
       return new Response(JSON.stringify({ error: "権限がありません" }), { status: 403 });
     }
+    if (token.startsWith("lapsed-")) {
+      // The platform words the cause itself (Issue #131).
+      return new Response(
+        JSON.stringify({
+          error:
+            "この学校では、行事予定の契約が有効ではありません。学校の管理者に相談してください。",
+        }),
+        { status: 403 },
+      );
+    }
+    if (token.startsWith("unworded-")) {
+      return new Response("forbidden", { status: 403 });
+    }
     if (token === "broken") return new Response("oops", { status: 500 });
     return contextResponse();
   }) as typeof fetch;
@@ -126,6 +139,25 @@ describe("verifyRequest", () => {
     const error = await client.verifyRequest(reqWith("stopped-1")).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AuthAccessError);
     expect(error).toMatchObject({ status: 403 });
+  });
+
+  it("carries the platform's own 403 wording with the verdict (Issue #131)", async () => {
+    const { fetchImpl } = fakePlatform();
+    const client = makeClient(fetchImpl);
+    const error = await client.verifyRequest(reqWith("lapsed-1")).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AuthAccessError);
+    expect(error).toMatchObject({
+      status: 403,
+      message: "この学校では、行事予定の契約が有効ではありません。学校の管理者に相談してください。",
+    });
+  });
+
+  it("falls back to 「権限がありません」 when a 403 carries no wording", async () => {
+    const { fetchImpl } = fakePlatform();
+    const client = makeClient(fetchImpl);
+    const error = await client.verifyRequest(reqWith("unworded-1")).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AuthAccessError);
+    expect(error).toMatchObject({ status: 403, message: "権限がありません" });
   });
 
   it("treats a platform failure as an error, not as an auth verdict", async () => {

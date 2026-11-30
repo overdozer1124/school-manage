@@ -90,6 +90,7 @@ describe("401 / 403 handling", () => {
     };
     return {
       getBootstrap: fail,
+      logout: fail,
       getSummary: fail,
       getRange: fail,
       createEvent: fail,
@@ -168,5 +169,66 @@ describe("401 / 403 handling", () => {
     render(<App api={failingApi(new ForbiddenError())} onUnauthorized={onUnauthorized} />);
     expect(await screen.findByText("権限がありません")).toBeInTheDocument();
     expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it("a 403 shows the server's own wording for the refusal (Issue #131)", async () => {
+    const wording =
+      "この学校では、行事予定を使う役割が割り当てられていません。学校の管理者に相談してください。";
+    render(<App api={failingApi(new ForbiddenError(wording))} />);
+    expect(await screen.findByText(wording)).toBeInTheDocument();
+  });
+});
+
+describe("the header's session area (Issue #131)", () => {
+  it("shows the person's name beside the school name, and a logout button", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    expect(await screen.findByText("開発用小学校")).toBeInTheDocument();
+    expect(screen.getByText("田中先生 さん")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ログアウト" })).toBeInTheDocument();
+  });
+
+  it("logout ends the session and hands over to /login", async () => {
+    const base = createDevApi();
+    const logout = vi.fn(async () => {});
+    const onLogout = vi.fn();
+    render(<App api={{ ...base, logout }} initialAnchor="2026-11-15" onLogout={onLogout} />);
+    await screen.findByText("開発用小学校");
+    fireEvent.click(screen.getByRole("button", { name: "ログアウト" }));
+    await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
+  });
+
+  it("still hands over to /login when the logout call itself fails", async () => {
+    const base = createDevApi();
+    const logout = vi.fn(async () => {
+      throw new Error("network down");
+    });
+    const onLogout = vi.fn();
+    render(<App api={{ ...base, logout }} initialAnchor="2026-11-15" onLogout={onLogout} />);
+    await screen.findByText("開発用小学校");
+    fireEvent.click(screen.getByRole("button", { name: "ログアウト" }));
+    await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
+  });
+
+  it("offers the school switch only to a person at several schools", async () => {
+    const base = createDevApi();
+    const boot = await base.getBootstrap();
+    const twoSchools: ScheduleApi = {
+      ...base,
+      getBootstrap: async () => ({
+        ...boot,
+        schools: [...boot.schools, { schoolId: "school-2", name: "第二小学校", slug: "school-2" }],
+      }),
+    };
+    render(<App api={twoSchools} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const link = screen.getByRole("link", { name: "学校を選び直す" });
+    expect(link).toHaveAttribute("href", "/login");
+  });
+
+  it("offers no school switch to a person at one school", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    expect(screen.queryByRole("link", { name: "学校を選び直す" })).not.toBeInTheDocument();
   });
 });
