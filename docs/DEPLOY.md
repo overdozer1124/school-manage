@@ -292,3 +292,52 @@ sudo nginx -t && sudo systemctl reload nginx
 - サイトファイルの中にある既存の正規表現の location（`location ~` や `~*`、静的ファイル向けのものなど）の有無と、`include` を置く位置の前後関係。`/{slug}/schedule/` は正規表現の location で受けるため、正規表現どうしでは先に書かれたものが勝ちます。既存の正規表現が schedule のパスにも当てはまる場合は、`include` をそれより前に置いてください（platform の `/platform/` は `^~` で受けるので、正規表現に先を越されることはありません）。
 - `sudo certbot certificates` で、`school-manage.jp` の証明書が有効期限内にあること。
 - DNS で `school-manage.jp` がこの VPS を向いていること。
+
+## 10. 外形監視と配送の滞留の知らせ（Issue #135）
+
+本番が止まったときと、変更の配送が滞ったときに、運営者がメールで気づけるようにします。根拠は DESIGN-INTEGRATION 8-3-3 です。
+
+### 10.1 前提：/healthz は DB まで確かめる
+
+両サービスの `/healthz` は、DB に届くかまで確かめてから答えます。DB に届かない間は HTTP 503（`{"status":"error"}`）を返し、200 は返しません。プロセスが生きていても DB が落ちていれば、外形監視が異常として拾えます。
+
+外形監視はドメイン経由で確かめるため、nginx の雛形（`deploy/nginx/school-manage.conf`）に監視用の割り当てが入っています（`/platform/healthz` → platform の `/healthz`、`/schedule/healthz` → schedule の `/healthz`）。雛形を置き直したときは 8.2 と同じ流れで反映し、次で確認してください。
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' https://school-manage.jp/platform/healthz   # → 200
+curl -s -o /dev/null -w '%{http_code}\n' https://school-manage.jp/schedule/healthz   # → 200
+```
+
+### 10.2 外形監視の設定（UptimeRobot）
+
+使うサービスは **UptimeRobot** です。無料プランで HTTP(s) 監視を 5 分間隔で使え、異常時にメールで知らせる設定ができるためです。設定は運営者が行います。
+
+1. UptimeRobot にアカウントを作ります（無料プランで構いません）。
+2. 監視を 2 つ追加します（種類は「HTTP(s)」、間隔は 5 分）：
+   - `https://school-manage.jp/platform/healthz`
+   - `https://school-manage.jp/schedule/healthz`
+   
+   どちらも、HTTP 200 が返る間だけを正常とする設定にします。`/healthz` は DB に届かないと 503 を返すので、プロセスの停止と DB の不通の両方に気づけます。
+3. 通知先に運営者のメールアドレスを登録し、2 つの監視に紐付けます。
+4. 試しに片方のサービスを止めて（`pm2 stop`）、数分以内に知らせが届くことを確認してから、元に戻します。
+
+### 10.3 配送の滞留の知らせ（メール）の設定
+
+共通基盤は、webhook の送り先が設定されているアプリについて、まだ届いていない変更のうち一番古いものがしきい値（既定 30 分）を超えて待つと、運営者へメールで知らせます。滞りが続く間は再送せず、追いつくと止まります（次の滞りではまた知らせます）。知らせの文面には、学校や個人の情報は入りません（アプリ名・待っている件数・待ち時間・通し番号だけです）。
+
+設定は platform の環境変数（`/etc/school-manage/platform.env`）で行います。値はサーバー上にだけ置き、リポジトリには書きません（名前と意味の一覧は ENVIRONMENT.md にもあります）。
+
+| 名前 | 必須 | 意味 |
+|---|---|---|
+| `ALERT_EMAIL_TO` | メールで知らせるなら必須 | 知らせの送り先（運営者のメールアドレス）。 |
+| `SMTP_HOST` | メールで知らせるなら必須 | 送信に使う SMTP サーバーのホスト名。 |
+| `SMTP_PORT` | 任意 | SMTP のポート。未設定なら、`SMTP_SECURE=tls` のとき 465、それ以外は 587。 |
+| `SMTP_SECURE` | 任意 | 接続の保護の形：`tls`（接続直後から TLS、465 番の形）/ `starttls`（既定、587 番の形。サーバーが STARTTLS を提示しなければ送らずに失敗します）/ `plain`（平文。認証なしの社内リレー専用で、`SMTP_USER` を設定しても認証しません）。バックアップ失敗の知らせ（9 章）と名前・意味は共通です。 |
+| `SMTP_USER` / `SMTP_PASSWORD` | 任意（組で設定） | SMTP の認証情報。`SMTP_PASSWORD` は秘密情報です。 |
+| `SMTP_FROM` | 任意 | 送信元アドレス。未設定なら `SMTP_USER`、それも無ければ `ALERT_EMAIL_TO` と同じになります。 |
+| `ALERT_LAG_THRESHOLD_MINUTES` | 任意（既定 30） | 滞りとみなす待ち時間（分）。 |
+| `ALERT_CHECK_INTERVAL_SECONDS` | 任意（既定 60） | 滞りを確かめる間隔（秒）。 |
+
+設定後は platform を再起動し、ログに `delivery lag alerts enabled (mail: configured)` と出ることを確認してください。
+
+メールが送れないときも、サービスは止まりません。platform のログに `delivery lag alert could not be sent for …` と残り、次の確認のときに送り直します。SMTP を設定していない場合、知らせはメールではなく platform のログに `delivery lag alert for …` と出ます。

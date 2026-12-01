@@ -83,6 +83,36 @@ export interface ScheduleAppDeps {
   /** Directory of the built screens (client/dist). When it does not
    *  exist, only the API and health check are served. */
   clientDistDir?: string;
+  /** Probes the schedule database for /healthz (Issue #135):
+   *  resolves when the database answers, rejects when it does not.
+   *  The entry point wires one; absent in tests that build the app
+   *  without a database, where /healthz answers ok on its own. */
+  checkDatabase?: () => Promise<void>;
+}
+
+/** How long /healthz waits for the database before answering 503:
+ *  a database that cannot answer in this span is, for monitoring
+ *  purposes, down. */
+const HEALTH_CHECK_TIMEOUT_MS = 5_000;
+
+async function runHealthCheck(check: () => Promise<void>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      check(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("health check timed out")),
+          HEALTH_CHECK_TIMEOUT_MS,
+        );
+      }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 const ACTION_NAMES = [
@@ -245,7 +275,15 @@ export function createApp(deps?: ScheduleAppDeps) {
   }
   app.use(express.json());
 
-  app.get("/healthz", (_req, res) => {
+  app.get("/healthz", async (_req, res) => {
+    // With a database check wired (the entry point, Issue #135), a
+    // database that cannot be reached answers 503 instead of ok, so
+    // the external monitoring notices a schedule whose process is up
+    // but whose database is gone.
+    if (deps?.checkDatabase && !(await runHealthCheck(deps.checkDatabase))) {
+      res.status(503).json({ status: "error" });
+      return;
+    }
     res.json({ status: "ok" });
   });
 
