@@ -7,8 +7,9 @@
 // after a reboot. The real environment lives OUTSIDE the repository,
 // one file per service under /etc/school-manage/ (school-timetable
 // keeps its canonical env file outside its repository the same way),
-// owned by root, readable only by the service user (chmod 600). PM2
-// reads those files via env_file; nothing secret is written here.
+// owned by the service user `school-manage` with mode 600, so only
+// that user can read them (DEPLOY.md section 3 sets the owner).
+// Nothing secret is written here.
 //
 // Start from the repository root:
 //   pm2 start deploy/ecosystem.config.cjs
