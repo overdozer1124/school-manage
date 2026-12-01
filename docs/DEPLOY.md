@@ -75,8 +75,12 @@ sudo mkdir -p /etc/school-manage
 sudo nano /etc/school-manage/platform.env   # platform 用の変数を書く
 sudo nano /etc/school-manage/schedule.env   # schedule 用の変数を書く
 sudo chmod 600 /etc/school-manage/platform.env /etc/school-manage/schedule.env
+# 持ち主は、PM2 と cron を動かす専用ユーザー school-manage にする
+# （600 のまま root の持ち物だと、そのユーザーからは読めない）
+sudo chown school-manage: /etc/school-manage/platform.env /etc/school-manage/schedule.env
 ```
 
+- 持ち主を `school-manage` にするのは、cron のバックアップ（9）がこの2ファイルを `school-manage` ユーザーで直接読むためです。サービス自体も `school-manage` ユーザーで動きます（4）。専用ユーザーは 4 で作るので、初回の配置では、4 でユーザーを作った後に上の `chown` を実行してください。
 - 変数の一覧と意味は [ENVIRONMENT.md](ENVIRONMENT.md) を見てください。**値はリポジトリやチャットに書かないでください。**
 - 秘密の値は、その場で生成します。例：`openssl rand -base64 32`（`JWT_SECRET` 用）。
 - 接続文字列は、1で作った利用者と DB の組み合わせになります（`PLATFORM_DATABASE_URL` は `platform_app` で `platform` へ、`SCHEDULE_DATABASE_URL` は `schedule_app` で `schedule` へ）。
@@ -332,14 +336,12 @@ sudo chmod 600 /etc/school-manage/backup.env
 sudo chown school-manage: /etc/school-manage/backup.env
 ```
 
-DB の接続文字列を読む `platform.env` と `schedule.env` も、cron を動かす `school-manage` が読めることを確かめます。読めない場合は、同じように持ち主を `school-manage` にしてください（権限は 600 のまま）。
+DB の接続文字列を読む `platform.env` と `schedule.env` も、cron を動かす `school-manage` が読めることを確かめます。持ち主は 3 の手順で `school-manage` になっているはずです（権限は 600 のまま）。
 
 ```sh
 sudo -u school-manage test -r /etc/school-manage/platform.env && echo platform.env OK
 sudo -u school-manage test -r /etc/school-manage/schedule.env && echo schedule.env OK
-# 読めない場合:
-# sudo chown school-manage: /etc/school-manage/platform.env
-# sudo chown school-manage: /etc/school-manage/schedule.env
+# 読めない場合は、3 の手順（持ち主を school-manage にする chown）を見直してください
 ```
 
 `backup.env` に書くのは、保存先・世代・VPS 外の保管先・失敗通知の宛先と SMTP です（変数の一覧は [ENVIRONMENT.md](ENVIRONMENT.md) の「バックアップ」）。DB の接続文字列は、既存の `/etc/school-manage/platform.env` と `schedule.env` から読むので、ここには書きません。`BACKUP_OFFSITE_DIR` には、VPS の外の保管先（マウントした外部ストレージや別ディスク）のパスを書いてください。**この設定をしないと、バックアップは VPS の中だけに残ります。**
