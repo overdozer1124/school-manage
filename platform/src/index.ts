@@ -1,3 +1,8 @@
+// The env file load must be the first import: it fills in the
+// production environment (Issue #155) before any other module in
+// this bundle is evaluated, so every configuration read below sees
+// the file's values.
+import "./loadEnv.js";
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
 import { loadAuthConfig } from "./auth/config.js";

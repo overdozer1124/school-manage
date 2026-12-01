@@ -80,7 +80,7 @@ sudo chmod 600 /etc/school-manage/platform.env /etc/school-manage/schedule.env
 sudo chown school-manage: /etc/school-manage/platform.env /etc/school-manage/schedule.env
 ```
 
-- 持ち主を `school-manage` にするのは、cron のバックアップ（9）がこの2ファイルを `school-manage` ユーザーで直接読むためです。サービス自体も `school-manage` ユーザーで動きます（4）。専用ユーザーは 4 で作るので、初回の配置では、4 でユーザーを作った後に上の `chown` を実行してください。
+- 持ち主を `school-manage` にするのは、各サービスが起動時にこのファイルを自分で読むためです（4。サービスは `school-manage` ユーザーで動きます）。cron のバックアップ（9）も、同じ2ファイルを `school-manage` ユーザーで直接読みます。専用ユーザーは 4 で作るので、初回の配置では、4 でユーザーを作った後に上の `chown` を実行してください。
 - 変数の一覧と意味は [ENVIRONMENT.md](ENVIRONMENT.md) を見てください。**値はリポジトリやチャットに書かないでください。**
 - 秘密の値は、その場で生成します。例：`openssl rand -base64 32`（`JWT_SECRET` 用）。
 - 接続文字列は、1で作った利用者と DB の組み合わせになります（`PLATFORM_DATABASE_URL` は `platform_app` で `platform` へ、`SCHEDULE_DATABASE_URL` は `schedule_app` で `schedule` へ）。
@@ -110,8 +110,8 @@ sudo -u school-manage -H pm2 save
 env PATH=$PATH pm2 startup systemd -u school-manage --hp /home/school-manage
 ```
 
-- `deploy/ecosystem.config.cjs` が、platform と schedule の2プロセスの定義です。環境変数は3のファイルを PM2 が読みます（`env_file`）。
-- **起動時にマイグレーションが自動で流れます**（`NODE_ENV=production` のとき、受け付けを始める前に未適用分を適用します）。手で流す場合は、先に環境変数を読み込んでから `pnpm --filter @school-manage/platform db:migrate` と `pnpm --filter @school-manage/schedule db:migrate` を実行してください。
+- `deploy/ecosystem.config.cjs` が、platform と schedule の2プロセスの定義です。環境変数は、**各サービスが起動時に3のファイルを自分で読みます**（`process.loadEnvFile`。platform は `/etc/school-manage/platform.env`、schedule は `/etc/school-manage/schedule.env`。場所は `PLATFORM_ENV_FILE` / `SCHEDULE_ENV_FILE` で変えられます）。PM2 には env ファイルを渡す機能が無いため（`env_file` を書いても読まれません。Issue #155 で実証）、PM2 の定義には秘密の値を持たせません。時間割の本番も、サーバー自身が正本の env ファイルを読む形で、PM2 はプロセスの常駐だけを担っています。
+- **起動時にマイグレーションが自動で流れます**（`NODE_ENV=production` のとき、受け付けを始める前に未適用分を適用します）。手で流す場合は、先に環境変数を読み込んでから（`set -a; . /etc/school-manage/platform.env; set +a` の形。6 と同じです）`pnpm --filter @school-manage/platform db:migrate` と `pnpm --filter @school-manage/schedule db:migrate` を実行してください。
 - 2回目以降の起動では、マイグレーションの記録用の表がすでにあるため、ログに `relation "__drizzle_migrations" already exists, skipping` という NOTICE が出ることがあります。害はありません（「記録用の表は作成済みなので飛ばした」という意味です）。
 - 必須の環境変数が足りないと、プロセスは起動を止めてエラーを出します（既定値で動き続けることはしません）。`pm2 logs` で理由を確認してください。
 
@@ -168,6 +168,8 @@ curl -s http://127.0.0.1:3102/healthz
 ```
 
 再起動時にもマイグレーションは自動で適用されます。
+
+**環境変数だけを変えたときも、この再起動だけで反映されます。** 各サービスは起動のたびに `/etc/school-manage/` の自分のファイルを読み直すので（4）、ファイルを直してから上の `pm2 restart` を実行してください。コードの更新が無い場合は、先頭の2行（pull とビルド）は飛ばして構いません。
 
 ## 8. nginx の振り分けと TLS（Issue #133）
 
