@@ -11,6 +11,18 @@
 // that user can read them (DEPLOY.md section 3 sets the owner).
 // Nothing secret is written here.
 //
+// The env files are NOT passed through PM2 (Issue #155): PM2 has no
+// working `env_file` support (verified on 6.0.14 and 7.1.2 — the
+// values never reach the app), so each service reads its own file
+// at startup instead (process.loadEnvFile in src/loadEnv.ts), the
+// same shape as school-timetable, whose server loads its canonical
+// env file itself. This also keeps the secret values out of PM2's
+// own state: they appear in neither this file nor `pm2 show` nor
+// the saved process dump — only in the running process itself.
+// Editing a file under /etc/school-manage/ and restarting the
+// process (DEPLOY.md section 7) is enough to apply the new values,
+// because every start reads the file again.
+//
 // Start from the repository root:
 //   pm2 start deploy/ecosystem.config.cjs
 const path = require("node:path");
@@ -24,7 +36,6 @@ module.exports = {
       cwd: path.join(root, "platform"),
       script: "dist/index.js",
       interpreter: "node",
-      env_file: "/etc/school-manage/platform.env",
       env: { NODE_ENV: "production" },
     },
     {
@@ -32,7 +43,6 @@ module.exports = {
       cwd: path.join(root, "schedule"),
       script: "dist/index.js",
       interpreter: "node",
-      env_file: "/etc/school-manage/schedule.env",
       env: { NODE_ENV: "production" },
     },
   ],

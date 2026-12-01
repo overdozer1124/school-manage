@@ -14,6 +14,7 @@
 
 | 名前 | 必須 | 秘密 | 意味 |
 |---|---|---|---|
+| `PLATFORM_ENV_FILE` | 任意（既定 `/etc/school-manage/platform.env`） | ― | サービスが起動時に読む環境変数ファイルの場所（Issue #155）。本番では既定のままにします。バックアップ（9 章）も同じ変数で同じ場所を指します。 |
 | `PLATFORM_DATABASE_URL` | 必須 | 秘密 | platform の DB への接続文字列。専用利用者 `platform_app` のものを使います（他の DB には接続できません）。 |
 | `PLATFORM_PORT` | 任意（既定 3001） | ― | platform が受け付けるポート。 |
 | `PLATFORM_HOST` | 任意 | ― | platform が待ち受けるアドレス。未設定のとき、本番（`NODE_ENV=production`）では `127.0.0.1`（同じサーバーの nginx からだけ届く形）、開発では全アドレスになります。 |
@@ -48,6 +49,7 @@
 
 | 名前 | 必須 | 秘密 | 意味 |
 |---|---|---|---|
+| `SCHEDULE_ENV_FILE` | 任意（既定 `/etc/school-manage/schedule.env`） | ― | サービスが起動時に読む環境変数ファイルの場所（Issue #155）。本番では既定のままにします。バックアップ（9 章）も同じ変数で同じ場所を指します。 |
 | `SCHEDULE_DATABASE_URL` | 必須 | 秘密 | schedule の DB への接続文字列。専用利用者 `schedule_app` のものを使います（他の DB には接続できません）。 |
 | `PLATFORM_BASE_URL` | 必須 | ― | platform のオリジン（末尾の `/` なし）。同一サーバー内では `http://127.0.0.1:3001` の形にします。未設定だと起動しません。 |
 | `SCHEDULE_PORT` | 任意（既定 3002） | ― | schedule が受け付けるポート。 |
@@ -79,5 +81,5 @@
 | `SMTP_PASSWORD` | 任意 | 秘密 | SMTP の認証パスワード。`SMTP_SECURE=plain` のときは使いません。 |
 | `SMTP_FROM` | 任意 | ― | 通知メールの送信元。未設定なら `SMTP_USER` を使います。 |
 | `BACKUP_ENV_FILE` | 任意（既定 `/etc/school-manage/backup.env`） | ― | バックアップ設定ファイルの場所（cron 以外から呼ぶときの差し替え用）。 |
-| `PLATFORM_ENV_FILE` | 任意（既定 `/etc/school-manage/platform.env`） | ― | `PLATFORM_DATABASE_URL` を読むファイルの場所。 |
-| `SCHEDULE_ENV_FILE` | 任意（既定 `/etc/school-manage/schedule.env`） | ― | `SCHEDULE_DATABASE_URL` を読むファイルの場所。 |
+| `PLATFORM_ENV_FILE` | 任意（既定 `/etc/school-manage/platform.env`） | ― | `PLATFORM_DATABASE_URL` を読むファイルの場所。platform サービス自身が起動時に読むファイルの場所（上の platform の表）と同じ変数です。 |
+| `SCHEDULE_ENV_FILE` | 任意（既定 `/etc/school-manage/schedule.env`） | ― | `SCHEDULE_DATABASE_URL` を読むファイルの場所。schedule サービス自身が起動時に読むファイルの場所（上の schedule の表）と同じ変数です。 |
