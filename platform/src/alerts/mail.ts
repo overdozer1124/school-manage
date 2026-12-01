@@ -25,14 +25,19 @@ export interface Mailer {
   send(message: MailMessage): Promise<void>;
 }
 
+/** How the SMTP connection is protected (SMTP_SECURE — the same
+ *  names and meanings as the backup failure mail, Issue #134):
+ *  "tls" is direct TLS from the first byte (the port-465 style),
+ *  "starttls" upgrades a plain connection with STARTTLS (the
+ *  port-587 style, and the default), and "plain" sends without
+ *  encryption — for unauthenticated internal relays only, so no
+ *  AUTH is attempted in that mode either. */
+export type SmtpSecureMode = "tls" | "starttls" | "plain";
+
 export interface SmtpConfig {
   host: string;
   port: number;
-  /** Direct TLS from the first byte (the port-465 style). */
-  secure: boolean;
-  /** Upgrade a plain connection with STARTTLS when the server
-   *  offers it (the port-587 style). Ignored when secure. */
-  startTls: boolean;
+  secure: SmtpSecureMode;
   user?: string;
   pass?: string;
   from: string;
@@ -45,16 +50,18 @@ export function loadSmtpConfig(env: NodeJS.ProcessEnv = process.env): SmtpConfig
   // Without a server or a destination there is nowhere to send:
   // the monitor then falls back to logging its alerts.
   if (!host || !to) return undefined;
-  const secure = env.SMTP_SECURE === "true" || env.SMTP_SECURE === "1";
+  const secureValue = (env.SMTP_SECURE ?? "").toLowerCase();
+  const secure: SmtpSecureMode =
+    secureValue === "tls" ? "tls" : secureValue === "plain" ? "plain" : "starttls";
   const parsedPort = Number(env.SMTP_PORT);
-  const port = Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : secure ? 465 : 587;
+  const port =
+    Number.isInteger(parsedPort) && parsedPort > 0 ? parsedPort : secure === "tls" ? 465 : 587;
   const user = env.SMTP_USER || undefined;
-  const pass = env.SMTP_PASS || undefined;
+  const pass = env.SMTP_PASSWORD || undefined;
   return {
     host,
     port,
     secure,
-    startTls: !secure && env.SMTP_STARTTLS !== "false" && env.SMTP_STARTTLS !== "0",
     ...(user ? { user } : {}),
     ...(pass ? { pass } : {}),
     // Alerts are sent to the operator; with no explicit sender the
@@ -167,9 +174,10 @@ function buildMessage(config: SmtpConfig, message: MailMessage): string {
 }
 
 async function sendSmtp(config: SmtpConfig, message: MailMessage): Promise<void> {
-  let socket: Socket = config.secure
-    ? tlsConnect({ host: config.host, port: config.port, servername: config.host })
-    : netConnect({ host: config.host, port: config.port });
+  let socket: Socket =
+    config.secure === "tls"
+      ? tlsConnect({ host: config.host, port: config.port, servername: config.host })
+      : netConnect({ host: config.host, port: config.port });
   let reader = createLineReader(socket);
   const command = async (line: string, ...codes: number[]) => {
     socket.write(`${line}\r\n`);
@@ -183,7 +191,7 @@ async function sendSmtp(config: SmtpConfig, message: MailMessage): Promise<void>
         clearTimeout(timer);
         resolve();
       };
-      if (config.secure) {
+      if (config.secure === "tls") {
         socket.once("secureConnect", done);
       } else {
         socket.once("connect", done);
@@ -192,7 +200,13 @@ async function sendSmtp(config: SmtpConfig, message: MailMessage): Promise<void>
     });
     expectCode(await readReply(reader), 220);
     let ehlo = await command(`EHLO ${config.host}`, 250);
-    if (!config.secure && config.startTls && ehlo.lines.some((l) => l.includes("STARTTLS"))) {
+    if (config.secure === "starttls") {
+      // STARTTLS was configured, so it is required: if the server
+      // does not offer it, fail rather than fall back to sending
+      // the credentials (and the message) in the clear.
+      if (!ehlo.lines.some((l) => l.includes("STARTTLS"))) {
+        throw new Error("SMTP server does not offer STARTTLS");
+      }
       await command("STARTTLS", 220);
       const upgraded = tlsConnect({ socket, servername: config.host });
       await new Promise<void>((resolve, reject) => {
@@ -203,7 +217,10 @@ async function sendSmtp(config: SmtpConfig, message: MailMessage): Promise<void>
       reader = createLineReader(socket);
       ehlo = await command(`EHLO ${config.host}`, 250);
     }
-    if (config.user) {
+    // In "plain" mode no AUTH is attempted even when a user is
+    // configured: that mode is for unauthenticated internal relays
+    // only, and credentials are never sent unencrypted.
+    if (config.user && config.secure !== "plain") {
       const pass = config.pass ?? "";
       const plain = Buffer.from(`\0${config.user}\0${pass}`, "utf8").toString("base64");
       if (ehlo.lines.some((l) => l.includes("PLAIN"))) {

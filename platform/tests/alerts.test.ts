@@ -15,24 +15,33 @@ describe("loadSmtpConfig", () => {
   });
 
   it("defaults the port and sender from the shape of the setup", () => {
+    const starttls = loadSmtpConfig({
+      SMTP_HOST: "smtp.example.test",
+      ALERT_EMAIL_TO: "ops@example.test",
+    });
+    expect(starttls?.port).toBe(587);
+    expect(starttls?.secure).toBe("starttls");
+    expect(starttls?.from).toBe("ops@example.test");
+
+    const tls = loadSmtpConfig({
+      SMTP_HOST: "smtp.example.test",
+      ALERT_EMAIL_TO: "ops@example.test",
+      SMTP_SECURE: "tls",
+      SMTP_USER: "alerts@example.test",
+      SMTP_PASSWORD: "not-a-real-password",
+    });
+    expect(tls?.port).toBe(465);
+    expect(tls?.secure).toBe("tls");
+    expect(tls?.pass).toBe("not-a-real-password");
+    expect(tls?.from).toBe("alerts@example.test");
+
     const plain = loadSmtpConfig({
       SMTP_HOST: "smtp.example.test",
       ALERT_EMAIL_TO: "ops@example.test",
+      SMTP_SECURE: "plain",
     });
     expect(plain?.port).toBe(587);
-    expect(plain?.secure).toBe(false);
-    expect(plain?.from).toBe("ops@example.test");
-
-    const secure = loadSmtpConfig({
-      SMTP_HOST: "smtp.example.test",
-      ALERT_EMAIL_TO: "ops@example.test",
-      SMTP_SECURE: "true",
-      SMTP_USER: "alerts@example.test",
-      SMTP_PASS: "not-a-real-password",
-    });
-    expect(secure?.port).toBe(465);
-    expect(secure?.secure).toBe(true);
-    expect(secure?.from).toBe("alerts@example.test");
+    expect(plain?.secure).toBe("plain");
   });
 });
 
@@ -57,11 +66,14 @@ describe("loadLagAlertConfig", () => {
 interface FakeSmtp {
   port: number;
   messages: string[];
+  /** Every command line received outside the DATA payload. */
+  commands: string[];
   close(): Promise<void>;
 }
 
 function startFakeSmtp(): Promise<FakeSmtp> {
   const messages: string[] = [];
+  const commands: string[] = [];
   const server: Server = createServer((socket: Socket) => {
     // A real server tolerates a client that hangs up abruptly (the
     // mailer destroys its socket after QUIT); without this handler
@@ -76,6 +88,7 @@ function startFakeSmtp(): Promise<FakeSmtp> {
       while (end >= 0) {
         const line = buffer.slice(0, end);
         buffer = buffer.slice(end + 2);
+        if (dataLines === null) commands.push(line);
         if (dataLines !== null) {
           if (line === ".") {
             messages.push(dataLines.join("\r\n"));
@@ -112,6 +125,7 @@ function startFakeSmtp(): Promise<FakeSmtp> {
       resolve({
         port: address.port,
         messages,
+        commands,
         close: () => new Promise<void>((done) => server.close(() => done())),
       });
     });
@@ -130,8 +144,7 @@ describe("createSmtpMailer against a fake server", () => {
     const mailer = createSmtpMailer({
       host: "127.0.0.1",
       port: smtp.port,
-      secure: false,
-      startTls: true,
+      secure: "plain",
       user: "alerts@example.test",
       pass: "not-a-real-password",
       from: "alerts@example.test",
@@ -156,14 +169,36 @@ describe("createSmtpMailer against a fake server", () => {
     expect(Buffer.from(body.replace(/\r\n/g, ""), "base64").toString("utf8")).toContain(
       "配送を待っている変更: 3 件",
     );
+    // "plain" mode never authenticates, even with a user configured:
+    // it is for unauthenticated internal relays only, and credentials
+    // are never sent unencrypted.
+    expect(smtp.commands.some((line) => line.startsWith("AUTH"))).toBe(false);
+  });
+
+  it("fails without sending AUTH when STARTTLS is required but not offered", async () => {
+    // The fake server never advertises STARTTLS in its EHLO reply.
+    const commandsBefore = smtp.commands.length;
+    const mailer = createSmtpMailer({
+      host: "127.0.0.1",
+      port: smtp.port,
+      secure: "starttls",
+      user: "alerts@example.test",
+      pass: "not-a-real-password",
+      from: "alerts@example.test",
+      to: "ops@example.test",
+    });
+    await expect(mailer.send({ subject: "s", text: "t" })).rejects.toThrow(/STARTTLS/);
+    const sent = smtp.commands.slice(commandsBefore);
+    expect(sent.some((line) => line.startsWith("AUTH"))).toBe(false);
+    expect(sent.some((line) => line.startsWith("MAIL FROM"))).toBe(false);
+    expect(smtp.messages).toHaveLength(1);
   });
 
   it("rejects when the server cannot be reached, so the caller can log and carry on", async () => {
     const mailer = createSmtpMailer({
       host: "127.0.0.1",
       port: 1,
-      secure: false,
-      startTls: false,
+      secure: "plain",
       from: "alerts@example.test",
       to: "ops@example.test",
     });

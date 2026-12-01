@@ -331,10 +331,9 @@ curl -s -o /dev/null -w '%{http_code}\n' https://school-manage.jp/schedule/healt
 |---|---|---|
 | `ALERT_EMAIL_TO` | メールで知らせるなら必須 | 知らせの送り先（運営者のメールアドレス）。 |
 | `SMTP_HOST` | メールで知らせるなら必須 | 送信に使う SMTP サーバーのホスト名。 |
-| `SMTP_PORT` | 任意 | SMTP のポート。未設定なら、`SMTP_SECURE=true` のとき 465、それ以外は 587。 |
-| `SMTP_SECURE` | 任意 | `true` で接続直後から TLS（465 番の形）。未設定なら、サーバーが STARTTLS に対応していれば使います（587 番の形）。 |
-| `SMTP_STARTTLS` | 任意 | `false` で STARTTLS を使いません（平文で送るサーバー向け）。 |
-| `SMTP_USER` / `SMTP_PASS` | 任意（組で設定） | SMTP の認証情報。`SMTP_PASS` は秘密情報です。 |
+| `SMTP_PORT` | 任意 | SMTP のポート。未設定なら、`SMTP_SECURE=tls` のとき 465、それ以外は 587。 |
+| `SMTP_SECURE` | 任意 | 接続の保護の形：`tls`（接続直後から TLS、465 番の形）/ `starttls`（既定、587 番の形。サーバーが STARTTLS を提示しなければ送らずに失敗します）/ `plain`（平文。認証なしの社内リレー専用で、`SMTP_USER` を設定しても認証しません）。バックアップ失敗の知らせ（9 章）と名前・意味は共通です。 |
+| `SMTP_USER` / `SMTP_PASSWORD` | 任意（組で設定） | SMTP の認証情報。`SMTP_PASSWORD` は秘密情報です。 |
 | `SMTP_FROM` | 任意 | 送信元アドレス。未設定なら `SMTP_USER`、それも無ければ `ALERT_EMAIL_TO` と同じになります。 |
 | `ALERT_LAG_THRESHOLD_MINUTES` | 任意（既定 30） | 滞りとみなす待ち時間（分）。 |
 | `ALERT_CHECK_INTERVAL_SECONDS` | 任意（既定 60） | 滞りを確かめる間隔（秒）。 |
