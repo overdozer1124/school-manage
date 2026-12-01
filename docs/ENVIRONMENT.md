@@ -65,9 +65,9 @@
 | `BACKUP_NOTIFY_TO` | 任意 | ― | バックアップ失敗の通知先メールアドレス（カンマ区切りで複数可）。`SMTP_HOST` と両方を設定した場合だけメールを送ります。 |
 | `SMTP_HOST` | 任意 | ― | 通知メールを送る SMTP サーバー。Issue #135 の通知と共通の名前です。 |
 | `SMTP_PORT` | 任意（既定 `587`） | ― | SMTP のポート。 |
-| `SMTP_SECURE` | 任意（既定 `starttls`） | ― | `tls`（暗黙 TLS、465）/ `starttls` / `plain`（平文）。 |
-| `SMTP_USER` | 任意 | ― | SMTP の認証ユーザー。`SMTP_PASSWORD` と組で設定します。 |
-| `SMTP_PASSWORD` | 任意 | 秘密 | SMTP の認証パスワード。 |
+| `SMTP_SECURE` | 任意（既定 `starttls`） | ― | `tls`（暗黙 TLS、465）/ `starttls` / `plain`（平文）。`plain` は認証なしの社内リレー専用です（`SMTP_USER` / `SMTP_PASSWORD` を設定しても認証しません。認証情報が平文で流れるため）。 |
+| `SMTP_USER` | 任意 | ― | SMTP の認証ユーザー。`SMTP_PASSWORD` と組で設定します。`SMTP_SECURE=plain` のときは使いません。 |
+| `SMTP_PASSWORD` | 任意 | 秘密 | SMTP の認証パスワード。`SMTP_SECURE=plain` のときは使いません。 |
 | `SMTP_FROM` | 任意 | ― | 通知メールの送信元。未設定なら `SMTP_USER` を使います。 |
 | `BACKUP_ENV_FILE` | 任意（既定 `/etc/school-manage/backup.env`） | ― | バックアップ設定ファイルの場所（cron 以外から呼ぶときの差し替え用）。 |
 | `PLATFORM_ENV_FILE` | 任意（既定 `/etc/school-manage/platform.env`） | ― | `PLATFORM_DATABASE_URL` を読むファイルの場所。 |

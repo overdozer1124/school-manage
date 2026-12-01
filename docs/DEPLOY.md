@@ -327,6 +327,19 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo cp /opt/school-manage/deploy/backup/backup.env.example /etc/school-manage/backup.env
 sudo nano /etc/school-manage/backup.env
 sudo chmod 600 /etc/school-manage/backup.env
+# cron は school-manage ユーザーで動くので、持ち主も school-manage にする
+# （600 のまま root の持ち物だと cron から読めず、失敗のメールも送られない）
+sudo chown school-manage: /etc/school-manage/backup.env
+```
+
+DB の接続文字列を読む `platform.env` と `schedule.env` も、cron を動かす `school-manage` が読めることを確かめます。読めない場合は、同じように持ち主を `school-manage` にしてください（権限は 600 のまま）。
+
+```sh
+sudo -u school-manage test -r /etc/school-manage/platform.env && echo platform.env OK
+sudo -u school-manage test -r /etc/school-manage/schedule.env && echo schedule.env OK
+# 読めない場合:
+# sudo chown school-manage: /etc/school-manage/platform.env
+# sudo chown school-manage: /etc/school-manage/schedule.env
 ```
 
 `backup.env` に書くのは、保存先・世代・VPS 外の保管先・失敗通知の宛先と SMTP です（変数の一覧は [ENVIRONMENT.md](ENVIRONMENT.md) の「バックアップ」）。DB の接続文字列は、既存の `/etc/school-manage/platform.env` と `schedule.env` から読むので、ここには書きません。`BACKUP_OFFSITE_DIR` には、VPS の外の保管先（マウントした外部ストレージや別ディスク）のパスを書いてください。**この設定をしないと、バックアップは VPS の中だけに残ります。**

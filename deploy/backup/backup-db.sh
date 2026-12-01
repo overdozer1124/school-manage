@@ -29,9 +29,16 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 # KEY=VALUE 形式のファイルを、未設定の変数だけ読み込む（eval はしない）
+# ファイルはあるのに読めない場合は、黙って先へ進まず失敗で止める
+# （cron のユーザーから読めない設定ファイルがあると、バックアップも
+#  失敗通知のメールも動かず、誰も気づかないため）
 load_env_file() {
   local file="$1" line key value
   [[ -f "$file" ]] || return 0
+  if [[ ! -r "$file" ]]; then
+    echo "[backup] 失敗: 設定ファイルが読めません: $file" >&2
+    exit 1
+  fi
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
     [[ "$line" =~ ^[[:space:]]*$ ]] && continue

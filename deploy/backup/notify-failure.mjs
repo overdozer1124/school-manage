@@ -12,7 +12,9 @@
 //   BACKUP_FAILURE_WHEN     失敗した実行の日時（backup-db.sh が渡す）
 //   SMTP_HOST / SMTP_PORT（既定 587）
 //   SMTP_SECURE  tls（暗黙 TLS、465）/ starttls（既定、587）/ plain（平文）
-//   SMTP_USER / SMTP_PASSWORD  認証（両方ある場合だけ AUTH を行う）
+//   SMTP_USER / SMTP_PASSWORD  認証（両方ある場合だけ AUTH を行う。
+//     ただし plain のときは認証情報を平文で流さないため、設定があっても
+//     AUTH は行わない。plain は認証なしの社内リレー専用）
 //   SMTP_FROM    送信元（未設定なら SMTP_USER）
 import net from "node:net";
 import os from "node:os";
@@ -127,7 +129,8 @@ async function main() {
     ehlo = expect(await read(), [250], "EHLO（TLS 後）");
   }
 
-  if (user && password) {
+  // plain のときは AUTH しない（認証情報が平文で流れるため。社内リレー専用）
+  if (secure !== "plain" && user && password) {
     if (ehlo.some((l) => l.includes("PLAIN"))) {
       const token = Buffer.from(`\0${user}\0${password}`, "utf8").toString("base64");
       send(`AUTH PLAIN ${token}`);
