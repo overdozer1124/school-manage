@@ -5,3 +5,6 @@ dist/
 .env.*
 coverage/
 !.env.example
+
+# DB バックアップの出力（deploy/backup、Issue #134。本番では BACKUP_PG_DIR で変更可）
+backups/

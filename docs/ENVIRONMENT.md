@@ -61,3 +61,23 @@
 | 名前 | 必須 | 秘密 | 意味 |
 |---|---|---|---|
 | `VITE_SCHEDULE_DEV_ADAPTER` | 開発専用 | ― | 開発用アダプタを画面に組み込むビルド変数。**本番のビルドでは絶対に設定しません**（開発用のデータが画面に出てしまいます）。 |
+
+## バックアップ（deploy/backup、Issue #134）
+
+毎日のバックアップ（`deploy/backup/backup-db.sh`）が使う変数です。本番では `/etc/school-manage/backup.env` にだけ置きます（置き方は [DEPLOY.md](DEPLOY.md) の 9 章）。DB の接続文字列は既存の `platform.env` / `schedule.env`（`PLATFORM_DATABASE_URL` / `SCHEDULE_DATABASE_URL`）から読むので、ここには持ちません。
+
+| 名前 | 必須 | 秘密 | 意味 |
+|---|---|---|---|
+| `BACKUP_PG_DIR` | 任意（既定 `<リポジトリ>/backups/pg`） | ― | dump の保存先。時間割のバックアップと同じ名前・同じ既定です。 |
+| `BACKUP_PG_KEEP_DAYS` | 任意（既定 `30`） | ― | 何日より古い世代（dump / マニフェスト / sha256）を消すか。`0` で消しません。時間割と同じ意味です。 |
+| `BACKUP_OFFSITE_DIR` | 任意 | ― | VPS の外の保管先のパス（マウントした外部ストレージなど）。設定すると毎回のバックアップをここにもコピーし、コピーできない場合は失敗として知らせます。 |
+| `BACKUP_NOTIFY_TO` | 任意 | ― | バックアップ失敗の通知先メールアドレス（カンマ区切りで複数可）。`SMTP_HOST` と両方を設定した場合だけメールを送ります。 |
+| `SMTP_HOST` | 任意 | ― | 通知メールを送る SMTP サーバー。Issue #135 の通知と共通の名前です。 |
+| `SMTP_PORT` | 任意（既定 `587`） | ― | SMTP のポート。 |
+| `SMTP_SECURE` | 任意（既定 `starttls`） | ― | `tls`（暗黙 TLS、465）/ `starttls` / `plain`（平文）。`plain` は認証なしの社内リレー専用です（`SMTP_USER` / `SMTP_PASSWORD` を設定しても認証しません。認証情報が平文で流れるため）。 |
+| `SMTP_USER` | 任意 | ― | SMTP の認証ユーザー。`SMTP_PASSWORD` と組で設定します。`SMTP_SECURE=plain` のときは使いません。 |
+| `SMTP_PASSWORD` | 任意 | 秘密 | SMTP の認証パスワード。`SMTP_SECURE=plain` のときは使いません。 |
+| `SMTP_FROM` | 任意 | ― | 通知メールの送信元。未設定なら `SMTP_USER` を使います。 |
+| `BACKUP_ENV_FILE` | 任意（既定 `/etc/school-manage/backup.env`） | ― | バックアップ設定ファイルの場所（cron 以外から呼ぶときの差し替え用）。 |
+| `PLATFORM_ENV_FILE` | 任意（既定 `/etc/school-manage/platform.env`） | ― | `PLATFORM_DATABASE_URL` を読むファイルの場所。 |
+| `SCHEDULE_ENV_FILE` | 任意（既定 `/etc/school-manage/schedule.env`） | ― | `SCHEDULE_DATABASE_URL` を読むファイルの場所。 |
