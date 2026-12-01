@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { createDb, type Db } from "./client.js";
 import { runMigrations } from "./migrate.js";
 
@@ -11,6 +12,18 @@ import { runMigrations } from "./migrate.js";
 export function createDbFromEnv(): Db {
   const { db } = createDb();
   return db;
+}
+
+/**
+ * The /healthz database probe (Issue #135): one connection of its
+ * own, answering a trivial query per call. It lives here so the
+ * entry point never imports the raw client (see the module comment).
+ */
+export function createDatabaseHealthCheckFromEnv(): () => Promise<void> {
+  const { db } = createDb();
+  return async () => {
+    await db.execute(sql`select 1`);
+  };
 }
 
 /**

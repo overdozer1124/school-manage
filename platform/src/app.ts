@@ -18,6 +18,12 @@ import { createPublicReadRouter, type PublicReadRouterDeps } from "./publicRead/
  * /platform/api/v1/changes. The entry point always provides them; the
  * health test builds the app without, so /healthz stays answerable on
  * its own.
+ *
+ * When a database check is provided (the entry point wires one,
+ * Issue #135), /healthz runs it and answers 503 while the database
+ * cannot be reached, so the external monitoring notices a platform
+ * whose process is up but whose database is gone. Without a check —
+ * the shape the health test uses — it answers ok on its own.
  */
 export interface AppDeps {
   auth?: AuthRouterDeps;
@@ -32,6 +38,35 @@ export interface AppDeps {
    *  does not exist the /platform/login path stays unserved; tests
    *  point it at a fixture directory. */
   loginClientDistDir?: string;
+  /** Probes the platform database for /healthz (Issue #135):
+   *  resolves when the database answers, rejects when it does not.
+   *  Absent in tests that build the app without a database. */
+  checkDatabase?: () => Promise<void>;
+}
+
+/** How long /healthz waits for the database before answering 503:
+ *  a database that cannot answer in this span is, for monitoring
+ *  purposes, down. */
+const HEALTH_CHECK_TIMEOUT_MS = 5_000;
+
+async function runHealthCheck(check: () => Promise<void>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      check(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("health check timed out")),
+          HEALTH_CHECK_TIMEOUT_MS,
+        );
+      }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -45,7 +80,11 @@ export function createApp(deps: AppDeps = {}) {
   }
   app.use(express.json());
 
-  app.get("/healthz", (_req, res) => {
+  app.get("/healthz", async (_req, res) => {
+    if (deps.checkDatabase && !(await runHealthCheck(deps.checkDatabase))) {
+      res.status(503).json({ status: "error" });
+      return;
+    }
     res.json({ status: "ok" });
   });
 
