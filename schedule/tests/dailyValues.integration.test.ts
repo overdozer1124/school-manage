@@ -23,6 +23,7 @@ function auth(schoolId: string, role: Role, userId = `user-${schoolId}`): AuthCo
     isSuperAdmin: false,
     personId: null,
     teacherId: null,
+    schoolType: null,
   };
 }
 

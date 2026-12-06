@@ -21,6 +21,7 @@ const authContext: AuthContext = {
   isSuperAdmin: false,
   personId: null,
   teacherId: null,
+  schoolType: null,
 };
 
 let mode: "ok" | "unauthenticated" | "forbidden" | "boom" | "badInput" = "ok";

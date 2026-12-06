@@ -231,6 +231,7 @@ function auth(schoolId: string, role: Role, teacherId: string | null = null): Au
     isSuperAdmin: false,
     personId: null,
     teacherId,
+    schoolType: null,
   };
 }
 

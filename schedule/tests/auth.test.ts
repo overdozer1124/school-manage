@@ -49,6 +49,29 @@ describe("createScheduleAuth (asking the platform)", () => {
     expect(context).toMatchObject({ userId: "person-1", schoolId: "school-a", role: "Editor" });
   });
 
+  it("reads the school type the platform answers, null when none is recorded", async () => {
+    // Issue #158: the schedule server learns the signed-in school's
+    // type from the same context answer — a recorded type comes
+    // through, and a school without one answers null.
+    const typed = await createScheduleAuth({
+      platformBaseUrl: PLATFORM,
+      fetchImpl: vi.fn(() =>
+        Promise.resolve(jsonResponse(200, { ...contextBody, schoolType: "compulsory" })),
+      ),
+    });
+    expect(
+      (await typed.verifyRequest({ headers: { cookie: "platform_session=token-1" } })).schoolType,
+    ).toBe("compulsory");
+
+    const untyped = await createScheduleAuth({
+      platformBaseUrl: PLATFORM,
+      fetchImpl: vi.fn(() => Promise.resolve(jsonResponse(200, contextBody))),
+    });
+    expect(
+      (await untyped.verifyRequest({ headers: { cookie: "platform_session=token-1" } })).schoolType,
+    ).toBeNull();
+  });
+
   it("answers 403 when the platform refuses (no valid membership or entitlement)", async () => {
     const fetchImpl = vi.fn(() =>
       Promise.resolve(jsonResponse(403, { error: "権限がありません" })),

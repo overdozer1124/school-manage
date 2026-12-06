@@ -231,6 +231,7 @@ describe.skipIf(!url)("password change required (Issue #140)", () => {
       schoolName: "A校",
       adminEmail: ADMIN_A,
       adminName: "管理者A",
+      schoolType: "elementary",
     });
     schoolA = a.schoolId;
     const b = await setupSchool(db, {
@@ -238,6 +239,7 @@ describe.skipIf(!url)("password change required (Issue #140)", () => {
       schoolName: "B校",
       adminEmail: ADMIN_B,
       adminName: "管理者B",
+      schoolType: "junior_high",
     });
     schoolB = b.schoolId;
     const operator = await setupPlatformAdmin(db, { email: OPERATOR, name: "運営者" });

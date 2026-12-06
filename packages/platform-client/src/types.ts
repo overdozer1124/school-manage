@@ -1,3 +1,5 @@
+import type { SchoolType } from "@school-manage/calendar-types";
+
 /**
  * Shared shapes for talking to the platform (Issue #6,
  * DESIGN-AUTH-TENANCY 4.1). The products are the platform's product
@@ -30,6 +32,13 @@ export interface AuthContext {
   personId: number | null;
   /** The platform's teacher id, for linking with the timetable (7). */
   teacherId: string | null;
+  /**
+   * The school's 校種 (Issue #158), or null when the school has
+   * none recorded (schools created before the type existed, until
+   * the operator sets one). The values are calendar-types' school
+   * type; the products only read it.
+   */
+  schoolType: SchoolType | null;
 }
 
 /** The platform's context endpoint response, before personId mapping. */
@@ -40,4 +49,6 @@ export interface PlatformContextResponse {
   role: Role;
   isSuperAdmin: boolean;
   teacherId: string | null;
+  /** The school's 校種 (Issue #158); absent from older platforms. */
+  schoolType?: SchoolType | null;
 }

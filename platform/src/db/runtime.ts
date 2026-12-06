@@ -16,10 +16,13 @@ import { runMigrations } from "./migrate.js";
 import {
   setupPlatformAdmin,
   setupSchool,
+  setupSchoolType,
   type SetupPlatformAdminInput,
   type SetupPlatformAdminResult,
   type SetupSchoolInput,
   type SetupSchoolResult,
+  type SetupSchoolTypeInput,
+  type SetupSchoolTypeResult,
 } from "./setup.js";
 import { createWebhookStore, type WebhookStore } from "./webhooks.js";
 
@@ -119,6 +122,7 @@ export async function runMigrationsFromEnv(migrationsFolder: string): Promise<vo
 export interface SetupRunner {
   setupSchool(input: SetupSchoolInput): Promise<SetupSchoolResult>;
   setupPlatformAdmin(input: SetupPlatformAdminInput): Promise<SetupPlatformAdminResult>;
+  setupSchoolType(input: SetupSchoolTypeInput): Promise<SetupSchoolTypeResult>;
   close(): Promise<void>;
 }
 
@@ -132,6 +136,10 @@ export function createSetupRunnerFromEnv(): SetupRunner {
     async setupPlatformAdmin(input) {
       await runMigrations(db);
       return setupPlatformAdmin(db, input);
+    },
+    async setupSchoolType(input) {
+      await runMigrations(db);
+      return setupSchoolType(db, input);
     },
     async close() {
       await queryClient.end();

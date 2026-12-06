@@ -34,6 +34,7 @@ function auth(schoolId: string, role: Role): AuthContext {
     isSuperAdmin: false,
     personId: null,
     teacherId: null,
+    schoolType: null,
   };
 }
 

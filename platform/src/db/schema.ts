@@ -44,12 +44,28 @@ export const entitlementStatusEnum = pgEnum("entitlement_status", [
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
 
-export const schools = pgTable("schools", {
-  schoolId: text("school_id").primaryKey(),
-  slug: text("slug").unique(),
-  name: text("name").notNull(),
-  createdAt: createdAt(),
-});
+export const schools = pgTable(
+  "schools",
+  {
+    schoolId: text("school_id").primaryKey(),
+    slug: text("slug").unique(),
+    name: text("name").notNull(),
+    /**
+     * 校種 (Issue #158, calendar-types schoolType): elementary /
+     * junior_high / compulsory. Null for the schools created before
+     * the type existed; the operator sets it with setup:school-type.
+     * The check keeps direct writes to the same three values.
+     */
+    schoolType: text("school_type"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "schools_school_type_check",
+      sql`${t.schoolType} is null or ${t.schoolType} in ('elementary', 'junior_high', 'compulsory')`,
+    ),
+  ],
+);
 
 export const persons = pgTable(
   "persons",

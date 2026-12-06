@@ -1,8 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
+import {
+  SCHOOL_TYPE_LABELS,
+  defaultDayPatternsFor,
+  defaultGradesFor,
+  schoolTypeSchema,
+  type SchoolType,
+} from "@school-manage/calendar-types";
 import type { Db } from "./client.js";
 import {
   auditLog,
+  dayPatternPeriods,
+  dayPatterns,
+  grades,
   memberships,
   persons,
   platformAdmins,
@@ -63,6 +73,23 @@ function requireText(value: string, label: string): string {
   return trimmed;
 }
 
+/**
+ * The school type is required (Issue #158): a missing or unknown
+ * value refuses the whole run before anything is written, because
+ * the type decides the grades and day patterns the school starts
+ * with, and a school created without one cannot be told apart from
+ * the schools that predate the type.
+ */
+function requireSchoolType(value: string | undefined): SchoolType {
+  const parsed = schoolTypeSchema.safeParse(value?.trim());
+  if (!parsed.success) {
+    throw new SetupError(
+      "校種（--school-type）は elementary（小学校）/ junior_high（中学校）/ compulsory（義務教育学校）のいずれかを指定してください",
+    );
+  }
+  return parsed.data;
+}
+
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 async function findPersonByEmail(tx: Tx, email: string) {
@@ -96,6 +123,12 @@ export interface SetupSchoolInput {
   adminName?: string;
   /** Entitlement plan for the schedule product (default "standard"). */
   plan?: string;
+  /**
+   * The school's 校種 (Issue #158): one of elementary / junior_high /
+   * compulsory. Required — a missing or unknown value refuses the
+   * run before anything is written.
+   */
+  schoolType: string;
 }
 
 export interface SetupSchoolResult {
@@ -106,21 +139,27 @@ export interface SetupSchoolResult {
   adminEmail: string;
   adminCreated: boolean;
   plan: string;
+  schoolType: SchoolType;
 }
 
 /**
  * Creates the first school and its administrator in one transaction:
  * the school, the administrator's person row (email only) with an
  * approved membership, the schedule product role Admin on that
- * membership, and an active schedule entitlement starting today. A
- * slug that is already taken refuses the whole run before anything is
- * written, so a repeated run changes nothing.
+ * membership, and an active schedule entitlement starting today. The
+ * school also starts with its type's grades and day patterns
+ * (calendar-types' defaults, Issue #158), created in the same
+ * transaction as the school itself, so a school is never seen
+ * without the masters its type promises. A slug that is already
+ * taken refuses the whole run before anything is written, so a
+ * repeated run changes nothing.
  */
 export async function setupSchool(db: Db, input: SetupSchoolInput): Promise<SetupSchoolResult> {
   const slug = requireSlug(input.slug);
   const schoolName = requireText(input.schoolName, "学校名");
   const adminEmail = requireEmail(input.adminEmail);
   const plan = (input.plan ?? "standard").trim() || "standard";
+  const schoolType = requireSchoolType(input.schoolType);
 
   return db.transaction(async (tx) => {
     const taken = await tx.select().from(schools).where(eq(schools.slug, slug)).limit(1);
@@ -131,7 +170,49 @@ export async function setupSchool(db: Db, input: SetupSchoolInput): Promise<Setu
     const admin = await findOrCreatePerson(tx, adminEmail, input.adminName?.trim() || undefined);
 
     const schoolId = randomUUID();
-    await tx.insert(schools).values({ schoolId, slug, name: schoolName });
+    await tx.insert(schools).values({ schoolId, slug, name: schoolName, schoolType });
+
+    // The type's initial masters (Issue #158): the grades and the
+    // two day patterns with their periods, stamped as written by
+    // the platform on behalf of the administrator the command just
+    // registered. The values themselves live in calendar-types, so
+    // Issue #159 seeds existing schools from the same source.
+    for (const grade of defaultGradesFor(schoolType)) {
+      await tx.insert(grades).values({
+        schoolId,
+        id: randomUUID(),
+        name: grade.name,
+        sortOrder: grade.sortOrder,
+        stage: grade.stage,
+        revision: 1,
+        updatedBy: admin.personId,
+        updatedVia: "platform",
+      });
+    }
+    for (const pattern of defaultDayPatternsFor(schoolType)) {
+      const dayPatternId = randomUUID();
+      await tx.insert(dayPatterns).values({
+        schoolId,
+        id: dayPatternId,
+        kind: pattern.kind,
+        code: pattern.code,
+        name: pattern.name,
+        revision: 1,
+        updatedBy: admin.personId,
+        updatedVia: "platform",
+      });
+      await tx.insert(dayPatternPeriods).values(
+        pattern.periods.map((p) => ({
+          schoolId,
+          id: randomUUID(),
+          dayPatternId,
+          period: p.period,
+          label: p.label,
+          startsAt: p.startsAt,
+          endsAt: p.endsAt,
+        })),
+      );
+    }
 
     const membershipId = randomUUID();
     await tx.insert(memberships).values({
@@ -165,7 +246,7 @@ export async function setupSchool(db: Db, input: SetupSchoolInput): Promise<Setu
       personId: admin.personId,
       action: "setup.school",
       target: "school",
-      summary: `最初の学校を作成（slug=${slug}、管理者=${adminEmail}）`,
+      summary: `最初の学校を作成（slug=${slug}、校種=${SCHOOL_TYPE_LABELS[schoolType]}、管理者=${adminEmail}）`,
     });
 
     return {
@@ -176,7 +257,57 @@ export async function setupSchool(db: Db, input: SetupSchoolInput): Promise<Setu
       adminEmail,
       adminCreated: admin.created,
       plan,
+      schoolType,
     };
+  });
+}
+
+export interface SetupSchoolTypeInput {
+  slug: string;
+  /** The school type to record: elementary / junior_high / compulsory. */
+  schoolType: string;
+}
+
+export interface SetupSchoolTypeResult {
+  schoolId: string;
+  slug: string;
+  schoolType: SchoolType;
+}
+
+/**
+ * Records the school type of a school that already exists (Issue
+ * #158) — the schools created before the type existed, whose
+ * school_type is still null. Only the type is written: the school's
+ * masters are its own by now, so no grades or day patterns are
+ * created or touched here (Issue #159 seeds the schedule-side
+ * defaults for such schools from the type this command records).
+ * An unknown slug refuses the run.
+ */
+export async function setupSchoolType(
+  db: Db,
+  input: SetupSchoolTypeInput,
+): Promise<SetupSchoolTypeResult> {
+  const slug = requireSlug(input.slug);
+  const schoolType = requireSchoolType(input.schoolType);
+
+  return db.transaction(async (tx) => {
+    const rows = await tx.select().from(schools).where(eq(schools.slug, slug)).limit(1);
+    const school = rows[0];
+    if (!school) {
+      throw new SetupError(`slug "${slug}" の学校が見つかりません`);
+    }
+
+    await tx.update(schools).set({ schoolType }).where(eq(schools.schoolId, school.schoolId));
+
+    await tx.insert(auditLog).values({
+      id: randomUUID(),
+      schoolId: school.schoolId,
+      action: "setup.school_type",
+      target: "school",
+      summary: `学校の校種を設定（slug=${slug}、校種=${SCHOOL_TYPE_LABELS[schoolType]}）`,
+    });
+
+    return { schoolId: school.schoolId, slug, schoolType };
   });
 }
 
