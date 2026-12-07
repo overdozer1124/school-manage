@@ -302,6 +302,7 @@ function makeFakeApi(bootstrap: BootstrapData) {
     deleteLocation: unused,
     saveSettings: unused,
     applyPreset: unused,
+    applyStandardSetup: unused,
     upsertViewDefinition: unused,
     deleteViewDefinition: unused,
     setViewArchived: unused,

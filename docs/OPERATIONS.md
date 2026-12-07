@@ -6,7 +6,7 @@
 
 - platform のデータベースに接続できる環境変数 `PLATFORM_DATABASE_URL` が設定されていること。
 - リポジトリのルートで依存関係がインストール済みであること（`pnpm install`）。
-- 本番サーバーでは、ビルド済みの `dist/` を使う `setup:school:prod` / `setup:platform-admin:prod` / `setup:school-type:prod` を使います（手順は [DEPLOY.md](DEPLOY.md) の「6. 最初の学校を作る」）。意味は開発用のコマンドと同じです。
+- 本番サーバーでは、ビルド済みの `dist/` を使う `setup:school:prod` / `setup:platform-admin:prod` / `setup:school-type:prod` / `setup:school-masters:prod` を使います（手順は [DEPLOY.md](DEPLOY.md) の「6. 最初の学校を作る」）。意味は開発用のコマンドと同じです。
 - コマンドは起動時に未適用のマイグレーションを自動で適用します。空のデータベースからそのまま実行できます（先に `pnpm --filter @school-manage/platform db:migrate` を実行しても構いません）。
 
 ## 最初の学校と管理者を作る
@@ -40,6 +40,54 @@ pnpm --filter @school-manage/platform setup:school-type \
 - 設定するのは校種だけで、その学校の学年・日課などのマスタには触れません。
 - 存在しない slug を指定すると、エラーで終了します。
 - 実行内容は `audit_log` に `setup.school_type` として記録されます。
+
+## 既存の学校に標準構成を入れる（Issue #159）
+
+校種の仕組みより前に作った学校など、行事予定の定義が何もない学校には、校種ごとの「標準構成」が入ります。標準構成は、学校が最初に画面を開いたときに自動で入るのが原則です（項目定義とビューがどちらも0件の学校だけ）。ここでは、運営者がサーバー側で明示的に入れる手順を書きます。
+
+標準構成の中身（校種ごと）:
+
+- 共通基盤のマスタ: 校種の学年（小学校 1〜6年 / 中学校 1〜3年 / 義務教育学校 1〜9年）と日課パターン（通常日課・短縮日課）。学校に無い種類だけを作ります。
+- 項目・対象軸: 小学校はプリセット `elementary_bus`、中学校は `junior_high`＋職員動静・〆切、義務教育学校は新プリセット `compulsory`（対象軸「課程」〔前期課程・後期課程〕を含む）。
+- 当番定義「日番」（粒度は日、通年、輪番リストは空）・種別テンプレートの既定・休暇の分類の既定。
+- ビュー: 職員用月表（最初に開く）・職員用週表（2週間）・職員用カレンダー・職員用年間表・保護者用月表・生徒用月表。中学校だけ部活動表も入ります。列は校種の表（Issue #157）のとおりです。
+
+運営者が入れる場合は、次の順に3つのコマンドを実行します。各製品のコマンドは自分のデータベースにだけ書きます（共通基盤のコマンドが行事予定のデータベースに書くことはなく、逆もありません）。
+
+```sh
+# 1. 校種が未設定の学校だけ: 校種を設定する（設定済みなら不要）
+pnpm --filter @school-manage/platform setup:school-type \
+  --slug <学校の slug> \
+  --school-type <校種>
+
+# 2. 共通基盤のマスタ（学年・日課・休暇の分類）を用意する
+pnpm --filter @school-manage/platform setup:school-masters \
+  --slug <学校の slug>
+
+# 3. 行事予定の標準構成を入れる（school_id と校種は 2 の出力のもの）
+pnpm --filter @school-manage/schedule setup:standard \
+  --school-id <school_id> \
+  --school-type <校種>
+```
+
+- `setup:school-type` と `setup:school-masters` は `PLATFORM_DATABASE_URL`、`setup:standard` は `SCHEDULE_DATABASE_URL` が必要です。
+- `setup:school-masters` の出力（`school_id` と `school_type`）を、そのまま `setup:standard` の `--school-id` と `--school-type` に渡します。
+- 適用は「足りないものだけ入れる」方式です。学校が名前を変えた項目・ビューや、自分で作った定義はそのまま残ります。どのコマンドも2回流しても件数は増えません。
+- 結果（校種、それぞれ作った件数・入れた件数）が出力されます。
+- 実行内容は、共通基盤の `audit_log` に `setup.school_masters`、行事予定の `audit_log` に `standard_setup.apply` として記録されます（自動・画面のボタンからの適用も同じです）。
+- 本番では、ビルド済みの `dist/` を使う `:prod` 版（`setup:school-type:prod` / `setup:school-masters:prod` / `setup:standard:prod`）を使います（意味は開発用のコマンドと同じです）。
+
+hashitatekaisei（義務教育学校）への適用は、デプロイ後に次の順で行います。
+
+```sh
+pnpm --filter @school-manage/platform setup:school-type:prod \
+  --slug hashitatekaisei --school-type compulsory
+pnpm --filter @school-manage/platform setup:school-masters:prod \
+  --slug hashitatekaisei
+pnpm --filter @school-manage/schedule setup:standard:prod \
+  --school-id <setup:school-masters の出力の school_id> --school-type compulsory
+```
+
 
 ### 管理者のログイン
 

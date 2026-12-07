@@ -467,6 +467,9 @@ function makeFakeApi(bootstrap: BootstrapData, seedEvents: Record<string, unknow
     applyPreset: async (): Promise<never> => {
       throw new Error("not used");
     },
+    applyStandardSetup: async (): Promise<never> => {
+      throw new Error("not used");
+    },
     upsertViewDefinition: async (): Promise<never> => {
       throw new Error("not used");
     },

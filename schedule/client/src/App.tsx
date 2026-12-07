@@ -93,6 +93,26 @@ export function App({
   // bootstrap (views, items, duties) is read again and the table
   // is drawn from the new definitions (Issue #39).
   const [bootstrapTick, setBootstrapTick] = useState(0);
+  // The empty screen's standard-setup button (Issue #159): while
+  // the application runs, and its failure, shown on that screen.
+  const [applyingSetup, setApplyingSetup] = useState(false);
+  const [setupError, setSetupError] = useState<string | null>(null);
+
+  const applyStandardSetup = useCallback(async () => {
+    setApplyingSetup(true);
+    setSetupError(null);
+    try {
+      await api.applyStandardSetup();
+      // The bootstrap is read again; the standard 職員用月表 is
+      // its first view, so the table opens on it.
+      setBootstrapTick((t) => t + 1);
+      setReloadTick((t) => t + 1);
+    } catch (cause) {
+      setSetupError(cause instanceof Error ? cause.message : "標準の構成を用意できませんでした");
+    } finally {
+      setApplyingSetup(false);
+    }
+  }, [api]);
 
   const handleError = useCallback(
     (cause: unknown) => {
@@ -293,11 +313,30 @@ export function App({
   if (!view) {
     // The bootstrap arrived but no view is on the list — every
     // view is archived (Issue #87), or none was ever defined.
-    // Say so instead of loading forever, and keep the settings
-    // reachable: bringing a view back is done there.
+    // Say so instead of loading forever. An administrator can
+    // land the standard setup from here (Issue #159): it fills
+    // in only what is missing, so a school whose views are all
+    // archived keeps them and gains the standard ones; bringing
+    // an archived view back stays a settings operation.
+    const canApplySetup = bootstrap.permissions.includes("school.admin");
+    const hasArchivedViews = bootstrap.views.length > 0;
     return (
       <main className="schedule-app">
-        <p>表示できるビューがありません。設定でビューを一覧に戻してください。</p>
+        <p>
+          {hasArchivedViews
+            ? "表示できるビューがありません。設定でビューを一覧に戻してください。"
+            : "まだビューがありません。標準の構成を用意すると、校種に合わせたビューと項目が入り、職員用月表が開きます。"}
+        </p>
+        {canApplySetup && (
+          <button type="button" disabled={applyingSetup} onClick={() => void applyStandardSetup()}>
+            {applyingSetup ? "用意しています…" : "標準の構成を用意する"}
+          </button>
+        )}
+        {setupError && (
+          <p className="load-error" role="alert">
+            {setupError}
+          </p>
+        )}
         {bootstrap.permissions.includes("definition.write") && (
           <button type="button" onClick={() => setSettingsOpen(true)}>
             設定

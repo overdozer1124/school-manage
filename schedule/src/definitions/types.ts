@@ -108,7 +108,12 @@ export const saveSettingsInputSchema = z.object({
 });
 export type SaveSettingsInput = z.infer<typeof saveSettingsInputSchema>;
 
-export const presetKeySchema = z.enum(["elementary_no_bus", "elementary_bus", "junior_high"]);
+export const presetKeySchema = z.enum([
+  "elementary_no_bus",
+  "elementary_bus",
+  "junior_high",
+  "compulsory",
+]);
 export type PresetKey = z.infer<typeof presetKeySchema>;
 
 export const applyPresetInputSchema = z.object({

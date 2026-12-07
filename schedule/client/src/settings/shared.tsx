@@ -108,7 +108,7 @@ export const STEP_KIND_LABELS: Record<string, string> = {
   item: "追加項目",
 };
 export const PRESETS: {
-  key: "elementary_no_bus" | "elementary_bus" | "junior_high";
+  key: "elementary_no_bus" | "elementary_bus" | "junior_high" | "compulsory";
   label: string;
   note: string;
 }[] = [
@@ -123,6 +123,11 @@ export const PRESETS: {
     note: "バスなし＋スクールバス（便別）・職員動静・〆切・日番の項目",
   },
   { key: "junior_high", label: "中学校", note: "行事・給食・部活動・生徒会・最終下校" },
+  {
+    key: "compulsory",
+    label: "義務教育学校",
+    note: "行事・給食・学年別下校・バス・清掃・放課後・部活動・職員動静・〆切・課程の軸",
+  },
 ];
 
 /** What a run does, so the panel's error line can head itself

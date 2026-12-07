@@ -102,6 +102,23 @@ export async function applyDefaultKindTemplates(
   schoolId: string,
 ): Promise<KindTemplateRow[]> {
   await db.transaction(async (tx) => {
+    await applyDefaultKindTemplatesInTx(tx, schoolId);
+  });
+  return getKindTemplates(db, schoolId);
+}
+
+/** The transaction type of this database handle. */
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * applyDefaultKindTemplates' body on a caller-provided
+ * transaction, returning how many templates were inserted: the
+ * standard setup (Issue #159) applies the defaults as one part
+ * of a larger single transaction.
+ */
+export async function applyDefaultKindTemplatesInTx(tx: Tx, schoolId: string): Promise<number> {
+  let inserted = 0;
+  {
     const existing = await tx
       .select()
       .from(kindTemplates)
@@ -123,7 +140,8 @@ export async function applyDefaultKindTemplates(
         itemDefinitionIds: template.itemDefinitionIds ?? [],
         sort: template.sort ?? 0,
       });
+      inserted += 1;
     }
-  });
-  return getKindTemplates(db, schoolId);
+  }
+  return inserted;
 }

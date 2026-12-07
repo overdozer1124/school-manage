@@ -9,6 +9,7 @@ import { createPublicationActions } from "./publications/actions.js";
 import { createPublicActions, createPublicTokenAdminActions } from "./publicViews/actions.js";
 import type { PublicPlatformClient } from "./publicViews/publicPlatform.js";
 import { createRangeActions } from "./range/actions.js";
+import { createStandardSetupActions } from "./standardSetup.js";
 import { createSummaryActions } from "./summary/actions.js";
 import { createSubdivisionRelayActions } from "./subdivisions/actions.js";
 import { createViewActions } from "./views/actions.js";
@@ -37,6 +38,11 @@ export function createScheduleActions(db: Db, platformClient: PlatformApiClient,
   const dutyPlatform = createHttpDutyPlatformSource(platformClient, cookie);
   return {
     ...createRangeActions(db, platformClient, dutyPlatform),
+    // Issue #159: the standard setup's explicit application (the
+    // empty screen's and the settings screen's button). The
+    // automatic application rides on getBootstrap, in the range
+    // actions above.
+    ...createStandardSetupActions(db, platformClient),
     // Issue #47: the derived counts (授業日数・給食日数) a month
     // table foots itself with — read from the same platform
     // calendar and this database's daily values, stored nowhere.
