@@ -22,6 +22,8 @@ import { tenantDb } from "../db/tenant.js";
 import { deriveDutyConflictsForRange } from "../duties/conflicts.js";
 import type { DutyPlatformSource } from "../duties/platformSource.js";
 import { scheduleAction, schedulePermissions } from "../permissions.js";
+import { maybeAutoApplyStandardSetup } from "../standardSetup.js";
+import { STANDARD_OPENING_VIEW_NAME } from "@school-manage/calendar-types";
 import { unwrapPlatformResult, type PlatformApiClient } from "../platformClient.js";
 import {
   MAX_RANGE_DAYS,
@@ -387,6 +389,11 @@ export function createRangeActions(
 
     getBootstrap: scheduleAction("view.read", async ({ auth, request }) => {
       const input = getBootstrapInputSchema.parse(request);
+      // Issue #159: a school with no item definitions and no
+      // views at all receives its type's standard setup before
+      // the bootstrap answers (Issue #157 判断1: automatic, no
+      // initialized marker). Best effort — see standardSetup.ts.
+      await maybeAutoApplyStandardSetup(db, platformClient, auth, input.cookie);
       const [
         me,
         staff,
@@ -467,7 +474,13 @@ export function createRangeActions(
         role: auth.role,
         isSchoolAdmin,
         permissions,
-        views,
+        // The standard 職員用月表 opens first (Issue #159): the
+        // store orders views by name, so the bootstrap puts the
+        // opening view ahead of the rest, keeping their order.
+        views: [
+          ...views.filter((v) => v.name === STANDARD_OPENING_VIEW_NAME),
+          ...views.filter((v) => v.name !== STANDARD_OPENING_VIEW_NAME),
+        ],
         itemDefinitions: definitionSet.itemDefinitions,
         targetGroups: definitionSet.targetGroups,
         kindTemplates,

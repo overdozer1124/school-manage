@@ -59,13 +59,13 @@ describe("schedule screen with the development adapter", () => {
     const select = screen.getByLabelText("ビュー") as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual([
       "職員用週表（2週間）",
-      "保護者用月表",
-      "職員用年間表",
       "職員用カレンダー",
+      "職員用年間表",
+      "保護者用月表",
+      "生徒用月表",
       "職員用タイムライン",
       "職員用タイムライン（時限）",
       "部活動表",
-      "生徒用月表",
     ]);
     expect(select.value).toBe("view-week-staff");
     // The two-week table is what opens.
@@ -123,6 +123,7 @@ describe("401 / 403 handling", () => {
       deleteLocation: fail,
       saveSettings: fail,
       applyPreset: fail,
+      applyStandardSetup: fail,
       upsertViewDefinition: fail,
       deleteViewDefinition: fail,
       setViewArchived: fail,

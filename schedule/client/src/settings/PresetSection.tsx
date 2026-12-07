@@ -18,6 +18,26 @@ export function PresetSection({ ctx }: { ctx: SectionCtx }) {
   return (
     <Section title="プリセットと学校設定">
       <p className="dim">
+        標準の構成が入っています。ここで直します。標準の構成を適用すると、校種に合わせた項目・ビュー・当番などが、足りないものだけ追加されます（すでにあるものはそのまま残ります）。
+      </p>
+      <div className="settings-row">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              const result = await api.applyStandardSetup();
+              await reloadDefinitions();
+              setNotice(
+                `標準の構成を適用しました（項目 ${result.insertedItemDefinitions} 件・ビュー ${result.insertedViews} 件を追加）`,
+              );
+            })
+          }
+        >
+          標準の構成を適用（足りないものだけ追加）
+        </button>
+      </div>
+      <p className="dim">
         プリセットは初期値です。すでに同じキーの項目がある学校では、その項目はそのまま残ります。
       </p>
       <div className="settings-row">

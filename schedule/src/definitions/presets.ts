@@ -217,4 +217,93 @@ export const PRESETS: Record<PresetKey, Preset> = {
       },
     ],
   },
+
+  compulsory: {
+    key: "compulsory",
+    targetGroups: [
+      {
+        group: { id: "tg-bus-route", key: "bus_route", name: "スクールバス便", sort: 1 },
+        targets: [
+          { id: "tgt-bus-1", targetGroupId: "tg-bus-route", code: "1", name: "①便", sort: 1 },
+          { id: "tgt-bus-2", targetGroupId: "tg-bus-route", code: "2", name: "②便", sort: 2 },
+          { id: "tgt-bus-3", targetGroupId: "tg-bus-route", code: "3", name: "③便", sort: 3 },
+          { id: "tgt-bus-4", targetGroupId: "tg-bus-route", code: "4", name: "④便", sort: 4 },
+        ],
+      },
+      {
+        // The 課程 axis (DESIGN schedule 5.1): a compulsory-education
+        // school spans both stages, and its tables can be read per
+        // stage. No item varies over it yet — the axis itself is
+        // part of the standard configuration (Issue #157 範囲 2).
+        group: { id: "tg-stage", key: "stage", name: "課程", sort: 2 },
+        targets: [
+          { id: "tgt-stage-1", targetGroupId: "tg-stage", code: "1", name: "前期課程", sort: 1 },
+          { id: "tgt-stage-2", targetGroupId: "tg-stage", code: "2", name: "後期課程", sort: 2 },
+        ],
+      },
+    ],
+    itemDefinitions: [
+      eventsItem,
+      lunchItem,
+      dismissalItem,
+      {
+        id: "item-bus",
+        key: "bus",
+        name: "スクールバス",
+        valueType: "time",
+        targetGroupId: "tg-bus-route",
+        granularity: "day",
+        defaultVisibility: "guardian",
+        sort: 4,
+      },
+      {
+        id: "item-cleaning",
+        key: "cleaning",
+        name: "清掃",
+        valueType: "symbol",
+        granularity: "day",
+        defaultVisibility: "staff_only",
+        sort: 5,
+        options: yesNoOptions("cleaning", "清掃がある", "清掃がない"),
+      },
+      {
+        id: "item-after-school",
+        key: "after_school",
+        name: "放課後",
+        valueType: "symbol",
+        granularity: "day",
+        defaultVisibility: "staff_only",
+        sort: 6,
+        options: yesNoOptions("after-school", "放課後の活動がある", "放課後の活動がない"),
+      },
+      {
+        id: "item-club-day",
+        key: "club_day",
+        name: "部活動",
+        valueType: "symbol",
+        granularity: "day",
+        defaultVisibility: "guardian",
+        sort: 7,
+        options: clubOptions("club-day"),
+      },
+      {
+        id: "item-staff-movement",
+        key: "staff_movement",
+        name: "職員動静",
+        valueType: "event_list",
+        granularity: "day",
+        defaultVisibility: "staff_only",
+        sort: 8,
+      },
+      {
+        id: "item-deadline",
+        key: "deadline",
+        name: "〆切",
+        valueType: "event_list",
+        granularity: "day",
+        defaultVisibility: "staff_only",
+        sort: 9,
+      },
+    ],
+  },
 };

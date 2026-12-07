@@ -23,6 +23,7 @@ import type {
   PublicViewTokenData,
   RangeData,
   RotationPlanCellData,
+  StandardSetupSummaryData,
   SummaryData,
   TargetGroupData,
   TargetRefData,
@@ -184,8 +185,14 @@ export interface ScheduleApi {
     dutyConflictAbsenceKinds?: string[] | null;
   }): Promise<unknown>;
   applyPreset(input: {
-    preset: "elementary_no_bus" | "elementary_bus" | "junior_high";
+    preset: "elementary_no_bus" | "elementary_bus" | "junior_high" | "compulsory";
   }): Promise<unknown>;
+  // Issue #159: applying the school type's standard setup —
+  // the platform masters it lacks, the preset, the 日番 duty,
+  // the default kind templates, the leave subdivisions and the
+  // standard views, each filled in only where missing. The
+  // server checks school.admin.
+  applyStandardSetup(): Promise<StandardSetupSummaryData>;
   upsertViewDefinition(input: Record<string, unknown>): Promise<ViewDefinitionData>;
   deleteViewDefinition(input: { id: string }): Promise<{ deleted: true }>;
   setViewArchived(input: { id: string; archived: boolean }): Promise<ViewDefinitionData>;
@@ -394,6 +401,7 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     deleteLocation: (input) => call<{ deleted: true }>("deleteLocation", input),
     saveSettings: (input) => call<unknown>("saveSettings", input),
     applyPreset: (input) => call<unknown>("applyPreset", input),
+    applyStandardSetup: () => call<StandardSetupSummaryData>("applyStandardSetup", {}),
     upsertViewDefinition: (input) => call<ViewDefinitionData>("upsertViewDefinition", input),
     deleteViewDefinition: (input) => call<{ deleted: true }>("deleteViewDefinition", input),
     setViewArchived: (input) => call<ViewDefinitionData>("setViewArchived", input),

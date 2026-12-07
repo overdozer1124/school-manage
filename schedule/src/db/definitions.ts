@@ -18,7 +18,7 @@ import {
   type TargetRow,
 } from "./schema.js";
 import { PlatformRelayError } from "../platformClient.js";
-import { PRESETS } from "../definitions/presets.js";
+import { PRESETS, type Preset } from "../definitions/presets.js";
 import type {
   ItemDefinitionInput,
   LocationInput,
@@ -514,8 +514,25 @@ export async function applyPreset(
   schoolId: string,
   presetKey: PresetKey,
 ): Promise<ApplyPresetSummary> {
-  const preset = PRESETS[presetKey];
-  return db.transaction(async (tx) => {
+  return db.transaction(async (tx) => applyPresetInTx(tx, schoolId, PRESETS[presetKey]));
+}
+
+/** The transaction type of this database handle. */
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * applyPreset's body, on a caller-provided transaction: the
+ * standard setup (Issue #159) applies a preset as one part of a
+ * larger single transaction (preset, duty, kind templates, views
+ * and the audit row land together or not at all).
+ */
+export async function applyPresetInTx(
+  tx: Tx,
+  schoolId: string,
+  preset: Preset,
+): Promise<ApplyPresetSummary> {
+  const presetKey = preset.key;
+  {
     let insertedTargetGroups = 0;
     let insertedTargets = 0;
     let insertedItemDefinitions = 0;
@@ -662,5 +679,5 @@ export async function applyPreset(
       skippedTargetGroupKeys,
       skippedTargetIds,
     };
-  });
+  }
 }

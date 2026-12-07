@@ -325,6 +325,25 @@ export interface SchoolSettingsData {
   dutyConflictAbsenceKinds: string[] | null;
 }
 
+/**
+ * One standard-setup application's result (Issue #159): what the
+ * application inserted, and the standard pieces it skipped
+ * because the school already had them.
+ */
+export interface StandardSetupSummaryData {
+  schoolType: "elementary" | "junior_high" | "compulsory";
+  preset: string;
+  insertedTargetGroups: number;
+  insertedTargets: number;
+  insertedItemDefinitions: number;
+  skippedItemKeys: string[];
+  insertedViews: number;
+  skippedViewNames: string[];
+  insertedDutyDefinitions: number;
+  insertedKindTemplates: number;
+  mastersCreated: { grades: number; dayPatterns: number };
+}
+
 /** The whole definition set, as getDefinitions returns it
  *  (Issue #39): what the settings screen edits. */
 export interface DefinitionSetData {

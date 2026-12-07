@@ -952,3 +952,27 @@ export const publicViewTokens = pgTable(
 );
 
 export type PublicViewTokenRow = typeof publicViewTokens.$inferSelect;
+
+/**
+ * This product's audit log (Issue #159): the record of operations
+ * the design says must leave a trace (DESIGN-AUTH-TENANCY 4.7 —
+ * preset application among them). The platform keeps its own
+ * audit_log for platform-side operations, but no product-facing
+ * write path to it exists, so the schedule-side applications —
+ * the standard setup's three entry points (automatic, the
+ * settings button, the operator command) — record here instead,
+ * in the same column shape as the platform's table. Append-only:
+ * rows are written inside the same transaction as the change they
+ * describe, and nothing updates or deletes them.
+ */
+export const auditLog = pgTable("audit_log", {
+  id: text("id").primaryKey(),
+  schoolId: text("school_id"),
+  personId: text("person_id"),
+  action: text("action").notNull(),
+  target: text("target").notNull(),
+  summary: text("summary").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type AuditLogRow = typeof auditLog.$inferSelect;

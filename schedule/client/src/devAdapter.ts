@@ -3,11 +3,13 @@ import {
   audienceItems,
   datesInRange,
   isVisibleTo,
+  standardViewsFor,
   summarizeRange,
   viewAudienceRank,
   weekdayOf,
   type Audience,
   type DayType,
+  type StandardViewDef,
   type Visibility,
 } from "@school-manage/calendar-types";
 import {
@@ -374,102 +376,60 @@ const col = (
   ...extra,
 });
 
-const staffColumns = (viewId: string): ViewDefinitionData["columns"] => [
-  col(`${viewId}-events`, viewId, "event_category", 1),
-  col(`${viewId}-lunch`, viewId, "daily_item", 2, { itemDefinitionId: "item-lunch" }),
-  col(`${viewId}-dismissal`, viewId, "daily_item", 3, { itemDefinitionId: "item-dismissal" }),
-  col(`${viewId}-bus`, viewId, "daily_item", 4, { itemDefinitionId: "item-bus" }),
-  col(`${viewId}-cleaning`, viewId, "daily_item", 5, { itemDefinitionId: "item-cleaning" }),
-  col(`${viewId}-duty`, viewId, "duty", 6, { dutyDefinitionId: "duty-day" }),
-  col(`${viewId}-deadline`, viewId, "daily_item", 7, { itemDefinitionId: "item-deadline" }),
-  col(`${viewId}-staff-movement`, viewId, "daily_item", 8, {
-    itemDefinitionId: "item-staff-movement",
-  }),
-];
+/**
+ * Builds one fixture view from the shared standard-setup
+ * definition (Issue #159): the definition names items by key,
+ * and the fixture's item ids are the preset's (`item-<key>`,
+ * hyphens for underscores), the duty is the standard duty-day.
+ */
+const standardView = (def: StandardViewDef): ViewDefinitionData => ({
+  id: def.id,
+  name: def.name,
+  layout: def.layout,
+  layoutParams: def.layoutParams ?? null,
+  audience: def.audience,
+  periodScope: def.periodScope,
+  printSettings: null,
+  isArchived: false,
+  columns: def.columns.map((column) =>
+    col(
+      `${def.id}-${column.sourceKind === "daily_item" ? column.itemKey : column.sourceKind === "duty" ? "duty" : "events"}`,
+      def.id,
+      column.sourceKind,
+      column.sort,
+      column.sourceKind === "daily_item"
+        ? {
+            itemDefinitionId: `item-${(column.itemKey ?? "").replaceAll("_", "-")}`,
+            ...(column.targetGroupKey
+              ? { targetGroupId: `tg-${column.targetGroupKey.replaceAll("_", "-")}` }
+              : {}),
+          }
+        : column.sourceKind === "duty"
+          ? { dutyDefinitionId: "duty-day" }
+          : {},
+    ),
+  ),
+});
+
+const staffColumns = (viewId: string): ViewDefinitionData["columns"] => {
+  const monthStaff = standardViewsFor("elementary").find((v) => v.id === "view-month-staff");
+  if (!monthStaff) return [];
+  return standardView(monthStaff).columns.map((column) => ({
+    ...column,
+    id: column.id.replace("view-month-staff", viewId),
+    viewDefinitionId: viewId,
+  }));
+};
 
 DEV_BOOTSTRAP.views = [
-  {
-    id: "view-month-staff",
-    name: "職員用月表",
-    layout: "month_rows",
-    layoutParams: null,
-    audience: "staff",
-    periodScope: "month",
-    printSettings: null,
-    isArchived: false,
-    columns: staffColumns("view-month-staff"),
-  },
-  {
-    id: "view-week-staff",
-    name: "職員用週表（2週間）",
-    layout: "week_rows",
-    layoutParams: { days: 14 },
-    audience: "staff",
-    periodScope: "two_weeks",
-    printSettings: null,
-    isArchived: false,
-    columns: staffColumns("view-week-staff"),
-  },
-  {
-    id: "view-month-guardian",
-    name: "保護者用月表",
-    layout: "month_rows",
-    layoutParams: null,
-    audience: "guardian",
-    periodScope: "month",
-    printSettings: null,
-    isArchived: false,
-    columns: [
-      col("view-month-guardian-events", "view-month-guardian", "event_category", 1),
-      col("view-month-guardian-lunch", "view-month-guardian", "daily_item", 2, {
-        itemDefinitionId: "item-lunch",
-      }),
-      col("view-month-guardian-dismissal", "view-month-guardian", "daily_item", 3, {
-        itemDefinitionId: "item-dismissal",
-      }),
-      col("view-month-guardian-bus", "view-month-guardian", "daily_item", 4, {
-        itemDefinitionId: "item-bus",
-      }),
-    ],
-  },
-  {
-    // The L3 year table (Issue #42): a narrowed column set, as
-    // the design expects of a year view — events and lunch only.
-    id: "view-year-staff",
-    name: "職員用年間表",
-    layout: "year_columns",
-    layoutParams: null,
-    audience: "staff",
-    periodScope: "year",
-    printSettings: null,
-    isArchived: false,
-    columns: [
-      col("view-year-staff-events", "view-year-staff", "event_category", 1),
-      col("view-year-staff-lunch", "view-year-staff", "daily_item", 2, {
-        itemDefinitionId: "item-lunch",
-      }),
-    ],
-  },
-  {
-    // The L4 calendar grid (Issue #43): a narrowed column set,
-    // as the design expects of a grid view — events and lunch
-    // only. No weekStart in the layout params: the weeks start
-    // on Monday, the school default.
-    id: "view-calendar-staff",
-    name: "職員用カレンダー",
-    layout: "calendar_grid",
-    layoutParams: null,
-    audience: "staff",
-    periodScope: "month",
-    printSettings: null,
-    isArchived: false,
-    columns: [
-      col("view-calendar-staff-events", "view-calendar-staff", "event_category", 1),
-      col("view-calendar-staff-lunch", "view-calendar-staff", "daily_item", 2, {
-        itemDefinitionId: "item-lunch",
-      }),
-    ],
-  },
+  // The standard views come from the shared standard-setup
+  // definition (Issue #159): this fixture is an elementary
+  // school, so its default views are the elementary standard
+  // set, built by standardView below — never a second copy.
+  ...standardViewsFor("elementary").map(standardView),
+  // Demo extras beyond the standard set: the timeline views
+  // (Issue #44) and the club table (Issue #45) stay available
+  // in the fixture so their screens can be exercised by hand.
   {
     // The L5 week timeline (Issue #44): the clock axis with its
     // default range (7:00–19:00, 30-minute step). The columns
@@ -526,32 +486,6 @@ DEV_BOOTSTRAP.views = [
       col("view-club-staff-club", "view-club-staff", "daily_item", 1, {
         itemDefinitionId: "item-club-activity",
         targetGroupId: "tg-club",
-      }),
-    ],
-  },
-  {
-    // The student preset (Issue #46; DESIGN schedule 7): the
-    // two-column layout over one month, its columns the
-    // whitelist a student may read — events, lunch and the
-    // per-grade dismissal times. Nothing staff-only stands
-    // here: no 職員動静， no 〆切, no duty column, and the
-    // range read for a non-staff audience carries no absences
-    // or names in the first place.
-    id: "view-month-student",
-    name: "生徒用月表",
-    layout: "two_column",
-    layoutParams: null,
-    audience: "student",
-    periodScope: "month",
-    printSettings: null,
-    isArchived: false,
-    columns: [
-      col("view-month-student-events", "view-month-student", "event_category", 1),
-      col("view-month-student-lunch", "view-month-student", "daily_item", 2, {
-        itemDefinitionId: "item-lunch",
-      }),
-      col("view-month-student-dismissal", "view-month-student", "daily_item", 3, {
-        itemDefinitionId: "item-dismissal",
       }),
     ],
   },
@@ -2430,6 +2364,26 @@ export function createDevApi(): ScheduleApi {
             : settingsState.dutyConflictAbsenceKinds,
       };
       return structuredClone(settingsState);
+    },
+
+    async applyStandardSetup() {
+      // The fixture school already carries the elementary
+      // standard setup (its views are built from the shared
+      // definition), so — as on the real store, which inserts
+      // only what is missing — nothing is inserted here.
+      return {
+        schoolType: "elementary" as const,
+        preset: "elementary_bus",
+        insertedTargetGroups: 0,
+        insertedTargets: 0,
+        insertedItemDefinitions: 0,
+        skippedItemKeys: boot.itemDefinitions.map((i) => i.key),
+        insertedViews: 0,
+        skippedViewNames: boot.views.map((v) => v.name),
+        insertedDutyDefinitions: 0,
+        insertedKindTemplates: 0,
+        mastersCreated: { grades: 0, dayPatterns: 0 },
+      };
     },
 
     async applyPreset(input) {

@@ -117,6 +117,9 @@ async function runHealthCheck(check: () => Promise<void>): Promise<boolean> {
 
 const ACTION_NAMES = [
   "getBootstrap",
+  // Issue #159: applying the school type's standard setup
+  // (school.admin; the automatic application is getBootstrap's).
+  "applyStandardSetup",
   "getRange",
   // Issue #47: the derived summary (school days and the
   // aggregatable items' day counts, per month and per target).
