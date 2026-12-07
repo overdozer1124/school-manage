@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   SCHOOL_TYPE_LABELS,
   defaultDayPatternsFor,
@@ -7,6 +7,7 @@ import {
   schoolTypeSchema,
   type SchoolType,
 } from "@school-manage/calendar-types";
+import { createAbsenceSubdivisionStore } from "./absences.js";
 import { appendChange } from "./changes.js";
 import type { Db } from "./client.js";
 import {
@@ -117,6 +118,98 @@ async function findOrCreatePerson(
   return { personId, created: true };
 }
 
+/**
+ * Inserts a school type's grades (calendar-types' defaults) in the
+ * caller's transaction, each row together with its outbox change
+ * event — the discipline of every master write (masters.ts,
+ * DESIGN-INTEGRATION §7.1). Shared by setupSchool (a new school
+ * starts with its type's masters) and setupSchoolMasters (an
+ * existing school that has none yet). The values themselves live
+ * in calendar-types, so every path seeds from the same source.
+ * Returns how many were inserted.
+ */
+async function insertDefaultGrades(
+  tx: Tx,
+  schoolId: string,
+  schoolType: SchoolType,
+  actorPersonId: string,
+): Promise<number> {
+  const actor = { userId: actorPersonId, via: "platform" as const };
+  let inserted = 0;
+  for (const grade of defaultGradesFor(schoolType)) {
+    const gradeId = randomUUID();
+    await tx.insert(grades).values({
+      schoolId,
+      id: gradeId,
+      name: grade.name,
+      sortOrder: grade.sortOrder,
+      stage: grade.stage,
+      revision: 1,
+      updatedBy: actorPersonId,
+      updatedVia: "platform",
+    });
+    await appendChange(tx, {
+      schoolId,
+      kind: "grade",
+      entityId: gradeId,
+      revision: 1,
+      op: "upsert",
+      actor,
+    });
+    inserted += 1;
+  }
+  return inserted;
+}
+
+/**
+ * The day-pattern half of insertDefaultGrades: the type's two
+ * patterns with their periods. The periods are part of their day
+ * pattern, so the change event is per pattern, as in masters.ts.
+ */
+async function insertDefaultDayPatterns(
+  tx: Tx,
+  schoolId: string,
+  schoolType: SchoolType,
+  actorPersonId: string,
+): Promise<number> {
+  const actor = { userId: actorPersonId, via: "platform" as const };
+  let inserted = 0;
+  for (const pattern of defaultDayPatternsFor(schoolType)) {
+    const dayPatternId = randomUUID();
+    await tx.insert(dayPatterns).values({
+      schoolId,
+      id: dayPatternId,
+      kind: pattern.kind,
+      code: pattern.code,
+      name: pattern.name,
+      revision: 1,
+      updatedBy: actorPersonId,
+      updatedVia: "platform",
+    });
+    await tx.insert(dayPatternPeriods).values(
+      pattern.periods.map((p) => ({
+        schoolId,
+        id: randomUUID(),
+        dayPatternId,
+        period: p.period,
+        label: p.label,
+        startsAt: p.startsAt,
+        endsAt: p.endsAt,
+      })),
+    );
+    await appendChange(tx, {
+      schoolId,
+      kind: "day_pattern",
+      entityId: dayPatternId,
+      revision: 1,
+      op: "upsert",
+      actor,
+    });
+    inserted += 1;
+  }
+  return inserted;
+}
+
 export interface SetupSchoolInput {
   slug: string;
   schoolName: string;
@@ -176,68 +269,12 @@ export async function setupSchool(db: Db, input: SetupSchoolInput): Promise<Setu
     // The type's initial masters (Issue #158): the grades and the
     // two day patterns with their periods, stamped as written by
     // the platform on behalf of the administrator the command just
-    // registered. The values themselves live in calendar-types, so
-    // Issue #159 seeds existing schools from the same source.
-    // Like every master write (masters.ts, DESIGN-INTEGRATION
-    // §7.1), each row commits together with its outbox change
-    // event, so products refetching through /changes receive the
-    // grades and day patterns a school starts with. The periods
-    // are part of their day pattern, so the event is per pattern,
-    // as in masters.ts.
-    const actor = { userId: admin.personId, via: "platform" as const };
-    for (const grade of defaultGradesFor(schoolType)) {
-      const gradeId = randomUUID();
-      await tx.insert(grades).values({
-        schoolId,
-        id: gradeId,
-        name: grade.name,
-        sortOrder: grade.sortOrder,
-        stage: grade.stage,
-        revision: 1,
-        updatedBy: admin.personId,
-        updatedVia: "platform",
-      });
-      await appendChange(tx, {
-        schoolId,
-        kind: "grade",
-        entityId: gradeId,
-        revision: 1,
-        op: "upsert",
-        actor,
-      });
-    }
-    for (const pattern of defaultDayPatternsFor(schoolType)) {
-      const dayPatternId = randomUUID();
-      await tx.insert(dayPatterns).values({
-        schoolId,
-        id: dayPatternId,
-        kind: pattern.kind,
-        code: pattern.code,
-        name: pattern.name,
-        revision: 1,
-        updatedBy: admin.personId,
-        updatedVia: "platform",
-      });
-      await tx.insert(dayPatternPeriods).values(
-        pattern.periods.map((p) => ({
-          schoolId,
-          id: randomUUID(),
-          dayPatternId,
-          period: p.period,
-          label: p.label,
-          startsAt: p.startsAt,
-          endsAt: p.endsAt,
-        })),
-      );
-      await appendChange(tx, {
-        schoolId,
-        kind: "day_pattern",
-        entityId: dayPatternId,
-        revision: 1,
-        op: "upsert",
-        actor,
-      });
-    }
+    // registered. Each row commits together with its outbox change
+    // event (insertDefaultGrades / insertDefaultDayPatterns), so
+    // products refetching through /changes receive the grades and
+    // day patterns a school starts with.
+    await insertDefaultGrades(tx, schoolId, schoolType, admin.personId);
+    await insertDefaultDayPatterns(tx, schoolId, schoolType, admin.personId);
 
     const membershipId = randomUUID();
     await tx.insert(memberships).values({
@@ -334,6 +371,144 @@ export async function setupSchoolType(
 
     return { schoolId: school.schoolId, slug, schoolType };
   });
+}
+
+export interface SetupSchoolMastersInput {
+  slug: string;
+}
+
+export interface SetupSchoolMastersResult {
+  schoolId: string;
+  slug: string;
+  /** The type the masters were seeded from (a school with no
+   *  recorded type is seeded as an elementary school). */
+  schoolType: SchoolType;
+  gradesCreated: number;
+  dayPatternsCreated: number;
+  subdivisionsCreated: number;
+}
+
+/**
+ * Seeds an existing school's shared masters (Issue #159): the
+ * school type's grades and day patterns for a school that has
+ * none of that kind yet — the schools created before setup:school
+ * learned to start a school with them — plus the default leave
+ * subdivisions. A kind the school already has is left exactly as
+ * it is, so a repeated run inserts nothing.
+ *
+ * This is the platform half of the standard setup, and it lives
+ * here because the masters are the platform's own tables: the
+ * schedule product's operator command never writes into this
+ * database (DESIGN-INTEGRATION §8-3-2). The writes follow the
+ * platform's own discipline — setupSchool's helpers for the
+ * grades and day patterns (row and outbox change event in one
+ * transaction) and the absence subdivision store's applyDefaults
+ * for the subdivisions — so a master seeded here is
+ * indistinguishable from one the school started with or an
+ * administrator created on screen. The rows are attributed to
+ * the school's schedule administrator (an approved member with
+ * the schedule Admin role, else any approved member); a school
+ * with no approved member at all is refused, rather than writing
+ * unattributed master rows.
+ *
+ * The schedule half of the standard setup is the schedule
+ * product's own setup:standard command, which takes this
+ * command's school_id and school type as its arguments
+ * (docs/OPERATIONS.md).
+ */
+export async function setupSchoolMasters(
+  db: Db,
+  input: SetupSchoolMastersInput,
+): Promise<SetupSchoolMastersResult> {
+  const slug = requireSlug(input.slug);
+
+  const seeded = await db.transaction(async (tx) => {
+    const rows = await tx.select().from(schools).where(eq(schools.slug, slug)).limit(1);
+    const school = rows[0];
+    if (!school) {
+      throw new SetupError(`slug "${slug}" の学校が見つかりません`);
+    }
+    // A school with no recorded type (or, defensively, a value
+    // outside the enum) is seeded as an elementary school — the
+    // same resolution the schedule side applies.
+    const parsedType = schoolTypeSchema.safeParse(school.schoolType);
+    const schoolType: SchoolType = parsedType.success ? parsedType.data : "elementary";
+
+    const memberRows = await tx
+      .select({ personId: memberships.personId, role: productRoles.role })
+      .from(memberships)
+      .leftJoin(
+        productRoles,
+        and(eq(productRoles.membershipId, memberships.id), eq(productRoles.product, "schedule")),
+      )
+      .where(and(eq(memberships.schoolId, school.schoolId), eq(memberships.status, "approved")));
+    const actorPersonId = (memberRows.find((row) => row.role === "Admin") ?? memberRows[0])
+      ?.personId;
+    if (!actorPersonId) {
+      throw new SetupError(
+        "学校に承認済みのメンバーがいないため、学年・日課を作る担当者を決められません",
+      );
+    }
+
+    let gradesCreated = 0;
+    const gradeRows = await tx
+      .select({ id: grades.id })
+      .from(grades)
+      .where(eq(grades.schoolId, school.schoolId))
+      .limit(1);
+    if (gradeRows.length === 0) {
+      gradesCreated = await insertDefaultGrades(tx, school.schoolId, schoolType, actorPersonId);
+    }
+
+    let dayPatternsCreated = 0;
+    const patternRows = await tx
+      .select({ id: dayPatterns.id })
+      .from(dayPatterns)
+      .where(eq(dayPatterns.schoolId, school.schoolId))
+      .limit(1);
+    if (patternRows.length === 0) {
+      dayPatternsCreated = await insertDefaultDayPatterns(
+        tx,
+        school.schoolId,
+        schoolType,
+        actorPersonId,
+      );
+    }
+
+    return {
+      schoolId: school.schoolId,
+      schoolType,
+      actorPersonId,
+      gradesCreated,
+      dayPatternsCreated,
+    };
+  });
+
+  // The default leave subdivisions, through the subdivision
+  // store's own applyDefaults (each create is a master write with
+  // its change event, as on screen). Idempotent, like the rest.
+  const createdSubdivisions = await createAbsenceSubdivisionStore(db).applyDefaults(
+    seeded.schoolId,
+    { userId: seeded.actorPersonId, via: "platform" },
+  );
+
+  await db.insert(auditLog).values({
+    id: randomUUID(),
+    schoolId: seeded.schoolId,
+    personId: seeded.actorPersonId,
+    action: "setup.school_masters",
+    target: "school",
+    summary: `既存の学校に共通マスタを用意（slug=${slug}、校種=${SCHOOL_TYPE_LABELS[seeded.schoolType]}、学年=${seeded.gradesCreated}件・日課=${seeded.dayPatternsCreated}件・休暇の分類=${createdSubdivisions.length}件を追加）`,
+  });
+
+  return {
+    schoolId: seeded.schoolId,
+    slug,
+    schoolType: seeded.schoolType,
+    gradesCreated: seeded.gradesCreated,
+    dayPatternsCreated: seeded.dayPatternsCreated,
+    subdivisionsCreated: createdSubdivisions.length,
+  };
 }
 
 export interface SetupPlatformAdminInput {

@@ -16,11 +16,12 @@ import { runSetupStandard } from "../src/setup/setupStandard.js";
 // getBootstrap, the explicit action, and the operator command.
 // The platform is a fake with state: the masters and subdivisions
 // the setup creates land in it, so a test can watch the platform
-// half happen (and not happen twice). The command test runs
-// against the platform test database with a minimal platform
-// schema, because the command works on that database directly.
+// half happen (and not happen twice). The command test drives
+// the schedule half from a school id and a school type — the
+// shape of the platform's setup:school-masters output — and never
+// touches the platform database; the command path's platform
+// half is covered by the platform's own integration tests.
 const url = process.env.SCHEDULE_DATABASE_URL;
-const platformUrl = process.env.PLATFORM_TEST_DATABASE_URL;
 
 const COOKIE = "platform_session=test-token";
 
@@ -405,46 +406,25 @@ describe.skipIf(!url)("schedule standard setup (Issue #159)", () => {
     expect(countsB).toEqual({ items: 0, views: 0 });
   });
 
-  describe.skipIf(!platformUrl)("the operator command", () => {
-    it("applies via the platform database, and a second run inserts nothing", async () => {
-      const platform = postgres(platformUrl as string, { max: 1 });
-      try {
-        await platform.unsafe("drop schema public cascade");
-        await platform.unsafe("create schema public");
-        // The minimal platform schema the command touches.
-        await platform.unsafe(`
-          create table schools (school_id text primary key, slug text unique not null, name text not null, school_type text);
-          create table persons (id text primary key, email text, display_name text);
-          create table memberships (id text primary key, school_id text not null, person_id text not null, status text not null, created_at timestamptz not null default now());
-          create table product_roles (id text primary key, membership_id text not null, school_id text not null, product text not null, role text not null);
-          create table grades (school_id text not null, id text not null, name text not null, sort_order integer not null, stage text, revision integer not null, updated_by text not null, updated_via text not null, primary key (school_id, id));
-          create table day_patterns (school_id text not null, id text not null, kind text not null, code text not null, name text not null, revision integer not null, updated_by text not null, updated_via text not null, primary key (school_id, id));
-          create table day_pattern_periods (school_id text not null, id text not null, day_pattern_id text not null, period integer not null, label text not null, starts_at text not null, ends_at text not null, primary key (school_id, id));
-          create table absence_subdivisions (school_id text not null, id text not null, code text not null, key text not null, label text not null, sort integer not null default 0, revision integer not null, updated_by text not null, updated_via text not null, primary key (school_id, id));
-          create table outbox (seq bigserial primary key, school_id text not null, kind text not null, entity_id text not null, revision integer not null, op text not null, occurred_at timestamptz not null default now(), actor_user_id text not null, actor_via text not null);
-          insert into schools (school_id, slug, name, school_type) values ('school-cli', 'cli-school', 'コマンド学校', 'junior_high');
-          insert into persons (id, email, display_name) values ('person-cli', 'cli@example.test', '管理者');
-          insert into memberships (id, school_id, person_id, status) values ('mem-cli', 'school-cli', 'person-cli', 'approved');
-          insert into product_roles (id, membership_id, school_id, product, role) values ('role-cli', 'mem-cli', 'school-cli', 'schedule', 'Admin');
-        `);
-        const first = await runSetupStandard(db, platform, "cli-school");
-        expect(first.schoolType).toBe("junior_high");
-        expect(first.summary.insertedViews).toBe(7);
-        expect(first.mastersCreated).toEqual({ grades: 3, dayPatterns: 2 });
-        expect(first.subdivisionsCreated).toBe(8);
-        const outbox = await platform`select kind from outbox where school_id = 'school-cli'`;
-        expect(outbox).toHaveLength(3 + 2 + 8);
+  describe("the operator command", () => {
+    it("applies from a school id and type, and a second run inserts nothing", async () => {
+      const first = await runSetupStandard(db, "school-cli", "junior_high");
+      expect(first.schoolId).toBe("school-cli");
+      expect(first.schoolType).toBe("junior_high");
+      expect(first.summary.insertedViews).toBe(7);
 
-        const second = await runSetupStandard(db, platform, "cli-school");
-        expect(second.mastersCreated).toEqual({ grades: 0, dayPatterns: 0 });
-        expect(second.subdivisionsCreated).toBe(0);
-        expect(second.summary.insertedViews).toBe(0);
-        expect(second.summary.insertedItemDefinitions).toBe(0);
-        const counts = await standardStore.countDefinitions(db, "school-cli");
-        expect(counts.views).toBe(7);
-      } finally {
-        await platform.end();
-      }
+      const second = await runSetupStandard(db, "school-cli", "junior_high");
+      expect(second.summary.insertedViews).toBe(0);
+      expect(second.summary.insertedItemDefinitions).toBe(0);
+      const counts = await standardStore.countDefinitions(db, "school-cli");
+      expect(counts.views).toBe(7);
+    });
+
+    it("refuses an unknown school type and a missing school id", async () => {
+      await expect(runSetupStandard(db, "school-cli-bad", "high_school")).rejects.toThrow(/校種/);
+      await expect(runSetupStandard(db, "", "elementary")).rejects.toThrow(/--school-id/);
+      const counts = await standardStore.countDefinitions(db, "school-cli-bad");
+      expect(counts).toEqual({ items: 0, views: 0 });
     });
   });
 });

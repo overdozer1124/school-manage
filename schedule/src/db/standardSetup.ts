@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import {
   STANDARD_DUTY_ID,
   STANDARD_DUTY_NAME,
@@ -68,15 +68,15 @@ export async function countDefinitions(
 ): Promise<{ items: number; views: number }> {
   const [itemRows, viewRows] = await Promise.all([
     db
-      .select({ id: itemDefinitions.id })
+      .select({ value: count() })
       .from(itemDefinitions)
       .where(eq(itemDefinitions.schoolId, schoolId)),
     db
-      .select({ id: viewDefinitions.id })
+      .select({ value: count() })
       .from(viewDefinitions)
       .where(eq(viewDefinitions.schoolId, schoolId)),
   ]);
-  return { items: itemRows.length, views: viewRows.length };
+  return { items: itemRows[0]?.value ?? 0, views: viewRows[0]?.value ?? 0 };
 }
 
 export interface ApplyStandardSetupOptions {
@@ -104,15 +104,15 @@ export async function applyStandardSetup(
     if (options.onlyIfEmpty) {
       const [itemRows, viewRows] = await Promise.all([
         tx
-          .select({ id: itemDefinitions.id })
+          .select({ value: count() })
           .from(itemDefinitions)
           .where(eq(itemDefinitions.schoolId, schoolId)),
         tx
-          .select({ id: viewDefinitions.id })
+          .select({ value: count() })
           .from(viewDefinitions)
           .where(eq(viewDefinitions.schoolId, schoolId)),
       ]);
-      if (itemRows.length > 0 || viewRows.length > 0) return null;
+      if ((itemRows[0]?.value ?? 0) > 0 || (viewRows[0]?.value ?? 0) > 0) return null;
     }
 
     const presetSummary = await applyPresetInTx(tx, schoolId, standardPresetFor(type));

@@ -46,12 +46,14 @@ async function platformItems(
  * command created. Ids are randomUUIDs, the shape Issue #158's
  * setupSchool stamps.
  *
- * Three entry points share this module: getBootstrap's automatic
- * application, the applyStandardSetup action (the settings and
- * empty-screen buttons, Admin only) and — for its schedule half —
- * the operator command (src/setup/setupStandard.ts), which drives
- * the platform half against the platform database instead,
- * because a command has no caller's cookie.
+ * The screen entry points share this module: getBootstrap's
+ * automatic application and the applyStandardSetup action (the
+ * settings and empty-screen buttons, Admin only). The operator
+ * command (src/setup/setupStandard.ts) drives only the schedule
+ * half through the store: a command has no caller's cookie, so
+ * its platform half is the platform's own setup:school-masters
+ * command, run first — the command here receives the school id
+ * and type as arguments and never touches the platform database.
  */
 
 export interface StandardSetupResult extends store.StandardSetupSummary {

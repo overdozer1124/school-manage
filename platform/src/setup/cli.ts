@@ -38,7 +38,9 @@ function redact(message: string): string {
   return out.replace(/postgres(ql)?:\/\/\S+/g, "(接続文字列)");
 }
 
-async function main(kind: "school" | "platform-admin" | "school-type"): Promise<void> {
+async function main(
+  kind: "school" | "platform-admin" | "school-type" | "school-masters",
+): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
   const runner = createSetupRunnerFromEnv();
   try {
@@ -72,6 +74,22 @@ async function main(kind: "school" | "platform-admin" | "school-type"): Promise<
       console.log(`  school_id: ${result.schoolId}`);
       console.log(`  slug: ${result.slug}`);
       console.log(`  校種: ${SCHOOL_TYPE_LABELS[result.schoolType]}`);
+    } else if (kind === "school-masters") {
+      const result = await runner.setupSchoolMasters({
+        slug: required(flags, "slug"),
+      });
+      console.log("学校の共通マスタを用意しました。");
+      console.log(`  school_id: ${result.schoolId}`);
+      console.log(`  slug: ${result.slug}`);
+      console.log(
+        `  school_type: ${result.schoolType}（${SCHOOL_TYPE_LABELS[result.schoolType]}）`,
+      );
+      console.log(`  学年: ${result.gradesCreated} 件を追加`);
+      console.log(`  日課: ${result.dayPatternsCreated} 件を追加`);
+      console.log(`  休暇の分類: ${result.subdivisionsCreated} 件を追加`);
+      console.log(
+        "行事予定の標準構成は、この出力の school_id と school_type を、行事予定の setup:standard に渡して入れてください。",
+      );
     } else {
       const name = flags.get("name");
       const result = await runner.setupPlatformAdmin({
@@ -86,7 +104,9 @@ async function main(kind: "school" | "platform-admin" | "school-type"): Promise<
   }
 }
 
-export function runSetupCli(kind: "school" | "platform-admin" | "school-type"): void {
+export function runSetupCli(
+  kind: "school" | "platform-admin" | "school-type" | "school-masters",
+): void {
   main(kind).catch((err: unknown) => {
     if (err instanceof SetupError) {
       console.error(`エラー: ${err.message}`);
