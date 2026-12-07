@@ -148,12 +148,15 @@ pnpm --filter @school-manage/platform setup:school:prod \
   --slug <学校の slug> \
   --name <学校名> \
   --admin-email <管理者のメールアドレス> \
-  --admin-name <管理者の名前>
+  --admin-name <管理者の名前> \
+  --school-type <校種>
 ```
 
 - `setup:school:prod` は、ビルド済みの `dist/` を使う本番用です（開発用の `setup:school` と同じ動きで、マイグレーションも自動で適用されます）。
+- `--school-type`（校種：`elementary` = 小学校 / `junior_high` = 中学校 / `compulsory` = 義務教育学校）は必須です。校種の学年と日課パターンも一緒に作られます（詳しくは [OPERATIONS.md](OPERATIONS.md)）。
 - パスワードは発行されません。管理者は登録したメールアドレスの Google アカウントでログインします。
 - 運営者（platform_admins）を追加するときは `setup:platform-admin:prod` を同じ形で使います。
+- 校種の仕組みより前に作った学校に校種を設定するときは `setup:school-type:prod --slug <slug> --school-type <校種>` を使います（校種だけを設定し、学年・日課には触れません）。
 
 ## 7. 更新の手順（2回目以降）
 

@@ -135,6 +135,15 @@ export function createPlatformClient(options: PlatformClientOptions): PlatformCl
       isSuperAdmin: body.isSuperAdmin === true,
       personId: null,
       teacherId: typeof body.teacherId === "string" ? body.teacherId : null,
+      // The school type (Issue #158): anything but the three known
+      // values — including a missing field from an older platform —
+      // reads as "no type recorded".
+      schoolType:
+        body.schoolType === "elementary" ||
+        body.schoolType === "junior_high" ||
+        body.schoolType === "compulsory"
+          ? body.schoolType
+          : null,
     };
     pruneCache();
     cache.set(token, { context, expiresAt: now() + cacheTtlMs });

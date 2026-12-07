@@ -1,3 +1,4 @@
+import { SCHOOL_TYPE_LABELS } from "@school-manage/calendar-types";
 import { SetupError } from "../db/setup.js";
 import { createSetupRunnerFromEnv } from "../db/runtime.js";
 
@@ -37,7 +38,7 @@ function redact(message: string): string {
   return out.replace(/postgres(ql)?:\/\/\S+/g, "(接続文字列)");
 }
 
-async function main(kind: "school" | "platform-admin"): Promise<void> {
+async function main(kind: "school" | "platform-admin" | "school-type"): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
   const runner = createSetupRunnerFromEnv();
   try {
@@ -48,6 +49,7 @@ async function main(kind: "school" | "platform-admin"): Promise<void> {
         slug: required(flags, "slug"),
         schoolName: required(flags, "name"),
         adminEmail: required(flags, "admin-email"),
+        schoolType: required(flags, "school-type"),
         ...(adminName !== undefined ? { adminName } : {}),
         ...(plan !== undefined ? { plan } : {}),
       });
@@ -55,11 +57,21 @@ async function main(kind: "school" | "platform-admin"): Promise<void> {
       console.log(`  school_id: ${result.schoolId}`);
       console.log(`  slug: ${result.slug}`);
       console.log(`  名前: ${result.schoolName}`);
+      console.log(`  校種: ${SCHOOL_TYPE_LABELS[result.schoolType]}`);
       console.log(`  管理者: ${result.adminEmail}（person_id: ${result.adminPersonId}）`);
       console.log(`  行事予定の契約: schedule / plan=${result.plan} / active`);
       console.log(
         "ログイン: 管理者は、登録したメールアドレスの Google アカウントで Google ログインしてください。このコマンドはパスワードを発行しません。",
       );
+    } else if (kind === "school-type") {
+      const result = await runner.setupSchoolType({
+        slug: required(flags, "slug"),
+        schoolType: required(flags, "school-type"),
+      });
+      console.log("学校の校種を設定しました。");
+      console.log(`  school_id: ${result.schoolId}`);
+      console.log(`  slug: ${result.slug}`);
+      console.log(`  校種: ${SCHOOL_TYPE_LABELS[result.schoolType]}`);
     } else {
       const name = flags.get("name");
       const result = await runner.setupPlatformAdmin({
@@ -74,7 +86,7 @@ async function main(kind: "school" | "platform-admin"): Promise<void> {
   }
 }
 
-export function runSetupCli(kind: "school" | "platform-admin"): void {
+export function runSetupCli(kind: "school" | "platform-admin" | "school-type"): void {
   main(kind).catch((err: unknown) => {
     if (err instanceof SetupError) {
       console.error(`エラー: ${err.message}`);

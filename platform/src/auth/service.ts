@@ -1,3 +1,4 @@
+import { schoolTypeSchema, type SchoolType } from "@school-manage/calendar-types";
 import type { AuthStore } from "../db/authStore.js";
 import type { Membership, Person, Product, Role, School } from "../db/schema.js";
 import type { AuthConfig } from "./config.js";
@@ -520,6 +521,12 @@ export interface AuthContextResult {
   role: Role;
   isSuperAdmin: boolean;
   teacherId: string | null;
+  /**
+   * The school's 校種 (Issue #158), read from the school row for
+   * every context answer: null when the school has none recorded.
+   * The products receive it through platform-client's AuthContext.
+   */
+  schoolType: SchoolType | null;
 }
 
 const PRODUCTS: readonly Product[] = ["schedule", "timetable"];
@@ -581,6 +588,9 @@ export async function getAuthContext(
     );
   }
 
+  const school = await ctx.store.findSchool(claims.schoolId);
+  const schoolType = schoolTypeSchema.safeParse(school?.schoolType);
+
   return {
     userId: person.id,
     schoolId: claims.schoolId,
@@ -588,6 +598,7 @@ export async function getAuthContext(
     role: roleRow.role,
     isSuperAdmin: await ctx.store.isPlatformAdmin(person.id),
     teacherId: membership.teacherId,
+    schoolType: schoolType.success ? schoolType.data : null,
   };
 }
 

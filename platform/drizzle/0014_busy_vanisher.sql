@@ -1,0 +1,2 @@
+ALTER TABLE "schools" ADD COLUMN "school_type" text;--> statement-breakpoint
+ALTER TABLE "schools" ADD CONSTRAINT "schools_school_type_check" CHECK ("schools"."school_type" is null or "schools"."school_type" in ('elementary', 'junior_high', 'compulsory'));

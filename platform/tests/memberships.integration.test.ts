@@ -152,6 +152,7 @@ describe.skipIf(!url)("membership administration (Issue #128)", () => {
       schoolName: "A校",
       adminEmail: ADMIN_A,
       adminName: "管理者A",
+      schoolType: "elementary",
     });
     schoolA = a.schoolId;
     adminAPersonId = a.adminPersonId;
@@ -160,6 +161,7 @@ describe.skipIf(!url)("membership administration (Issue #128)", () => {
       schoolName: "B校",
       adminEmail: ADMIN_B,
       adminName: "管理者B",
+      schoolType: "junior_high",
     });
     schoolB = b.schoolId;
 

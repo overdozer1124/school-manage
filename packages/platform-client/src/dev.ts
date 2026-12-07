@@ -22,6 +22,7 @@ export function createDevAuthContext(overrides: Partial<AuthContext> = {}): Auth
     isSuperAdmin: false,
     personId: null,
     teacherId: null,
+    schoolType: null,
     ...overrides,
   };
 }

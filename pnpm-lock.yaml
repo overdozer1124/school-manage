@@ -195,6 +195,10 @@ importers:
         version: 4.6.7
 
   packages/platform-client:
+    dependencies:
+      '@school-manage/calendar-types':
+        specifier: workspace:*
+        version: link:../calendar-types
     devDependencies:
       '@types/node':
         specifier: ^22.18.0

@@ -57,6 +57,8 @@ function fakePlatform(): { fetchImpl: typeof fetch; calls: { url: string }[] } {
       return new Response("forbidden", { status: 403 });
     }
     if (token === "broken") return new Response("oops", { status: 500 });
+    if (token === "typed-1") return contextResponse({ schoolType: "junior_high" });
+    if (token === "odd-1") return contextResponse({ schoolType: "high_school" });
     return contextResponse();
   }) as typeof fetch;
   return { fetchImpl, calls };
@@ -83,8 +85,21 @@ describe("verifyRequest", () => {
       isSuperAdmin: false,
       personId: null,
       teacherId: "t-1",
+      schoolType: null,
     });
     expect(calls[0]?.url).toBe(`${BASE}/platform/api/v1/auth/context?product=schedule`);
+  });
+
+  it("carries the school type through, and reads an unknown or missing one as null", async () => {
+    const { fetchImpl } = fakePlatform();
+    const client = makeClient(fetchImpl);
+    // The platform answers with a type: it reaches the context.
+    expect((await client.verifyRequest(reqWith("typed-1"))).schoolType).toBe("junior_high");
+    // A value outside the three types (a platform from the future,
+    // a hand-edited row) reads as "no type recorded", never as-is.
+    expect((await client.verifyRequest(reqWith("odd-1"))).schoolType).toBeNull();
+    // No field at all (an older platform): also null.
+    expect((await client.verifyRequest(reqWith("good-1"))).schoolType).toBeNull();
   });
 
   it("caches a successful lookup for the TTL and re-asks after it", async () => {

@@ -237,6 +237,7 @@ describe.skipIf(!url)("password scope lift in a Google session (Issue #143)", ()
       schoolName: "A校",
       adminEmail: ADMIN_A,
       adminName: "管理者A",
+      schoolType: "elementary",
     });
     schoolA = a.schoolId;
     const b = await setupSchool(db, {
@@ -244,6 +245,7 @@ describe.skipIf(!url)("password scope lift in a Google session (Issue #143)", ()
       schoolName: "B校",
       adminEmail: ADMIN_B,
       adminName: "管理者B",
+      schoolType: "junior_high",
     });
     schoolB = b.schoolId;
 

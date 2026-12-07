@@ -10,15 +10,20 @@ import type { GoogleAuthClient, GoogleProfile } from "../src/auth/google.js";
 import { createAuthStore } from "../src/db/authStore.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { runMigrations } from "../src/db/migrate.js";
+import { eq } from "drizzle-orm";
 import {
   auditLog,
+  dayPatternPeriods,
+  dayPatterns,
+  grades,
   memberships,
+  outbox,
   persons,
   productEntitlements,
   productRoles,
   schools,
 } from "../src/db/schema.js";
-import { setupPlatformAdmin, setupSchool } from "../src/db/setup.js";
+import { setupPlatformAdmin, setupSchool, setupSchoolType } from "../src/db/setup.js";
 
 // First-run bootstrap tests (Issue #127) against a real Postgres and
 // the real HTTP app, with a fake Google client. Runs only when
@@ -59,6 +64,7 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
     school?: { schoolId: string };
     userId?: string;
     role?: string;
+    schoolType?: string | null;
     error?: string;
     authUrl?: string;
     state?: string;
@@ -165,9 +171,32 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
       schoolName: "第一学校",
       adminEmail: ADMIN_EMAIL,
       adminName: "管理者",
+      schoolType: "compulsory",
     });
     schoolId = result.schoolId;
     expect(result.adminCreated).toBe(true);
+    expect(result.schoolType).toBe("compulsory");
+
+    // The school row carries the type, and the type's grades and
+    // day patterns were created with it (Issue #158).
+    const schoolRows = await db.select().from(schools);
+    expect(schoolRows[0]?.schoolType).toBe("compulsory");
+    const gradeRows = await db.select().from(grades);
+    expect(gradeRows.map((g) => g.name)).toEqual([
+      "1年",
+      "2年",
+      "3年",
+      "4年",
+      "5年",
+      "6年",
+      "7年",
+      "8年",
+      "9年",
+    ]);
+    const patternRows = await db.select().from(dayPatterns);
+    expect(patternRows.map((p) => p.code).sort()).toEqual(["短縮", "通常"]);
+    const periodRows = await db.select().from(dayPatternPeriods);
+    expect(periodRows).toHaveLength(8 + 6);
 
     // The person is registered by email only: no password, no Google
     // id, nothing secret for the command to print or log.
@@ -188,6 +217,9 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
     expect(context.status).toBe(200);
     expect(context.json.userId).toBe(result.adminPersonId);
     expect(context.json.role).toBe("Admin");
+    // The product services read the school's type from the context
+    // (Issue #158).
+    expect(context.json.schoolType).toBe("compulsory");
 
     const linked = await db.select().from(persons);
     expect(linked[0]?.googleId).toBe("google-admin-1");
@@ -201,6 +233,7 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
         schoolName: "別の学校",
         adminEmail: "other@example.jp",
         adminName: "別人",
+        schoolType: "elementary",
       }),
     ).rejects.toThrow(/既に使われています/);
     expect(await counts()).toEqual(before);
@@ -221,6 +254,8 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
       CLI_ADMIN_EMAIL,
       "--admin-name",
       "CLI管理者",
+      "--school-type",
+      "elementary",
     ];
 
     const { stdout, stderr } = await execFileAsync(process.execPath, args, { env });
@@ -271,5 +306,181 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
     const reused = await setupPlatformAdmin(db, { email: ADMIN_EMAIL });
     expect(reused.personCreated).toBe(false);
     expect(await store.isPlatformAdmin(reused.personId)).toBe(true);
+  });
+
+  // Issue #158: the school type and the masters a school starts with.
+  async function mastersOf(targetSchoolId: string) {
+    const [gradeRows, patternRows, periodRows] = await Promise.all([
+      db.select().from(grades).where(eq(grades.schoolId, targetSchoolId)),
+      db.select().from(dayPatterns).where(eq(dayPatterns.schoolId, targetSchoolId)),
+      db.select().from(dayPatternPeriods).where(eq(dayPatternPeriods.schoolId, targetSchoolId)),
+    ]);
+    return { gradeRows, patternRows, periodRows };
+  }
+
+  function firstLessonMinutes(periods: { period: number; startsAt: string; endsAt: string }[]) {
+    const first = periods.find((p) => p.period === 1);
+    if (!first) throw new Error("no first lesson");
+    const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    return toMin(first.endsAt) - toMin(first.startsAt);
+  }
+
+  it("creates each school type's grades and day patterns, without mixing schools", async () => {
+    const cases = [
+      { slug: "elem-school", type: "elementary", grades: 6, lesson: 45 },
+      { slug: "junior-school", type: "junior_high", grades: 3, lesson: 50 },
+      { slug: "comp-school", type: "compulsory", grades: 9, lesson: 45 },
+    ] as const;
+    for (const c of cases) {
+      const result = await setupSchool(db, {
+        slug: c.slug,
+        schoolName: `${c.slug}校`,
+        adminEmail: `${c.slug}@example.jp`,
+        adminName: "管理者",
+        schoolType: c.type,
+      });
+      expect(result.schoolType).toBe(c.type);
+
+      const { gradeRows, patternRows, periodRows } = await mastersOf(result.schoolId);
+      // Every master row belongs to this school alone, so two
+      // schools' grades and patterns never mix.
+      expect(gradeRows).toHaveLength(c.grades);
+      expect(gradeRows.map((g) => g.sortOrder)).toEqual(
+        Array.from({ length: c.grades }, (_, i) => i + 1),
+      );
+      expect(patternRows.map((p) => p.kind).sort()).toEqual(["normal", "shortened"]);
+      const normal = patternRows.find((p) => p.kind === "normal");
+      if (!normal) throw new Error("no normal pattern");
+      const normalPeriods = periodRows.filter((p) => p.dayPatternId === normal.id);
+      expect(normalPeriods.map((p) => p.period).sort((a, b) => a - b)).toEqual([
+        0, 1, 2, 3, 4, 5, 6, 99,
+      ]);
+      expect(firstLessonMinutes(normalPeriods)).toBe(c.lesson);
+      const shortened = patternRows.find((p) => p.kind === "shortened");
+      if (!shortened) throw new Error("no shortened pattern");
+      const shortenedPeriods = periodRows.filter((p) => p.dayPatternId === shortened.id);
+      expect(shortenedPeriods.map((p) => p.period).sort((a, b) => a - b)).toEqual([
+        0, 1, 2, 3, 4, 5,
+      ]);
+    }
+  });
+
+  it("records outbox change events for the grades and day patterns a school starts with", async () => {
+    const result = await setupSchool(db, {
+      slug: "outbox-school",
+      schoolName: "outbox学校",
+      adminEmail: "outbox@example.jp",
+      adminName: "管理者",
+      schoolType: "elementary",
+    });
+    const { gradeRows, patternRows } = await mastersOf(result.schoolId);
+
+    const events = await db.select().from(outbox).where(eq(outbox.schoolId, result.schoolId));
+    const gradeEvents = events.filter((e) => e.kind === "grade");
+    const patternEvents = events.filter((e) => e.kind === "day_pattern");
+    // One event per grade and per day pattern (the periods ride
+    // with their pattern), each the revision-1 upsert a master
+    // write through masters.ts would have recorded, so a product
+    // refetching through /changes receives the masters this school
+    // was created with.
+    expect(events).toHaveLength(gradeRows.length + patternRows.length);
+    expect(gradeEvents.map((e) => e.entityId).sort()).toEqual(gradeRows.map((g) => g.id).sort());
+    expect(patternEvents.map((e) => e.entityId).sort()).toEqual(
+      patternRows.map((p) => p.id).sort(),
+    );
+    for (const e of events) {
+      expect(e.revision).toBe(1);
+      expect(e.op).toBe("upsert");
+      expect(e.actorUserId).toBe(result.adminPersonId);
+      expect(e.actorVia).toBe("platform");
+    }
+  });
+
+  it("refuses a missing or unknown school type and creates nothing", async () => {
+    const before = {
+      ...(await counts()),
+      grades: (await db.select().from(grades)).length,
+      patterns: (await db.select().from(dayPatterns)).length,
+    };
+    for (const bad of ["", "high_school", "小学校"]) {
+      await expect(
+        setupSchool(db, {
+          slug: "no-type-school",
+          schoolName: "校種なし学校",
+          adminEmail: "no-type@example.jp",
+          adminName: "管理者",
+          schoolType: bad,
+        }),
+      ).rejects.toThrow(/校種/);
+    }
+    const after = {
+      ...(await counts()),
+      grades: (await db.select().from(grades)).length,
+      patterns: (await db.select().from(dayPatterns)).length,
+    };
+    expect(after).toEqual(before);
+  });
+
+  it("setupSchoolType records only the type of an existing school", async () => {
+    const created = await setupSchool(db, {
+      slug: "type-later-school",
+      schoolName: "後付け学校",
+      adminEmail: "type-later@example.jp",
+      adminName: "管理者",
+      schoolType: "elementary",
+    });
+    const before = await mastersOf(created.schoolId);
+    expect(before.gradeRows).toHaveLength(6);
+
+    const result = await setupSchoolType(db, {
+      slug: "type-later-school",
+      schoolType: "junior_high",
+    });
+    expect(result.schoolId).toBe(created.schoolId);
+    expect(result.schoolType).toBe("junior_high");
+
+    const schoolRows = await db
+      .select()
+      .from(schools)
+      .where(eq(schools.schoolId, created.schoolId));
+    expect(schoolRows[0]?.schoolType).toBe("junior_high");
+
+    // The masters are untouched: still the elementary set the school
+    // was created with, not the junior-high set the type now names.
+    const after = await mastersOf(created.schoolId);
+    expect(after.gradeRows).toEqual(before.gradeRows);
+    expect(after.patternRows).toEqual(before.patternRows);
+    expect(after.periodRows).toEqual(before.periodRows);
+
+    const auditRows = await db.select().from(auditLog);
+    expect(auditRows.map((r) => r.action)).toContain("setup.school_type");
+
+    await expect(
+      setupSchoolType(db, { slug: "no-such-school", schoolType: "elementary" }),
+    ).rejects.toThrow(/見つかりません/);
+    await expect(
+      setupSchoolType(db, { slug: "type-later-school", schoolType: "high_school" }),
+    ).rejects.toThrow(/校種/);
+  });
+
+  it("answers a null school type in the context for a school that has none", async () => {
+    const created = await setupSchool(db, {
+      slug: "untyped-school",
+      schoolName: "校種未設定学校",
+      adminEmail: "untyped@example.jp",
+      adminName: "管理者",
+      schoolType: "elementary",
+    });
+    // A school created before the type existed: the row's type is
+    // null, and the context must say so rather than guess.
+    await db
+      .update(schools)
+      .set({ schoolType: null })
+      .where(eq(schools.schoolId, created.schoolId));
+
+    const cookie = await googleLogin("untyped@example.jp", "google-untyped-1");
+    const context = await get("/platform/api/v1/auth/context?product=schedule", { cookie });
+    expect(context.status).toBe(200);
+    expect(context.json.schoolType).toBeNull();
   });
 });
