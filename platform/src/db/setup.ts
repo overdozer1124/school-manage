@@ -7,6 +7,7 @@ import {
   schoolTypeSchema,
   type SchoolType,
 } from "@school-manage/calendar-types";
+import { appendChange } from "./changes.js";
 import type { Db } from "./client.js";
 import {
   auditLog,
@@ -177,16 +178,32 @@ export async function setupSchool(db: Db, input: SetupSchoolInput): Promise<Setu
     // the platform on behalf of the administrator the command just
     // registered. The values themselves live in calendar-types, so
     // Issue #159 seeds existing schools from the same source.
+    // Like every master write (masters.ts, DESIGN-INTEGRATION
+    // §7.1), each row commits together with its outbox change
+    // event, so products refetching through /changes receive the
+    // grades and day patterns a school starts with. The periods
+    // are part of their day pattern, so the event is per pattern,
+    // as in masters.ts.
+    const actor = { userId: admin.personId, via: "platform" as const };
     for (const grade of defaultGradesFor(schoolType)) {
+      const gradeId = randomUUID();
       await tx.insert(grades).values({
         schoolId,
-        id: randomUUID(),
+        id: gradeId,
         name: grade.name,
         sortOrder: grade.sortOrder,
         stage: grade.stage,
         revision: 1,
         updatedBy: admin.personId,
         updatedVia: "platform",
+      });
+      await appendChange(tx, {
+        schoolId,
+        kind: "grade",
+        entityId: gradeId,
+        revision: 1,
+        op: "upsert",
+        actor,
       });
     }
     for (const pattern of defaultDayPatternsFor(schoolType)) {
@@ -212,6 +229,14 @@ export async function setupSchool(db: Db, input: SetupSchoolInput): Promise<Setu
           endsAt: p.endsAt,
         })),
       );
+      await appendChange(tx, {
+        schoolId,
+        kind: "day_pattern",
+        entityId: dayPatternId,
+        revision: 1,
+        op: "upsert",
+        actor,
+      });
     }
 
     const membershipId = randomUUID();

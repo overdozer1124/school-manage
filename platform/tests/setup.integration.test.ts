@@ -17,6 +17,7 @@ import {
   dayPatterns,
   grades,
   memberships,
+  outbox,
   persons,
   productEntitlements,
   productRoles,
@@ -361,6 +362,37 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
       expect(shortenedPeriods.map((p) => p.period).sort((a, b) => a - b)).toEqual([
         0, 1, 2, 3, 4, 5,
       ]);
+    }
+  });
+
+  it("records outbox change events for the grades and day patterns a school starts with", async () => {
+    const result = await setupSchool(db, {
+      slug: "outbox-school",
+      schoolName: "outbox学校",
+      adminEmail: "outbox@example.jp",
+      adminName: "管理者",
+      schoolType: "elementary",
+    });
+    const { gradeRows, patternRows } = await mastersOf(result.schoolId);
+
+    const events = await db.select().from(outbox).where(eq(outbox.schoolId, result.schoolId));
+    const gradeEvents = events.filter((e) => e.kind === "grade");
+    const patternEvents = events.filter((e) => e.kind === "day_pattern");
+    // One event per grade and per day pattern (the periods ride
+    // with their pattern), each the revision-1 upsert a master
+    // write through masters.ts would have recorded, so a product
+    // refetching through /changes receives the masters this school
+    // was created with.
+    expect(events).toHaveLength(gradeRows.length + patternRows.length);
+    expect(gradeEvents.map((e) => e.entityId).sort()).toEqual(gradeRows.map((g) => g.id).sort());
+    expect(patternEvents.map((e) => e.entityId).sort()).toEqual(
+      patternRows.map((p) => p.id).sort(),
+    );
+    for (const e of events) {
+      expect(e.revision).toBe(1);
+      expect(e.op).toBe("upsert");
+      expect(e.actorUserId).toBe(result.adminPersonId);
+      expect(e.actorVia).toBe("platform");
     }
   });
 
