@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { DatePrecision, Visibility } from "./codes.js";
+import { visibilitySchema, type DatePrecision, type Visibility } from "./codes.js";
 
 /**
  * The audience filter for the school calendar (DESIGN-AUTH-TENANCY 4.5,
@@ -12,28 +12,50 @@ import type { DatePrecision, Visibility } from "./codes.js";
  */
 
 /** Who a read is for: a signed-in staff member, or the public
- *  audiences (guardians, students, anyone) that never sign in (D-3). */
-export const audienceSchema = z.enum(["staff", "guardian", "student", "public"]);
+ *  audiences (families — guardians and students together — and
+ *  anyone) that never sign in (D-3). Issue #163 merged the former
+ *  guardian and student audiences into the one family audience. */
+export const audienceSchema = z.enum(["staff", "family", "public"]);
 export type Audience = z.infer<typeof audienceSchema>;
 
 /**
- * How far an event's visibility reaches: staff_only is seen by staff
- * alone, guardian also by guardians, student also by students, public
- * by everyone. An audience sees an event when the event's reach is at
+ * How far an event's visibility reaches: staff_only is seen by
+ * staff alone, family also by guardians and students, public by
+ * everyone. An audience sees an event when the event's reach is at
  * least the audience's floor.
  */
 export const VISIBILITY_REACH: Record<Visibility, number> = {
   staff_only: 0,
-  guardian: 1,
-  student: 2,
-  public: 3,
+  family: 1,
+  public: 2,
 };
 export const AUDIENCE_FLOOR: Record<Audience, number> = {
   staff: 0,
-  guardian: 1,
-  student: 2,
-  public: 3,
+  family: 1,
+  public: 2,
 };
+
+/**
+ * Reads a visibility value that may predate Issue #163: the former
+ * guardian and student reaches both read as family. Anything that
+ * is not a known value — current or former — reads as null, so a
+ * caller can refuse it. The platform API applies this at its
+ * boundary, so a caller still speaking the old values (an older
+ * product server, a screen not yet reloaded) is understood during
+ * the migration instead of refused.
+ */
+export function normalizeVisibility(value: string): Visibility | null {
+  if (value === "guardian" || value === "student") return "family";
+  const parsed = visibilitySchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The audience counterpart of normalizeVisibility. */
+export function normalizeAudience(value: string): Audience | null {
+  if (value === "guardian" || value === "student") return "family";
+  const parsed = audienceSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
 
 /** True when an event with this visibility may be shown to `audience`. */
 export function isVisibleTo(visibility: Visibility, audience: Audience): boolean {

@@ -45,8 +45,12 @@ export type EventKind = z.infer<typeof eventKindSchema>;
 export const impactKindSchema = code(["block_periods", "replace_periods", "room_use"]);
 export type ImpactKind = z.infer<typeof impactKindSchema>;
 
-/** 公開範囲：職員のみ／保護者／生徒／公開 (schedule DESIGN: visibility). */
-export const visibilitySchema = code(["staff_only", "guardian", "student", "public"]);
+/** 公開範囲：職員のみ／保護者・生徒／公開 (schedule DESIGN: visibility).
+ *  Issue #163 merged the former guardian and student reaches into
+ *  the single family reach: what a school hands to students reaches
+ *  their guardians too, and nothing is ever addressed to one of the
+ *  two alone. */
+export const visibilitySchema = code(["staff_only", "family", "public"]);
 export type Visibility = z.infer<typeof visibilitySchema>;
 
 /** 日付の確度：日確定／期間／月のみ確定／時期未定 (schedule DESIGN 4.5). */

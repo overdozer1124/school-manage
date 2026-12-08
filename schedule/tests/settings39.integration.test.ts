@@ -364,7 +364,7 @@ describe.skipIf(!url)("settings screens' server side (Issue #39)", () => {
       startsOn: "2026-11-06",
       endsOn: "2026-11-06",
       certainty: "confirmed",
-      visibility: "guardian",
+      visibility: "family",
       revision: 1,
     });
 

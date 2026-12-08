@@ -133,7 +133,7 @@ describe.skipIf(!url)("summary (Issue #47)", () => {
       valueType: "symbol",
       targetPlatformAxis: "grade",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       isAggregatable: true,
       options: [
         { id: "opt-lunch-yes", code: "yes", label: "○", sort: 1, countsAs: { lunch_day: true } },
@@ -160,7 +160,7 @@ describe.skipIf(!url)("summary (Issue #47)", () => {
       name: "バス運行",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       isAggregatable: true,
       options: [
         { id: "opt-bus-yes", code: "yes", label: "○", sort: 1, countsAs: { bus_day: true } },
@@ -219,7 +219,7 @@ describe.skipIf(!url)("summary (Issue #47)", () => {
 
     // A staff-only aggregatable item, standing beside lunch in
     // two views of different audiences: the staff view counts
-    // it, the guardian view must not — the summary counts the
+    // it, the family view must not — the summary counts the
     // columns the view's audience may see, as the table does.
     await defs.upsertItemDefinition.run(adminA, {
       id: "item-staff-days",
@@ -262,7 +262,7 @@ describe.skipIf(!url)("summary (Issue #47)", () => {
       id: "view-both-guardian",
       name: "保護者用（両方）",
       layout: "month_rows",
-      audience: "guardian",
+      audience: "family",
       periodScope: "month",
       columns: bothColumns("col-guardian"),
     });
@@ -370,7 +370,7 @@ describe.skipIf(!url)("summary (Issue #47)", () => {
       viewId: "view-both-guardian",
       cookie: COOKIE,
     });
-    // Lunch (guardian visibility) reaches the guardian view;
+    // Lunch (family visibility) reaches the family view;
     // the staff-only item is not counted under it.
     expect(guardian.total.items.map((i) => i.itemId)).toEqual(["item-lunch"]);
   });

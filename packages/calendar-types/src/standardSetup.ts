@@ -93,7 +93,13 @@ function staffColumns(schoolType: SchoolType): StandardViewColumnDef[] {
   }
 }
 
-function guardianColumns(schoolType: SchoolType): StandardViewColumnDef[] {
+/**
+ * The columns of the two family month tables (Issue #163, 判断2):
+ * the guardian and student tables carry the SAME columns — bus
+ * times included, which students need for riding and guardians
+ * for pickup — and differ only in layout.
+ */
+function familyColumns(schoolType: SchoolType): StandardViewColumnDef[] {
   switch (schoolType) {
     case "elementary":
     case "compulsory":
@@ -103,21 +109,13 @@ function guardianColumns(schoolType: SchoolType): StandardViewColumnDef[] {
   }
 }
 
-function studentColumns(schoolType: SchoolType): StandardViewColumnDef[] {
-  switch (schoolType) {
-    case "elementary":
-    case "compulsory":
-      return [events(1), item("lunch", 2), item("dismissal", 3)];
-    case "junior_high":
-      return [events(1), item("lunch", 2), item("club_day", 3), item("final_dismissal", 4)];
-  }
-}
-
 /**
  * The standard views of one school type, in opening order:
  * 職員用月表 first (the view a school opens on), then the staff
- * week table, calendar and year table, the guardian and student
- * month tables, and — junior high only — the club table.
+ * week table, calendar and year table, the two family month
+ * tables （保護者用月表 and 生徒用月表 — same audience and columns
+ * since Issue #163, different layouts), and — junior high only —
+ * the club table.
  */
 export function standardViewsFor(schoolType: SchoolType): StandardViewDef[] {
   const staff = staffColumns(schoolType);
@@ -159,17 +157,17 @@ export function standardViewsFor(schoolType: SchoolType): StandardViewDef[] {
       id: "view-month-guardian",
       name: "保護者用月表",
       layout: "month_rows",
-      audience: "guardian",
+      audience: "family",
       periodScope: "month",
-      columns: guardianColumns(schoolType),
+      columns: familyColumns(schoolType),
     },
     {
       id: "view-month-student",
       name: "生徒用月表",
       layout: "two_column",
-      audience: "student",
+      audience: "family",
       periodScope: "month",
-      columns: studentColumns(schoolType),
+      columns: familyColumns(schoolType),
     },
   ];
   if (schoolType === "junior_high") {

@@ -246,7 +246,7 @@ const eventPayload = (overrides: Record_): Record_ => ({
   locationText: null,
   description: null,
   certainty: "confirmed",
-  visibility: "guardian",
+  visibility: "family",
   targets: [],
   impacts: [],
   assignees: [{ personId: "teacher-a1", freeTextName: null, role: "担当" }],
@@ -292,7 +292,7 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     const views = createViewActions(db);
     const adminA = auth(A, "Admin");
 
-    // Definitions: a guardian-visible lunch item and a staff-only
+    // Definitions: a family-visible lunch item and a staff-only
     // note item (used for daily values and for event values alike).
     await defs.upsertItemDefinition.run(adminA, {
       id: "item-lunch",
@@ -300,7 +300,7 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
       name: "給食",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       options: [
         { id: "opt-lunch-yes", code: "yes", label: "○", sort: 1 },
         { id: "opt-lunch-no", code: "no", label: "×", sort: 2 },
@@ -329,7 +329,7 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
       name: "給食",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       options: [
         { id: "opt-lunch-b-yes", code: "yes", label: "○", sort: 1 },
         { id: "opt-lunch-b-no", code: "no", label: "×", sort: 2 },
@@ -350,7 +350,7 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
       personId: "teacher-a1",
     });
 
-    // Views: a staff view and a guardian view over the same columns.
+    // Views: a staff view and a family view over the same columns.
     const columns = (prefix: string) => [
       { id: `${prefix}-lunch`, sourceKind: "daily_item" as const, itemDefinitionId: "item-lunch" },
       {
@@ -372,7 +372,7 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
       id: "view-guardian",
       name: "保護者用月表",
       layout: "month_rows",
-      audience: "guardian",
+      audience: "family",
       periodScope: "month",
       columns: columns("col-guardian"),
     });
@@ -543,7 +543,7 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     expect(holiday?.day).toMatchObject({ dayType: "closed_day", source: "default" });
   });
 
-  it("a guardian view gets no staff-only items, duties, absences or assignee names", async () => {
+  it("a family view gets no staff-only items, duties, absences or assignee names", async () => {
     const result = await range.getRange.run(auth(A, "Editor"), {
       from: "2027-10-01",
       to: "2027-10-03",
@@ -847,7 +847,7 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     expect(fakePlatform.absenceRequests).toBe(platformAbsenceRequests);
   });
 
-  it("a staff range without a duty source fails explicitly; a guardian range does not need one", async () => {
+  it("a staff range without a duty source fails explicitly; a family range does not need one", async () => {
     const rangeNoDuty = createRangeActions(dbHandle, platformClient);
     await expect(
       rangeNoDuty.getRange.run(auth(A, "Editor"), {
@@ -857,12 +857,12 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
         cookie: COOKIE,
       }),
     ).rejects.toThrow(/conflict derivation needs the platform source/);
-    const guardian = await rangeNoDuty.getRange.run(auth(A, "Editor"), {
+    const family = await rangeNoDuty.getRange.run(auth(A, "Editor"), {
       from: "2027-11-08",
       to: "2027-11-09",
       viewId: "view-guardian",
       cookie: COOKIE,
     });
-    expect(guardian.conflicts).toEqual([]);
+    expect(family.conflicts).toEqual([]);
   });
 });

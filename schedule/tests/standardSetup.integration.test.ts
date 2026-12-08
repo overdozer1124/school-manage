@@ -117,6 +117,8 @@ interface BootstrapLike {
   views: {
     id: string;
     name: string;
+    layout?: string;
+    audience?: string;
     columns: {
       sourceKind: string;
       itemDefinitionId: string | null;
@@ -214,15 +216,23 @@ describe.skipIf(!url)("schedule standard setup (Issue #159)", () => {
       "staff_movement",
     ]);
     expect(columnKeys(bootstrap, "保護者用月表")).toEqual(["events", "lunch", "dismissal", "bus"]);
-    expect(columnKeys(bootstrap, "生徒用月表")).toEqual(["events", "lunch", "dismissal"]);
-    // The student table's items are widened to student reach, so
-    // their values actually render in the student view; the bus
-    // (not a student column) keeps the preset's guardian reach.
+    // Issue #163 （判断1・2): the two family month tables share
+    // the one family audience and the same columns — bus
+    // included — and differ only in layout.
+    expect(columnKeys(bootstrap, "生徒用月表")).toEqual(["events", "lunch", "dismissal", "bus"]);
+    const guardianView = bootstrap.views.find((v) => v.name === "保護者用月表");
+    const studentView = bootstrap.views.find((v) => v.name === "生徒用月表");
+    expect(guardianView?.audience).toBe("family");
+    expect(studentView?.audience).toBe("family");
+    expect(guardianView?.layout).toBe("month_rows");
+    expect(studentView?.layout).toBe("two_column");
+    // The standard items carry the preset's family reach, so
+    // their values render in both family tables as they are.
     const visibilityOf = (key: string) =>
       bootstrap.itemDefinitions.find((i) => i.key === key)?.defaultVisibility;
-    expect(visibilityOf("lunch")).toBe("student");
-    expect(visibilityOf("dismissal")).toBe("student");
-    expect(visibilityOf("bus")).toBe("guardian");
+    expect(visibilityOf("lunch")).toBe("family");
+    expect(visibilityOf("dismissal")).toBe("family");
+    expect(visibilityOf("bus")).toBe("family");
     // The platform half: the type's grades and day patterns were
     // created through the API, and the subdivisions seeded.
     expect(bootstrap.masters.grades).toHaveLength(6);
@@ -249,6 +259,20 @@ describe.skipIf(!url)("schedule standard setup (Issue #159)", () => {
       "deadline",
       "staff_movement",
     ]);
+    // Issue #163: the family tables share columns and audience.
+    expect(columnKeys(bootstrap, "保護者用月表")).toEqual([
+      "events",
+      "lunch",
+      "club_day",
+      "final_dismissal",
+    ]);
+    expect(columnKeys(bootstrap, "生徒用月表")).toEqual([
+      "events",
+      "lunch",
+      "club_day",
+      "final_dismissal",
+    ]);
+    expect(bootstrap.views.find((v) => v.name === "生徒用月表")?.audience).toBe("family");
     expect(bootstrap.itemDefinitions.map((i) => i.key)).toContain("staff_movement");
     expect(bootstrap.itemDefinitions.map((i) => i.key)).toContain("deadline");
     expect(bootstrap.masters.grades).toHaveLength(3);
@@ -270,6 +294,11 @@ describe.skipIf(!url)("schedule standard setup (Issue #159)", () => {
       "deadline",
       "staff_movement",
     ]);
+    // Issue #163: the family tables share columns and audience.
+    expect(columnKeys(bootstrap, "保護者用月表")).toEqual(["events", "lunch", "dismissal", "bus"]);
+    expect(columnKeys(bootstrap, "生徒用月表")).toEqual(["events", "lunch", "dismissal", "bus"]);
+    expect(bootstrap.views.find((v) => v.name === "保護者用月表")?.audience).toBe("family");
+    expect(bootstrap.views.find((v) => v.name === "生徒用月表")?.audience).toBe("family");
     const stage = bootstrap.targetGroups.find((g) => g.key === "stage");
     expect(stage?.targets.map((t) => t.name)).toEqual(["前期課程", "後期課程"]);
     expect(bootstrap.masters.grades).toHaveLength(9);
@@ -367,7 +396,7 @@ describe.skipIf(!url)("schedule standard setup (Issue #159)", () => {
       name: "給食（改名）",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       options: [
         { id: "opt-lunch-yes", code: "yes", label: "○", sort: 1 },
         { id: "opt-lunch-no", code: "no", label: "×", sort: 2 },
