@@ -54,8 +54,7 @@ export const GRANULARITY_LABELS: Record<string, string> = {
 };
 export const VISIBILITY_LABELS: Record<string, string> = {
   staff_only: "職員のみ",
-  guardian: "保護者まで",
-  student: "生徒まで",
+  family: "保護者・生徒まで",
   public: "公開",
 };
 export const LAYOUT_LABELS: Record<string, string> = {
@@ -69,8 +68,7 @@ export const LAYOUT_LABELS: Record<string, string> = {
 };
 export const AUDIENCE_LABELS: Record<string, string> = {
   staff: "職員",
-  guardian: "保護者",
-  student: "生徒",
+  family: "保護者・生徒",
   public: "公開",
 };
 export const PERIOD_SCOPE_LABELS: Record<string, string> = {

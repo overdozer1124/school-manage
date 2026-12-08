@@ -34,7 +34,7 @@ const lunchItem: ItemDefinitionInput = {
   name: "給食",
   valueType: "symbol",
   granularity: "day",
-  defaultVisibility: "guardian",
+  defaultVisibility: "family",
   isAggregatable: true,
   sort: 2,
   options: [
@@ -63,7 +63,7 @@ const eventsItem: ItemDefinitionInput = {
   name: "行事",
   valueType: "event_list",
   granularity: "day",
-  defaultVisibility: "guardian",
+  defaultVisibility: "family",
   sort: 1,
 };
 
@@ -74,7 +74,7 @@ const dismissalItem: ItemDefinitionInput = {
   valueType: "time",
   targetPlatformAxis: "grade",
   granularity: "day",
-  defaultVisibility: "guardian",
+  defaultVisibility: "family",
   sort: 3,
 };
 
@@ -118,7 +118,7 @@ export const PRESETS: Record<PresetKey, Preset> = {
         valueType: "time",
         targetGroupId: "tg-bus-route",
         granularity: "day",
-        defaultVisibility: "guardian",
+        defaultVisibility: "family",
         sort: 4,
       },
       {
@@ -182,7 +182,7 @@ export const PRESETS: Record<PresetKey, Preset> = {
         name: "部活動",
         valueType: "symbol",
         granularity: "day",
-        defaultVisibility: "guardian",
+        defaultVisibility: "family",
         sort: 3,
         options: clubOptions("club-day"),
       },
@@ -212,7 +212,7 @@ export const PRESETS: Record<PresetKey, Preset> = {
         name: "最終下校",
         valueType: "time",
         granularity: "day",
-        defaultVisibility: "guardian",
+        defaultVisibility: "family",
         sort: 6,
       },
     ],
@@ -253,7 +253,7 @@ export const PRESETS: Record<PresetKey, Preset> = {
         valueType: "time",
         targetGroupId: "tg-bus-route",
         granularity: "day",
-        defaultVisibility: "guardian",
+        defaultVisibility: "family",
         sort: 4,
       },
       {
@@ -282,7 +282,7 @@ export const PRESETS: Record<PresetKey, Preset> = {
         name: "部活動",
         valueType: "symbol",
         granularity: "day",
-        defaultVisibility: "guardian",
+        defaultVisibility: "family",
         sort: 7,
         options: clubOptions("club-day"),
       },

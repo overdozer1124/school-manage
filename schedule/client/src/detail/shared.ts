@@ -50,7 +50,6 @@ export function assigneesOf(record: Record<string, unknown>): Assignee[] {
 
 export const VISIBILITY_OPTIONS: { value: string; label: string }[] = [
   { value: "staff_only", label: "職員のみ" },
-  { value: "guardian", label: "保護者" },
-  { value: "student", label: "生徒" },
+  { value: "family", label: "保護者・生徒" },
   { value: "public", label: "公開" },
 ];

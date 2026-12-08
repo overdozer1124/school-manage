@@ -1,9 +1,10 @@
 import { Router, type Request, type Response } from "express";
 import {
-  audienceSchema,
   calendarEventInputSchema,
   calendarEventRecordSchema,
   isValidDateString,
+  normalizeAudience,
+  normalizeVisibility,
   type Audience,
   type CalendarEventInput,
 } from "@school-manage/calendar-types";
@@ -25,7 +26,7 @@ import {
  * either product （連携5), and every write goes through the events
  * store, which records it in the outbox.
  *
- * A read names its audience (staff by default; guardian / student /
+ * A read names its audience (staff by default; family /
  * public for the public views). The store applies the shared
  * audience filter, so an event the audience may not see is never in
  * the response, and assignee names reach staff only
@@ -66,7 +67,18 @@ function withSchool(body: Record<string, unknown>, schoolId: string): Record<str
 }
 
 function parseInput(candidate: Record<string, unknown>): CalendarEventInput {
-  const parsed = calendarEventInputSchema.safeParse(candidate);
+  // A write still naming a pre-Issue-#163 visibility (guardian /
+  // student) is stored as family (Issue #163): the value is
+  // normalized before the shared schema sees it, so what is
+  // stored is always a current value.
+  const normalized =
+    typeof candidate.visibility === "string"
+      ? {
+          ...candidate,
+          visibility: normalizeVisibility(candidate.visibility) ?? candidate.visibility,
+        }
+      : candidate;
+  const parsed = calendarEventInputSchema.safeParse(normalized);
   if (!parsed.success) throw new AuthError(400, "入力が正しくありません");
   return parsed.data;
 }
@@ -82,9 +94,12 @@ function parseRevision(body: Record<string, unknown>): number {
 function parseAudience(req: Request): Audience {
   const value = req.query.audience;
   if (value === undefined) return "staff";
-  const parsed = audienceSchema.safeParse(value);
-  if (!parsed.success) throw new AuthError(400, "入力が正しくありません");
-  return parsed.data;
+  // A caller still naming a pre-Issue-#163 audience (guardian /
+  // student) is read as family, so an older caller keeps working
+  // through the migration.
+  const parsed = typeof value === "string" ? normalizeAudience(value) : null;
+  if (parsed === null) throw new AuthError(400, "入力が正しくありません");
+  return parsed;
 }
 
 function parseRange(req: Request): { from: string; to: string } {

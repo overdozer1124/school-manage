@@ -19,7 +19,7 @@ const VIEW = {
   name: "保護者用月表",
   layout: "month_rows",
   layoutParams: null,
-  audience: "guardian",
+  audience: "family",
   periodScope: "month",
   printSettings: null,
   isArchived: false,
@@ -61,7 +61,7 @@ const BOOT: PublicBootstrapData = {
       targetGroupId: null,
       targetPlatformAxis: null,
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       sort: 1,
       isActive: true,
       options: [
@@ -103,7 +103,7 @@ const RANGE: PublicRangeData = {
           endsOn: "2026-11-06",
           time: null,
           certainty: "confirmed",
-          visibility: "guardian",
+          visibility: "family",
           assignees: [],
         },
       ],
@@ -210,7 +210,7 @@ describe("public viewing screen (Issue #41)", () => {
       expect(day.dutyAssignments).toEqual([]);
     }
     expect(range.conflicts).toEqual([]);
-    // The guardian view has no issued versions in the fixture:
+    // The 保護者用月表 view has no issued versions in the fixture:
     // the latest-version notice (Issue #48) is null, not absent.
     expect(range.latestPublication).toBeNull();
   });

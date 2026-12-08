@@ -62,7 +62,7 @@ describe.skipIf(!url)("schedule daily values", () => {
       name: "給食",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       options: [
         { id: "opt-lunch-yes", code: "yes", label: "○" },
         { id: "opt-lunch-no", code: "no", label: "×" },
@@ -75,7 +75,7 @@ describe.skipIf(!url)("schedule daily values", () => {
       valueType: "time",
       targetPlatformAxis: "grade",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
     });
     await defs.upsertTargetGroup.run(adminA, { id: "tg-bus", key: "bus_route", name: "バス便" });
     await defs.upsertTarget.run(adminA, { id: "tgt-bus-1", targetGroupId: "tg-bus", name: "①便" });
@@ -87,7 +87,7 @@ describe.skipIf(!url)("schedule daily values", () => {
       valueType: "time",
       targetGroupId: "tg-bus",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
     });
     const plain = [
       ["item-note", "note", "text"],
@@ -112,7 +112,7 @@ describe.skipIf(!url)("schedule daily values", () => {
       name: "給食",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       options: [{ id: "opt-lunch-b-yes", code: "yes", label: "○" }],
     });
   });

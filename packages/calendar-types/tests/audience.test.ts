@@ -7,17 +7,18 @@ import {
   filterVisible,
   forAudience,
   isVisibleTo,
+  normalizeAudience,
+  normalizeVisibility,
   type Visibility,
 } from "../src/index.js";
 
 describe("isVisibleTo", () => {
-  const audiences = ["staff", "guardian", "student", "public"] as const;
+  const audiences = ["staff", "family", "public"] as const;
   const table: Record<Visibility, boolean[]> = {
-    //                 staff  guardian student public
-    staff_only: [true, false, false, false],
-    guardian: [true, true, false, false],
-    student: [true, true, true, false],
-    public: [true, true, true, true],
+    //                 staff  family public
+    staff_only: [true, false, false],
+    family: [true, true, false],
+    public: [true, true, true],
   };
   for (const [visibility, expected] of Object.entries(table) as [Visibility, boolean[]][]) {
     it(`visibility ${visibility}`, () => {
@@ -31,10 +32,30 @@ describe("isVisibleTo", () => {
     const events = [
       { id: "a", visibility: "public" as const },
       { id: "b", visibility: "staff_only" as const },
-      { id: "c", visibility: "guardian" as const },
+      { id: "c", visibility: "family" as const },
     ];
-    expect(filterVisible(events, "guardian").map((e) => e.id)).toEqual(["a", "c"]);
+    expect(filterVisible(events, "family").map((e) => e.id)).toEqual(["a", "c"]);
     expect(filterVisible(events, "staff").map((e) => e.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("normalizeVisibility / normalizeAudience (Issue #163 legacy values)", () => {
+  it("reads the former guardian and student values as family", () => {
+    expect(normalizeVisibility("guardian")).toBe("family");
+    expect(normalizeVisibility("student")).toBe("family");
+    expect(normalizeAudience("guardian")).toBe("family");
+    expect(normalizeAudience("student")).toBe("family");
+  });
+
+  it("passes current values through and refuses unknown ones", () => {
+    expect(normalizeVisibility("staff_only")).toBe("staff_only");
+    expect(normalizeVisibility("family")).toBe("family");
+    expect(normalizeVisibility("public")).toBe("public");
+    expect(normalizeVisibility("everyone")).toBeNull();
+    expect(normalizeAudience("staff")).toBe("staff");
+    expect(normalizeAudience("family")).toBe("family");
+    expect(normalizeAudience("public")).toBe("public");
+    expect(normalizeAudience("everyone")).toBeNull();
   });
 });
 
@@ -64,7 +85,7 @@ describe("forAudience", () => {
 
   it("keeps assignees for staff and drops them for everyone else", () => {
     expect(forAudience(event, "staff").assignees).toHaveLength(2);
-    for (const audience of ["guardian", "student", "public"] as const) {
+    for (const audience of ["family", "public"] as const) {
       expect(forAudience(event, audience).assignees).toEqual([]);
     }
   });
@@ -72,17 +93,17 @@ describe("forAudience", () => {
   it("drops staff-axis targets (event and impact) for non-staff audiences", () => {
     const forStaff = forAudience(event, "staff");
     expect(forStaff.targets).toHaveLength(2);
-    const forGuardian = forAudience(event, "guardian");
-    expect(forGuardian.targets).toEqual([{ axis: "grade", id: "grade-7" }]);
-    expect(forGuardian.impacts[0]).toMatchObject({
+    const forFamily = forAudience(event, "family");
+    expect(forFamily.targets).toEqual([{ axis: "grade", id: "grade-7" }]);
+    expect(forFamily.impacts[0]).toMatchObject({
       kind: "block_periods",
       targets: [{ axis: "grade", id: "grade-7" }],
     });
-    expect(forGuardian.impacts[1]).toEqual(event.impacts[1]);
+    expect(forFamily.impacts[1]).toEqual(event.impacts[1]);
   });
 
   it("does not mutate the original event", () => {
-    forAudience(event, "guardian");
+    forAudience(event, "family");
     expect(event.assignees).toHaveLength(2);
     expect(event.targets).toHaveLength(2);
   });
@@ -179,7 +200,7 @@ describe("calendarEventRecordSchema", () => {
     locationText: "体育館",
     description: null,
     certainty: "confirmed" as const,
-    visibility: "guardian" as const,
+    visibility: "family" as const,
     targets: [{ axis: "grade" as const, id: "grade-7" }],
     impacts: [
       {

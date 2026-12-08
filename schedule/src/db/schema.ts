@@ -160,7 +160,7 @@ export const itemDefinitions = pgTable(
     ),
     check(
       "item_definitions_visibility_check",
-      sql`${t.defaultVisibility} in ('staff_only', 'guardian', 'student', 'public')`,
+      sql`${t.defaultVisibility} in ('staff_only', 'family', 'public')`,
     ),
   ],
 );
@@ -557,10 +557,7 @@ export const viewDefinitions = pgTable(
       "view_definitions_layout_check",
       sql`${t.layout} in ('month_rows', 'week_rows', 'year_columns', 'calendar_grid', 'week_timeline', 'transposed', 'two_column')`,
     ),
-    check(
-      "view_definitions_audience_check",
-      sql`${t.audience} in ('staff', 'guardian', 'student', 'public')`,
-    ),
+    check("view_definitions_audience_check", sql`${t.audience} in ('staff', 'family', 'public')`),
     check(
       "view_definitions_period_scope_check",
       sql`${t.periodScope} in ('week', 'two_weeks', 'month', 'year')`,
@@ -906,10 +903,11 @@ export type KindTemplateRow = typeof kindTemplates.$inferSelect;
 
 /**
  * One public viewing token for one view (DESIGN-AUTH-TENANCY 4.5,
- * DESIGN schedule 9): the URL a school hands to guardians, students
- * or the public so the view can be read without an account. Tokens
- * are per view, not per school, so a guardian token and a student
- * token can be revoked independently.
+ * DESIGN schedule 9): the URL a school hands to families
+ * (guardians and students) or the public so the view can be read
+ * without an account. Tokens are per view, not per school, so the
+ * tokens of the two family month tables can be revoked
+ * independently.
  *
  * Only the token's hash is stored (SHA-256, hex): the row can prove
  * a presented token without being able to reproduce it, so a leaked
@@ -922,7 +920,7 @@ export type KindTemplateRow = typeof kindTemplates.$inferSelect;
  * revocation (created_by / created_at / revoked_at), the way a
  * publication row carries its publisher and date.
  *
- * Only views whose audience is guardian / student / public may hold
+ * Only views whose audience is family / public may hold
  * tokens; that rule is checked by the issuing action (it needs the
  * view's audience, and a database check could not say why). The
  * view foreign key cascades: a token names a view, and when the

@@ -11,7 +11,7 @@ afterEach(cleanup);
 
 // Publishing (Issue #40, DESIGN schedule 9.1): a month table is
 // issued as a versioned document, the issued document is stored
-// and never changes, and a guardian view's document carries no
+// and never changes, and a family view's document carries no
 // staff-only items, duties or names. The dev adapter builds its
 // documents from its own fixture range, under the same audience
 // rules as the server.
@@ -82,7 +82,7 @@ describe("publishing panel (Issue #40)", () => {
 });
 
 describe("dev adapter publications (Issue #40)", () => {
-  it("a guardian document has no staff-only items, duties or names", async () => {
+  it("a family document has no staff-only items, duties or names", async () => {
     const api = createDevApi();
     const meta = await api.createPublication({
       viewId: "view-month-guardian",
@@ -120,7 +120,7 @@ describe("dev adapter publications (Issue #40)", () => {
         startsOn: "2026-11-21",
         endsOn: "2026-11-21",
         certainty: "confirmed",
-        visibility: "guardian",
+        visibility: "family",
         targets: [],
         impacts: [],
         assignees: [],

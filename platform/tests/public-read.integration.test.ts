@@ -145,7 +145,7 @@ describe.skipIf(!url)("public read path", () => {
       { schoolId: B, id: "hol-b", date: DATE, name: "B校の休日", kind: "school_closed_day" },
       actor,
     );
-    // A guardian-visible event carrying everything the public shape
+    // A family-visible event carrying everything the public shape
     // must shed: a staff assignee, a free-text assignee name and a
     // staff-axis target.
     await eventStore.create(
@@ -163,7 +163,7 @@ describe.skipIf(!url)("public read path", () => {
         locationText: "校庭",
         description: null,
         certainty: "confirmed",
-        visibility: "guardian",
+        visibility: "family",
         targets: [
           { axis: "grade", id: "grade-a1" },
           { axis: "staff", id: "staff-1" },
@@ -213,7 +213,7 @@ describe.skipIf(!url)("public read path", () => {
         locationText: null,
         description: null,
         certainty: "confirmed",
-        visibility: "guardian",
+        visibility: "family",
         targets: [],
         impacts: [],
         assignees: [],
@@ -244,7 +244,7 @@ describe.skipIf(!url)("public read path", () => {
   });
 
   it("a request without the service credential, or with a wrong one, is a 401", async () => {
-    const path = `${BASE}/school?schoolId=${A}&audience=guardian`;
+    const path = `${BASE}/school?schoolId=${A}&audience=family`;
     expect((await api(path, { token: null })).status).toBe(401);
     expect((await api(path, { token: "wrong-token" })).status).toBe(401);
     // A member-shaped credential is not the service credential:
@@ -265,19 +265,19 @@ describe.skipIf(!url)("public read path", () => {
   });
 
   it("the school is named by slug or by id; an unknown school is a 404", async () => {
-    const bySlug = await api(`${BASE}/school?slug=school-a&audience=guardian`);
+    const bySlug = await api(`${BASE}/school?slug=school-a&audience=family`);
     expect(bySlug.status).toBe(200);
     expect(bySlug.json).toEqual({ schoolId: A, name: "A校", slug: "school-a" });
     const byId = await api(`${BASE}/school?schoolId=${B}&audience=public`);
     expect(byId.status).toBe(200);
     expect(byId.json["name"]).toBe("B校");
-    expect((await api(`${BASE}/school?slug=no-such&audience=guardian`)).status).toBe(404);
-    expect((await api(`${BASE}/school?audience=guardian`)).status).toBe(400);
+    expect((await api(`${BASE}/school?slug=no-such&audience=family`)).status).toBe(404);
+    expect((await api(`${BASE}/school?audience=family`)).status).toBe(400);
   });
 
   it("events come back in the public shape: no assignees, no staff targets, no stamps", async () => {
     const { status, json } = await api(
-      `${BASE}/calendar/events?schoolId=${A}&audience=guardian&${NOVEMBER}`,
+      `${BASE}/calendar/events?schoolId=${A}&audience=family&${NOVEMBER}`,
     );
     expect(status).toBe(200);
     const items = json.items ?? [];
@@ -310,13 +310,27 @@ describe.skipIf(!url)("public read path", () => {
     expect(text).not.toContain("B校の行事");
   });
 
-  it("a narrower audience sees less: the guardian event is hidden from public", async () => {
+  it("a narrower audience sees less: the family event is hidden from public", async () => {
     const { json } = await api(`${BASE}/calendar/events?schoolId=${A}&audience=public&${NOVEMBER}`);
     expect((json.items ?? []).map((item) => item["id"])).toEqual([]);
   });
 
+  it("the pre-Issue-#163 audience names are read as family", async () => {
+    // A caller still naming guardian or student — an older
+    // schedule server, mid-migration — gets exactly the family
+    // answer: the family event, shaped, and nothing staff-only.
+    for (const legacy of ["guardian", "student"]) {
+      const { status, json } = await api(
+        `${BASE}/calendar/events?schoolId=${A}&audience=${legacy}&${NOVEMBER}`,
+      );
+      expect(status).toBe(200);
+      expect((json.items ?? []).map((item) => item["id"])).toEqual(["ev-public"]);
+      expect((json.items ?? [])[0]?.["assignees"]).toEqual([]);
+    }
+  });
+
   it("days, holidays and grades are the named school's alone, in the public shape", async () => {
-    const days = await api(`${BASE}/calendar/days?schoolId=${A}&audience=guardian&${NOVEMBER}`);
+    const days = await api(`${BASE}/calendar/days?schoolId=${A}&audience=family&${NOVEMBER}`);
     expect((days.json.items ?? []).map((item) => item["id"])).toEqual(["day-a"]);
     const day = (days.json.items ?? [])[0] as Json;
     expect(day["dayType"]).toBe("event_day");
@@ -325,12 +339,12 @@ describe.skipIf(!url)("public read path", () => {
     }
 
     const holidays = await api(
-      `${BASE}/calendar/holidays?slug=school-a&audience=student&${NOVEMBER}`,
+      `${BASE}/calendar/holidays?slug=school-a&audience=family&${NOVEMBER}`,
     );
     expect((holidays.json.items ?? []).map((item) => item["id"])).toEqual(["hol-a"]);
     expect((holidays.json.items ?? [])[0]?.["name"]).toBe("A校の休日");
 
-    const grades = await api(`${BASE}/masters/grades?schoolId=${A}&audience=guardian`);
+    const grades = await api(`${BASE}/masters/grades?schoolId=${A}&audience=family`);
     expect((grades.json.items ?? []).map((item) => item["id"])).toEqual(["grade-a1"]);
     const grade = (grades.json.items ?? [])[0] as Json;
     expect(grade["name"]).toBe("1年");
@@ -338,7 +352,7 @@ describe.skipIf(!url)("public read path", () => {
       expect(grade[key]).toBeUndefined();
     }
     // The staff master is not served on this path at all.
-    expect((await api(`${BASE}/masters/staff?schoolId=${A}&audience=guardian`)).status).toBe(404);
+    expect((await api(`${BASE}/masters/staff?schoolId=${A}&audience=family`)).status).toBe(404);
   });
 
   it("the route itself empties assignees, even if the store stops shaping them away", async () => {
@@ -378,7 +392,7 @@ describe.skipIf(!url)("public read path", () => {
       const address = leakyServer.address();
       const leakyBase = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
       const res = await fetch(
-        `${leakyBase}${BASE}/calendar/events?schoolId=${A}&audience=guardian&${NOVEMBER}`,
+        `${leakyBase}${BASE}/calendar/events?schoolId=${A}&audience=family&${NOVEMBER}`,
         { headers: { authorization: `Bearer ${TOKEN}` } },
       );
       expect(res.status).toBe(200);

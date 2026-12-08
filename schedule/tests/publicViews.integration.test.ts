@@ -160,8 +160,10 @@ class FakePlatform {
     if (headers["authorization"] !== `Bearer ${PUBLIC_TOKEN}`) {
       return jsonResponse(401, { error: "認証が必要です" });
     }
-    const audience = params.get("audience");
-    if (audience !== "guardian" && audience !== "student" && audience !== "public") {
+    const rawAudience = params.get("audience");
+    const audience =
+      rawAudience === "guardian" || rawAudience === "student" ? "family" : rawAudience;
+    if (audience !== "family" && audience !== "public") {
       return jsonResponse(400, { error: "入力が正しくありません" });
     }
     if (params.get("schoolId") !== SCHOOL) {
@@ -299,7 +301,7 @@ const eventPayload = (overrides: Record_): Record_ => ({
   locationText: null,
   description: null,
   certainty: "confirmed",
-  visibility: "guardian",
+  visibility: "family",
   targets: [],
   impacts: [],
   assignees: [{ personId: "teacher-a1", freeTextName: null, role: "担当" }],
@@ -314,8 +316,8 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
   let actions: ReturnType<typeof createScheduleActions>;
   let publicActions: ReturnType<typeof createSchedulePublicActions>;
   let fake: FakePlatform;
-  let guardianToken = "";
-  let guardianTokenId = "";
+  let familyToken = "";
+  let familyTokenId = "";
 
   beforeAll(async () => {
     const admin = postgres(url as string, { max: 1 });
@@ -351,7 +353,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       name: "給食",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       options: [
         { id: "opt-lunch-yes", code: "yes", label: "○", sort: 1 },
         { id: "opt-lunch-no", code: "no", label: "×", sort: 2 },
@@ -364,7 +366,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       valueType: "time",
       targetPlatformAxis: "grade",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
     });
     await actions.upsertItemDefinition.run(adminA, {
       id: "item-staff-note",
@@ -380,7 +382,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       name: "連絡担当",
       valueType: "person",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
     });
     await actions.upsertDutyDefinition.run(adminA, {
       id: "duty-day",
@@ -411,7 +413,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       id: "view-guardian",
       name: "保護者用月表",
       layout: "month_rows",
-      audience: "guardian",
+      audience: "family",
       periodScope: "month",
       columns: [
         { id: "col-guardian-events", sourceKind: "event_category" },
@@ -511,12 +513,12 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       viewId: "view-guardian",
       cookie: COOKIE,
     })) as Record_;
-    guardianToken = issued["token"] as string;
-    guardianTokenId = issued["id"] as string;
-    expect(typeof guardianToken).toBe("string");
-    expect(guardianToken.length).toBeGreaterThanOrEqual(40);
-    expect(issued["tokenHash"]).toBe(hashPublicToken(guardianToken));
-    expect(issued["tokenHash"]).not.toBe(guardianToken);
+    familyToken = issued["token"] as string;
+    familyTokenId = issued["id"] as string;
+    expect(typeof familyToken).toBe("string");
+    expect(familyToken.length).toBeGreaterThanOrEqual(40);
+    expect(issued["tokenHash"]).toBe(hashPublicToken(familyToken));
+    expect(issued["tokenHash"]).not.toBe(familyToken);
     expect(issued["viewDefinitionId"]).toBe("view-guardian");
     expect(issued["revokedAt"]).toBeNull();
 
@@ -526,12 +528,12 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
     })) as Record_[];
     expect(listed).toHaveLength(1);
     expect(listed[0]?.["token"]).toBeUndefined();
-    expect(JSON.stringify(listed)).not.toContain(guardianToken);
+    expect(JSON.stringify(listed)).not.toContain(familyToken);
 
     // The stored row itself: hash only, and it finds by that hash.
-    const stored = await tokensStore.findPublicViewTokenByHash(db, hashPublicToken(guardianToken));
-    expect(stored?.id).toBe(guardianTokenId);
-    expect(JSON.stringify(stored)).not.toContain(guardianToken);
+    const stored = await tokensStore.findPublicViewTokenByHash(db, hashPublicToken(familyToken));
+    expect(stored?.id).toBe(familyTokenId);
+    expect(JSON.stringify(stored)).not.toContain(familyToken);
 
     // The issuance also synced the school cache from the
     // platform (the caller's cookie rode along): the school's
@@ -543,7 +545,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
 
   it("the public bootstrap carries the school, the view, its items, axes and holidays only", async () => {
     const boot = (await publicActions.getPublicBootstrap.run({
-      token: guardianToken,
+      token: familyToken,
       slug: "test",
     })) as Record_;
     expect((boot["school"] as Record_)["name"]).toBe("テスト学校");
@@ -576,7 +578,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
 
   it("the public range has the day's public face and nothing staff-shaped", async () => {
     const range = (await publicActions.getPublicRange.run({
-      token: guardianToken,
+      token: familyToken,
       slug: "test",
       from: FROM,
       to: TO,
@@ -632,7 +634,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       healthGoal: "早寝・早起き・朝ごはん",
     });
     const range = (await publicActions.getPublicRange.run({
-      token: guardianToken,
+      token: familyToken,
       slug: "test",
       from: FROM,
       to: TO,
@@ -653,9 +655,9 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
     // paths (and /auth/me above all, which a session-less read
     // cannot answer) are not called at all.
     fake.requests.length = 0;
-    await publicActions.getPublicBootstrap.run({ token: guardianToken, slug: "test" });
+    await publicActions.getPublicBootstrap.run({ token: familyToken, slug: "test" });
     await publicActions.getPublicRange.run({
-      token: guardianToken,
+      token: familyToken,
       slug: "test",
       from: FROM,
       to: TO,
@@ -709,21 +711,21 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       slug: "other-school",
     });
     const wrongSchool = await publicActions.getPublicRange
-      .run({ token: guardianToken, slug: "other-school", from: FROM, to: TO })
+      .run({ token: familyToken, slug: "other-school", from: FROM, to: TO })
       .catch((e: unknown) => e);
     expect(wrongSchool).toBeInstanceOf(PlatformRelayError);
     expect((wrongSchool as PlatformRelayError).status).toBe(404);
 
     // A slug no school has on record is the same 404.
     const unknownSlug = await publicActions.getPublicBootstrap
-      .run({ token: guardianToken, slug: "no-such-school" })
+      .run({ token: familyToken, slug: "no-such-school" })
       .catch((e: unknown) => e);
     expect(unknownSlug).toBeInstanceOf(PlatformRelayError);
     expect((unknownSlug as PlatformRelayError).status).toBe(404);
 
     // And the token still answers under its own school's slug.
     const own = (await publicActions.getPublicBootstrap.run({
-      token: guardianToken,
+      token: familyToken,
       slug: "test",
     })) as Record_;
     expect((own["school"] as Record_)["id"]).toBe(SCHOOL);
@@ -827,7 +829,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
     });
     try {
       const bootError = await misconfigured.getPublicBootstrap
-        .run({ token: guardianToken, slug: "test" })
+        .run({ token: familyToken, slug: "test" })
         .catch((e: unknown) => e);
       expect(bootError).toBeInstanceOf(PlatformRelayError);
       expect((bootError as PlatformRelayError).status).toBe(503);
@@ -836,7 +838,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       });
 
       const rangeError = await misconfigured.getPublicRange
-        .run({ token: guardianToken, slug: "test", from: FROM, to: TO })
+        .run({ token: familyToken, slug: "test", from: FROM, to: TO })
         .catch((e: unknown) => e);
       expect(rangeError).toBeInstanceOf(PlatformRelayError);
       expect((rangeError as PlatformRelayError).status).toBe(503);
@@ -868,7 +870,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
   it("the public range announces the month's latest live version (Issue #48)", async () => {
     const rangeNow = async () =>
       (await publicActions.getPublicRange.run({
-        token: guardianToken,
+        token: familyToken,
         slug: "test",
         from: FROM,
         to: TO,
@@ -915,7 +917,7 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       id: "view-guardian-week",
       name: "保護者用週表",
       layout: "week_rows",
-      audience: "guardian",
+      audience: "family",
       periodScope: "week",
       columns: [
         { id: "col-gw-events", sourceKind: "event_category" },

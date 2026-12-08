@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, count, eq, sql } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import {
   STANDARD_DUTY_ID,
   STANDARD_DUTY_NAME,
@@ -117,28 +117,13 @@ export async function applyStandardSetup(
 
     const presetSummary = await applyPresetInTx(tx, schoolId, standardPresetFor(type));
 
-    // The student table's items reach students: the preset ships
-    // 給食・下校時刻 (and 中学校's 部活動・最終下校） with guardian
-    // reach, which a student-audience read filters out — the
-    // standard student view would show the columns but never a
-    // value. A school that turns the student table on widens
-    // those items to student reach (the development fixture does
-    // the same), so the standard application does it for the
-    // items IT inserted. An item the school already had keeps
-    // its visibility exactly as it is.
-    const studentItemKeys = new Set(
-      (standardViewsFor(type).find((v) => v.audience === "student")?.columns ?? [])
-        .filter((c) => c.sourceKind === "daily_item" && c.itemKey)
-        .map((c) => c.itemKey as string),
-    );
-    const skippedKeys = new Set(presetSummary.skippedItemKeys);
-    for (const item of standardPresetFor(type).itemDefinitions) {
-      if (!studentItemKeys.has(item.key) || skippedKeys.has(item.key)) continue;
-      await tx
-        .update(itemDefinitions)
-        .set({ defaultVisibility: "student" })
-        .where(and(eq(itemDefinitions.schoolId, schoolId), eq(itemDefinitions.key, item.key)));
-    }
+    // No widening pass is needed for the family month tables
+    // (Issue #163): the preset's items ship with family reach and
+    // both family views share that one audience, so the columns
+    // the standard views name show their values as they are. (The
+    // pre-#163 pass that widened the student table's items from
+    // guardian to student reach is gone with the distinction
+    // itself.)
 
     // The duty: one 日番， day granularity, all year, no rotation
     // rule (the roster starts empty). Matched by id or by name —

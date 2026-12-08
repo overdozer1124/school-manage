@@ -135,7 +135,7 @@ function makeBootstrap(views: ViewDefinitionData[] = [clubView]): BootstrapData 
         targetGroupId: null,
         targetPlatformAxis: null,
         granularity: "day",
-        defaultVisibility: "guardian",
+        defaultVisibility: "family",
         sort: 3,
         options: CLUB_OPTIONS.map((o) => ({ ...o, id: o.id.replace("activity", "day") })),
       },
@@ -780,7 +780,7 @@ describe("the staff screen with a transposed view", () => {
 
 describe("the public screen with a transposed view", () => {
   it("renders the club table read-only: values visible, no way to write", async () => {
-    const view: ViewDefinitionData = { ...clubView, audience: "guardian" };
+    const view: ViewDefinitionData = { ...clubView, audience: "family" };
     const boot: PublicBootstrapData = {
       school: { id: "school-1", name: "テスト中学校" },
       view,

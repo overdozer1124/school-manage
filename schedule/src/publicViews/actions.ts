@@ -56,9 +56,9 @@ function newPublicToken(): { token: string; tokenHash: string } {
 }
 
 /** The audiences a public token may be issued for (DESIGN-AUTH-
- *  TENANCY 4.5): guardian, student and public. Staff is the one
+ *  TENANCY 4.5): family and public. Staff is the one
  *  audience a token must never carry — a staff view names people. */
-const PUBLIC_AUDIENCES: readonly string[] = ["guardian", "student", "public"];
+const PUBLIC_AUDIENCES: readonly string[] = ["family", "public"];
 
 /**
  * The token management actions (Issue #41), declared school.admin
