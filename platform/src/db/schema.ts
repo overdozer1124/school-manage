@@ -316,10 +316,7 @@ export const events = pgTable(
       sql`(${t.certainty} = 'tentative' and ${t.confirmedBy} is null and ${t.confirmedAt} is null)
         or (${t.certainty} = 'confirmed' and ${t.confirmedBy} is not null and ${t.confirmedAt} is not null)`,
     ),
-    check(
-      "events_visibility_check",
-      sql`${t.visibility} in ('staff_only', 'guardian', 'student', 'public')`,
-    ),
+    check("events_visibility_check", sql`${t.visibility} in ('staff_only', 'family', 'public')`),
     check(
       "events_period_order",
       sql`${t.endsOn} is null or ${t.startsOn} is null or ${t.endsOn} >= ${t.startsOn}`,

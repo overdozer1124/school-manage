@@ -185,7 +185,7 @@ const STUDENT_VIEW = {
   name: "生徒用月表",
   layout: "two_column",
   layoutParams: null,
-  audience: "student",
+  audience: "family",
   periodScope: "month",
   printSettings: null,
   isArchived: false,
@@ -227,7 +227,7 @@ const PUBLIC_BOOT: PublicBootstrapData = {
       targetGroupId: null,
       targetPlatformAxis: null,
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       sort: 1,
       isActive: true,
       options: [

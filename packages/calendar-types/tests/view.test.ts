@@ -19,9 +19,9 @@ import {
 // The grouping suites use DESIGN schedule 4.8.2's own examples.
 
 const items: { id: string; defaultVisibility: Visibility }[] = [
-  { id: "1", defaultVisibility: "student" }, // 給食
+  { id: "1", defaultVisibility: "family" }, // 給食
   { id: "2", defaultVisibility: "staff_only" }, // 清掃
-  { id: "3", defaultVisibility: "guardian" }, // 下校（保護者まで）
+  { id: "3", defaultVisibility: "family" }, // 下校
 ];
 const columns: (AudienceColumn & { label: string })[] = [
   { sourceKind: "event_category", label: "行事" },
@@ -35,7 +35,7 @@ function range() {
   return {
     events: [
       { id: "1", visibility: "staff_only" as Visibility },
-      { id: "2", visibility: "student" as Visibility },
+      { id: "2", visibility: "family" as Visibility },
     ],
     dailyValues: [
       { id: "10", itemDefinitionId: "1" },
@@ -52,26 +52,25 @@ function range() {
 describe("audienceRankOf", () => {
   it("unknown audiences fail closed (most open audience, not staff)", () => {
     expect(audienceRankOf("staff")).toBe(0);
-    expect(audienceRankOf("student")).toBe(2);
-    expect(audienceRankOf("typo")).toBe(3);
+    expect(audienceRankOf("family")).toBe(1);
+    expect(audienceRankOf("typo")).toBe(2);
   });
 
   it("viewAudienceRank is the 4.5 effective rank of the view's audience", () => {
     expect(viewAudienceRank("staff")).toBe(0);
-    expect(viewAudienceRank("guardian")).toBe(1);
-    expect(viewAudienceRank("student")).toBe(2);
-    expect(viewAudienceRank("public")).toBe(3);
+    expect(viewAudienceRank("family")).toBe(1);
+    expect(viewAudienceRank("public")).toBe(2);
   });
 });
 
-describe("student view whitelist", () => {
-  const rank = audienceRankOf("student");
+describe("family view whitelist", () => {
+  const rank = audienceRankOf("family");
   const cols = audienceColumns(columns, items, rank);
   const allowed = audienceItems(items, cols, rank);
 
-  it("only student-visible item columns, no duty columns", () => {
-    expect(cols.map((c) => c.label)).toEqual(["行事", "給食"]);
-    expect(allowed.map((i) => i.id)).toEqual(["1"]);
+  it("only family-visible item columns, no duty columns", () => {
+    expect(cols.map((c) => c.label)).toEqual(["行事", "給食", "下校"]);
+    expect(allowed.map((i) => i.id)).toEqual(["1", "3"]);
   });
 
   it("items not listed as columns stay hidden even if visible", () => {
@@ -82,7 +81,7 @@ describe("student view whitelist", () => {
   it("range keeps only reachable events and allowed values; duty data is dropped", () => {
     const r = filterRangeForAudience(range(), new Set(allowed.map((i) => i.id)), rank);
     expect(r.events.map((e) => e.id)).toEqual(["2"]);
-    expect(r.dailyValues.map((d) => d.id)).toEqual(["10"]);
+    expect(r.dailyValues.map((d) => d.id)).toEqual(["10", "12"]);
     expect(r.dutyAssignments).toEqual([]);
     expect(r.conflicts).toEqual([]);
     expect(r.dutyChanges).toEqual([]);

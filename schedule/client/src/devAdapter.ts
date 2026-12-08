@@ -123,7 +123,7 @@ const item = (
   targetGroupId: null,
   targetPlatformAxis: null,
   granularity: "day",
-  defaultVisibility: "guardian",
+  defaultVisibility: "family",
   sort,
   options: [],
   ...extra,
@@ -175,14 +175,11 @@ export const DEV_BOOTSTRAP: BootstrapData = {
   views: [], // filled below (needs the column helper)
   itemDefinitions: [
     item("item-events", "events", "行事", "event_list", 1),
-    // Lunch and dismissal reach students in this school: the
-    // shipped preset defaults an item's reach to guardians, and
-    // a school that turns the student table on (Issue #46)
-    // widens the items it shows there to student reach — the
-    // fixture school has done so, as its student view below
-    // expects.
+    // Lunch and dismissal carry the preset's family reach in
+    // this school, as every shipped item now does (Issue #163):
+    // the family month tables below show them as they are.
     item("item-lunch", "lunch", "給食", "symbol", 2, {
-      defaultVisibility: "student",
+      defaultVisibility: "family",
       // Aggregatable, as in the shipped preset: the ○ counts as
       // a lunch day, the × does not (Issue #47's summary).
       isAggregatable: true,
@@ -193,7 +190,7 @@ export const DEV_BOOTSTRAP: BootstrapData = {
     }),
     item("item-dismissal", "dismissal", "下校時刻", "time", 3, {
       targetPlatformAxis: "grade",
-      defaultVisibility: "student",
+      defaultVisibility: "family",
     }),
     item("item-bus", "bus", "スクールバス", "time", 4, { targetGroupId: "tg-bus-route" }),
     item("item-cleaning", "cleaning", "清掃", "symbol", 5, {
@@ -616,7 +613,7 @@ function fixtureEvent(
   title: string,
   i: number,
   time: unknown = null,
-  visibility: string = "student",
+  visibility: string = "family",
 ): Record<string, unknown> {
   return {
     id: `ev-${date}-${i}`,
@@ -631,11 +628,11 @@ function fixtureEvent(
     locationText: null,
     description: null,
     certainty: "confirmed",
-    // The seeded events are whole-school events, written to
-    // reach students (and so guardians and staff as well): the
-    // student table's 行事 column is filled from them. The
-    // timed fixtures below name their own reach (guardian):
-    // they are the staff timeline's material.
+    // The seeded events are whole-school events, written with
+    // family reach: the family month tables' 行事 column is
+    // filled from them. The timed fixtures below name their own
+    // reach (family as well): they are the staff timeline's
+    // material.
     visibility,
     targets: [],
     impacts: [],
@@ -1704,7 +1701,7 @@ export function createDevApi(): ScheduleApi {
       ...Object.entries(EVENTS).flatMap(([date, titles]) =>
         titles.map((title, i) => fixtureEvent(date, title, i)),
       ),
-      ...TIMED_EVENTS.map((e, i) => fixtureEvent(e.date, e.title, 100 + i, e.time, "guardian")),
+      ...TIMED_EVENTS.map((e, i) => fixtureEvent(e.date, e.title, 100 + i, e.time, "family")),
       ...fixtureProvisionals(),
     ],
     absences: fixtureAbsences(),
@@ -1801,7 +1798,7 @@ export function createDevApi(): ScheduleApi {
             startsOn: "2026-11-15",
             endsOn: "2026-11-15",
             certainty: "tentative",
-            visibility: "guardian",
+            visibility: "family",
           },
         ],
       },
@@ -1816,7 +1813,7 @@ export function createDevApi(): ScheduleApi {
             startsOn: "2026-04-01",
             endsOn: "2026-04-01",
             certainty: "tentative",
-            visibility: "guardian",
+            visibility: "family",
           },
         ],
       },
@@ -2917,7 +2914,7 @@ export function createDevApi(): ScheduleApi {
 // only, and it lives in sessionStorage so a token issued on the
 // settings screen still opens after the page reloads to the
 // public URL (the two screens are separate page loads). One
-// token comes pre-issued for the guardian view, value
+// token comes pre-issued for the 保護者用月表 view, value
 // "dev-public-token", so the public screen can be opened
 // directly: /{slug}/schedule/public-view/dev-public-token?dev=1.
 interface DevPublicToken extends PublicViewTokenData {

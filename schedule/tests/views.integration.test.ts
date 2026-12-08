@@ -80,7 +80,7 @@ describe.skipIf(!url)("schedule views", () => {
         valueType: "time_range",
         targetGroupId: `tg-grade-${suffix}`,
         granularity: "day",
-        defaultVisibility: "guardian",
+        defaultVisibility: "family",
       });
     }
   });
@@ -141,7 +141,7 @@ describe.skipIf(!url)("schedule views", () => {
         id,
         name: `表示 ${layout}`,
         layout,
-        audience: "guardian",
+        audience: "family",
         periodScope: "year",
         columns: [],
       });

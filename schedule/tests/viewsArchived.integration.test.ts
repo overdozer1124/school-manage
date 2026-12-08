@@ -114,7 +114,7 @@ describe.skipIf(!url)("schedule view archiving (Issue #87)", () => {
       id: "view-guardian",
       name: "保護者用月表",
       layout: "month_rows",
-      audience: "guardian",
+      audience: "family",
       periodScope: "month",
       columns: [{ id: "col-events", sourceKind: "event_category", sort: 1 }],
     });
@@ -126,7 +126,7 @@ describe.skipIf(!url)("schedule view archiving (Issue #87)", () => {
       periodScope: "month",
       columns: [],
     });
-    // An issued version of the guardian view, written through
+    // An issued version of the family view, written through
     // the store the publication actions read back (the render
     // path itself is Issue #40's tests).
     await publicationsStore.insertPublication(db, SCHOOL, {

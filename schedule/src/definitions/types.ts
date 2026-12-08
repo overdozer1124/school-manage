@@ -29,7 +29,7 @@ export type ValueType = z.infer<typeof valueTypeSchema>;
 export const granularitySchema = z.enum(["day", "am_pm", "period", "week", "month"]);
 export type Granularity = z.infer<typeof granularitySchema>;
 
-export const visibilitySchema = z.enum(["staff_only", "guardian", "student", "public"]);
+export const visibilitySchema = z.enum(["staff_only", "family", "public"]);
 export type Visibility = z.infer<typeof visibilitySchema>;
 
 /** An axis whose entries live in the platform's shared masters. */

@@ -195,7 +195,7 @@ const eventPayload = (overrides: Record_): Record_ => ({
   locationText: null,
   description: null,
   certainty: "confirmed",
-  visibility: "student",
+  visibility: "family",
   targets: [],
   impacts: [],
   assignees: [{ personId: "teacher-a1", freeTextName: null, role: "担当" }],
@@ -237,14 +237,14 @@ describe.skipIf(!url)("view month notes (Issue #46)", () => {
     const editorA = auth("Editor");
 
     // The school has turned the student table on: lunch and
-    // dismissal reach students, the staff note never does.
+    // dismissal carry the family reach, the staff note never does.
     await defs.upsertItemDefinition.run(adminA, {
       id: "item-lunch",
       key: "lunch",
       name: "給食",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "student",
+      defaultVisibility: "family",
       options: [
         { id: "opt-lunch-yes", code: "yes", label: "○", sort: 1 },
         { id: "opt-lunch-no", code: "no", label: "×", sort: 2 },
@@ -256,7 +256,7 @@ describe.skipIf(!url)("view month notes (Issue #46)", () => {
       name: "下校時刻",
       valueType: "time",
       granularity: "day",
-      defaultVisibility: "student",
+      defaultVisibility: "family",
     });
     await defs.upsertItemDefinition.run(adminA, {
       id: "item-staff-note",
@@ -311,7 +311,7 @@ describe.skipIf(!url)("view month notes (Issue #46)", () => {
       id: "view-student",
       name: "生徒用月表",
       layout: "two_column",
-      audience: "student",
+      audience: "family",
       periodScope: "month",
       columns: columns("col-student"),
     });
@@ -347,7 +347,7 @@ describe.skipIf(!url)("view month notes (Issue #46)", () => {
     });
     await events.createEvent.run(editorA, {
       cookie: COOKIE,
-      event: eventPayload({ id: "ev-guardian", title: "保護者会", visibility: "guardian" }),
+      event: eventPayload({ id: "ev-guardian", title: "保護者会", visibility: "family" }),
     });
     await events.createEvent.run(editorA, {
       cookie: COOKIE,
@@ -470,7 +470,7 @@ describe.skipIf(!url)("view month notes (Issue #46)", () => {
     ).rejects.toThrow();
   });
 
-  it("the student view's range holds no duties, absences, staff-only values or names", async () => {
+  it("the student table's range holds no duties, absences, staff-only values or names", async () => {
     const before = fake.absenceRequests;
     const result = await range.getRange.run(auth("Editor"), {
       from: "2027-10-01",
@@ -491,23 +491,20 @@ describe.skipIf(!url)("view month notes (Issue #46)", () => {
     expect(day.absences).toEqual([]);
     expect(day.dutyAssignments).toEqual([]);
     expect(result.conflicts).toEqual([]);
-    // Only the student-reaching items' values stand.
+    // Only the family-reaching items' values stand.
     expect(day.dailyValues.map((v) => v.itemDefinitionId).sort()).toEqual([
       "item-dismissal",
       "item-lunch",
     ]);
-    // Only the student-reaching event stands, nameless.
-    expect(day.events.map((e) => e["title"])).toEqual(["運動会"]);
+    // Both family-reaching events stand, nameless — the 保護者会
+    // included: since Issue #163 there is no reach that stops at
+    // guardians, so what families see, students see. The
+    // staff-only event does not stand.
+    expect(day.events.map((e) => e["title"])).toEqual(["運動会", "保護者会"]);
     expect(day.events[0]?.["assignees"]).toEqual([]);
+    expect(day.events[1]?.["assignees"]).toEqual([]);
     const text = JSON.stringify(result);
-    for (const hidden of [
-      "職員会議",
-      "保護者会",
-      "職員だけのメモ",
-      "teacher-a1",
-      "先生A",
-      "年休",
-    ]) {
+    for (const hidden of ["職員会議", "職員だけのメモ", "teacher-a1", "先生A", "年休"]) {
       expect(text).not.toContain(hidden);
     }
     // And the month's goals head the bundle, as the screen

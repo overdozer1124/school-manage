@@ -31,9 +31,9 @@ import type { RangeDay, RangeResult } from "../range/types.js";
  * alongside, so colour is never the only signal (9.1).
  *
  * What the range does not contain cannot appear here: getRange
- * has already applied the view's audience filter (a guardian
+ * has already applied the view's audience filter (a family
  * view's bundle holds no staff-only items, no duties and no
- * absences), so a guardian publication is clean by construction,
+ * absences), so a family publication is clean by construction,
  * not by a second filter in this module. A two_column view
  * (Issue #46) renders as its paper form — the month in two
  * half-month tables side by side, headed by the month's

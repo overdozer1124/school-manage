@@ -183,7 +183,7 @@ const eventPayload = (overrides: Record_): Record_ => ({
   locationText: null,
   description: null,
   certainty: "confirmed",
-  visibility: "guardian",
+  visibility: "family",
   targets: [],
   impacts: [],
   assignees: [{ personId: "teacher-a1", freeTextName: null, role: "担当" }],
@@ -223,7 +223,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
       name: "給食",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       options: [
         { id: "opt-lunch-yes", code: "yes", label: "○", sort: 1 },
         { id: "opt-lunch-no", code: "no", label: "×", sort: 2 },
@@ -236,7 +236,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
       valueType: "time",
       targetPlatformAxis: "grade",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
     });
     await actions.upsertItemDefinition.run(adminA, {
       id: "item-staff-note",
@@ -289,7 +289,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
       id: "view-guardian",
       name: "保護者用月表",
       layout: "month_rows",
-      audience: "guardian",
+      audience: "family",
       periodScope: "month",
       printSettings: { paper: "A3" },
       columns: [
@@ -396,7 +396,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
     expect(html).toContain("1～3年 14:30");
   });
 
-  it("a guardian publication has no staff-only items, duties or names", async () => {
+  it("a family publication has no staff-only items, duties or names", async () => {
     const meta = (await actions.createPublication.run(auth("Editor"), {
       cookie: COOKIE,
       viewId: "view-guardian",
@@ -424,7 +424,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
       id: "view-student",
       name: "生徒用月表",
       layout: "two_column",
-      audience: "student",
+      audience: "family",
       periodScope: "month",
       columns: [
         { id: "col-student-events", sourceKind: "event_category" },
@@ -439,7 +439,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
     });
     await actions.createEvent.run(auth("Editor"), {
       cookie: COOKIE,
-      event: eventPayload({ id: "ev-student", title: "学習発表会", visibility: "student" }),
+      event: eventPayload({ id: "ev-student", title: "学習発表会", visibility: "family" }),
     });
     const meta = (await actions.createPublication.run(auth("Editor"), {
       cookie: COOKIE,
@@ -921,7 +921,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
       id: "view-week-guardian",
       name: "保護者用週表",
       layout: "week_rows",
-      audience: "guardian",
+      audience: "family",
       periodScope: "week",
       columns: [
         { id: "col-week-g-events", sourceKind: "event_category" },
@@ -973,8 +973,8 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
     // The week table's default paper (Issue #49): A4 landscape.
     expect(html).toContain("size: A4 landscape");
 
-    // The guardian week: the audience rule holds as on paper
-    // months — the guardian view's own range holds no
+    // The family week: the audience rule holds as on paper
+    // months — the family view's own range holds no
     // staff-only anything.
     const gMeta = (await actions.createPublication.run(auth("Editor"), {
       cookie: COOKIE,
@@ -1067,7 +1067,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
       id: "view-year-guardian",
       name: "保護者用年間表",
       layout: "year_columns",
-      audience: "guardian",
+      audience: "family",
       periodScope: "year",
       columns: [
         { id: "col-year-g-events", sourceKind: "event_category" },
@@ -1146,7 +1146,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
       id: "view-calendar-guardian",
       name: "保護者用カレンダー",
       layout: "calendar_grid",
-      audience: "guardian",
+      audience: "family",
       periodScope: "month",
       columns: [
         { id: "col-cal-g-events", sourceKind: "event_category" },

@@ -30,7 +30,7 @@ import {
  * naming staff here is a bad request, refused before any data is
  * read.
  */
-export const publicAudienceSchema = z.enum(["guardian", "student", "public"]);
+export const publicAudienceSchema = z.enum(["family", "public"]);
 export type PublicAudience = z.infer<typeof publicAudienceSchema>;
 
 /** The school itself: the name the public page shows, and its slug. */

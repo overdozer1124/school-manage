@@ -92,10 +92,10 @@ describe("settings screens (Issue #39)", () => {
     fireEvent.click(inDialog.getByRole("button", { name: "やめる" }));
 
     // Editing an existing item shows that item's own value
-    // (行事 is guardian in the fixture), not the new-item default.
+    // (行事 is family in the fixture), not the new-item default.
     const eventsRow = inDialog.getByText(/events／/).closest("li") as HTMLElement;
     fireEvent.click(within(eventsRow).getByRole("button", { name: "編集" }));
-    expect((inDialog.getByLabelText("公開範囲") as HTMLSelectElement).value).toBe("guardian");
+    expect((inDialog.getByLabelText("公開範囲") as HTMLSelectElement).value).toBe("family");
     fireEvent.click(inDialog.getByRole("button", { name: "やめる" }));
 
     // And an existing staff-only item stays staff only.

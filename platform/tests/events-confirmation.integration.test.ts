@@ -39,7 +39,7 @@ function dayEvent(id: string, overrides: Record<string, unknown> = {}): Record<s
     locationText: null,
     description: null,
     certainty: "tentative",
-    visibility: "guardian",
+    visibility: "family",
     targets: [],
     impacts: [],
     assignees: [],
@@ -312,7 +312,7 @@ describe.skipIf(!url)("event confirmation record", () => {
     expect(staff.json["confirmedBy"]).toBe("person-editor");
     expect(typeof staff.json["confirmedAt"]).toBe("string");
 
-    for (const audience of ["guardian", "student", "public"]) {
+    for (const audience of ["family", "public"]) {
       const read = await api("GET", `${BASE}/ev-audience?audience=${audience}`, {
         cookie: viewerA(),
       });
@@ -321,7 +321,7 @@ describe.skipIf(!url)("event confirmation record", () => {
       expect(read.json).not.toHaveProperty("confirmedAt");
     }
 
-    const listed = await api("GET", `${BASE}?${NOVEMBER}&audience=guardian`, {
+    const listed = await api("GET", `${BASE}?${NOVEMBER}&audience=family`, {
       cookie: viewerA(),
     });
     expect(listed.status).toBe(200);

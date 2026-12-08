@@ -719,7 +719,7 @@ describe("the schedule screen with a timeline view", () => {
 
 describe("the public screen with a timeline view", () => {
   it("renders the timeline read-only: entries visible, no way to write", async () => {
-    const view: ViewDefinitionData = { ...timelineView, audience: "guardian" };
+    const view: ViewDefinitionData = { ...timelineView, audience: "family" };
     const boot: PublicBootstrapData = {
       school: { id: "school-1", name: "テスト学校" },
       view,

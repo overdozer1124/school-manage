@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { Router, type Request, type Response } from "express";
-import { isValidDateString } from "@school-manage/calendar-types";
+import { isValidDateString, normalizeAudience } from "@school-manage/calendar-types";
 import { AuthError } from "../auth/errors.js";
 import type { AuthStore } from "../db/authStore.js";
 import type { DayStore, HolidayStore } from "../db/days.js";
@@ -28,7 +28,7 @@ import {
  * a 401, exactly as a session-less member read is.
  *
  * Every request names its school (schoolId or slug) and its
- * audience (guardian / student / public — staff cannot be named),
+ * audience (family / public — staff cannot be named),
  * and the platform applies the audience filter itself
  * (DESIGN-INTEGRATION 6): what is returned is shaped by the public
  * schemas of ./types, so duties, people, assignees, leave and
@@ -93,8 +93,13 @@ async function parsePublicContext(
   req: Request,
 ): Promise<PublicContext> {
   requireServiceCredential(deps, req);
-  const audience = publicAudienceSchema.safeParse(req.query.audience);
-  if (!audience.success) throw new AuthError(400, "入力が正しくありません");
+  // A caller still naming a pre-Issue-#163 audience (guardian /
+  // student) is read as family, so an older product server keeps
+  // working through the migration; staff is still refused.
+  const rawAudience = typeof req.query.audience === "string" ? req.query.audience : "";
+  const normalized = normalizeAudience(rawAudience);
+  const audience = normalized === null ? null : publicAudienceSchema.safeParse(normalized);
+  if (!audience || !audience.success) throw new AuthError(400, "入力が正しくありません");
   const schoolId = typeof req.query.schoolId === "string" ? req.query.schoolId : undefined;
   const slug = typeof req.query.slug === "string" ? req.query.slug : undefined;
   if ((schoolId === undefined) === (slug === undefined)) {

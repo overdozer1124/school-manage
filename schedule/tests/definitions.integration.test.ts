@@ -147,7 +147,7 @@ describe.skipIf(!url)("schedule definitions", () => {
       name: "給食",
       valueType: "symbol" as const,
       granularity: "day" as const,
-      defaultVisibility: "guardian" as const,
+      defaultVisibility: "family" as const,
     };
     await actions.upsertItemDefinition.run(auth(A, "Admin"), { id: "item-lunch-a", ...payload });
     await actions.upsertItemDefinition.run(auth(B, "Admin"), { id: "item-lunch-b", ...payload });
@@ -264,7 +264,7 @@ describe.skipIf(!url)("schedule definitions", () => {
       valueType: "time",
       targetPlatformAxis: "grade",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
     });
     const after = await actions.getDefinitions.run(auth(school, "Admin"), null);
     const busByGrade = after.itemDefinitions.find((i) => i.key === "bus_by_grade");
@@ -325,7 +325,7 @@ describe.skipIf(!url)("schedule definitions", () => {
       name: "給食（変更済み）",
       valueType: "symbol",
       granularity: "day",
-      defaultVisibility: "guardian",
+      defaultVisibility: "family",
       isAggregatable: true,
       sort: 2,
     });

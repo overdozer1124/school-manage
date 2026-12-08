@@ -110,7 +110,7 @@ describe.skipIf(!url)("event confirmation migration (Issue #85)", () => {
           visibility, revision, created_by, updated_by, updated_via
         ) values (
           ${A}, 'ev-after-bad', '行事', 'event', 'day', '2026-11-10', 'confirmed',
-          'guardian', 1, 'person-creator', 'person-creator', 'platform'
+          'family', 1, 'person-creator', 'person-creator', 'platform'
         )
       `,
     ).rejects.toThrow(/events_confirmation_stamps/);

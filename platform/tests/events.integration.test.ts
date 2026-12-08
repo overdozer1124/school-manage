@@ -46,7 +46,7 @@ const EVENT_FULL = {
   locationText: "体育館",
   description: "全校で実施する",
   certainty: "confirmed",
-  visibility: "guardian",
+  visibility: "family",
   targets: [
     { axis: "grade", id: "grade-7" },
     { axis: "app", app: "schedule", axisKey: "club", id: "brass-band" },
@@ -405,12 +405,12 @@ describe.skipIf(!url)("calendar events", () => {
     expect(mine[0]?.actor).toEqual({ userId: "person-editor", via: "platform" });
   });
 
-  it("hides staff_only events and all assignee names from a guardian audience", async () => {
+  it("hides staff_only events and all assignee names from a family audience", async () => {
     await api("POST", BASE, {
       cookie: editorA(),
       body: dayEvent("ev-open", {
         title: "公開行事",
-        visibility: "guardian",
+        visibility: "family",
         targets: [
           { axis: "grade", id: "grade-7" },
           { axis: "staff", id: "staff-1" },
@@ -430,13 +430,13 @@ describe.skipIf(!url)("calendar events", () => {
       }),
     });
 
-    const forGuardian = await api("GET", `${BASE}?${NOVEMBER}&audience=guardian`, {
+    const forFamily = await api("GET", `${BASE}?${NOVEMBER}&audience=family`, {
       cookie: viewerA(),
     });
-    const guardianIds = (forGuardian.json.items ?? []).map((i) => i.id);
-    expect(guardianIds).toContain("ev-open");
-    expect(guardianIds).not.toContain("ev-staff-only");
-    const open = (forGuardian.json.items ?? []).find((i) => i.id === "ev-open");
+    const familyIds = (forFamily.json.items ?? []).map((i) => i.id);
+    expect(familyIds).toContain("ev-open");
+    expect(familyIds).not.toContain("ev-staff-only");
+    const open = (forFamily.json.items ?? []).find((i) => i.id === "ev-open");
     expect(open?.assignees).toEqual([]);
     // Staff ids do not reach a non-staff audience: no staff-axis
     // targets, and no creator / updater person ids.
@@ -445,16 +445,16 @@ describe.skipIf(!url)("calendar events", () => {
     expect(open).not.toHaveProperty("updatedBy");
 
     expect(
-      (await api("GET", `${BASE}/ev-staff-only?audience=guardian`, { cookie: viewerA() })).status,
+      (await api("GET", `${BASE}/ev-staff-only?audience=family`, { cookie: viewerA() })).status,
     ).toBe(404);
-    const openForGuardian = await api("GET", `${BASE}/ev-open?audience=guardian`, {
+    const openForFamily = await api("GET", `${BASE}/ev-open?audience=family`, {
       cookie: viewerA(),
     });
-    expect(openForGuardian.status).toBe(200);
-    expect(openForGuardian.json.assignees).toEqual([]);
-    expect(openForGuardian.json.targets).toEqual([{ axis: "grade", id: "grade-7" }]);
-    expect(openForGuardian.json).not.toHaveProperty("createdBy");
-    expect(openForGuardian.json).not.toHaveProperty("updatedBy");
+    expect(openForFamily.status).toBe(200);
+    expect(openForFamily.json.assignees).toEqual([]);
+    expect(openForFamily.json.targets).toEqual([{ axis: "grade", id: "grade-7" }]);
+    expect(openForFamily.json).not.toHaveProperty("createdBy");
+    expect(openForFamily.json).not.toHaveProperty("updatedBy");
 
     // The default (staff) audience still sees everything, names included.
     const forStaff = await api("GET", `${BASE}?${NOVEMBER}`, { cookie: viewerA() });
@@ -468,15 +468,45 @@ describe.skipIf(!url)("calendar events", () => {
     expect(openForStaff?.createdBy).toBe("person-editor");
     expect(openForStaff?.updatedBy).toBe("person-editor");
 
-    // A student audience does not see a guardian-visibility event,
-    // and an unknown audience is a 400.
-    expect(
-      (await api("GET", `${BASE}/ev-open?audience=student`, { cookie: viewerA() })).status,
-    ).toBe(404);
+    // The pre-Issue-#163 audience names are read as family: a
+    // caller still asking for guardian or student gets exactly
+    // the family answer — the event is there, the names are not.
+    for (const legacy of ["guardian", "student"]) {
+      const res = await api("GET", `${BASE}/ev-open?audience=${legacy}`, { cookie: viewerA() });
+      expect(res.status).toBe(200);
+      expect(res.json.assignees).toEqual([]);
+      expect(res.json.targets).toEqual([{ axis: "grade", id: "grade-7" }]);
+    }
+    // And an unknown audience is a 400.
     expect(
       (await api("GET", `${BASE}?${NOVEMBER}&audience=aliens`, { cookie: viewerA() })).status,
     ).toBe(400);
     expect((await api("GET", BASE, { cookie: viewerA() })).status).toBe(400);
+  });
+
+  it("stores a write naming a pre-Issue-#163 visibility as family", async () => {
+    // An older caller still writing guardian / student (Issue
+    // #163): the write is accepted and what is stored — and read
+    // back — is the current value, family.
+    for (const [id, legacy] of [
+      ["ev-legacy-guardian", "guardian"],
+      ["ev-legacy-student", "student"],
+    ] as const) {
+      const created = await api("POST", BASE, {
+        cookie: editorA(),
+        body: dayEvent(id, { visibility: legacy }),
+      });
+      expect(created.status).toBe(201);
+      const read = await api("GET", `${BASE}/${id}`, { cookie: viewerA() });
+      expect(read.status).toBe(200);
+      expect(read.json.visibility).toBe("family");
+    }
+    // A value that was never a visibility is still a 400.
+    const bogus = await api("POST", BASE, {
+      cookie: editorA(),
+      body: dayEvent("ev-bogus", { visibility: "everyone" }),
+    });
+    expect(bogus.status).toBe(400);
   });
 
   it("returns month events in their month and undecided events in a school-year range", async () => {

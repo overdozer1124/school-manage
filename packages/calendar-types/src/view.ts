@@ -57,8 +57,8 @@ export type ViewColumnSourceKind = z.infer<typeof viewColumnSourceKindSchema>;
 /**
  * The rank of a view audience (DESIGN-AUTH-TENANCY 4.5: the
  * effective rank of a read through a view is
- * max(0, the view audience's rank), so staff previewing a student
- * view see it exactly as students do). Ported from the prototype:
+ * max(0, the view audience's rank), so staff previewing a family
+ * view see it exactly as families do). Ported from the prototype:
  * an unknown audience string falls back to the most open audience,
  * never to staff; null / undefined means no view audience was
  * given, which is the staff context itself.
