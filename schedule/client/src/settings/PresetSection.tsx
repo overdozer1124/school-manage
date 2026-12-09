@@ -22,6 +22,7 @@ export function PresetSection({ ctx }: { ctx: SectionCtx }) {
       </p>
       <div className="settings-row">
         <button
+          className="btn btn-small"
           type="button"
           disabled={busy}
           onClick={() =>
@@ -43,6 +44,7 @@ export function PresetSection({ ctx }: { ctx: SectionCtx }) {
       <div className="settings-row">
         {PRESETS.map((preset) => (
           <button
+            className="btn btn-small"
             key={preset.key}
             type="button"
             disabled={busy}
@@ -104,7 +106,7 @@ export function PresetSection({ ctx }: { ctx: SectionCtx }) {
         </fieldset>
         <button
           type="button"
-          className="accent-button"
+          className="btn btn-primary"
           disabled={busy}
           onClick={() =>
             void run(

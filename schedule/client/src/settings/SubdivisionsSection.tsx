@@ -124,6 +124,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
                     {record.label}（キー：{record.key}）
                   </span>{" "}
                   <button
+                    className="btn btn-small"
                     type="button"
                     disabled={busy || index === 0}
                     onClick={() => move(rows, record, -1)}
@@ -131,13 +132,19 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
                     上へ
                   </button>{" "}
                   <button
+                    className="btn btn-small"
                     type="button"
                     disabled={busy || index === rows.length - 1}
                     onClick={() => move(rows, record, 1)}
                   >
                     下へ
                   </button>{" "}
-                  <button type="button" disabled={busy} onClick={() => openForm(kind.code, record)}>
+                  <button
+                    className="btn btn-small"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => openForm(kind.code, record)}
+                  >
                     編集
                   </button>{" "}
                   {deleteButton(
@@ -153,7 +160,12 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
               ))}
             </ul>
             {form === null && (
-              <button type="button" disabled={busy} onClick={() => openForm(kind.code, null)}>
+              <button
+                className="btn btn-small"
+                type="button"
+                disabled={busy}
+                onClick={() => openForm(kind.code, null)}
+              >
                 {kind.label}の分類を追加
               </button>
             )}
@@ -161,6 +173,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
               <>
                 {" "}
                 <button
+                  className="btn btn-small"
                   type="button"
                   disabled={busy}
                   onClick={() =>
@@ -204,7 +217,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-row">
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -238,7 +251,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
             >
               分類を保存
             </button>
-            <button type="button" disabled={busy} onClick={() => setForm(null)}>
+            <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
               やめる
             </button>
           </div>

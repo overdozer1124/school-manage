@@ -152,6 +152,7 @@ export function SettingsPanel({
     <>
       <button
         type="button"
+        className={confirmKey === key ? "btn btn-small btn-danger" : "btn btn-small"}
         disabled={busy}
         onClick={() => {
           if (confirmKey === key) {
@@ -203,7 +204,7 @@ export function SettingsPanel({
       >
         <div className="duty-panel-head">
           <h2 id={headingId}>設定・マスタ</h2>
-          <button type="button" aria-label="閉じる" onClick={onClose}>
+          <button type="button" className="btn btn-quiet" aria-label="閉じる" onClick={onClose}>
             閉じる
           </button>
         </div>

@@ -111,7 +111,12 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                 {itemDef.isActive === false && "／停止中"}）
               </span>
             </span>{" "}
-            <button type="button" disabled={busy} onClick={() => openForm(itemDef)}>
+            <button
+              className="btn btn-small"
+              type="button"
+              disabled={busy}
+              onClick={() => openForm(itemDef)}
+            >
               編集
             </button>{" "}
             {deleteButton(
@@ -134,7 +139,12 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
         ))}
       </ul>
       {!formOpen && (
-        <button type="button" disabled={busy} onClick={() => openForm(null)}>
+        <button
+          className="btn btn-small"
+          type="button"
+          disabled={busy}
+          onClick={() => openForm(null)}
+        >
           項目を追加
         </button>
       )}
@@ -257,6 +267,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                     }
                   />
                   <button
+                    className="btn btn-small"
                     type="button"
                     onClick={() => setOptions((list) => list.filter((_, j) => j !== i))}
                   >
@@ -265,6 +276,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                 </div>
               ))}
               <button
+                className="btn btn-small"
                 type="button"
                 onClick={() =>
                   setOptions((list) => [...list, { id: "", code: "", label: "", meaning: null }])
@@ -277,13 +289,18 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-row">
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy}
               onClick={() => void save()}
             >
               項目を保存
             </button>
-            <button type="button" disabled={busy} onClick={() => setFormOpen(false)}>
+            <button
+              className="btn"
+              type="button"
+              disabled={busy}
+              onClick={() => setFormOpen(false)}
+            >
               やめる
             </button>
           </div>
