@@ -7,16 +7,6 @@ import { createDevApi } from "../src/devAdapter";
 import { formatIssuedAt } from "../src/lib";
 import type { BootstrapData } from "../src/types";
 
-afterEach(cleanup);
-
-// The settings screens (Issue #39): an Admin shapes the school's
-// table by settings alone — DESIGN 5.2 scenario 7's path (add a
-// 会議 item, put it in a view as a column) is exercised end to
-// end against the development adapter, whose state the table
-// behind the panel is then drawn from. The role split of
-// DESIGN-AUTH-TENANCY 4.4 / 4.6 is the other half: definitions
-// are Admin's, the confirmation queue is Editor-and-up's.
-
 function withRole(api: ScheduleApi, role: string, permissions: string[]): ScheduleApi {
   return {
     ...api,
@@ -27,225 +17,247 @@ function withRole(api: ScheduleApi, role: string, permissions: string[]): Schedu
   };
 }
 
-describe("settings screens (Issue #39)", () => {
-  // This scenario renders the whole settings panel several times
-  // over; the client config's testTimeout already allows 20s, and
-  // the explicit limit here keeps the intent visible (PR #78
-  // re-review, required 1).
-  it("an item added in the settings can be put in a view as a column, and the table gains the column", async () => {
+/**
+ * The settings page (Issue #166): reached from the table
+ * screen's 設定 button, it is a page of its own — an index on
+ * the left, one screen on the right, and 表に戻る at the top.
+ * These tests walk the page's operations as the reader meets
+ * them: the item screen's table and right-hand editor, the
+ * view screen's tabs, the public URL's two-step revoke, and
+ * the stage-2 screens standing in their present form behind
+ * the same index.
+ */
+
+async function openSettings() {
+  fireEvent.click(screen.getByRole("button", { name: "設定" }));
+  const page = (await screen.findByRole("heading", { name: "設定" })).closest(
+    ".settings-page",
+  ) as HTMLElement;
+  return within(page);
+}
+
+function goTo(inPage: ReturnType<typeof within>, name: string) {
+  fireEvent.click(inPage.getByRole("button", { name }));
+}
+
+afterEach(cleanup);
+
+describe("settings page", () => {
+  it("the index switches between the settings screens", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
 
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog = within(dialog);
+    // The page opens on はじめ: the school's counts and the
+    // pointers at what is worth a look.
+    expect(inPage.getByRole("heading", { name: "はじめに" })).toBeInTheDocument();
+    expect(document.querySelector(".settings-home-counts")?.textContent).toMatch(/表\d+件/);
 
-    // Add the 会議 item definition (scenario 7).
-    fireEvent.click(inDialog.getByRole("button", { name: "項目を追加" }));
-    fireEvent.change(inDialog.getByLabelText("項目の名前"), { target: { value: "会議" } });
-    fireEvent.change(inDialog.getByLabelText("項目のキー"), { target: { value: "meeting" } });
-    fireEvent.click(inDialog.getByRole("button", { name: "項目を保存" }));
-    await waitFor(() => expect(inDialog.queryByText("会議")).toBeInTheDocument(), {
-      timeout: 5000,
-    });
+    goTo(inPage, "項目");
+    expect(inPage.getByRole("heading", { name: "項目" })).toBeInTheDocument();
+    expect(inPage.getByText("給食")).toBeInTheDocument();
 
-    // Put it in the staff month view as a column.
-    const viewRow = inDialog.getByText("職員用月表").closest("li") as HTMLElement;
-    fireEvent.click(within(viewRow).getByRole("button", { name: "編集" }));
-    fireEvent.change(inDialog.getByLabelText("列にする項目"), { target: { value: "" } });
-    const itemSelect = inDialog.getByLabelText("列にする項目") as HTMLSelectElement;
-    const meetingOption = [...itemSelect.options].find((o) => o.text === "会議");
-    expect(meetingOption).toBeDefined();
-    fireEvent.change(itemSelect, { target: { value: meetingOption?.value } });
-    fireEvent.click(inDialog.getByRole("button", { name: "列を足す" }));
-    const preview = dialog.querySelector(".settings-preview");
-    expect(preview?.textContent).toContain("会議");
-    fireEvent.click(inDialog.getByRole("button", { name: "ビューを保存" }));
-    await waitFor(
-      () =>
-        expect(inDialog.queryByRole("button", { name: "ビューを保存" })).not.toBeInTheDocument(),
-      { timeout: 5000 },
+    goTo(inPage, "表");
+    expect(inPage.getByRole("heading", { name: "表" })).toBeInTheDocument();
+    expect(inPage.getByRole("button", { name: "職員用月表" })).toBeInTheDocument();
+
+    goTo(inPage, "はじめ");
+    expect(inPage.getByRole("heading", { name: "はじめに" })).toBeInTheDocument();
+
+    // 表に戻る hands the table screen back.
+    fireEvent.click(inPage.getByRole("button", { name: "← 表に戻る" }));
+    expect(await screen.findByRole("button", { name: "設定" })).toBeInTheDocument();
+  }, 20000);
+
+  it("adds an item in the right-hand editor and puts it in a view as a column", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "項目");
+
+    fireEvent.click(inPage.getByRole("button", { name: "項目を足す" }));
+    fireEvent.change(inPage.getByLabelText("項目の名前"), { target: { value: "連絡メモ" } });
+    fireEvent.change(inPage.getByLabelText("書き方"), { target: { value: "text" } });
+    // A new item's audience defaults to staff only, shown as
+    // the pressed button of the three.
+    const staffOnlyButton = inPage.getByRole("button", { name: "職員だけ" });
+    expect(staffOnlyButton).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
+    await waitFor(() => expect(inPage.getByText("連絡メモ")).toBeInTheDocument());
+    const itemRow = inPage.getByText("連絡メモ").closest("tr") as HTMLElement;
+    expect(within(itemRow).getByText("職員だけ")).toBeInTheDocument();
+
+    goTo(inPage, "表");
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    const itemSelect = inPage.getByLabelText("列にする項目") as HTMLSelectElement;
+    const option = [...itemSelect.options].find((o) => o.text === "連絡メモ");
+    expect(option).toBeDefined();
+    fireEvent.change(itemSelect, { target: { value: (option as HTMLOptionElement).value } });
+    fireEvent.click(inPage.getByRole("button", { name: "列を足す" }));
+    // The finished table's sample gains the column before saving.
+    const preview = document.querySelector(".settings-preview") as HTMLElement;
+    expect(within(preview).getByText("連絡メモ")).toBeInTheDocument();
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+
+    fireEvent.click(inPage.getByRole("button", { name: "← 表に戻る" }));
+    await waitFor(() =>
+      expect(document.querySelector(".rows-table thead")?.textContent).toContain("連絡メモ"),
     );
+  }, 20000);
 
-    // Closing the panel redraws the table from the new bootstrap:
-    // the 会議 column heads the month table.
-    fireEvent.click(inDialog.getByRole("button", { name: "閉じる" }));
-    await waitFor(
-      () => {
-        const head = document.querySelector(".rows-table thead");
-        expect(head?.textContent).toContain("会議");
-      },
-      { timeout: 5000 },
+  it("the item editor opens beside the list, and saving updates the list", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "項目");
+
+    const lunchRow = inPage.getByText("給食").closest("tr") as HTMLElement;
+    fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
+    // The editor stands to the right; the list is still there.
+    const nameInput = inPage.getByLabelText("項目の名前") as HTMLInputElement;
+    expect(nameInput.value).toBe("給食");
+    expect(inPage.getByText("下校時刻")).toBeInTheDocument();
+    // An existing item's audience shows as the pressed button:
+    // 給食 reaches families in this school (Issue #163).
+    expect(inPage.getByRole("button", { name: "保護者・生徒まで" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // Its key is settled: the 詳しい設定 holds it, uneditable.
+    const keyInput = inPage.getByLabelText("項目のキー") as HTMLInputElement;
+    expect(keyInput.value).toBe("lunch");
+    expect(keyInput.disabled).toBe(true);
+
+    fireEvent.change(nameInput, { target: { value: "給食（変更）" } });
+    fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
+    await waitFor(() => expect(inPage.getByText("給食（変更）")).toBeInTheDocument());
+  }, 20000);
+
+  it("items reorder by the up and down buttons", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "項目");
+
+    const rowNames = () =>
+      [...document.querySelectorAll(".settings-table tbody tr")].map(
+        (tr) => tr.querySelector("td")?.textContent,
+      );
+    expect(rowNames().slice(0, 2)).toEqual(["行事", "給食"]);
+    fireEvent.click(inPage.getByRole("button", { name: "行事を下へ" }));
+    await waitFor(() => expect(rowNames().slice(0, 2)).toEqual(["給食", "行事"]));
+    fireEvent.click(inPage.getByRole("button", { name: "行事を上へ" }));
+    await waitFor(() => expect(rowNames().slice(0, 2)).toEqual(["行事", "給食"]));
+  }, 20000);
+
+  it("a view put away leaves the switcher, and bringing it back restores it", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    // The delete stays two-step, behind its tab, with the note
+    // that spells out what disappears and points at しまう
+    // instead. (Selecting another view afterwards leaves this
+    // one armed but untouched.)
+    fireEvent.click(inPage.getByRole("button", { name: "保護者用月表" }));
+    fireEvent.click(inPage.getByRole("tab", { name: "しまう・削除" }));
+    fireEvent.click(inPage.getByRole("button", { name: "削除" }));
+    expect(inPage.getByRole("button", { name: "本当に削除" })).toBeInTheDocument();
+    expect(inPage.getByText(/列の定義と公開URLの記録もすべて消えます/)).toBeInTheDocument();
+    expect(inPage.getByText(/発行した版がある表は削除できません/)).toBeInTheDocument();
+    expect(inPage.getByText(/削除ではなく「しまう」を使ってください/)).toBeInTheDocument();
+
+    fireEvent.click(inPage.getByRole("button", { name: "職員用週表（2週間）" }));
+    fireEvent.click(inPage.getByRole("tab", { name: "しまう・削除" }));
+    fireEvent.click(inPage.getByRole("button", { name: "しまう" }));
+    await waitFor(() =>
+      expect(
+        inPage.queryByRole("button", { name: "職員用週表（2週間）", pressed: true }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(inPage.getByRole("button", { name: /しまった表を表示/ })).toBeInTheDocument();
+
+    // Behind the page, the table screen's switcher loses it too.
+    fireEvent.click(inPage.getByRole("button", { name: "← 表に戻る" }));
+    const viewSelect = (await screen.findByLabelText("表")) as HTMLSelectElement;
+    expect([...viewSelect.options].map((o) => o.text)).not.toContain("職員用週表（2週間）");
+
+    const inPageAgain = await openSettings();
+    goTo(inPageAgain, "表");
+    fireEvent.click(inPageAgain.getByRole("button", { name: /しまった表を表示/ }));
+    const archivedRow = inPageAgain.getByText("職員用週表（2週間）").closest("li") as HTMLElement;
+    fireEvent.click(within(archivedRow).getByRole("button", { name: "戻す" }));
+    await waitFor(() =>
+      expect(inPageAgain.getByRole("button", { name: "職員用週表（2週間）" })).toBeInTheDocument(),
     );
   }, 20000);
 
-  it("a new item's visibility defaults to staff only, and editing keeps the item's own value", async () => {
+  it("duplicating a view starts a copy under a new name", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog = within(dialog);
+    const inPage = await openSettings();
+    goTo(inPage, "表");
 
-    // New item: the default is closed — staff only (DESIGN 9).
-    fireEvent.click(inDialog.getByRole("button", { name: "項目を追加" }));
-    expect((inDialog.getByLabelText("公開範囲") as HTMLSelectElement).value).toBe("staff_only");
-    fireEvent.click(inDialog.getByRole("button", { name: "やめる" }));
-
-    // Editing an existing item shows that item's own value
-    // (行事 is family in the fixture), not the new-item default.
-    const eventsRow = inDialog.getByText(/events／/).closest("li") as HTMLElement;
-    fireEvent.click(within(eventsRow).getByRole("button", { name: "編集" }));
-    expect((inDialog.getByLabelText("公開範囲") as HTMLSelectElement).value).toBe("family");
-    fireEvent.click(inDialog.getByRole("button", { name: "やめる" }));
-
-    // And an existing staff-only item stays staff only.
-    const cleaningRow = inDialog.getByText(/cleaning／/).closest("li") as HTMLElement;
-    fireEvent.click(within(cleaningRow).getByRole("button", { name: "編集" }));
-    expect((inDialog.getByLabelText("公開範囲") as HTMLSelectElement).value).toBe("staff_only");
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    // The view's 見せる相手 is the same three buttons, in the
+    // same words, as the item's (Issue #166).
+    expect(inPage.getByRole("button", { name: "職員だけ" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(inPage.getByRole("button", { name: "保護者・生徒まで" })).toBeInTheDocument();
+    fireEvent.click(inPage.getByRole("button", { name: "この表を複製して足す" }));
+    const nameInput = inPage.getByLabelText("表の名前") as HTMLInputElement;
+    expect(nameInput.value).toBe("職員用月表のコピー");
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(() =>
+      expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument(),
+    );
   }, 20000);
 
-  it("arming an item or duty delete spells out what disappears with it", async () => {
+  it("stopping a duty removes it from the rotation, and resuming restores it", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog = within(dialog);
+    const inPage = await openSettings();
+    goTo(inPage, "当番と順番");
 
-    // Item definition: its daily values, event values and legend
-    // cascade away for every school year; stopping (isActive) is
-    // offered as the non-destructive alternative.
-    const eventsRow = inDialog.getByText(/events／/).closest("li") as HTMLElement;
-    fireEvent.click(within(eventsRow).getByRole("button", { name: "削除" }));
-    expect(within(eventsRow).getByRole("button", { name: "本当に削除" })).toBeInTheDocument();
-    expect(
-      inDialog.getByText(/日次値・行事の追加項目・凡例が全年度分すべて消えます/),
-    ).toBeInTheDocument();
-    expect(inDialog.getByText(/「使用中」のチェックを外して停止してください/)).toBeInTheDocument();
-
-    // Duty definition: assignments, the change history and the
-    // waivers cascade away for every school year; stopping
-    // (isActive, Issue #86) is the alternative, spelled out in
-    // the same shape as the item definition's wording. (Arming
-    // this delete disarms the item's above, so the guidance is
-    // asserted again here.)
-    const dutyRow = inDialog.getByText(/通年／輪番/).closest("li") as HTMLElement;
-    fireEvent.click(within(dutyRow).getByRole("button", { name: "削除" }));
-    expect(within(dutyRow).getByRole("button", { name: "本当に削除" })).toBeInTheDocument();
-    expect(
-      inDialog.getByText(/割当・交代の履歴・見送りの記録が全年度分すべて消えます/),
-    ).toBeInTheDocument();
-    expect(inDialog.getByText(/「使用中」のチェックを外して停止してください/)).toBeInTheDocument();
-  }, 20000);
-
-  it("a duty stopped in the settings shows as stopped, and resuming clears the mark", async () => {
-    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
-    await screen.findByText("開発用小学校");
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog = within(dialog);
-
-    // Stop 日番 through the edit form's 使用中 checkbox (the
-    // same shape as item definitions and locations).
-    const dutyRow = () => inDialog.getByText(/通年／輪番/).closest("li") as HTMLElement;
+    // The duties screen stands in its present form (Issue #168
+    // rebuilds it); its operations are unchanged — stopping a
+    // duty is the edit form's 使用中 checkbox.
+    const dutyRow = () => inPage.getByText("日番").closest("li") as HTMLElement;
     fireEvent.click(within(dutyRow()).getByRole("button", { name: "編集" }));
-    const activeBox = inDialog.getByLabelText("使用中") as HTMLInputElement;
+    const activeBox = inPage.getByLabelText("使用中") as HTMLInputElement;
     expect(activeBox.checked).toBe(true);
     fireEvent.click(activeBox);
-    fireEvent.click(inDialog.getByRole("button", { name: "当番を保存" }));
-    await waitFor(() => expect(within(dutyRow()).getByText(/停止中/)).toBeInTheDocument(), {
-      timeout: 5000,
-    });
+    fireEvent.click(inPage.getByRole("button", { name: "当番を保存" }));
+    await waitFor(() => expect(within(dutyRow()).getByText(/停止中/)).toBeInTheDocument());
 
     // Resume it: the mark goes away.
     fireEvent.click(within(dutyRow()).getByRole("button", { name: "編集" }));
-    const stoppedBox = inDialog.getByLabelText("使用中") as HTMLInputElement;
+    const stoppedBox = inPage.getByLabelText("使用中") as HTMLInputElement;
     expect(stoppedBox.checked).toBe(false);
     fireEvent.click(stoppedBox);
-    fireEvent.click(inDialog.getByRole("button", { name: "当番を保存" }));
-    await waitFor(() => expect(within(dutyRow()).queryByText(/停止中/)).not.toBeInTheDocument(), {
-      timeout: 5000,
-    });
+    fireEvent.click(inPage.getByRole("button", { name: "当番を保存" }));
+    await waitFor(() => expect(within(dutyRow()).queryByText(/停止中/)).not.toBeInTheDocument());
   }, 20000);
 
-  it("a view taken off the list leaves the settings list and the switcher, and comes back whole", async () => {
+  it("revoking a public URL is a two-step action on the view's public tab", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog = within(dialog);
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+    fireEvent.click(inPage.getByRole("button", { name: "保護者用月表" }));
+    fireEvent.click(inPage.getByRole("tab", { name: "公開URL" }));
 
-    const guardianRow = () => inDialog.getByText("保護者用月表").closest("li") as HTMLElement;
-    const staffRow = () => inDialog.getByText("職員用月表").closest("li") as HTMLElement;
-
-    // Arming the view's delete spells out what disappears with
-    // it, that a view with issued publications cannot be
-    // deleted at all, and that archiving (Issue #87) is the
-    // non-destructive way to retire it. (Arming the staff view's
-    // delete afterwards disarms this one without deleting.)
-    fireEvent.click(within(guardianRow()).getByRole("button", { name: "削除" }));
-    expect(within(guardianRow()).getByRole("button", { name: "本当に削除" })).toBeInTheDocument();
-    expect(inDialog.getByText(/列の定義と公開URLの記録もすべて消えます/)).toBeInTheDocument();
-    expect(inDialog.getByText(/発行した版があるビューは削除できません/)).toBeInTheDocument();
-    expect(inDialog.getByText(/「一覧から外す」を使ってください/)).toBeInTheDocument();
-    fireEvent.click(within(staffRow()).getByRole("button", { name: "削除" }));
-
-    // Take the guardian view off the list: it leaves the
-    // everyday list at once.
-    fireEvent.click(within(guardianRow()).getByRole("button", { name: "一覧から外す" }));
-    await waitFor(() => expect(inDialog.queryByText("保護者用月表")).not.toBeInTheDocument(), {
-      timeout: 5000,
-    });
-
-    // Behind the panel, the switcher no longer offers it either.
-    fireEvent.click(inDialog.getByRole("button", { name: "閉じる" }));
-    await waitFor(() => {
-      const select = screen.getByLabelText("ビュー") as HTMLSelectElement;
-      expect([...select.options].map((o) => o.textContent)).not.toContain("保護者用月表");
-    });
-
-    // On request the settings show it again, marked as off the
-    // list; bringing it back restores it to both lists.
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog2 = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog2 = within(dialog2);
-    fireEvent.click(inDialog2.getByRole("button", { name: /一覧から外したビューを表示/ }));
-    const archivedRow = () => inDialog2.getByText("保護者用月表").closest("li") as HTMLElement;
-    await waitFor(
-      () => expect(within(archivedRow()).getByText(/一覧から外しています/)).toBeInTheDocument(),
-      { timeout: 5000 },
-    );
-    fireEvent.click(within(archivedRow()).getByRole("button", { name: "一覧に戻す" }));
-    await waitFor(
-      () =>
-        expect(
-          inDialog2.queryByRole("button", { name: /一覧から外したビューを表示/ }),
-        ).not.toBeInTheDocument(),
-      { timeout: 5000 },
-    );
-    expect(inDialog2.getByText("保護者用月表")).toBeInTheDocument();
-    fireEvent.click(inDialog2.getByRole("button", { name: "閉じる" }));
-    await waitFor(() => {
-      const select = screen.getByLabelText("ビュー") as HTMLSelectElement;
-      expect([...select.options].map((o) => o.textContent)).toContain("保護者用月表");
-    });
-  }, 20000);
-
-  it("revoking a public URL asks first, and its issued time is shown in local time", async () => {
-    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
-    await screen.findByText("開発用小学校");
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog = within(dialog);
-
-    // The guardian view's block lists the fixture token, issued
+    // The block lists the fixture token, issued
     // 2026-11-01T09:00:00Z on the adapter. The line shows the
     // instant in the reader's zone (lib's conversion, pinned to
     // exact zones in lib.test.ts), not the UTC slice.
-    const viewRow = inDialog.getByText("保護者用月表").closest("li") as HTMLElement;
     const expectedIssued = formatIssuedAt("2026-11-01T09:00:00.000Z");
     let tokenRow: HTMLElement | undefined;
     await waitFor(() => {
-      tokenRow = [...viewRow.querySelectorAll<HTMLElement>(".public-url-block li")].find((li) =>
+      tokenRow = [...document.querySelectorAll<HTMLElement>(".public-url-block li")].find((li) =>
         li.textContent?.includes(`${expectedIssued} 発行`),
       );
       expect(tokenRow).toBeDefined();
@@ -271,16 +283,15 @@ describe("settings screens (Issue #39)", () => {
     try {
       render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
       await screen.findByText("開発用小学校");
-      fireEvent.click(screen.getByRole("button", { name: "設定" }));
-      const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-      const inDialog = within(dialog);
-      const viewRow = inDialog.getByText("保護者用月表").closest("li") as HTMLElement;
-      const inView = within(viewRow);
+      const inPage = await openSettings();
+      goTo(inPage, "表");
+      fireEvent.click(inPage.getByRole("button", { name: "保護者用月表" }));
+      fireEvent.click(inPage.getByRole("tab", { name: "公開URL" }));
 
       // The settings page's own query (?other=1&x=2) must not
       // leak into a URL the school hands out.
-      fireEvent.click(inView.getByRole("button", { name: "公開URLを発行" }));
-      const issued = (await inView.findByLabelText("発行した公開URL")) as HTMLInputElement;
+      fireEvent.click(inPage.getByRole("button", { name: "公開URLを発行" }));
+      const issued = (await inPage.findByLabelText("発行した公開URL")) as HTMLInputElement;
       await waitFor(() => expect(issued.value).toContain("/public-view/"));
       expect(issued.value.startsWith(`${window.location.origin}/test-school/schedule/`)).toBe(true);
       expect(issued.value).not.toContain("?");
@@ -289,7 +300,7 @@ describe("settings screens (Issue #39)", () => {
       // dev=1 — and only dev=1 — rides along, so a development
       // page hands over a URL that opens against the same adapter.
       window.history.pushState({}, "", "/test-school/schedule/?dev=1&other=1");
-      fireEvent.click(inView.getByRole("button", { name: "公開URLを発行" }));
+      fireEvent.click(inPage.getByRole("button", { name: "公開URLを発行" }));
       await waitFor(() => expect(issued.value).toContain("?dev=1"));
       expect(issued.value.endsWith("?dev=1")).toBe(true);
       expect(issued.value).not.toContain("other");
@@ -301,16 +312,15 @@ describe("settings screens (Issue #39)", () => {
   it("a master added through the relay shows in the masters list", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog = within(dialog);
+    const inPage = await openSettings();
+    goTo(inPage, "教職員・学年・クラス・日課");
 
-    fireEvent.click(inDialog.getByRole("button", { name: "教職員を追加" }));
-    fireEvent.change(inDialog.getByLabelText("マスタの名前"), { target: { value: "高橋先生" } });
-    fireEvent.change(inDialog.getByLabelText("略称"), { target: { value: "高橋" } });
-    fireEvent.click(inDialog.getByRole("button", { name: "教職員を保存" }));
-    await waitFor(() => expect(inDialog.queryByText("高橋先生")).toBeInTheDocument());
-  });
+    fireEvent.click(inPage.getByRole("button", { name: "教職員を追加" }));
+    fireEvent.change(inPage.getByLabelText("マスタの名前"), { target: { value: "高橋先生" } });
+    fireEvent.change(inPage.getByLabelText("略称"), { target: { value: "高橋" } });
+    fireEvent.click(inPage.getByRole("button", { name: "教職員を保存" }));
+    await waitFor(() => expect(inPage.queryByText("高橋先生")).toBeInTheDocument());
+  }, 20000);
 
   it("an Editor sees no settings button but does see the confirmation queue", async () => {
     const api = withRole(createDevApi(), "Editor", [
@@ -330,27 +340,30 @@ describe("settings screens (Issue #39)", () => {
   it("deleting an item a view uses is refused, headed as a delete on the error line", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog = within(dialog);
+    const inPage = await openSettings();
+    goTo(inPage, "項目");
 
-    // 給食 is a column of all seven seeded views. The delete is
-    // armed, then confirmed; the refusal names the views and the
-    // item stays in the list (Issue #88). The error line heads
-    // itself after the delete, not after a save (Issue #99);
-    // the detail is the server's wording, unchanged.
-    const lunchRow = () => inDialog.getByText("給食").closest("li") as HTMLElement;
-    fireEvent.click(within(lunchRow()).getByRole("button", { name: "削除" }));
-    fireEvent.click(within(lunchRow()).getByRole("button", { name: "本当に削除" }));
+    // 給食 is a column of the seeded views. The delete, in the
+    // editor's foot, is armed then confirmed; the refusal names
+    // the views and the item stays in the list (Issue #88). The
+    // error line heads itself after the delete, not after a
+    // save (Issue #99); the detail is the server's wording,
+    // unchanged by the terminology pass.
+    const lunchRow = inPage.getByText("給食").closest("tr") as HTMLElement;
+    fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
+    const editor = document.querySelector(".settings-editor") as HTMLElement;
+    const inEditor = within(editor);
+    fireEvent.click(inEditor.getByRole("button", { name: "削除" }));
+    fireEvent.click(inEditor.getByRole("button", { name: "本当に削除" }));
     await waitFor(
       () =>
-        expect(inDialog.getByRole("alert")).toHaveTextContent(
+        expect(inPage.getByRole("alert")).toHaveTextContent(
           "削除できませんでした：この項目はビューで使われているので削除できません（使われているビュー：保護者用月表、生徒用月表、職員用カレンダー、職員用タイムライン、職員用タイムライン（時限）、職員用年間表、職員用月表、職員用週表（2週間））",
         ),
       { timeout: 5000 },
     );
-    expect(inDialog.getByRole("alert").textContent).not.toContain("保存できませんでした");
-    expect(inDialog.getByText("給食")).toBeInTheDocument();
+    expect(inPage.getByRole("alert").textContent).not.toContain("保存できませんでした");
+    expect(inPage.getByText("給食")).toBeInTheDocument();
   }, 20000);
 
   it("a settings load that fails is headed as a load, not a save", async () => {
@@ -363,17 +376,15 @@ describe("settings screens (Issue #39)", () => {
     };
     render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    const inDialog = within(dialog);
+    const inPage = await openSettings();
 
-    // The panel's first load failed (Issue #99): the error line
-    // says the settings could not be read, and the panel stays
+    // The page's first load failed (Issue #99): the error line
+    // says the settings could not be read, and the page stays
     // on its loading line — nothing was read.
-    const alert = await inDialog.findByRole("alert");
+    const alert = await inPage.findByRole("alert");
     expect(alert).toHaveTextContent("読み込めませんでした：定義の取得に失敗しました");
     expect(alert.textContent).not.toContain("保存できませんでした");
-    expect(inDialog.getByText("読み込み中…")).toBeInTheDocument();
+    expect(inPage.getByText("読み込み中…")).toBeInTheDocument();
   }, 20000);
 
   it("a Viewer sees neither the settings nor the confirmation queue", async () => {

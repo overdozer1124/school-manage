@@ -9,12 +9,16 @@ afterEach(cleanup);
 
 // The dialogs' shared focus discipline (Issue #89): every
 // dialog on these screens — the detail modal, the quick-entry
-// popover and the four panels — opens with the focus inside,
+// popover and the panels — opens with the focus inside,
 // keeps Tab and Shift+Tab cycling inside, closes on Esc (but
 // never on the Esc that cancels an IME conversion), and hands
 // the focus back to whatever held it before the dialog opened.
 // One discipline, in useDialogFocus; these tests walk each
 // dialog through the same four checks against the dev adapter.
+// The settings left the dialogs with Issue #166: they are a
+// page now, and the last case pins the page's own discipline —
+// the heading takes the focus on arrival, and 表に戻る hands
+// it back to the button that opened the page.
 
 const FOCUSABLE =
   "a[href], button:not([disabled]), input:not([disabled]):not([type='hidden']), " +
@@ -190,18 +194,22 @@ describe("dialog focus discipline (Issue #89)", () => {
     expect(document.activeElement).toBe(opener);
   }, 20000);
 
-  it("settings panel: focus enters, Tab cycles, Esc closes, focus returns to the toolbar button", async () => {
+  it("settings page: not a dialog; the heading takes the focus, and 表に戻る returns it", async () => {
     const api = createDevApi();
     await renderApp(api);
     const opener = screen.getByRole("button", { name: "設定" });
     opener.focus();
     fireEvent.click(opener);
-    const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-    // The sections land with the panel's loads; wait for one.
-    await within(dialog).findByText("プリセットと学校設定");
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    expectTabCyclesInside(dialog);
-    await expectEscCloses(dialog);
-    expect(document.activeElement).toBe(opener);
+    // A page, not a dialog (Issue #166): no dialog role stands
+    // anywhere, and the focus lands on the page's heading.
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { name: "設定" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    fireEvent.click(screen.getByRole("button", { name: "← 表に戻る" }));
+    await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
+    // Leaving the page hands the focus back to the settings
+    // button — a fresh node, since the table screen remounted
+    // behind the page, but the same place in it.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "設定" }));
   }, 20000);
 });

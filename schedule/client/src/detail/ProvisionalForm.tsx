@@ -94,9 +94,9 @@ export function ProvisionalForm({
       </div>
       <div className="detail-grid">
         <div>
-          <span className="detail-label">公開範囲</span>
+          <span className="detail-label">見せる相手</span>
           <select
-            aria-label="公開範囲"
+            aria-label="見せる相手"
             value={visibility}
             onChange={(e) => onVisibilityChange(e.target.value)}
           >

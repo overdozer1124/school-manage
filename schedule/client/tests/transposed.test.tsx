@@ -453,7 +453,7 @@ describe("TransposedTable: rows are targets, columns are days", () => {
       <TransposedTable bootstrap={makeBootstrap([mixed])} range={makeRange(mixed)} />,
     );
     expect(
-      screen.getByText(/給食 は、この転置表の対象軸（部活動）の項目ではないため/),
+      screen.getByText(/給食 は、この転置表の対象のまとまり（部活動）の項目ではないため/),
     ).toBeInTheDocument();
     unmount();
 
@@ -464,7 +464,9 @@ describe("TransposedTable: rows are targets, columns are days", () => {
     };
     render(<TransposedTable bootstrap={makeBootstrap([lunchOnly])} range={makeRange(lunchOnly)} />);
     expect(
-      screen.getByText(/転置表には、対象軸（学年・部活動など）を持つ日次項目の列が必要です/),
+      screen.getByText(
+        /転置表には、対象のまとまり（学年・部活動など）を持つ日次項目の列が必要です/,
+      ),
     ).toBeInTheDocument();
   });
 
@@ -476,7 +478,9 @@ describe("TransposedTable: rows are targets, columns are days", () => {
     };
     render(<TransposedTable bootstrap={empty} range={makeRange(clubView)} />);
     expect(screen.getByText(/「部活動」の対象がまだ登録されていません/)).toBeInTheDocument();
-    expect(screen.queryByText(/対象軸（学年・部活動など）を持つ日次項目の列が必要です/)).toBeNull();
+    expect(
+      screen.queryByText(/対象のまとまり（学年・部活動など）を持つ日次項目の列が必要です/),
+    ).toBeNull();
   });
 
   it("names the month where a multi-month span turns into it", () => {
@@ -734,7 +738,7 @@ describe("scenario 5: the per-club table from the junior-high preset", () => {
     });
     render(<App api={api} initialAnchor="2026-11-16" />);
     await screen.findByText("開発用小学校");
-    fireEvent.change(screen.getByLabelText("ビュー"), { target: { value: "view-club-week" } });
+    fireEvent.change(screen.getByLabelText("表"), { target: { value: "view-club-week" } });
     // One week of columns, one row per club of the preset school.
     await waitFor(() =>
       expect(document.querySelectorAll(".transposed-table thead th")).toHaveLength(8),
@@ -755,7 +759,7 @@ describe("scenario 5: the per-club table from the junior-high preset", () => {
 
     // …is the same datum the L1 month table groups into its
     // club column: data is one, the tables are two readings.
-    fireEvent.change(screen.getByLabelText("ビュー"), { target: { value: "view-month-club" } });
+    fireEvent.change(screen.getByLabelText("表"), { target: { value: "view-month-club" } });
     const dayRow = await waitFor(() => {
       const row = document.querySelector('tbody tr[data-date="2026-11-16"]');
       if (!row) throw new Error("month row not yet rendered");
@@ -770,7 +774,7 @@ describe("the staff screen with a transposed view", () => {
     const api = createDevApi();
     render(<App api={api} initialAnchor="2026-11-16" />);
     await screen.findByText("開発用小学校");
-    fireEvent.change(screen.getByLabelText("ビュー"), { target: { value: "view-club-staff" } });
+    fireEvent.change(screen.getByLabelText("表"), { target: { value: "view-club-staff" } });
     await waitFor(() =>
       expect(document.querySelectorAll(".transposed-table thead th")).toHaveLength(31),
     );

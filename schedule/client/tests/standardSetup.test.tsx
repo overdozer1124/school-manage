@@ -69,9 +69,9 @@ describe("the empty screen's standard setup (Issue #159)", () => {
     const button = await screen.findByRole("button", { name: "標準の構成を用意する" });
     fireEvent.click(button);
     await waitFor(() => {
-      expect(screen.queryByText(/まだビューがありません/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/まだ表がありません/)).not.toBeInTheDocument();
     });
-    const select = screen.getByLabelText("ビュー") as HTMLSelectElement;
+    const select = screen.getByLabelText("表") as HTMLSelectElement;
     expect(select.value).toBe("view-month-staff");
     await waitFor(() => {
       expect(document.querySelectorAll("tbody tr").length).toBeGreaterThan(0);
@@ -83,7 +83,7 @@ describe("the empty screen's standard setup (Issue #159)", () => {
       const { unmount } = render(
         <App api={apiWithEmptyStart(permissions)} initialAnchor="2026-11-15" />,
       );
-      await screen.findByText(/まだビューがありません/);
+      await screen.findByText(/まだ表がありません/);
       expect(
         screen.queryByRole("button", { name: "標準の構成を用意する" }),
       ).not.toBeInTheDocument();
@@ -95,7 +95,7 @@ describe("the empty screen's standard setup (Issue #159)", () => {
     const archived = DEV_BOOTSTRAP.views.slice(0, 1).map((v) => ({ ...v, isArchived: true }));
     render(<App api={apiWithEmptyStart(ADMIN_PERMISSIONS, archived)} initialAnchor="2026-11-15" />);
     expect(
-      await screen.findByText("表示できるビューがありません。設定でビューを一覧に戻してください。"),
+      await screen.findByText("表示できる表がありません。設定で、しまった表を戻してください。"),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "標準の構成を用意する" })).toBeInTheDocument();
   });

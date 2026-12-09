@@ -53,7 +53,7 @@ export const GRANULARITY_LABELS: Record<string, string> = {
   month: "月ごと",
 };
 export const VISIBILITY_LABELS: Record<string, string> = {
-  staff_only: "職員のみ",
+  staff_only: "職員だけ",
   family: "保護者・生徒まで",
   public: "公開",
 };
@@ -65,11 +65,6 @@ export const LAYOUT_LABELS: Record<string, string> = {
   week_timeline: "週タイムライン",
   transposed: "転置表",
   two_column: "2段組み（生徒用）",
-};
-export const AUDIENCE_LABELS: Record<string, string> = {
-  staff: "職員",
-  family: "保護者・生徒",
-  public: "公開",
 };
 export const PERIOD_SCOPE_LABELS: Record<string, string> = {
   week: "週",
@@ -194,5 +189,94 @@ export function Section({ title, children }: { title: string; children: React.Re
       <h3>{title}</h3>
       {children}
     </section>
+  );
+}
+
+/** 「見せる相手」as three buttons (Issue #166): the item's
+ *  visibility and the view's audience are the same three-way
+ *  choice, so the items and views screens offer it in the same
+ *  shape and the same words — 職員だけ / 保護者・生徒まで / 公開
+ *  on both. The pressed button carries aria-pressed, so the
+ *  choice reads the same to a keyboard and a screen reader as
+ *  it does on the screen. */
+export function AudienceButtons({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  /** The group's name, for assistive technology. */
+  label: string;
+  options: { code: string; label: string }[];
+  value: string;
+  onChange: (code: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="settings-row" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.code}
+          type="button"
+          className="btn btn-small"
+          aria-pressed={value === option.code}
+          disabled={disabled}
+          onClick={() => onChange(option.code)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The item's reach （見せる相手）: the visibility codes in
+ *  button form. */
+export function VisibilityButtons({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (code: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <AudienceButtons
+      label="見せる相手"
+      options={Object.entries(VISIBILITY_LABELS).map(([code, label]) => ({ code, label }))}
+      value={value}
+      onChange={onChange}
+      disabled={disabled ?? false}
+    />
+  );
+}
+
+/** The view's audience （見せる相手）: the audience codes in
+ *  button form, in exactly the item's words (Issue #166: the
+ *  three buttons are 職員だけ / 保護者・生徒まで / 公開 on both
+ *  screens). */
+export function ViewAudienceButtons({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (code: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <AudienceButtons
+      label="見せる相手"
+      options={[
+        { code: "staff", label: "職員だけ" },
+        { code: "family", label: "保護者・生徒まで" },
+        { code: "public", label: "公開" },
+      ]}
+      value={value}
+      onChange={onChange}
+      disabled={disabled ?? false}
+    />
   );
 }

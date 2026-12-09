@@ -3,17 +3,23 @@ import type { ItemDefinitionData, ItemOptionData } from "../types";
 import {
   GRANULARITY_LABELS,
   VALUE_TYPE_LABELS,
-  VISIBILITY_LABELS,
+  VisibilityButtons,
   newRowId,
-  Section,
   type SectionCtx,
 } from "./shared";
 
-/** Item definitions and their legends (the options of a symbol /
- *  code item). Adding an item here is what makes it offerable as
- *  a view column below — DESIGN 5.2 scenario 7's path. */
+/** The items screen (Issue #166): the school's items as a
+ *  table — name, how a value is written, who it is shown to,
+ *  its target, the views that use it — with the editing in a
+ *  panel on the right, so the list stays in view while a row is
+ *  changed. The making-side details (the key, the unit a value
+ *  is written in) fold away under 詳しい設定； the key is typed
+ *  only when the item is made, as the absence classifications
+ *  have always done. Order is by dragging a row or by the
+ *  up / down buttons — no number to type. Deleting stands at
+ *  the panel's foot, behind the panel's own second step. */
 export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
-  const { defs, api, run, busy, deleteButton, setDefs } = ctx;
+  const { defs, api, run, busy, deleteButton, setDefs, views } = ctx;
   const items = defs?.itemDefinitions ?? [];
   const groups = defs?.targetGroups ?? [];
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -22,14 +28,14 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
   const [key, setKey] = useState("");
   const [valueType, setValueType] = useState("event_list");
   const [granularity, setGranularity] = useState("day");
-  // A new item's visibility starts closed (DESIGN 9: 既定は
-  // 閉じる側に倒す — staff only), never at guardian (PR #78
-  // re-review). Editing an existing item shows its own value.
+  // A new item's reach starts closed (DESIGN 9: 既定は閉じる側
+  // に倒す — staff only), never at family (PR #78 re-review).
+  // Editing an existing item shows its own value.
   const [visibility, setVisibility] = useState("staff_only");
   const [axis, setAxis] = useState("");
-  const [sort, setSort] = useState("1");
   const [isActive, setIsActive] = useState(true);
   const [options, setOptions] = useState<Omit<ItemOptionData, "sort">[]>([]);
+  const [dragId, setDragId] = useState<string | null>(null);
 
   const openForm = (itemDef: ItemDefinitionData | null) => {
     setEditingId(itemDef?.id ?? null);
@@ -45,7 +51,6 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
           ? `group:${itemDef.targetGroupId}`
           : "",
     );
-    setSort(String(itemDef?.sort ?? items.length + 1));
     setIsActive(itemDef?.isActive !== false);
     setOptions(
       (itemDef?.options ?? []).map((o) => ({
@@ -58,9 +63,82 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
     setFormOpen(true);
   };
 
+  const targetLabel = (itemDef: ItemDefinitionData): string => {
+    if (itemDef.targetPlatformAxis === "grade") return "学年";
+    if (itemDef.targetPlatformAxis === "class") return "クラス";
+    if (itemDef.targetPlatformAxis === "special_needs_class") return "特別支援学級";
+    if (itemDef.targetGroupId) {
+      return groups.find((g) => g.id === itemDef.targetGroupId)?.name ?? "対象のまとまり";
+    }
+    return "なし（全体）";
+  };
+
+  const usedByLabel = (itemDef: ItemDefinitionData): string => {
+    const names = views
+      .filter(
+        (v) =>
+          !v.isArchived &&
+          v.columns.some((c) => c.sourceKind === "daily_item" && c.itemDefinitionId === itemDef.id),
+      )
+      .map((v) => v.name);
+    return names.length > 0 ? names.join("、") : "—";
+  };
+
+  const upsertRow = async (itemDef: ItemDefinitionData, sort: number) => {
+    const saved = await api.upsertItemDefinition({
+      id: itemDef.id,
+      key: itemDef.key,
+      name: itemDef.name,
+      valueType: itemDef.valueType,
+      targetGroupId: itemDef.targetGroupId,
+      targetPlatformAxis: itemDef.targetPlatformAxis,
+      granularity: itemDef.granularity,
+      defaultVisibility: itemDef.defaultVisibility,
+      isActive: itemDef.isActive !== false,
+      sort,
+      options: itemDef.options.map((o, i) => ({
+        id: o.id,
+        code: o.code,
+        label: o.label,
+        meaning: o.meaning ?? null,
+        sort: i + 1,
+      })),
+    });
+    return saved;
+  };
+
+  /** Move a row one step (or to a dragged-over row): the two
+   *  rows trade their stored order, as one run. */
+  const move = (fromId: string, toId: string) => {
+    const from = items.find((i) => i.id === fromId);
+    const to = items.find((i) => i.id === toId);
+    if (!from || !to || from.id === to.id) return;
+    void run(async () => {
+      const savedFrom = await upsertRow(from, to.sort);
+      const savedTo = await upsertRow(to, from.sort);
+      setDefs((current) =>
+        current
+          ? {
+              ...current,
+              itemDefinitions: current.itemDefinitions
+                .map((i) => (i.id === savedFrom.id ? savedFrom : i.id === savedTo.id ? savedTo : i))
+                .sort((a, b) => a.sort - b.sort),
+            }
+          : current,
+      );
+    });
+  };
+
+  const step = (itemDef: ItemDefinitionData, dir: -1 | 1) => {
+    const index = items.findIndex((i) => i.id === itemDef.id);
+    const neighbour = items[index + dir];
+    if (neighbour) move(itemDef.id, neighbour.id);
+  };
+
   const save = () =>
     run(
       async () => {
+        const editing = items.find((i) => i.id === editingId);
         const saved = await api.upsertItemDefinition({
           id: editingId ?? newRowId("item"),
           key,
@@ -71,7 +149,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
           granularity,
           defaultVisibility: visibility,
           isActive,
-          sort: Number(sort) || 0,
+          sort: editing ? editing.sort : items.length + 1,
           options: options.map((o, i) => ({
             id: o.id || newRowId("opt"),
             code: o.code,
@@ -95,200 +173,289 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
       () => setFormOpen(false),
     );
 
+  const editingItem = items.find((i) => i.id === editingId) ?? null;
+
   return (
-    <Section title="項目定義と凡例">
-      <ul className="settings-list">
-        {items.map((itemDef) => (
-          <li key={itemDef.id}>
-            <span>
-              {itemDef.name}
-              <span className="dim">
-                （{itemDef.key}／{VALUE_TYPE_LABELS[itemDef.valueType] ?? itemDef.valueType}／
-                {GRANULARITY_LABELS[itemDef.granularity] ?? itemDef.granularity}／
-                {VISIBILITY_LABELS[itemDef.defaultVisibility] ?? itemDef.defaultVisibility}
-                {itemDef.options.length > 0 &&
-                  `／凡例：${itemDef.options.map((o) => `${o.label}＝${o.meaning ?? o.code}`).join("、")}`}
-                {itemDef.isActive === false && "／停止中"}）
-              </span>
-            </span>{" "}
-            <button type="button" disabled={busy} onClick={() => openForm(itemDef)}>
-              編集
-            </button>{" "}
-            {deleteButton(
-              `item:${itemDef.id}`,
-              "削除",
-              async () => {
-                await api.deleteItemDefinition({ id: itemDef.id });
-                setDefs((current) =>
-                  current
-                    ? {
-                        ...current,
-                        itemDefinitions: current.itemDefinitions.filter((i) => i.id !== itemDef.id),
+    <div>
+      <h2>項目</h2>
+      <div className="settings-with-editor">
+        <div className="settings-table-wrap">
+          <table className="settings-table">
+            <thead>
+              <tr>
+                <th>名前</th>
+                <th>書き方</th>
+                <th>見せる相手</th>
+                <th>対象</th>
+                <th>使っている表</th>
+                <th>並び</th>
+                <th aria-label="操作" />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((itemDef, index) => (
+                <tr
+                  key={itemDef.id}
+                  aria-selected={formOpen && editingId === itemDef.id}
+                  draggable
+                  onDragStart={() => setDragId(itemDef.id)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (dragId) move(dragId, itemDef.id);
+                    setDragId(null);
+                  }}
+                  onClick={() => openForm(itemDef)}
+                >
+                  <td>
+                    {itemDef.name}
+                    {itemDef.isActive === false && <span className="dim">（停止中）</span>}
+                  </td>
+                  <td>{VALUE_TYPE_LABELS[itemDef.valueType] ?? itemDef.valueType}</td>
+                  <td>
+                    {itemDef.defaultVisibility === "staff_only"
+                      ? "職員だけ"
+                      : itemDef.defaultVisibility === "family"
+                        ? "保護者・生徒まで"
+                        : itemDef.defaultVisibility === "public"
+                          ? "公開"
+                          : itemDef.defaultVisibility}
+                  </td>
+                  <td>{targetLabel(itemDef)}</td>
+                  <td>{usedByLabel(itemDef)}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      aria-label={`${itemDef.name}を上へ`}
+                      disabled={busy || index === 0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        step(itemDef, -1);
+                      }}
+                    >
+                      上へ
+                    </button>{" "}
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      aria-label={`${itemDef.name}を下へ`}
+                      disabled={busy || index === items.length - 1}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        step(itemDef, 1);
+                      }}
+                    >
+                      下へ
+                    </button>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={busy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openForm(itemDef);
+                      }}
+                    >
+                      編集
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {formOpen && (
+          <aside className="settings-editor" aria-label="項目の編集">
+            <h3>{editingItem ? `${editingItem.name}を直す` : "項目を足す"}</h3>
+            <label>
+              名前{" "}
+              <input
+                aria-label="項目の名前"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <label>
+              書き方{" "}
+              <select
+                aria-label="書き方"
+                value={valueType}
+                onChange={(e) => setValueType(e.target.value)}
+              >
+                {Object.entries(VALUE_TYPE_LABELS).map(([code, label]) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <span className="detail-label">見せる相手</span>
+              <VisibilityButtons value={visibility} onChange={setVisibility} disabled={busy} />
+            </div>
+            <label>
+              対象{" "}
+              <select aria-label="対象" value={axis} onChange={(e) => setAxis(e.target.value)}>
+                <option value="">なし（全体）</option>
+                <option value="platform:grade">学年（学校の情報）</option>
+                <option value="platform:class">クラス（学校の情報）</option>
+                <option value="platform:special_needs_class">特別支援学級（学校の情報）</option>
+                {groups.map((group) => (
+                  <option key={group.id} value={`group:${group.id}`}>
+                    {group.name}（このアプリの対象のまとまり）
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
+              />{" "}
+              使用中
+            </label>
+            {(valueType === "symbol" || valueType === "code") && (
+              <fieldset className="settings-checks">
+                <legend>選べる値</legend>
+                {options.map((option, i) => (
+                  <div key={option.id || i} className="settings-row">
+                    <input
+                      aria-label="選べる値のコード"
+                      placeholder="コード"
+                      value={option.code}
+                      onChange={(e) =>
+                        setOptions((list) =>
+                          list.map((o, j) => (j === i ? { ...o, code: e.target.value } : o)),
+                        )
                       }
-                    : current,
-                );
-              },
-              "削除すると、この項目の日次値・行事の追加項目・凡例が全年度分すべて消えます。使うのをやめるだけなら、削除ではなく、編集で「使用中」のチェックを外して停止してください。",
+                    />
+                    <input
+                      aria-label="選べる値の表示"
+                      placeholder="表示（○ など）"
+                      value={option.label}
+                      onChange={(e) =>
+                        setOptions((list) =>
+                          list.map((o, j) => (j === i ? { ...o, label: e.target.value } : o)),
+                        )
+                      }
+                    />
+                    <input
+                      aria-label="選べる値の意味"
+                      placeholder="意味（出席 など）"
+                      value={option.meaning ?? ""}
+                      onChange={(e) =>
+                        setOptions((list) =>
+                          list.map((o, j) => (j === i ? { ...o, meaning: e.target.value } : o)),
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-small btn-quiet"
+                      onClick={() => setOptions((list) => list.filter((_, j) => j !== i))}
+                    >
+                      外す
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  onClick={() =>
+                    setOptions((list) => [...list, { id: "", code: "", label: "", meaning: null }])
+                  }
+                >
+                  選べる値を足す
+                </button>
+              </fieldset>
             )}
-          </li>
-        ))}
-      </ul>
-      {!formOpen && (
-        <button type="button" disabled={busy} onClick={() => openForm(null)}>
-          項目を追加
-        </button>
-      )}
-      {formOpen && (
-        <div className="settings-form">
-          <label>
-            名前{" "}
-            <input aria-label="項目の名前" value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <label>
-            キー（英数字）{" "}
-            <input aria-label="項目のキー" value={key} onChange={(e) => setKey(e.target.value)} />
-          </label>
-          <label>
-            値の型{" "}
-            <select
-              aria-label="値の型"
-              value={valueType}
-              onChange={(e) => setValueType(e.target.value)}
-            >
-              {Object.entries(VALUE_TYPE_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            粒度{" "}
-            <select
-              aria-label="粒度"
-              value={granularity}
-              onChange={(e) => setGranularity(e.target.value)}
-            >
-              {Object.entries(GRANULARITY_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            公開範囲{" "}
-            <select
-              aria-label="公開範囲"
-              value={visibility}
-              onChange={(e) => setVisibility(e.target.value)}
-            >
-              {Object.entries(VISIBILITY_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            対象軸{" "}
-            <select aria-label="対象軸" value={axis} onChange={(e) => setAxis(e.target.value)}>
-              <option value="">なし（全体）</option>
-              <option value="platform:grade">学年（共通マスタ）</option>
-              <option value="platform:class">クラス（共通マスタ）</option>
-              <option value="platform:special_needs_class">特別支援学級（共通マスタ）</option>
-              {groups.map((group) => (
-                <option key={group.id} value={`group:${group.id}`}>
-                  {group.name}（このアプリの対象軸）
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            並び順{" "}
-            <input
-              aria-label="項目の並び順"
-              type="number"
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={isActive}
-              onChange={(e) => setIsActive(e.target.checked)}
-            />{" "}
-            使用中
-          </label>
-          {(valueType === "symbol" || valueType === "code") && (
-            <fieldset className="settings-checks">
-              <legend>凡例（選べる値）</legend>
-              {options.map((option, i) => (
-                <div key={option.id || i} className="settings-row">
+            <details>
+              <summary>詳しい設定</summary>
+              <div className="settings-detail-fields">
+                <label>
+                  キー（英数字）{" "}
                   <input
-                    aria-label="凡例のコード"
-                    placeholder="コード"
-                    value={option.code}
-                    onChange={(e) =>
-                      setOptions((list) =>
-                        list.map((o, j) => (j === i ? { ...o, code: e.target.value } : o)),
-                      )
-                    }
+                    aria-label="項目のキー"
+                    value={key}
+                    disabled={editingItem !== null}
+                    onChange={(e) => setKey(e.target.value)}
                   />
-                  <input
-                    aria-label="凡例の表示"
-                    placeholder="表示（○ など）"
-                    value={option.label}
-                    onChange={(e) =>
-                      setOptions((list) =>
-                        list.map((o, j) => (j === i ? { ...o, label: e.target.value } : o)),
-                      )
-                    }
-                  />
-                  <input
-                    aria-label="凡例の意味"
-                    placeholder="意味（出席 など）"
-                    value={option.meaning ?? ""}
-                    onChange={(e) =>
-                      setOptions((list) =>
-                        list.map((o, j) => (j === i ? { ...o, meaning: e.target.value } : o)),
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setOptions((list) => list.filter((_, j) => j !== i))}
+                </label>
+                {editingItem !== null && (
+                  <p className="dim">キーは作るときだけ決められます。あとからは変えません。</p>
+                )}
+                <label>
+                  書く単位{" "}
+                  <select
+                    aria-label="書く単位"
+                    value={granularity}
+                    onChange={(e) => setGranularity(e.target.value)}
                   >
-                    外す
-                  </button>
-                </div>
-              ))}
+                    {Object.entries(GRANULARITY_LABELS).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </details>
+            <div className="settings-editor-foot">
               <button
                 type="button"
-                onClick={() =>
-                  setOptions((list) => [...list, { id: "", code: "", label: "", meaning: null }])
-                }
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() => void save()}
               >
-                凡例を足す
+                項目を保存
               </button>
-            </fieldset>
-          )}
-          <div className="settings-row">
-            <button
-              type="button"
-              className="accent-button"
-              disabled={busy}
-              onClick={() => void save()}
-            >
-              項目を保存
-            </button>
-            <button type="button" disabled={busy} onClick={() => setFormOpen(false)}>
-              やめる
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => setFormOpen(false)}
+              >
+                やめる
+              </button>
+              {editingItem &&
+                deleteButton(
+                  `item:${editingItem.id}`,
+                  "削除",
+                  async () => {
+                    await api.deleteItemDefinition({ id: editingItem.id });
+                    setDefs((current) =>
+                      current
+                        ? {
+                            ...current,
+                            itemDefinitions: current.itemDefinitions.filter(
+                              (i) => i.id !== editingItem.id,
+                            ),
+                          }
+                        : current,
+                    );
+                    setFormOpen(false);
+                  },
+                  "削除すると、この項目の日次値・行事の追加項目・選べる値が全年度分すべて消えます。使うのをやめるだけなら、削除ではなく、上の「使用中」のチェックを外して停止してください。",
+                )}
+            </div>
+          </aside>
+        )}
+      </div>
+      {!formOpen && (
+        <p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => openForm(null)}
+          >
+            項目を足す
+          </button>
+        </p>
       )}
-    </Section>
+    </div>
   );
 }

@@ -23,7 +23,7 @@ import { MonthNotesHeader } from "./MonthNotes";
 import { PendingPanel } from "./PendingPanel";
 import { PublishPanel } from "./PublishPanel";
 import { RowsTable, UndecidedSection } from "./RowsTable";
-import { SettingsPanel } from "./SettingsPanel";
+import { SettingsPage } from "./SettingsPage";
 import { SummaryFailure, SummarySection, SummaryTable } from "./Summary";
 import { TransposedTable } from "./TransposedTable";
 import { TwoColumnTable } from "./TwoColumnTable";
@@ -85,6 +85,17 @@ export function App({
   const [pendingOpen, setPendingOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The button that opened the settings page (Issue #166): the
+  // page is a page, not a dialog, but leaving it by 表に戻る
+  // still hands the focus back to where the reader was.
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsWasOpenRef = useRef(false);
+  useEffect(() => {
+    if (settingsWasOpenRef.current && !settingsOpen) {
+      settingsButtonRef.current?.focus();
+    }
+    settingsWasOpenRef.current = settingsOpen;
+  }, [settingsOpen]);
   // Bumped after a saved write (a cell edit, or a change landed
   // from the duty panel), so the table (and its conflict marks)
   // is read again.
@@ -310,6 +321,23 @@ export function App({
       </main>
     );
   }
+  if (settingsOpen) {
+    // The settings are a page of their own (Issue #166): the
+    // table gives the whole screen to them, and 表に戻る
+    // returns here — with the bootstrap re-read, as a saved
+    // setting may have redrawn the table's definitions.
+    return (
+      <SettingsPage
+        bootstrap={bootstrap}
+        api={api}
+        onClose={() => setSettingsOpen(false)}
+        onChanged={() => {
+          setBootstrapTick((t) => t + 1);
+          setReloadTick((t) => t + 1);
+        }}
+      />
+    );
+  }
   if (!view) {
     // The bootstrap arrived but no view is on the list — every
     // view is archived (Issue #87), or none was ever defined.
@@ -324,8 +352,8 @@ export function App({
       <main className="schedule-app">
         <p>
           {hasArchivedViews
-            ? "表示できるビューがありません。設定でビューを一覧に戻してください。"
-            : "まだビューがありません。標準の構成を用意すると、校種に合わせたビューと項目が入り、職員用月表が開きます。"}
+            ? "表示できる表がありません。設定で、しまった表を戻してください。"
+            : "まだ表がありません。標準の構成を用意すると、校種に合わせた表と項目が入り、職員用月表が開きます。"}
         </p>
         {canApplySetup && (
           <button type="button" disabled={applyingSetup} onClick={() => void applyStandardSetup()}>
@@ -338,20 +366,9 @@ export function App({
           </p>
         )}
         {bootstrap.permissions.includes("definition.write") && (
-          <button type="button" onClick={() => setSettingsOpen(true)}>
+          <button ref={settingsButtonRef} type="button" onClick={() => setSettingsOpen(true)}>
             設定
           </button>
-        )}
-        {settingsOpen && (
-          <SettingsPanel
-            bootstrap={bootstrap}
-            api={api}
-            onClose={() => setSettingsOpen(false)}
-            onChanged={() => {
-              setBootstrapTick((t) => t + 1);
-              setReloadTick((t) => t + 1);
-            }}
-          />
         )}
       </main>
     );
@@ -385,8 +402,8 @@ export function App({
         </div>
         <div className="controls">
           <label>
-            ビュー{" "}
-            <select aria-label="ビュー" value={view.id} onChange={(e) => setViewId(e.target.value)}>
+            表{" "}
+            <select aria-label="表" value={view.id} onChange={(e) => setViewId(e.target.value)}>
               {bootstrap.views
                 .filter((v) => !v.isArchived)
                 .map((v) => (
@@ -437,7 +454,7 @@ export function App({
             </button>
           )}
           {bootstrap.permissions.includes("definition.write") && (
-            <button type="button" onClick={() => setSettingsOpen(true)}>
+            <button ref={settingsButtonRef} type="button" onClick={() => setSettingsOpen(true)}>
               設定
             </button>
           )}
@@ -558,17 +575,6 @@ export function App({
           period={publicationPeriodFor(view, anchor)}
           periodLabel={publicationPeriodLabel(view, publicationPeriodFor(view, anchor))}
           onClose={() => setPublishOpen(false)}
-        />
-      )}
-      {settingsOpen && (
-        <SettingsPanel
-          bootstrap={bootstrap}
-          api={api}
-          onClose={() => setSettingsOpen(false)}
-          onChanged={() => {
-            setBootstrapTick((t) => t + 1);
-            setReloadTick((t) => t + 1);
-          }}
         />
       )}
       {drag.ghost && (

@@ -65,14 +65,14 @@ export function TransposedTable({
   if (!model) {
     return (
       <p className="transposed-notice">
-        転置表には、対象軸（学年・部活動など）を持つ日次項目の列が必要です。ビューの列に、下校時刻や部活動のような対象別項目を入れてください。
+        転置表には、対象のまとまり（学年・部活動など）を持つ日次項目の列が必要です。表の列に、下校時刻や部活動のような対象別項目を入れてください。
       </p>
     );
   }
   if (model.entries.length === 0) {
     return (
       <p className="transposed-notice">
-        「{model.axisLabel}」の対象がまだ登録されていません。設定画面の「対象軸」で
+        「{model.axisLabel}」の対象がまだ登録されていません。設定の「対象のまとまり」で
         {model.axisLabel}の対象（部活動なら各部）を追加すると、行として並びます。
       </p>
     );
@@ -246,7 +246,7 @@ export function TransposedTable({
       </table>
       {model.others.length > 0 && (
         <p className="transposed-note">
-          ※ {model.others.map((i) => i.name).join("、")} は、この転置表の対象軸（
+          ※ {model.others.map((i) => i.name).join("、")} は、この転置表の対象のまとまり（
           {model.axisLabel}）の項目ではないため表示していません。
         </p>
       )}

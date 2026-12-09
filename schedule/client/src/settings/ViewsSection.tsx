@@ -2,64 +2,116 @@ import { useEffect, useState } from "react";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
   BootstrapData,
+  ItemDefinitionData,
   PublicViewTokenData,
   ViewColumnData,
   ViewDefinitionData,
 } from "../types";
 import {
-  AUDIENCE_LABELS,
   LAYOUT_LABELS,
   PERIOD_SCOPE_LABELS,
+  ViewAudienceButtons,
   newRowId,
-  Section,
   type SectionCtx,
 } from "./shared";
 
-/** Views: their columns (add / remove / reorder), audience,
- *  layout, and a header preview of the columns as the table
- *  will head them. */
+/** The views screen (Issue #166): one view at a time, chosen
+ *  at the top, worked on in tabs — 列と見た目 (the name, who it
+ *  is shown to, the shape and period, the columns and a sample
+ *  of the finished table), 公開URL (issue / revoke / history),
+ *  and しまう・削除. Columns move by dragging or by the up /
+ *  down buttons; the sample under the columns shows a few days'
+ *  rows, not only the headings, so the shape of the finished
+ *  table is visible before saving. A staff-only item is dimmed
+ *  in the column picker while the view is shown to families —
+ *  it could never appear there. */
+type ViewTab = "columns" | "public" | "archive";
+
+interface ViewForm {
+  id: string | null;
+  name: string;
+  layout: string;
+  audience: string;
+  periodScope: string;
+  layoutParams: Record<string, unknown> | null;
+  printSettings: Record<string, unknown> | null;
+  columns: ViewColumnData[];
+}
+
+function formOf(view: ViewDefinitionData | null): ViewForm {
+  return {
+    id: view?.id ?? null,
+    name: view?.name ?? "",
+    layout: view?.layout ?? "month_rows",
+    audience: view?.audience ?? "staff",
+    periodScope: view?.periodScope ?? "month",
+    layoutParams: view?.layoutParams ?? null,
+    printSettings: view?.printSettings ?? null,
+    columns: view ? structuredClone(view.columns) : [],
+  };
+}
+
 export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   const { views, setViews, api, run, busy, deleteButton, bootstrap, defs } = ctx;
   const items = defs?.itemDefinitions ?? [];
-  const [form, setForm] = useState<{
-    id: string | null;
-    name: string;
-    layout: string;
-    audience: string;
-    periodScope: string;
-    layoutParams: Record<string, unknown> | null;
-    printSettings: Record<string, unknown> | null;
-    columns: ViewColumnData[];
-  } | null>(null);
-  const [addKind, setAddKind] = useState("daily_item");
-  const [addRef, setAddRef] = useState("");
-  // Archived views (Issue #87) stay out of the everyday list;
-  // this section shows them only on request, so a retired view
-  // can be managed — and brought back — without crowding the
-  // views in use.
-  const [showArchived, setShowArchived] = useState(false);
   const listed = views.filter((v) => !v.isArchived);
   const archivedViews = views.filter((v) => v.isArchived);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [form, setForm] = useState<ViewForm | null>(null);
+  const [tab, setTab] = useState<ViewTab>("columns");
+  const [showArchived, setShowArchived] = useState(false);
+  const [addKind, setAddKind] = useState("daily_item");
+  const [addRef, setAddRef] = useState("");
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+
+  const selected = views.find((v) => v.id === selectedId) ?? null;
+
+  const select = (view: ViewDefinitionData) => {
+    setSelectedId(view.id);
+    setForm(formOf(view));
+    setTab("columns");
+    setAddRef("");
+  };
+
+  // The first listed view is selected until the reader picks
+  // one; a view archived elsewhere gives its place up.
+  useEffect(() => {
+    if (form === null && listed.length > 0) {
+      const first = listed[0] as ViewDefinitionData;
+      setSelectedId(first.id);
+      setForm(formOf(first));
+    }
+  }, [listed.length]);
+
+  const startNew = () => {
+    setSelectedId(null);
+    setForm(formOf(null));
+    setTab("columns");
+    setAddRef("");
+  };
+
+  const startDuplicate = () => {
+    if (!selected) return;
+    const copy = formOf(selected);
+    copy.id = null;
+    copy.name = `${selected.name}のコピー`;
+    setSelectedId(null);
+    setForm(copy);
+    setTab("columns");
+    setAddRef("");
+  };
 
   const setArchived = (view: ViewDefinitionData, archived: boolean) =>
     void run(async () => {
       const saved = await api.setViewArchived({ id: view.id, archived });
       setViews((list) => list.map((v) => (v.id === saved.id ? saved : v)));
+      if (archived) {
+        setSelectedId(null);
+        setForm(null);
+      } else {
+        select(saved);
+      }
     });
-
-  const openForm = (view: ViewDefinitionData | null) => {
-    setForm({
-      id: view?.id ?? null,
-      name: view?.name ?? "",
-      layout: view?.layout ?? "month_rows",
-      audience: view?.audience ?? "staff",
-      periodScope: view?.periodScope ?? "month",
-      layoutParams: view?.layoutParams ?? null,
-      printSettings: view?.printSettings ?? null,
-      columns: view ? structuredClone(view.columns) : [],
-    });
-    setAddRef("");
-  };
 
   const previewBootstrap: BootstrapData = {
     ...bootstrap,
@@ -67,293 +119,435 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     dutyDefinitions: ctx.duties,
   };
 
-  const viewRow = (view: ViewDefinitionData) => (
-    <li key={view.id}>
-      <span>
-        {view.name}
-        <span className="dim">
-          （{LAYOUT_LABELS[view.layout] ?? view.layout}／
-          {AUDIENCE_LABELS[view.audience] ?? view.audience}／
-          {PERIOD_SCOPE_LABELS[view.periodScope] ?? view.periodScope}／列{view.columns.length}件
-          {view.isArchived && "／一覧から外しています"}）
-        </span>
-      </span>{" "}
-      <button type="button" disabled={busy} onClick={() => openForm(view)}>
-        編集
-      </button>{" "}
-      {view.isArchived ? (
-        <button type="button" disabled={busy} onClick={() => setArchived(view, false)}>
-          一覧に戻す
-        </button>
-      ) : (
-        <button type="button" disabled={busy} onClick={() => setArchived(view, true)}>
-          一覧から外す
-        </button>
-      )}{" "}
-      {deleteButton(
-        `view:${view.id}`,
-        "削除",
-        async () => {
-          await api.deleteViewDefinition({ id: view.id });
-          setViews((list) => list.filter((v) => v.id !== view.id));
-        },
-        // Deleting takes the columns and the public-URL records
-        // with it, and a view with issued publications cannot be
-        // deleted at all; archiving (Issue #87) is the
-        // non-destructive way to retire a view.
-        "削除すると、このビューの列の定義と公開URLの記録もすべて消えます。発行した版があるビューは削除できません。使うのをやめるだけなら、削除ではなく「一覧から外す」を使ってください。",
-      )}
-      <PublicUrlBlock ctx={ctx} view={view} />
-    </li>
-  );
+  const sampleValue = (column: ViewColumnData): string => {
+    if (column.sourceKind === "event_category") return "行事";
+    if (column.sourceKind === "day_attribute") return "授業日";
+    if (column.sourceKind === "duty") return "田中";
+    const itemDef = items.find((i) => i.id === column.itemDefinitionId);
+    if (!itemDef) return "見本";
+    if (itemDef.options.length > 0)
+      return (itemDef.options[0] as ItemDefinitionData["options"][number]).label;
+    if (itemDef.valueType === "time") return "15:30";
+    if (itemDef.valueType === "time_range") return "9:00–10:00";
+    if (itemDef.valueType === "number") return "3";
+    if (itemDef.valueType === "boolean") return "○";
+    return "見本";
+  };
+
+  const moveColumn = (from: number, to: number) => {
+    if (!form || from === to || to < 0 || to >= form.columns.length) return;
+    const columns = [...form.columns];
+    const [moved] = columns.splice(from, 1);
+    columns.splice(to, 0, moved as ViewColumnData);
+    setForm({ ...form, columns });
+  };
+
+  const save = () => {
+    if (!form) return;
+    void run(async () => {
+      const saved = await api.upsertViewDefinition({
+        id: form.id ?? newRowId("view"),
+        name: form.name,
+        layout: form.layout,
+        layoutParams: form.layoutParams,
+        audience: form.audience,
+        periodScope: form.periodScope,
+        printSettings: form.printSettings,
+        columns: form.columns.map((c, i) => ({
+          id: c.id,
+          sourceKind: c.sourceKind,
+          itemDefinitionId: c.itemDefinitionId,
+          dutyDefinitionId: c.dutyDefinitionId,
+          targetGroupId: c.targetGroupId,
+          groupSameValues: c.groupSameValues,
+          widthHint: c.widthHint,
+          sort: i + 1,
+        })),
+      });
+      setViews((list) => [...list.filter((v) => v.id !== saved.id), saved]);
+      setSelectedId(saved.id);
+      setForm(formOf(saved));
+    }, undefined);
+  };
 
   return (
-    <Section title="ビュー（表示の定義）">
-      <ul className="settings-list">{listed.map(viewRow)}</ul>
-      {archivedViews.length > 0 && (
-        <>
-          <button type="button" disabled={busy} onClick={() => setShowArchived((s) => !s)}>
-            {showArchived
-              ? "一覧から外したビューを隠す"
-              : `一覧から外したビューを表示（${archivedViews.length}件）`}
+    <div>
+      <h2>表</h2>
+      <div className="settings-view-switcher" role="group" aria-label="表の切り替え">
+        {listed.map((view) => (
+          <button
+            key={view.id}
+            type="button"
+            className="btn btn-small"
+            aria-pressed={selectedId === view.id}
+            disabled={busy}
+            onClick={() => select(view)}
+          >
+            {view.name}
           </button>
-          {showArchived && <ul className="settings-list">{archivedViews.map(viewRow)}</ul>}
-        </>
-      )}
-      {form === null && (
-        <button type="button" disabled={busy} onClick={() => openForm(null)}>
-          ビューを追加
+        ))}
+        <button type="button" className="btn btn-small" disabled={busy} onClick={startNew}>
+          表を足す
         </button>
-      )}
-      {form && (
-        <div className="settings-form">
-          <label>
-            ビューの名前{" "}
-            <input
-              aria-label="ビューの名前"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-          </label>
-          <label>
-            レイアウト{" "}
-            <select
-              aria-label="レイアウト"
-              value={form.layout}
-              onChange={(e) => setForm({ ...form, layout: e.target.value })}
-            >
-              {Object.entries(LAYOUT_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
+        {selected && (
+          <button type="button" className="btn btn-small" disabled={busy} onClick={startDuplicate}>
+            この表を複製して足す
+          </button>
+        )}
+      </div>
+      {archivedViews.length > 0 && (
+        <div>
+          <button
+            type="button"
+            className="btn btn-small btn-quiet"
+            disabled={busy}
+            onClick={() => setShowArchived((s) => !s)}
+          >
+            {showArchived ? "しまった表を隠す" : `しまった表を表示（${archivedViews.length}件）`}
+          </button>
+          {showArchived && (
+            <ul className="settings-list">
+              {archivedViews.map((view) => (
+                <li key={view.id}>
+                  <span>
+                    {view.name}
+                    <span className="dim">（しまっています）</span>
+                  </span>{" "}
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={busy}
+                    onClick={() => select(view)}
+                  >
+                    編集
+                  </button>{" "}
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={busy}
+                    onClick={() => setArchived(view, false)}
+                  >
+                    戻す
+                  </button>
+                </li>
               ))}
-            </select>
-          </label>
-          <label>
-            受け手{" "}
-            <select
-              aria-label="受け手"
-              value={form.audience}
-              onChange={(e) => setForm({ ...form, audience: e.target.value })}
-            >
-              {Object.entries(AUDIENCE_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            期間{" "}
-            <select
-              aria-label="期間"
-              value={form.periodScope}
-              onChange={(e) => setForm({ ...form, periodScope: e.target.value })}
-            >
-              {Object.entries(PERIOD_SCOPE_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="settings-checks">
-            <legend>列（上から順に左から並びます）</legend>
-            {form.columns.map((column, i) => (
-              <div key={column.id} className="settings-row">
-                <span>{columnLabel(column, previewBootstrap)}</span>
-                <button
-                  type="button"
-                  disabled={i === 0}
-                  onClick={() =>
-                    setForm({
-                      ...form,
-                      columns: form.columns.map((c, j) =>
-                        j === i - 1
-                          ? column
-                          : j === i
-                            ? (form.columns[i - 1] as ViewColumnData)
-                            : c,
-                      ),
-                    })
-                  }
-                >
-                  上へ
-                </button>
-                <button
-                  type="button"
-                  disabled={i === form.columns.length - 1}
-                  onClick={() =>
-                    setForm({
-                      ...form,
-                      columns: form.columns.map((c, j) =>
-                        j === i + 1
-                          ? column
-                          : j === i
-                            ? (form.columns[i + 1] as ViewColumnData)
-                            : c,
-                      ),
-                    })
-                  }
-                >
-                  下へ
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setForm({ ...form, columns: form.columns.filter((_, j) => j !== i) })
-                  }
-                >
-                  列を外す
-                </button>
-              </div>
-            ))}
-            <div className="settings-row">
-              <select
-                aria-label="列の種類"
-                value={addKind}
-                onChange={(e) => {
-                  setAddKind(e.target.value);
-                  setAddRef("");
-                }}
-              >
-                <option value="event_category">行事（種別ごとの列）</option>
-                <option value="daily_item">項目の列</option>
-                <option value="duty">当番の列</option>
-                <option value="day_attribute">日の種別</option>
-              </select>
-              {addKind === "daily_item" && (
-                <select
-                  aria-label="列にする項目"
-                  value={addRef}
-                  onChange={(e) => setAddRef(e.target.value)}
-                >
-                  <option value="">項目を選ぶ</option>
-                  {items.map((itemDef) => (
-                    <option key={itemDef.id} value={itemDef.id}>
-                      {itemDef.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {addKind === "duty" && (
-                <select
-                  aria-label="列にする当番"
-                  value={addRef}
-                  onChange={(e) => setAddRef(e.target.value)}
-                >
-                  <option value="">当番を選ぶ</option>
-                  {ctx.duties.map((duty) => (
-                    <option key={duty.id} value={duty.id}>
-                      {duty.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <button
-                type="button"
-                disabled={(addKind === "daily_item" || addKind === "duty") && addRef === ""}
-                onClick={() => {
-                  const viewId = form.id ?? "new-view";
-                  setForm({
-                    ...form,
-                    columns: [
-                      ...form.columns,
-                      {
-                        id: newRowId("col"),
-                        viewDefinitionId: viewId,
-                        sourceKind: addKind as ViewColumnData["sourceKind"],
-                        itemDefinitionId: addKind === "daily_item" ? addRef : null,
-                        dutyDefinitionId: addKind === "duty" ? addRef : null,
-                        targetGroupId: null,
-                        groupSameValues: true,
-                        widthHint: null,
-                        sort: form.columns.length + 1,
-                      },
-                    ],
-                  });
-                  setAddRef("");
-                }}
-              >
-                列を足す
-              </button>
-            </div>
-          </fieldset>
-          <div>
-            <p className="dim">プレビュー（列の見出し）</p>
-            <table className="rows-table settings-preview">
-              <thead>
-                <tr>
-                  <th>日付</th>
-                  {form.columns.map((column) => (
-                    <th key={column.id}>{columnLabel(column, previewBootstrap)}</th>
-                  ))}
-                </tr>
-              </thead>
-            </table>
-          </div>
-          <div className="settings-row">
-            <button
-              type="button"
-              className="accent-button"
-              disabled={busy}
-              onClick={() =>
-                void run(
-                  async () => {
-                    const saved = await api.upsertViewDefinition({
-                      id: form.id ?? newRowId("view"),
-                      name: form.name,
-                      layout: form.layout,
-                      layoutParams: form.layoutParams,
-                      audience: form.audience,
-                      periodScope: form.periodScope,
-                      printSettings: form.printSettings,
-                      columns: form.columns.map((c, i) => ({
-                        id: c.id,
-                        sourceKind: c.sourceKind,
-                        itemDefinitionId: c.itemDefinitionId,
-                        dutyDefinitionId: c.dutyDefinitionId,
-                        targetGroupId: c.targetGroupId,
-                        groupSameValues: c.groupSameValues,
-                        widthHint: c.widthHint,
-                        sort: i + 1,
-                      })),
-                    });
-                    setViews((list) => [...list.filter((v) => v.id !== saved.id), saved]);
-                  },
-                  () => setForm(null),
-                )
-              }
-            >
-              ビューを保存
-            </button>
-            <button type="button" disabled={busy} onClick={() => setForm(null)}>
-              やめる
-            </button>
-          </div>
+            </ul>
+          )}
         </div>
       )}
-    </Section>
+      {form && (
+        <>
+          <div className="settings-tabs" role="tablist" aria-label="表の編集">
+            <button
+              type="button"
+              role="tab"
+              className="settings-tab"
+              aria-selected={tab === "columns"}
+              onClick={() => setTab("columns")}
+            >
+              列と見た目
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="settings-tab"
+              aria-selected={tab === "public"}
+              onClick={() => setTab("public")}
+            >
+              公開URL
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="settings-tab"
+              aria-selected={tab === "archive"}
+              onClick={() => setTab("archive")}
+            >
+              しまう・削除
+            </button>
+          </div>
+          {tab === "columns" && (
+            <div className="settings-form">
+              <label>
+                表の名前{" "}
+                <input
+                  aria-label="表の名前"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                />
+              </label>
+              <div>
+                <span className="detail-label">見せる相手</span>
+                <ViewAudienceButtons
+                  value={form.audience}
+                  onChange={(audience) => setForm({ ...form, audience })}
+                  disabled={busy}
+                />
+              </div>
+              <label>
+                形{" "}
+                <select
+                  aria-label="形"
+                  value={form.layout}
+                  onChange={(e) => setForm({ ...form, layout: e.target.value })}
+                >
+                  {Object.entries(LAYOUT_LABELS).map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                期間{" "}
+                <select
+                  aria-label="期間"
+                  value={form.periodScope}
+                  onChange={(e) => setForm({ ...form, periodScope: e.target.value })}
+                >
+                  {Object.entries(PERIOD_SCOPE_LABELS).map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <fieldset className="settings-checks">
+                <legend>列（上から順に左から並びます）</legend>
+                {form.columns.map((column, i) => {
+                  const columnItem =
+                    column.sourceKind === "daily_item"
+                      ? items.find((it) => it.id === column.itemDefinitionId)
+                      : undefined;
+                  const staffOnlyInFamilyView =
+                    columnItem?.defaultVisibility === "staff_only" && form.audience !== "staff";
+                  return (
+                    <div
+                      key={column.id}
+                      className="settings-row"
+                      draggable
+                      onDragStart={() => setDragIndex(i)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => {
+                        if (dragIndex !== null) moveColumn(dragIndex, i);
+                        setDragIndex(null);
+                      }}
+                    >
+                      <span>{columnLabel(column, previewBootstrap)}</span>
+                      {staffOnlyInFamilyView && (
+                        <span className="dim">（職員だけの項目です。この表には出ません）</span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        aria-label={`${columnLabel(column, previewBootstrap)}の列を上へ`}
+                        disabled={i === 0}
+                        onClick={() => moveColumn(i, i - 1)}
+                      >
+                        上へ
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        aria-label={`${columnLabel(column, previewBootstrap)}の列を下へ`}
+                        disabled={i === form.columns.length - 1}
+                        onClick={() => moveColumn(i, i + 1)}
+                      >
+                        下へ
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-small btn-quiet"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            columns: form.columns.filter((_, j) => j !== i),
+                          })
+                        }
+                      >
+                        列を外す
+                      </button>
+                    </div>
+                  );
+                })}
+                <div className="settings-row">
+                  <select
+                    aria-label="列の種類"
+                    value={addKind}
+                    onChange={(e) => {
+                      setAddKind(e.target.value);
+                      setAddRef("");
+                    }}
+                  >
+                    <option value="event_category">行事（種別ごとの列）</option>
+                    <option value="daily_item">項目の列</option>
+                    <option value="duty">当番の列</option>
+                    <option value="day_attribute">日の種別</option>
+                  </select>
+                  {addKind === "daily_item" && (
+                    <select
+                      aria-label="列にする項目"
+                      value={addRef}
+                      onChange={(e) => setAddRef(e.target.value)}
+                    >
+                      <option value="">項目を選ぶ</option>
+                      {items.map((itemDef) => {
+                        const staffOnly = itemDef.defaultVisibility === "staff_only";
+                        return (
+                          <option
+                            key={itemDef.id}
+                            value={itemDef.id}
+                            disabled={staffOnly && form.audience !== "staff"}
+                          >
+                            {itemDef.name}
+                            {staffOnly && form.audience !== "staff" ? "（職員だけ）" : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+                  {addKind === "duty" && (
+                    <select
+                      aria-label="列にする当番"
+                      value={addRef}
+                      onChange={(e) => setAddRef(e.target.value)}
+                    >
+                      <option value="">当番を選ぶ</option>
+                      {ctx.duties.map((duty) => (
+                        <option key={duty.id} value={duty.id}>
+                          {duty.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={(addKind === "daily_item" || addKind === "duty") && addRef === ""}
+                    onClick={() => {
+                      const viewId = form.id ?? "new-view";
+                      setForm({
+                        ...form,
+                        columns: [
+                          ...form.columns,
+                          {
+                            id: newRowId("col"),
+                            viewDefinitionId: viewId,
+                            sourceKind: addKind as ViewColumnData["sourceKind"],
+                            itemDefinitionId: addKind === "daily_item" ? addRef : null,
+                            dutyDefinitionId: addKind === "duty" ? addRef : null,
+                            targetGroupId: null,
+                            groupSameValues: true,
+                            widthHint: null,
+                            sort: form.columns.length + 1,
+                          },
+                        ],
+                      });
+                      setAddRef("");
+                    }}
+                  >
+                    列を足す
+                  </button>
+                </div>
+              </fieldset>
+              <div>
+                <p className="dim">仕上がりの見本</p>
+                <table className="rows-table settings-preview">
+                  <thead>
+                    <tr>
+                      <th>日付</th>
+                      {form.columns.map((column) => (
+                        <th key={column.id}>{columnLabel(column, previewBootstrap)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {["1（月）", "2（火）", "3（水）"].map((day) => (
+                      <tr key={day}>
+                        <td>{day}</td>
+                        {form.columns.map((column) => (
+                          <td key={column.id}>{sampleValue(column)}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="settings-row">
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
+                  表を保存
+                </button>
+                {selected && (
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => setForm(formOf(selected))}
+                  >
+                    変更をやめる
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {tab === "public" &&
+            (selected ? (
+              <PublicUrlBlock ctx={ctx} view={selected} />
+            ) : (
+              <p className="dim">公開URLは、表を保存してから発行できます。</p>
+            ))}
+          {tab === "archive" &&
+            (selected ? (
+              <div className="settings-danger-zone">
+                {selected.isArchived ? (
+                  <p>
+                    この表はしまっています。{" "}
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => setArchived(selected, false)}
+                    >
+                      戻す
+                    </button>
+                  </p>
+                ) : (
+                  <p>
+                    使うのをやめた表は、しまうと一覧と切り替えから外れます（中身は残ります）。{" "}
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => setArchived(selected, true)}
+                    >
+                      しまう
+                    </button>
+                  </p>
+                )}
+                <p>
+                  削除すると元に戻せません。{" "}
+                  {deleteButton(
+                    `view:${selected.id}`,
+                    "削除",
+                    async () => {
+                      await api.deleteViewDefinition({ id: selected.id });
+                      setViews((list) => list.filter((v) => v.id !== selected.id));
+                      setSelectedId(null);
+                      setForm(null);
+                    },
+                    "削除すると、この表の列の定義と公開URLの記録もすべて消えます。発行した版がある表は削除できません。使うのをやめるだけなら、削除ではなく「しまう」を使ってください。",
+                  )}
+                </p>
+              </div>
+            ) : (
+              <p className="dim">まだ保存していない表には、この操作はありません。</p>
+            ))}
+        </>
+      )}
+      {form === null && listed.length === 0 && archivedViews.length === 0 && (
+        <p className="dim">まだ表がありません。「表を足す」から作れます。</p>
+      )}
+    </div>
   );
 }
 
@@ -387,7 +581,7 @@ function PublicUrlBlock({ ctx, view }: { ctx: SectionCtx; view: ViewDefinitionDa
   }, [api, view.id, view.audience]);
 
   if (view.audience === "staff") {
-    return <p className="dim">公開URL：職員用ビューには発行できません</p>;
+    return <p className="dim">公開URL：職員だけの表には発行できません</p>;
   }
 
   const issue = () =>
@@ -414,29 +608,31 @@ function PublicUrlBlock({ ctx, view }: { ctx: SectionCtx; view: ViewDefinitionDa
 
   return (
     <div className="public-url-block">
-      <p className="dim">公開URL：このURLを知っている人は、ログインなしでこのビューを見られます</p>
+      <p className="dim">公開URL：このURLを知っている人は、ログインなしでこの表を見られます</p>
       {tokens === null ? (
         <p className="dim">読み込み中です…</p>
       ) : tokens.length === 0 ? (
         <p className="dim">まだ発行されていません</p>
       ) : (
-        <ul className="settings-list">
-          {tokens.map((token) => (
-            <li key={token.id}>
-              <span>
-                {formatIssuedAt(token.createdAt)} 発行
-                {token.revokedAt ? (
-                  <span className="dim">（{formatIssuedAt(token.revokedAt)} に無効化済み）</span>
-                ) : (
-                  <span className="dim">（有効）</span>
-                )}
-              </span>{" "}
-              {!token.revokedAt && revokeButton(token)}
-            </li>
-          ))}
-        </ul>
+        <div className="settings-danger-zone">
+          <ul className="settings-list">
+            {tokens.map((token) => (
+              <li key={token.id}>
+                <span>
+                  {formatIssuedAt(token.createdAt)} 発行
+                  {token.revokedAt ? (
+                    <span className="dim">（{formatIssuedAt(token.revokedAt)} に無効化済み）</span>
+                  ) : (
+                    <span className="dim">（有効）</span>
+                  )}
+                </span>{" "}
+                {!token.revokedAt && revokeButton(token)}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
-      <button type="button" disabled={busy} onClick={issue}>
+      <button type="button" className="btn" disabled={busy} onClick={issue}>
         公開URLを発行
       </button>
       {issuedUrl && (
@@ -451,7 +647,11 @@ function PublicUrlBlock({ ctx, view }: { ctx: SectionCtx; view: ViewDefinitionDa
               onFocus={(e) => e.target.select()}
             />
           </label>{" "}
-          <button type="button" onClick={() => setIssuedUrl(null)}>
+          <button
+            type="button"
+            className="btn btn-small btn-quiet"
+            onClick={() => setIssuedUrl(null)}
+          >
             閉じる
           </button>
         </p>
