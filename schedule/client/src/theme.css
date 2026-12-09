@@ -4,10 +4,12 @@
  * CSS variables, kept as plain CSS (the prototype's Tailwind setup
  * is not part of this implementation). Print keeps the day colours
  * and, with them, the weekday letters and holiday names the table
- * always prints alongside (DESIGN schedule 9.1).
+ * always prints alongside (DESIGN schedule 9.1). The screens are
+ * light-only (Issue #165): the palette never follows the device's
+ * dark setting, so the paper colours below are the only ones.
  */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #faf8f3;
   --surface: #ffffff;
   --text: #1f2937;
@@ -24,19 +26,6 @@
     system-ui,
     -apple-system,
     sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14161a;
-    --surface: #1e222b;
-    --text: #e8e6e1;
-    --dim: #a39e93;
-    --border: #3a4152;
-    --accent: #8fb4e8;
-    --sat: #7aa5ec;
-    --sun: #e88a8a;
-  }
 }
 
 body {
