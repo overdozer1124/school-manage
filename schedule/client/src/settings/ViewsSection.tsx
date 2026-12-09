@@ -78,15 +78,30 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
           {view.isArchived && "／一覧から外しています"}）
         </span>
       </span>{" "}
-      <button type="button" disabled={busy} onClick={() => openForm(view)}>
+      <button
+        className="btn btn-small"
+        type="button"
+        disabled={busy}
+        onClick={() => openForm(view)}
+      >
         編集
       </button>{" "}
       {view.isArchived ? (
-        <button type="button" disabled={busy} onClick={() => setArchived(view, false)}>
+        <button
+          className="btn btn-small"
+          type="button"
+          disabled={busy}
+          onClick={() => setArchived(view, false)}
+        >
           一覧に戻す
         </button>
       ) : (
-        <button type="button" disabled={busy} onClick={() => setArchived(view, true)}>
+        <button
+          className="btn btn-small"
+          type="button"
+          disabled={busy}
+          onClick={() => setArchived(view, true)}
+        >
           一覧から外す
         </button>
       )}{" "}
@@ -112,7 +127,12 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
       <ul className="settings-list">{listed.map(viewRow)}</ul>
       {archivedViews.length > 0 && (
         <>
-          <button type="button" disabled={busy} onClick={() => setShowArchived((s) => !s)}>
+          <button
+            className="btn btn-small"
+            type="button"
+            disabled={busy}
+            onClick={() => setShowArchived((s) => !s)}
+          >
             {showArchived
               ? "一覧から外したビューを隠す"
               : `一覧から外したビューを表示（${archivedViews.length}件）`}
@@ -121,7 +141,12 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
         </>
       )}
       {form === null && (
-        <button type="button" disabled={busy} onClick={() => openForm(null)}>
+        <button
+          className="btn btn-small"
+          type="button"
+          disabled={busy}
+          onClick={() => openForm(null)}
+        >
           ビューを追加
         </button>
       )}
@@ -183,6 +208,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
               <div key={column.id} className="settings-row">
                 <span>{columnLabel(column, previewBootstrap)}</span>
                 <button
+                  className="btn btn-small"
                   type="button"
                   disabled={i === 0}
                   onClick={() =>
@@ -201,6 +227,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   上へ
                 </button>
                 <button
+                  className="btn btn-small"
                   type="button"
                   disabled={i === form.columns.length - 1}
                   onClick={() =>
@@ -219,6 +246,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   下へ
                 </button>
                 <button
+                  className="btn btn-small"
                   type="button"
                   onClick={() =>
                     setForm({ ...form, columns: form.columns.filter((_, j) => j !== i) })
@@ -271,6 +299,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                 </select>
               )}
               <button
+                className="btn btn-small"
                 type="button"
                 disabled={(addKind === "daily_item" || addKind === "duty") && addRef === ""}
                 onClick={() => {
@@ -315,7 +344,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-row">
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -347,7 +376,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
             >
               ビューを保存
             </button>
-            <button type="button" disabled={busy} onClick={() => setForm(null)}>
+            <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
               やめる
             </button>
           </div>
@@ -436,7 +465,7 @@ function PublicUrlBlock({ ctx, view }: { ctx: SectionCtx; view: ViewDefinitionDa
           ))}
         </ul>
       )}
-      <button type="button" disabled={busy} onClick={issue}>
+      <button className="btn btn-small" type="button" disabled={busy} onClick={issue}>
         公開URLを発行
       </button>
       {issuedUrl && (
@@ -451,7 +480,7 @@ function PublicUrlBlock({ ctx, view }: { ctx: SectionCtx; view: ViewDefinitionDa
               onFocus={(e) => e.target.select()}
             />
           </label>{" "}
-          <button type="button" onClick={() => setIssuedUrl(null)}>
+          <button className="btn btn-small" type="button" onClick={() => setIssuedUrl(null)}>
             閉じる
           </button>
         </p>

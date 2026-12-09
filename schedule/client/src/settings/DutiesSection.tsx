@@ -65,7 +65,12 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                 {duty.isActive === false && "／停止中"}）
               </span>
             </span>{" "}
-            <button type="button" disabled={busy} onClick={() => openForm(duty)}>
+            <button
+              className="btn btn-small"
+              type="button"
+              disabled={busy}
+              onClick={() => openForm(duty)}
+            >
               編集
             </button>{" "}
             {deleteButton(
@@ -86,7 +91,12 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
         ))}
       </ul>
       {form === null && (
-        <button type="button" disabled={busy} onClick={() => openForm(null)}>
+        <button
+          className="btn btn-small"
+          type="button"
+          disabled={busy}
+          onClick={() => openForm(null)}
+        >
           当番を追加
         </button>
       )}
@@ -190,6 +200,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                       {i + 1}. {staff.find((s) => s.id === personId)?.name ?? personId}
                     </span>
                     <button
+                      className="btn btn-small"
                       type="button"
                       disabled={i === 0}
                       onClick={() =>
@@ -204,6 +215,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                       上へ
                     </button>
                     <button
+                      className="btn btn-small"
                       type="button"
                       disabled={i === form.roster.length - 1}
                       onClick={() =>
@@ -218,6 +230,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                       下へ
                     </button>
                     <button
+                      className="btn btn-small"
                       type="button"
                       onClick={() =>
                         setForm({ ...form, roster: form.roster.filter((p) => p !== personId) })
@@ -233,6 +246,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                     <div key={s.id} className="settings-row">
                       <span className="dim">{s.name}</span>
                       <button
+                        className="btn btn-small"
                         type="button"
                         onClick={() => setForm({ ...form, roster: [...form.roster, s.id] })}
                       >
@@ -276,7 +290,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-row">
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -312,7 +326,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
             >
               当番を保存
             </button>
-            <button type="button" disabled={busy} onClick={() => setForm(null)}>
+            <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
               やめる
             </button>
           </div>

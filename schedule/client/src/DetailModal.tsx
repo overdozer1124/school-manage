@@ -573,7 +573,7 @@ export function DetailModal({
       >
         <div className="duty-panel-head">
           <h2 id={headingId}>{heading}</h2>
-          <button type="button" onClick={onClose}>
+          <button type="button" className="btn btn-quiet" onClick={onClose}>
             閉じる
           </button>
         </div>
@@ -673,18 +673,23 @@ export function DetailModal({
         <div className="detail-actions">
           <button
             type="button"
-            className="accent-button"
+            className="btn btn-primary"
             disabled={busy}
             onClick={() => void save()}
           >
             保存する
           </button>
           {!isViewer && certainty === "tentative" && (
-            <button type="button" disabled={busy} onClick={() => void save("confirmed")}>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => void save("confirmed")}
+            >
               確定する
             </button>
           )}
-          <button type="button" onClick={onClose}>
+          <button type="button" className="btn" onClick={onClose}>
             閉じる
           </button>
           {confirmDelete ? (
@@ -692,18 +697,22 @@ export function DetailModal({
               本当に削除しますか？
               <button
                 type="button"
-                className="danger-button"
+                className="btn btn-danger"
                 disabled={busy}
                 onClick={() => void remove()}
               >
                 削除する
               </button>
-              <button type="button" onClick={() => setConfirmDelete(false)}>
+              <button type="button" className="btn" onClick={() => setConfirmDelete(false)}>
                 やめる
               </button>
             </span>
           ) : (
-            <button type="button" className="detail-delete" onClick={() => setConfirmDelete(true)}>
+            <button
+              type="button"
+              className="btn detail-delete"
+              onClick={() => setConfirmDelete(true)}
+            >
               この{subjectKind === "absence" ? "不在" : "予定"}を削除
             </button>
           )}

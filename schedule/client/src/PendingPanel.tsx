@@ -105,7 +105,7 @@ export function PendingPanel({
       >
         <div className="duty-panel-head">
           <h2 id={headingId}>確認待ちの一覧</h2>
-          <button type="button" aria-label="閉じる" onClick={onClose}>
+          <button type="button" className="btn btn-quiet" aria-label="閉じる" onClick={onClose}>
             閉じる
           </button>
         </div>
@@ -145,7 +145,7 @@ export function PendingPanel({
                         </span>{" "}
                         <button
                           type="button"
-                          className="accent-button"
+                          className="btn btn-primary"
                           disabled={busyId !== null}
                           onClick={() =>
                             void settle(id, () =>
@@ -157,6 +157,7 @@ export function PendingPanel({
                         </button>{" "}
                         <button
                           type="button"
+                          className="btn btn-small"
                           disabled={busyId !== null}
                           onClick={() =>
                             void settle(id, () =>
@@ -200,7 +201,7 @@ export function PendingPanel({
                         </span>{" "}
                         <button
                           type="button"
-                          className="accent-button"
+                          className="btn btn-primary"
                           disabled={busyId !== null}
                           onClick={() =>
                             void settle(id, () =>
@@ -212,6 +213,7 @@ export function PendingPanel({
                         </button>{" "}
                         <button
                           type="button"
+                          className="btn btn-small"
                           disabled={busyId !== null}
                           onClick={() =>
                             void settle(id, () =>

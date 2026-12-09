@@ -42,6 +42,7 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
             <strong>{group.name}</strong>
             <span className="dim">（{group.key}）</span>{" "}
             <button
+              className="btn btn-small"
               type="button"
               disabled={busy}
               onClick={() =>
@@ -75,6 +76,7 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
                   {target.code && <span className="dim">（{target.code}）</span>}
                 </span>{" "}
                 <button
+                  className="btn btn-small"
                   type="button"
                   disabled={busy}
                   onClick={() =>
@@ -109,6 +111,7 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
             ))}
           </ul>
           <button
+            className="btn btn-small"
             type="button"
             disabled={busy}
             onClick={() =>
@@ -128,6 +131,7 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
       ))}
       {groupForm === null && (
         <button
+          className="btn btn-small"
           type="button"
           disabled={busy}
           onClick={() =>
@@ -167,7 +171,7 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-row">
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -189,7 +193,12 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
             >
               軸を保存
             </button>
-            <button type="button" disabled={busy} onClick={() => setGroupForm(null)}>
+            <button
+              className="btn"
+              type="button"
+              disabled={busy}
+              onClick={() => setGroupForm(null)}
+            >
               やめる
             </button>
           </div>
@@ -242,7 +251,7 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-row">
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -280,7 +289,12 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
             >
               対象を保存
             </button>
-            <button type="button" disabled={busy} onClick={() => setTargetForm(null)}>
+            <button
+              className="btn"
+              type="button"
+              disabled={busy}
+              onClick={() => setTargetForm(null)}
+            >
               やめる
             </button>
           </div>

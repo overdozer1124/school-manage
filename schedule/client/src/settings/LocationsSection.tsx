@@ -25,6 +25,7 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
               {location.isActive === false && <span className="dim">（停止中）</span>}
             </span>{" "}
             <button
+              className="btn btn-small"
               type="button"
               disabled={busy}
               onClick={() =>
@@ -52,6 +53,7 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
       </ul>
       {form === null && (
         <button
+          className="btn btn-small"
           type="button"
           disabled={busy}
           onClick={() =>
@@ -105,7 +107,7 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-row">
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -135,7 +137,7 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
             >
               場所を保存
             </button>
-            <button type="button" disabled={busy} onClick={() => setForm(null)}>
+            <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
               やめる
             </button>
           </div>

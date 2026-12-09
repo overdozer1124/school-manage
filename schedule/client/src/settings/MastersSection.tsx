@@ -178,7 +178,7 @@ export function MastersSection({ ctx }: { ctx: SectionCtx }) {
             type="button"
             role="tab"
             aria-selected={kind === k}
-            className={kind === k ? "accent-button" : undefined}
+            className="btn"
             onClick={() => {
               setKind(k);
               setForm(null);
@@ -192,7 +192,12 @@ export function MastersSection({ ctx }: { ctx: SectionCtx }) {
         {records.map((record) => (
           <li key={String(record["id"])}>
             <span>{recordLabel(record)}</span>{" "}
-            <button type="button" disabled={busy} onClick={() => openForm(record)}>
+            <button
+              className="btn btn-small"
+              type="button"
+              disabled={busy}
+              onClick={() => openForm(record)}
+            >
               編集
             </button>{" "}
             {deleteButton(`master:${kind}:${String(record["id"])}`, "削除", async () => {
@@ -216,7 +221,12 @@ export function MastersSection({ ctx }: { ctx: SectionCtx }) {
         ))}
       </ul>
       {form === null && (
-        <button type="button" disabled={busy} onClick={() => openForm(null)}>
+        <button
+          className="btn btn-small"
+          type="button"
+          disabled={busy}
+          onClick={() => openForm(null)}
+        >
           {MASTER_KIND_LABELS[kind]}を追加
         </button>
       )}
@@ -366,6 +376,7 @@ export function MastersSection({ ctx }: { ctx: SectionCtx }) {
                       }
                     />
                     <button
+                      className="btn btn-small"
                       type="button"
                       onClick={() =>
                         setForm({ ...form, periods: form.periods.filter((_, j) => j !== i) })
@@ -376,6 +387,7 @@ export function MastersSection({ ctx }: { ctx: SectionCtx }) {
                   </div>
                 ))}
                 <button
+                  className="btn btn-small"
                   type="button"
                   onClick={() =>
                     setForm({
@@ -411,7 +423,7 @@ export function MastersSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-row">
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -433,7 +445,7 @@ export function MastersSection({ ctx }: { ctx: SectionCtx }) {
             >
               {MASTER_KIND_LABELS[kind]}を保存
             </button>
-            <button type="button" disabled={busy} onClick={() => setForm(null)}>
+            <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
               やめる
             </button>
           </div>
