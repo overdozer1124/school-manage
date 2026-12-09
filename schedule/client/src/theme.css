@@ -1993,9 +1993,12 @@ span.timeline-block {
 }
 
 /* The shared two-step delete button (the panel context's)
-   carries no class of its own; in the new screens it stands
-   as the danger action, outlined in the holiday red, with
-   its armed note taking a line of its own. */
+   carries no class of its own until it is armed; in the new
+   screens it stands as the danger action, outlined in the
+   holiday red, with its armed note taking a line of its own.
+   Armed, it wears the common danger button (.btn-danger)
+   instead — the second step is that class's place (Issue
+   #169). */
 .settings-editor-foot button:not(.btn),
 .settings-danger-zone button:not(.btn) {
   min-height: 36px;

@@ -19,7 +19,8 @@ import {
  *  up / down buttons — no number to type. Deleting stands at
  *  the panel's foot, behind the panel's own second step. */
 export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
-  const { defs, api, run, busy, deleteButton, setDefs, views } = ctx;
+  const { defs, api, run, busy, deleteButton, setDefs, views, reloadDefinitions, setNotice } =
+    ctx;
   const items = defs?.itemDefinitions ?? [];
   const groups = defs?.targetGroups ?? [];
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -107,26 +108,59 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
     return saved;
   };
 
-  /** Move a row one step (or to a dragged-over row): the two
-   *  rows trade their stored order, as one run. */
+  /** Move a row to another row's place — one step for the
+   *  buttons, across the rows between for a drag: the moved
+   *  row takes the place and the rows in between shift along,
+   *  instead of two rows trading places. The new order is
+   *  renumbered from 1 and every row whose number changed is
+   *  saved, in the subdivisions' shape (Issue #108): rows that
+   *  share a stored number today — the production school has
+   *  職員動静 and 部活動 both at 7 — still move, and a save
+   *  that fails part-way reads the definitions back, so the
+   *  screen shows what is stored and the next move works on
+   *  the stored rows instead of failing the same way (PR #171
+   *  review). */
   const move = (fromId: string, toId: string) => {
-    const from = items.find((i) => i.id === fromId);
-    const to = items.find((i) => i.id === toId);
-    if (!from || !to || from.id === to.id) return;
-    void run(async () => {
-      const savedFrom = await upsertRow(from, to.sort);
-      const savedTo = await upsertRow(to, from.sort);
-      setDefs((current) =>
-        current
-          ? {
-              ...current,
-              itemDefinitions: current.itemDefinitions
-                .map((i) => (i.id === savedFrom.id ? savedFrom : i.id === savedTo.id ? savedTo : i))
-                .sort((a, b) => a.sort - b.sort),
-            }
-          : current,
-      );
-    });
+    const fromIndex = items.findIndex((i) => i.id === fromId);
+    const toIndex = items.findIndex((i) => i.id === toId);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+    const reordered = [...items];
+    const [moved] = reordered.splice(fromIndex, 1);
+    if (!moved) return;
+    reordered.splice(toIndex, 0, moved);
+    void run(
+      async () => {
+        const savedById = new Map<string, ItemDefinitionData>();
+        try {
+          for (const [i, row] of reordered.entries()) {
+            const sort = i + 1;
+            if (row.sort === sort) continue;
+            savedById.set(row.id, await upsertRow(row, sort));
+          }
+        } catch (cause) {
+          // Read the definitions back so the screen returns
+          // to the saved state. A re-read that itself fails
+          // must not hide the original error, so its failure
+          // is dropped here and the save's error is the one
+          // the page's error line shows.
+          await reloadDefinitions().catch(() => undefined);
+          throw cause;
+        }
+        setDefs((current) =>
+          current
+            ? {
+                ...current,
+                itemDefinitions: reordered.map(
+                  (row, i) => savedById.get(row.id) ?? { ...row, sort: i + 1 },
+                ),
+              }
+            : current,
+        );
+      },
+      undefined,
+      "save",
+      { reloadOnFailure: true },
+    );
   };
 
   const step = (itemDef: ItemDefinitionData, dir: -1 | 1) => {
@@ -135,10 +169,19 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
     if (neighbour) move(itemDef.id, neighbour.id);
   };
 
-  const save = () =>
-    run(
+  const save = () => {
+    const editing = items.find((i) => i.id === editingId);
+    // A new item's key cannot be empty — the server's schema
+    // refuses it, in zod's words. Say so here, before the
+    // save, in the screen's own words (PR #171 review). An
+    // existing item's key is settled and uneditable, so only
+    // the making of an item is checked.
+    if (!editing && key.trim() === "") {
+      setNotice("キーを入れてください");
+      return;
+    }
+    return run(
       async () => {
-        const editing = items.find((i) => i.id === editingId);
         const saved = await api.upsertItemDefinition({
           id: editingId ?? newRowId("item"),
           key,
@@ -149,7 +192,13 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
           granularity,
           defaultVisibility: visibility,
           isActive,
-          sort: editing ? editing.sort : items.length + 1,
+          // A new item stands after the largest stored number:
+          // the count of rows can already be taken by a stored
+          // number when the numbers have gaps or a tie (PR
+          // #171 review).
+          sort: editing
+            ? editing.sort
+            : items.reduce((max, i) => Math.max(max, i.sort), 0) + 1,
           options: options.map((o, i) => ({
             id: o.id || newRowId("opt"),
             code: o.code,
@@ -172,6 +221,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
       },
       () => setFormOpen(false),
     );
+  };
 
   const editingItem = items.find((i) => i.id === editingId) ?? null;
 
@@ -372,7 +422,12 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                 </button>
               </fieldset>
             )}
-            <details>
+            {/* A new item stands with the 詳しい設定 open: the
+                key lives in there and a new item cannot be
+                saved without one, so it must not hide behind
+                the fold (PR #171 review). An existing item's
+                key is settled, and the fold starts closed. */}
+            <details open={editingItem === null}>
               <summary>詳しい設定</summary>
               <div className="settings-detail-fields">
                 <label>

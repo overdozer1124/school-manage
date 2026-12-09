@@ -95,6 +95,14 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     const copy = formOf(selected);
     copy.id = null;
     copy.name = `${selected.name}のコピー`;
+    // The copy's columns carry ids of their own: a column's
+    // id is unique across the school's views (the view_columns
+    // primary key is (school_id, id)), so keeping the original
+    // ids would make the server refuse the copy — under a
+    // message about the name, which never clashed (PR #171
+    // review). The development adapter does not check this,
+    // which is why the tests spell it out below.
+    copy.columns = copy.columns.map((column) => ({ ...column, id: newRowId("col") }));
     setSelectedId(null);
     setForm(copy);
     setTab("columns");

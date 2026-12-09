@@ -189,6 +189,11 @@ export function SettingsPage({
     <>
       <button
         type="button"
+        // Armed, the button wears the common danger look:
+        // the second step of a two-step delete is where
+        // btn-danger belongs (Issue #169's place for it,
+        // PR #171 review).
+        className={confirmKey === key ? "btn btn-danger" : undefined}
         disabled={busy}
         onClick={() => {
           if (confirmKey === key) {

@@ -5,7 +5,7 @@ import { App } from "../src/App";
 import type { ScheduleApi } from "../src/api";
 import { createDevApi } from "../src/devAdapter";
 import { formatIssuedAt } from "../src/lib";
-import type { BootstrapData } from "../src/types";
+import type { BootstrapData, ItemDefinitionData, ViewDefinitionData } from "../src/types";
 
 function withRole(api: ScheduleApi, role: string, permissions: string[]): ScheduleApi {
   return {
@@ -78,6 +78,9 @@ describe("settings page", () => {
     fireEvent.click(inPage.getByRole("button", { name: "項目を足す" }));
     fireEvent.change(inPage.getByLabelText("項目の名前"), { target: { value: "連絡メモ" } });
     fireEvent.change(inPage.getByLabelText("書き方"), { target: { value: "text" } });
+    // A new item is made with its key (PR #171 review): the
+    // 詳しい設定 stands open for a new item, holding the key.
+    fireEvent.change(inPage.getByLabelText("項目のキー"), { target: { value: "memo" } });
     // A new item's audience defaults to staff only, shown as
     // the pressed button of the three.
     const staffOnlyButton = inPage.getByRole("button", { name: "職員だけ" });
@@ -150,6 +153,102 @@ describe("settings page", () => {
     await waitFor(() => expect(rowNames().slice(0, 2)).toEqual(["行事", "給食"]));
   }, 20000);
 
+  it("items whose stored order numbers tie still move, renumbered from 1", async () => {
+    const base = createDevApi();
+    // Seed the tie the production school carries (PR #171
+    // review): 職員動静 and 〆切 both stand at 7 there. The
+    // adapter is seeded through its own upsert, so the stored
+    // rows — not only the first read — hold the tie.
+    const before = await base.getDefinitions();
+    const deadline = before.itemDefinitions.find((i) => i.key === "deadline") as
+      | ItemDefinitionData
+      | undefined;
+    expect(deadline).toBeDefined();
+    const tied = deadline as ItemDefinitionData;
+    await base.upsertItemDefinition({
+      id: tied.id,
+      key: tied.key,
+      name: tied.name,
+      valueType: tied.valueType,
+      targetGroupId: tied.targetGroupId,
+      targetPlatformAxis: tied.targetPlatformAxis,
+      granularity: tied.granularity,
+      defaultVisibility: tied.defaultVisibility,
+      isActive: tied.isActive,
+      sort: 7,
+      options: tied.options.map((o, i) => ({
+        id: o.id,
+        code: o.code,
+        label: o.label,
+        meaning: o.meaning ?? null,
+        sort: i + 1,
+      })),
+    });
+
+    render(<App api={base} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "項目");
+
+    const rowNames = () =>
+      [...document.querySelectorAll(".settings-table tbody tr")].map(
+        (tr) => tr.querySelector("td")?.textContent,
+      );
+    const names = rowNames();
+    const staffAt = names.indexOf("職員動静");
+    expect(staffAt).toBeGreaterThanOrEqual(0);
+    expect(names[staffAt + 1]).toBe("〆切");
+
+    // Trading places could not move two rows at the same
+    // number at all; the moved row steps over its neighbour.
+    fireEvent.click(inPage.getByRole("button", { name: "職員動静を下へ" }));
+    await waitFor(() => {
+      const now = rowNames();
+      expect(now.indexOf("〆切")).toBeLessThan(now.indexOf("職員動静"));
+    });
+
+    // The stored numbers are renumbered from 1 in the shown
+    // order — no ties and no gaps left behind.
+    const after = await base.getDefinitions();
+    expect(after.itemDefinitions.map((i) => i.name)).toEqual(rowNames());
+    expect(after.itemDefinitions.map((i) => i.sort)).toEqual(
+      after.itemDefinitions.map((_, i) => i + 1),
+    );
+  }, 20000);
+
+  it("a new item's details stand open, and an empty key is called out before the save", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "項目");
+
+    // An existing item's key is settled: the 詳しい設定 that
+    // holds it starts folded.
+    const lunchRow = inPage.getByText("給食").closest("tr") as HTMLElement;
+    fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
+    const settledKey = inPage.getByLabelText("項目のキー") as HTMLInputElement;
+    expect((settledKey.closest("details") as HTMLDetailsElement).open).toBe(false);
+    fireEvent.click(inPage.getByRole("button", { name: "やめる" }));
+
+    fireEvent.click(inPage.getByRole("button", { name: "項目を足す" }));
+    // A new item cannot be saved without a key, so the fold
+    // that holds the key stands open from the start (PR #171
+    // review).
+    const keyInput = inPage.getByLabelText("項目のキー") as HTMLInputElement;
+    expect((keyInput.closest("details") as HTMLDetailsElement).open).toBe(true);
+
+    fireEvent.change(inPage.getByLabelText("項目の名前"), { target: { value: "キーなし" } });
+    fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
+    // The empty key is called out here, in the screen's own
+    // words, before anything is sent; no row is added.
+    expect(await inPage.findByText("キーを入れてください")).toBeInTheDocument();
+    expect(inPage.queryByText("キーなし")).not.toBeInTheDocument();
+
+    fireEvent.change(keyInput, { target: { value: "no_key_yet" } });
+    fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
+    await waitFor(() => expect(inPage.getByText("キーなし")).toBeInTheDocument());
+  }, 20000);
+
   it("a view put away leaves the switcher, and bringing it back restores it", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
@@ -214,6 +313,51 @@ describe("settings page", () => {
     await waitFor(() =>
       expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument(),
     );
+  }, 20000);
+
+  it("a duplicated view's columns carry ids of their own, not the original's", async () => {
+    const base = createDevApi();
+    const savedInputs: Record<string, unknown>[] = [];
+    const api: ScheduleApi = {
+      ...base,
+      upsertViewDefinition: async (input) => {
+        savedInputs.push(input);
+        return base.upsertViewDefinition(input);
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    const bootstrap = await base.getBootstrap();
+    const original = bootstrap.views.find((v) => v.name === "職員用月表") as
+      | ViewDefinitionData
+      | undefined;
+    expect(original).toBeDefined();
+    const originalIds = new Set((original as ViewDefinitionData).columns.map((c) => c.id));
+    expect(originalIds.size).toBeGreaterThan(0);
+
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    fireEvent.click(inPage.getByRole("button", { name: "この表を複製して足す" }));
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(() =>
+      expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument(),
+    );
+
+    // A column's id is unique across the school's views on
+    // the server (the view_columns primary key is (school_id,
+    // id)), so a copy that kept the original's ids could not
+    // be saved there (PR #171 review). The development
+    // adapter does not check, so what was sent is what this
+    // test reads.
+    expect(savedInputs).toHaveLength(1);
+    const copiedColumns = (savedInputs[0] as Record<string, unknown>).columns as { id: string }[];
+    expect(copiedColumns).toHaveLength(originalIds.size);
+    for (const column of copiedColumns) {
+      expect(originalIds.has(column.id)).toBe(false);
+    }
+    expect(new Set(copiedColumns.map((c) => c.id)).size).toBe(copiedColumns.length);
   }, 20000);
 
   it("stopping a duty removes it from the rotation, and resuming restores it", async () => {
