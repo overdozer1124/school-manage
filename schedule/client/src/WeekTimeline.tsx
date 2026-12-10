@@ -377,7 +377,10 @@ export function WeekTimeline({
         </div>
       )}
 
-      <div className="timeline-grid" style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}>
+      <div
+        className="timeline-grid timeline-head"
+        style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
+      >
         <div className="timeline-corner" />
         {range.days.map((day) => {
           const mark = dayMark(day, bootstrap.masters.dayPatterns);
@@ -398,7 +401,12 @@ export function WeekTimeline({
             </div>
           );
         })}
+      </div>
 
+      <div
+        className="timeline-grid timeline-band-row"
+        style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
+      >
         <div className="timeline-corner timeline-band-corner">終日</div>
         {range.days.map((day) => {
           const bands = dayPeriodBands(bootstrap, day);

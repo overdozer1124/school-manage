@@ -298,7 +298,7 @@ export function App({
 
   if (forbiddenMessage) {
     return (
-      <main className="schedule-app">
+      <main className="schedule-app app-shell">
         <p className="forbidden" role="alert">
           {forbiddenMessage}
         </p>
@@ -307,7 +307,7 @@ export function App({
   }
   if (error) {
     return (
-      <main className="schedule-app">
+      <main className="schedule-app app-shell">
         <p className="load-error" role="alert">
           {error}
         </p>
@@ -316,7 +316,7 @@ export function App({
   }
   if (!bootstrap) {
     return (
-      <main className="schedule-app">
+      <main className="schedule-app app-shell">
         <p>読み込み中…</p>
       </main>
     );
@@ -349,7 +349,7 @@ export function App({
     const canApplySetup = bootstrap.permissions.includes("school.admin");
     const hasArchivedViews = bootstrap.views.length > 0;
     return (
-      <main className="schedule-app">
+      <main className="schedule-app app-shell">
         <p>
           {hasArchivedViews
             ? "表示できる表がありません。設定で、しまった表を戻してください。"
@@ -400,7 +400,7 @@ export function App({
     (view.periodScope === "week" || view.periodScope === "two_weeks");
 
   return (
-    <main className="schedule-app">
+    <main className="schedule-app app-shell">
       <header className="app-header">
         <h1>{bootstrap.school.name ?? "行事予定"}</h1>
         <div className="session-area">
