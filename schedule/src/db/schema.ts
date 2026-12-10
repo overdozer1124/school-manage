@@ -849,7 +849,7 @@ export type EventValueRow = typeof eventValues.$inferSelect;
  *  the shipped deadline default leaves it null (its item is the
  *  school's own submission-destination definition). */
 export interface KindTemplateStep {
-  kind: "person" | "location" | "time" | "subdivision" | "item";
+  kind: "person" | "purpose" | "location" | "time" | "subdivision" | "item";
   /** The item an "item" step is bound to; null while unbound (and
    *  for the built-in steps, which name no item). The store
    *  normalizes a missing binding to null, so stored steps always

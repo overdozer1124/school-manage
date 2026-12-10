@@ -6,8 +6,9 @@ import type { KindTemplateInput } from "./types.js";
  * #29; DESIGN schedule 6.3.1 and 6.5).
  *
  * A quick-entry step is one of the built-in steps — the person, the
- * location, the time band, the leave subdivision — or one of the
- * kind's own items ("item"). An item step names its item definition
+ * purpose (an absence's 用務, Issue #177), the location, the time
+ * band, the leave subdivision — or one of the kind's own items
+ * ("item"). An item step names its item definition
  * once the school has bound one; the deadline default leaves it
  * unbound on purpose: its item is the school's own
  * submission-destination definition, which the shipped defaults
@@ -15,6 +16,7 @@ import type { KindTemplateInput } from "./types.js";
  */
 export const kindTemplateStepKindSchema = z.enum([
   "person",
+  "purpose",
   "location",
   "time",
   "subdivision",
@@ -64,7 +66,7 @@ export const DEFAULT_KIND_TEMPLATES: readonly KindTemplateInput[] = [
     kindCode: "business_trip",
     personLabel: "出張者",
     displaySource: "person_title",
-    steps: [{ kind: "person" }, { kind: "location" }, { kind: "time" }],
+    steps: [{ kind: "person" }, { kind: "purpose" }, { kind: "location" }, { kind: "time" }],
     itemDefinitionIds: [],
     sort: 2,
   },

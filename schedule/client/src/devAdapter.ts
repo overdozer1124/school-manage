@@ -653,6 +653,7 @@ function fixtureAbsences(): Record<string, unknown>[] {
     time: { kind: "all_day" },
     certainty: "confirmed",
     note: null,
+    location: null,
     revision: 1,
     createdBy: "dev-user",
     confirmedBy: "dev-user",

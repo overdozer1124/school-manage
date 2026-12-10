@@ -554,6 +554,16 @@ describe.skipIf(!url)("schedule event relay, values and kind templates", () => {
     // 〆切 takes its own item step in place of the location (6.5).
     const deadline = templates.find((t) => t.key === "deadline");
     expect((deadline?.steps ?? []).map((s) => s.kind)).toEqual(["person", "item", "time"]);
+    // A business trip walks person, purpose, location, time, so
+    // the quick entry asks for the 用務 and the 場所 as well as
+    // the time band (Issue #177).
+    const trip = templates.find((t) => t.key === "business_trip");
+    expect((trip?.steps ?? []).map((s) => s.kind)).toEqual([
+      "person",
+      "purpose",
+      "location",
+      "time",
+    ]);
 
     // Re-applying never overwrites a template the school changed.
     await actions.upsertKindTemplate.run(admin, {

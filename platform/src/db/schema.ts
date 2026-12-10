@@ -475,6 +475,8 @@ export const absences = pgTable(
     subdivisionKey: text("subdivision_key"),
     purpose: text("purpose"),
     note: text("note"),
+    /** Where the absence takes the person (Issue #177), or null. */
+    location: text("location"),
     /** 確定度：仮／確定 (calendar-types certaintySchema). */
     certainty: text("certainty").notNull(),
     createdBy: text("created_by").notNull(),

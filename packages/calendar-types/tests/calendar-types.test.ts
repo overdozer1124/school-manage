@@ -253,6 +253,7 @@ describe("absence privacy shape", () => {
     certainty: "confirmed",
     purpose: null,
     note: null,
+    location: "市民病院",
     createdBy: "person-1",
     confirmedBy: "person-2",
     confirmedAt: "2026-11-01T09:00:00.000Z",
@@ -262,6 +263,9 @@ describe("absence privacy shape", () => {
     const parsed = absencePublicSchema.parse(absence);
     expect("subdivisionKey" in parsed).toBe(false);
     expect(parsed.kind).toBe("leave");
+    // The location is one of the texts: it rides in the public
+    // shape and falls away only in the restricted one (Issue #177).
+    expect(parsed.location).toBe("市民病院");
   });
 
   it("judges an absence as one's own by the membership's teacher_id", () => {
@@ -280,11 +284,12 @@ describe("absence privacy shape", () => {
     expect(canViewAbsenceSubdivision(absence, { teacherId: null, isAdmin: false })).toBe(false);
   });
 
-  it("drops a leave absence's subdivision, purpose and note in the restricted shape", () => {
+  it("drops a leave absence's subdivision, purpose, note and location in the restricted shape", () => {
     const parsed = absenceRestrictedSchema.parse(absence);
     expect("subdivisionKey" in parsed).toBe(false);
     expect("purpose" in parsed).toBe(false);
     expect("note" in parsed).toBe(false);
+    expect("location" in parsed).toBe(false);
     expect(parsed.kind).toBe("leave");
     expect(parsed.staffId).toBe("staff-1");
   });
