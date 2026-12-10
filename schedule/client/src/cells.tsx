@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { DetailModal, type DetailTarget } from "./DetailModal";
@@ -87,11 +87,56 @@ interface CellProps {
   /** The character typed on the cell itself, seeding the draft. */
   seedText: string | null;
   onActivate(): void;
+  /** Ends this cell's turn at input (Issue #173): the editor
+   *  closes and the draft is dropped, as when the input moves
+   *  to another cell. */
+  onDeactivate(): void;
   /** One target's slice of the cell (the transposed table, Issue
    *  #45): the cell holds exactly this target's value — null is
    *  the value with no target. Undefined keeps the whole cell,
    *  every target at once, as the rows tables draw it. */
   targetId?: string | null;
+}
+
+/**
+ * Closes an open cell editor when the user presses outside the
+ * active cell (Issue #173). The editor, the quick-entry popover
+ * and the detail modal all render inside the active cell (marked
+ * .cell-active), so a press anywhere else ends this cell's turn:
+ * another cell's own click then takes over the activation, and a
+ * press on the page around the table simply closes. Only the
+ * primary button counts, so opening a context menu does not tear
+ * the editor down.
+ */
+export function useCloseOnOutsidePointer(active: boolean, onClose: () => void) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!active) return;
+    const handler = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest(".cell-active")) return;
+      closeRef.current();
+    };
+    document.addEventListener("pointerdown", handler, true);
+    return () => document.removeEventListener("pointerdown", handler, true);
+  }, [active]);
+}
+
+/**
+ * Esc inside a cell editor (Issue #173): closes the editor and
+ * gives the cell itself the focus back, so keyboard work can
+ * continue from the cell. An Esc that only cancels an IME
+ * conversion belongs to the conversion, not to the editor.
+ */
+export function closeOnEscape(e: ReactKeyboardEvent, onDeactivate: () => void) {
+  if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const cell = (e.currentTarget as HTMLElement).closest("td, .transposed-cell");
+  onDeactivate();
+  if (cell instanceof HTMLElement) cell.focus();
 }
 
 function stringField(record: Record<string, unknown>, key: string): string | null {
@@ -344,7 +389,16 @@ export function buildTitleOnlyEntry(
   };
 }
 
-export function EntryCell({ day, column, bootstrap, editor, drag, active, seedText }: CellProps) {
+export function EntryCell({
+  day,
+  column,
+  bootstrap,
+  editor,
+  drag,
+  active,
+  seedText,
+  onDeactivate,
+}: CellProps) {
   const plan = entryPlan(day, column, bootstrap);
   const isViewer = bootstrap.role === "Viewer";
   // A Viewer starts input only for their own trips and leave
@@ -403,8 +457,13 @@ export function EntryCell({ day, column, bootstrap, editor, drag, active, seedTe
 
   // The popover belongs to this cell's turn at input: when another
   // cell takes over it closes — what its steps saved stands (6.5).
+  // The turn ending also drops the draft (Issue #173): however the
+  // editor closed, the next turn starts from an empty input.
   useEffect(() => {
-    if (!active) setPopover(null);
+    if (!active) {
+      setPopover(null);
+      setDraft("");
+    }
   }, [active]);
 
   useEffect(() => {
@@ -491,6 +550,12 @@ export function EntryCell({ day, column, bootstrap, editor, drag, active, seedTe
           date: day.date,
           dayScheduleId,
         });
+      } else {
+        // Nothing follows the Enter — a provisional or free-text
+        // entry opens neither — so the cell's turn ends here
+        // (Issue #173). When the popover or the modal opens,
+        // closing that ends the turn instead.
+        onDeactivate();
       }
     } catch (cause) {
       fail(cause);
@@ -790,7 +855,7 @@ export function EntryCell({ day, column, bootstrap, editor, drag, active, seedTe
         )}
       </ul>
       {active && template && (
-        <div className="entry-editor">
+        <div className="entry-editor" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
           {templates.length > 1 && (
             <div className="kind-chips" role="group" aria-label="種別">
               {templates.map((t) => (
@@ -863,7 +928,12 @@ export function EntryCell({ day, column, bootstrap, editor, drag, active, seedTe
           api={editor.api}
           onSaved={editor.onSaved}
           onUnauthorizedError={editor.onUnauthorizedError}
-          onClose={() => setPopover(null)}
+          onClose={() => {
+            setPopover(null);
+            // The popover was this cell's turn continuing past
+            // the Enter; closing it ends the turn (Issue #173).
+            onDeactivate();
+          }}
           onOpenDetail={(record) => {
             setDetail({
               subjectKind: popover.subjectKind,
@@ -883,7 +953,10 @@ export function EntryCell({ day, column, bootstrap, editor, drag, active, seedTe
           api={editor.api}
           onSaved={editor.onSaved}
           onUnauthorizedError={editor.onUnauthorizedError}
-          onClose={() => setDetail(null)}
+          onClose={() => {
+            setDetail(null);
+            onDeactivate();
+          }}
         />
       )}
     </div>
@@ -900,6 +973,7 @@ export function DailyCell({
   active,
   seedText,
   targetId,
+  onDeactivate,
 }: CellProps) {
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   const [notice, setNotice] = useState<string | null>(null);
@@ -959,7 +1033,7 @@ export function DailyCell({
         ? null
         : (axisEntries(item, bootstrap).find((e) => e.id === targetId)?.name ?? null);
     return (
-      <div className="daily-cell">
+      <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
         <DailyValueControl
           item={item}
           value={singleValue()}
@@ -985,7 +1059,7 @@ export function DailyCell({
     (item.targetGroupId !== null || item.targetPlatformAxis !== null) && entries.length > 0;
 
   return (
-    <div className="daily-cell">
+    <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
       {hasAxis ? (
         entries.map((entry, index) => (
           <div key={entry.id} className="daily-editor-row">
