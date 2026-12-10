@@ -737,10 +737,17 @@ export function App({
             onClick={() => setPanelOpen(true)}
           >
             <NavIcon name="alert" />
-            <span>
-              当番・競合
-              {range && range.conflicts.length > 0 && `（警告${range.conflicts.length}件）`}
-            </span>
+            <span>当番・競合</span>
+            {/* The warning count is a badge at the button's end, so
+                the label stays on one line; the hidden words keep
+                the button's name "当番・競合（警告n件）". */}
+            {range && range.conflicts.length > 0 && (
+              <span className="count-badge">
+                <span className="visually-hidden">（警告</span>
+                {range.conflicts.length}
+                <span className="visually-hidden">件）</span>
+              </span>
+            )}
           </button>
         );
       case "pending":
