@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import type { ScheduleApi } from "../src/api";
 import { createDevApi } from "../src/devAdapter";
 
 // The rows table's reading aids: today's row is marked (for the
@@ -21,8 +22,8 @@ afterEach(() => {
   cleanup();
 });
 
-async function renderNovember() {
-  render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+async function renderNovember(api: ScheduleApi = createDevApi()) {
+  render(<App api={api} initialAnchor="2026-11-15" />);
   await screen.findByText("開発用小学校");
   await waitFor(() => {
     expect(document.querySelectorAll("tbody tr")).toHaveLength(30);
@@ -78,5 +79,109 @@ describe("the rows table's reading aids", () => {
     const warning = await screen.findByText(/出張と重なっています/);
     expect(warning).toHaveClass("duty-warning");
     expect(warning.closest(".duty-line")).not.toBeNull();
+  });
+});
+
+describe("the rows table's look for a long month", () => {
+  it("opens each week with its own mark, from the second week on", async () => {
+    await renderNovember();
+    const row = (date: string) => document.querySelector(`tr[data-date="${date}"]`);
+    // Mondays open a week; the month's first row never carries
+    // the mark, whatever its weekday.
+    expect(row("2026-11-02")).toHaveClass("week-start");
+    expect(row("2026-11-09")).toHaveClass("week-start");
+    expect(row("2026-11-01")).not.toHaveClass("week-start");
+    expect(row("2026-11-03")).not.toHaveClass("week-start");
+    expect(document.querySelectorAll("tr.week-start")).toHaveLength(5);
+  });
+
+  it("centres the heading of a mark column, and only of one", async () => {
+    await renderNovember();
+    const heading = (name: string) =>
+      [...document.querySelectorAll("thead th")].find((th) => th.textContent === name);
+    expect(heading("給食")).toHaveClass("col-mark");
+    expect(heading("下校時刻")).not.toHaveClass("col-mark");
+    expect(heading("行事")).not.toHaveClass("col-mark");
+  });
+
+  it("sets an entry's time apart from its title, keeping the line's text", async () => {
+    await renderNovember();
+    const time = await screen.findByText("09:00〜10:30");
+    expect(time).toHaveClass("entry-time");
+    const entry = time.closest(".entry-timed");
+    expect(entry).toHaveTextContent(/^09:00〜10:30 研究授業$/);
+    expect(entry?.querySelector(".entry-title")).toHaveTextContent("研究授業");
+    // An entry without a time stays plain text.
+    expect(screen.getByText("授業参観").querySelector(".entry-time")).toBeNull();
+  });
+
+  it("draws a value of several parts part by part, keeping its text", async () => {
+    await renderNovember();
+    const row = document.querySelector('tr[data-date="2026-11-02"]');
+    const value = row?.querySelector(".seg-text");
+    expect(value).toHaveTextContent(/^1～3年 14:30／4～6年 15:20$/);
+    expect(value?.querySelectorAll(".seg")).toHaveLength(2);
+    expect(value?.querySelectorAll(".seg-sep")).toHaveLength(1);
+  });
+
+  it("draws an unassigned slot as a quiet note, apart from the overlap badge", async () => {
+    // The fixture world keeps every class day assigned, so the
+    // range is read with one day's 日番 taken away and its
+    // unassigned conflict added — the shape the server gives.
+    const base = createDevApi();
+    const api: ScheduleApi = {
+      ...base,
+      getRange: async (input) => {
+        const range = await base.getRange(input);
+        if (range.days.every((d) => d.date !== "2026-11-02")) return range;
+        return {
+          ...range,
+          days: range.days.map((d) =>
+            d.date === "2026-11-02"
+              ? {
+                  ...d,
+                  dutyAssignments: d.dutyAssignments.filter(
+                    (a) => a.dutyDefinitionId !== "duty-day",
+                  ),
+                }
+              : d,
+          ),
+          conflicts: [
+            ...range.conflicts,
+            {
+              kind: "unassigned",
+              assignmentId: null,
+              otherAssignmentId: null,
+              dutyDefinitionId: "duty-day",
+              dutyName: "日番",
+              date: "2026-11-02",
+              slot: "all_day",
+              personId: null,
+              absenceId: null,
+              absenceKind: null,
+              certainty: null,
+            },
+          ],
+        };
+      },
+    };
+    await renderNovember(api);
+    const note = await screen.findByText("未割当です");
+    expect(note).toHaveClass("duty-warning", "duty-unassigned");
+    expect(note.textContent).not.toContain("⚠");
+    expect(note.closest(".duty-line")).toHaveClass("duty-line-unassigned");
+    // A real overlap keeps the amber badge.
+    const overlap = await screen.findByText(/出張と重なっています/);
+    expect(overlap).toHaveClass("duty-warning");
+    expect(overlap).not.toHaveClass("duty-unassigned");
+    expect(overlap.closest(".duty-line")).not.toHaveClass("duty-line-unassigned");
+  });
+
+  it("shows the warning count as a badge, keeping the button's name", async () => {
+    await renderNovember();
+    const button = await screen.findByRole("button", { name: /^当番・競合（警告\d+件）$/ });
+    const badge = button.querySelector(".count-badge");
+    expect(badge).not.toBeNull();
+    expect(badge?.textContent).toMatch(/^（警告\d+件）$/);
   });
 });

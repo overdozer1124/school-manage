@@ -610,7 +610,14 @@ describe("quick-entry popover (Issue #36)", () => {
     // closes: wait for the entry to stand in the cell with its
     // new time instead of reading the cell at that moment
     // (Issue #137 — read at once, this flaked under load).
-    expect(await within(cell(DATE, 0)).findByText("09:30 運動会")).toBeInTheDocument();
+    // The entry's time and title are their own boxes (cellText.tsx),
+    // so the whole line is the text of the entry itself.
+    expect(
+      await within(cell(DATE, 0)).findByText(
+        (_, el) =>
+          el?.classList.contains("entry-text") === true && el.textContent === "09:30 運動会",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("a directly typed end time saves on a single Enter", async () => {
