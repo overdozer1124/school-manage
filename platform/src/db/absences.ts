@@ -92,7 +92,7 @@ export class AbsenceReferenceError extends Error {
 
 /**
  * What a 409 answer may carry about the current absence. The
- * subdivision, the purpose and the note stay out: the subdivision is
+ * subdivision and the texts (purpose, note, location) stay out: the subdivision is
  * private (4.5) and the texts are the owner's own words.
  */
 export interface AbsenceConflictLatest {
@@ -123,7 +123,7 @@ export function absenceConflictLatest(record: Absence): AbsenceConflictLatest {
 
 /** The same filtered summary, built from a raw absences row (the
  *  shape deleteRevisioned re-reads when a delete matches nothing):
- *  the subdivision, the purpose and the note stay out of a delete's
+ *  the subdivision and the texts stay out of a delete's
  *  409 exactly as they stay out of an update's. */
 function absenceConflictLatestFromRow(row: AbsenceRow): AbsenceConflictLatest {
   return absenceConflictLatest(absenceToRecord(row));
@@ -207,6 +207,7 @@ function absenceToRecord(row: AbsenceRow): Absence {
     certainty: row.certainty as Certainty,
     purpose: row.purpose,
     note: row.note,
+    location: row.location,
     createdBy: row.createdBy,
     confirmedBy: row.confirmedBy,
     confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
@@ -377,6 +378,7 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                 subdivisionKey: input.subdivisionKey,
                 purpose: input.purpose,
                 note: input.note,
+                location: input.location,
                 certainty,
                 createdBy: actor.userId,
                 confirmedBy: confirmed ? actor.userId : null,
@@ -442,6 +444,7 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                   subdivisionKey: input.subdivisionKey,
                   purpose: input.purpose,
                   note: input.note,
+                  location: input.location,
                   certainty,
                   ...stamps,
                 } as never,

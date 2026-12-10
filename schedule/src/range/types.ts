@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { dateStringSchema, type DutyConflict } from "@school-manage/calendar-types";
+import {
+  dateStringSchema,
+  entryRefSchema,
+  type DutyConflict,
+  type EntryRef,
+} from "@school-manage/calendar-types";
 import type { ViewMonthNote } from "../db/monthNotes.js";
 import type { DailyValueRow, DutyAssignmentRow, EventValueRow } from "../db/schema.js";
 import type { ViewDefinitionWithColumns } from "../db/views.js";
@@ -23,6 +28,27 @@ export const getRangeInputSchema = z
   })
   .refine((v) => v.from <= v.to, { message: "from must be on or before to" });
 export type GetRangeInput = z.infer<typeof getRangeInputSchema>;
+
+/** One day's replacement entry order (Issue #178): the day's
+ *  whole sequence of cell entries, written in one go so the
+ *  stored order can never be half-applied. The cap is a
+ *  sanity bound — a day's cells hold far fewer entries. */
+export const setDayEntryOrderInputSchema = z.object({
+  date: dateStringSchema,
+  entries: z
+    .array(entryRefSchema)
+    .max(500)
+    // The same entry twice has no meaning in a sequence, and
+    // would only surface later as a primary-key clash (500);
+    // refuse it here as a 400 instead (Issue #178 review).
+    .refine(
+      (entries) =>
+        new Set(entries.map((entry) => `${entry.kind}:${entry.id}`)).size === entries.length,
+      { message: "entries must not repeat an entry" },
+    ),
+  cookie: nonEmptyString,
+});
+export type SetDayEntryOrderInput = z.infer<typeof setDayEntryOrderInputSchema>;
 
 export const getBootstrapInputSchema = z.object({
   cookie: nonEmptyString,
@@ -62,6 +88,11 @@ export interface RangeDay {
   holidays: Record<string, unknown>[];
   events: Record<string, unknown>[];
   absences: Record<string, unknown>[];
+  /** The day's saved entry order (Issue #178): the sequence
+   *  the school's staff chose for the day's cell entries,
+   *  empty when the day was never ordered. Consumers apply
+   *  the shared applyEntryOrder rule to their entry lists. */
+  entryOrder: EntryRef[];
   dailyValues: DailyValueRow[];
   dutyAssignments: DutyAssignmentRow[];
 }

@@ -286,6 +286,7 @@ function makeFakeApi(
         absences: state.absences.filter(
           (a) => (a["fromDate"] as string) <= date && date <= (a["toDate"] as string),
         ),
+        entryOrder: [],
         dailyValues: state.daily.get(date) ?? [],
         dutyAssignments: [],
       }));
@@ -480,6 +481,9 @@ function makeFakeApi(
     },
     setViewArchived: async (): Promise<never> => {
       throw new Error("not used");
+    },
+    setDayEntryOrder: async (): Promise<never> => {
+      throw new Error("unused");
     },
     setViewMonthNote: async (): Promise<never> => {
       throw new Error("not used");
@@ -1195,6 +1199,20 @@ describe("closing the cell editor (Issue #173)", () => {
     // Reopening starts from an empty draft: the dropped text is gone.
     fireEvent.click(eventsCell);
     expect(within(eventsCell).getByLabelText(/行事の入力/)).toHaveValue("");
+  });
+
+  it("a press on a non-cell area inside the app content closes the editor (Issue #176 review)", async () => {
+    // The content wrapper carries tabindex -1 (the sidebar's Esc
+    // returns the focus to it); a press there is a press outside
+    // the editor and must close it, like a press on the body.
+    // Only a press on another cell (tabindex 0) is left to the
+    // click that follows it.
+    await renderApp();
+    const eventsCell = cell(DATE, 0);
+    fireEvent.click(eventsCell);
+    expect(within(eventsCell).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByText("その月の未定"), { button: 0, pointerType: "mouse" });
+    expect(within(eventsCell).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
   });
 
   it("clicking another cell moves the editor there", async () => {

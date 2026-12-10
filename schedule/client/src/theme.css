@@ -224,10 +224,10 @@ body {
   }
 }
 
-/* The controls' view switch is a select, not a button, but it
-   stands in the same row: it takes the button's height, border
-   and corners, and the same focus ring. */
-.controls select {
+/* The sidebar's view switch is a select, not a button, but it
+   stands with the sidebar's buttons: it takes the button's
+   height, border and corners, and the same focus ring. */
+.app-sidebar select {
   box-sizing: border-box;
   min-height: 36px;
   padding: 6px 8px;
@@ -239,13 +239,13 @@ body {
   font-size: 14px;
 }
 
-.controls select:focus-visible {
+.app-sidebar select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 @media (pointer: coarse) {
-  .controls select {
+  .app-sidebar select {
     min-height: 44px;
   }
 }
@@ -278,27 +278,168 @@ button.transposed-event:focus-visible,
   padding: 16px;
 }
 
-.app-header h1 {
-  font-size: 20px;
-  margin: 0 0 12px;
+/* The left sidebar (Issue #176): the school name, the controls
+   that used to stand in two rows above the table, and — at the
+   foot — the session area (Issue #131). Pinned, it stands in
+   the layout and the table takes the width that is left; on
+   "auto" it hides away and slides over the table from the
+   left edge. */
+.app-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.app-layout.is-auto {
+  display: block;
+}
+
+.app-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-content:focus {
+  outline: none;
+}
+
+.app-sidebar {
+  flex: none;
+  width: 208px;
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  box-sizing: border-box;
+}
+
+.app-sidebar.is-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0 12px 12px 0;
+  z-index: 40;
+  transform: translateX(-110%);
+  transition: transform 0.18s ease-out;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+}
+
+.app-sidebar.is-overlay.is-open {
+  transform: translateX(0);
+}
+
+/* The strip at the screen's left edge that summons the hidden
+   sidebar: a few pixels for a mouse; on touch devices, where
+   hovering is impossible, a visible handle instead. */
+.sidebar-edge {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 6px;
+  height: 100dvh;
+  z-index: 39;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sidebar-edge span {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .sidebar-edge {
+    width: 28px;
+    height: 56px;
+    top: 72px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 0;
+    border-radius: 0 8px 8px 0;
+    font-size: 16px;
+  }
+
+  .sidebar-edge span {
+    display: block;
+  }
+}
+
+.sidebar-school {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.sidebar-items {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sidebar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sidebar-item-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.nav-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.app-sidebar select {
+  width: 100%;
+}
+
+.sidebar-action {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+  text-decoration: none;
+}
+
+.sidebar-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.sidebar-tool {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
 }
 
 /* The session area (Issue #131): who is signed in, the school
    switch for people at several schools, and the logout. */
-.session-area {
+.sidebar-session {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  align-items: center;
-  margin-bottom: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 
 .period-nav {
@@ -307,10 +448,45 @@ button.transposed-event:focus-visible,
   align-items: center;
 }
 
+.period-nav .btn {
+  flex: 1;
+}
+
 .period-label {
   font-weight: 600;
-  min-width: 6em;
-  text-align: center;
+}
+
+/* The reorder panel's rows (Issue #176). */
+.sidebar-order-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.sidebar-order-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sidebar-order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--surface);
+}
+
+.sidebar-order-row.dragging {
+  opacity: 0.5;
+}
+
+.sidebar-order-label {
+  flex: 1;
 }
 
 /* The tables stand on the page as white cards (the rows table,
@@ -1966,17 +2142,18 @@ span.timeline-block {
    directions at once: a header sticks only within the box that
    scrolls it, so a sideways-only wrapper (overflow-x alone)
    leaves the header nothing to stick to when the page scrolls.
-   The wrapper's height is capped at the viewport minus the
-   header area above it (169px: the main padding, the school
-   name and the controls), so the table reaches the bottom of
-   the screen while the page itself still scrolls: the sections
+   The wrapper's height is capped at the viewport minus what
+   stands above it, so the table reaches the bottom of the
+   screen while the page itself still scrolls: the sections
    under the table (the month's unplaced items, the tallies,
    the month notes) are reached by scrolling the page, never
    squeezed into the screen at the table's expense (PR #180
-   review). The two-column layout has the month-notes band
-   above it too, so its cap is smaller by that band's height.
-   Issue #176 reshapes the header area next; the offsets here
-   are measured against the current one. */
+   review). Since Issue #176 moved the header and controls
+   into the left sidebar, only the main padding (16px) stands
+   above the rows tables, so their cap leaves just that and
+   the same again below (32px). The two-column layout has the
+   month-notes band above it too (its top measured at 127px),
+   so its cap is smaller by that band's height (143px). */
 .app-shell {
   max-width: none;
   margin: 0;
@@ -1987,12 +2164,12 @@ span.timeline-block {
 .app-shell .calendar-grid-wrap,
 .app-shell .timeline-wrap {
   overflow: auto;
-  max-height: calc(100dvh - 169px);
+  max-height: calc(100dvh - 32px);
 }
 
 .app-shell .two-column > * {
   overflow: auto;
-  max-height: calc(100dvh - 264px);
+  max-height: calc(100dvh - 143px);
 }
 
 /* The stuck headers: their backgrounds are already opaque
@@ -2045,8 +2222,8 @@ span.timeline-block {
   /* No operation buttons on paper (Issue #169): the controls
      and the session area (the logout among them) stay off the
      printed sheet. */
-  .controls,
-  .session-area {
+  .app-sidebar,
+  .sidebar-edge {
     display: none;
   }
   .schedule-app {
@@ -2905,4 +3082,49 @@ span.timeline-block {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #fff;
+}
+
+/* The entry-order panel (Issue #178): a cell's lines, arranged
+   by drag or by the up/down buttons, saved as the day's order. */
+.entry-order-open {
+  margin-top: 4px;
+}
+.entry-order-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.entry-order-panel .sidebar-order-note {
+  color: var(--muted, #5c665f);
+  font-size: 13px;
+  margin: 4px 0 10px;
+}
+.entry-order-panel .sidebar-order-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.entry-order-panel .sidebar-order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border, #d8dcd6);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--surface, #fff);
+}
+.entry-order-panel .sidebar-order-row.dragging {
+  opacity: 0.55;
+}
+.entry-order-panel .sidebar-order-label {
+  flex: 1;
+  min-width: 0;
+}
+.entry-order-panel .settings-drag-handle {
+  cursor: grab;
+  color: var(--muted, #5c665f);
+  user-select: none;
 }

@@ -303,16 +303,25 @@ function publicValue<T extends { valuePersonId: string | null }>(value: T): T {
 function publicRange(range: RangeResult, audience: Audience): RangeResult {
   return {
     ...range,
-    days: range.days.map((day) => ({
-      ...day,
-      events: day.events.map((event) => publicEvent(event, audience)),
-      // Absences and duties are staff dynamics: a non-staff view's
-      // computeRange never fetches them, and the public bundle
-      // states that by construction rather than by that promise.
-      absences: [],
-      dailyValues: day.dailyValues.map((value) => publicValue(value)),
-      dutyAssignments: [],
-    })),
+    days: range.days.map((day) => {
+      const events = day.events.map((event) => publicEvent(event, audience));
+      const eventIds = new Set(events.map((event) => event.id));
+      return {
+        ...day,
+        events,
+        // The day's saved order narrows to the events this bundle
+        // returns (Issue #178 review): absence refs all drop, and
+        // so does any event the audience shaping removed — the
+        // public answer carries no staff ids, not even as order.
+        entryOrder: day.entryOrder.filter((ref) => ref.kind === "event" && eventIds.has(ref.id)),
+        // Absences and duties are staff dynamics: a non-staff view's
+        // computeRange never fetches them, and the public bundle
+        // states that by construction rather than by that promise.
+        absences: [],
+        dailyValues: day.dailyValues.map((value) => publicValue(value)),
+        dutyAssignments: [],
+      };
+    }),
     undecided: range.undecided.map((group) => ({
       ...group,
       events: group.events.map((event) => publicEvent(event, audience)),

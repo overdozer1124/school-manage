@@ -849,7 +849,7 @@ export type EventValueRow = typeof eventValues.$inferSelect;
  *  the shipped deadline default leaves it null (its item is the
  *  school's own submission-destination definition). */
 export interface KindTemplateStep {
-  kind: "person" | "location" | "time" | "subdivision" | "item";
+  kind: "person" | "purpose" | "location" | "time" | "subdivision" | "item";
   /** The item an "item" step is bound to; null while unbound (and
    *  for the built-in steps, which name no item). The store
    *  normalizes a missing binding to null, so stored steps always
@@ -974,3 +974,35 @@ export const auditLog = pgTable("audit_log", {
 });
 
 export type AuditLogRow = typeof auditLog.$inferSelect;
+
+/**
+ * One day's saved entry order (Issue #178): the sequence the
+ * school's staff chose for the entries a day's cells show —
+ * events and absences together, since a cell mixes them. The
+ * platform's events and absences carry no order, so the
+ * sequence lives here, on the schedule side, keyed by the
+ * subject's kind and id (the two live in different platform
+ * tables). One row per (day, subject); `position` is the
+ * subject's place in that day's sequence. Rows naming a
+ * subject that no longer exists are ignored when read (the
+ * shared applyEntryOrder rule), so a deletion on the platform
+ * side needs no cleanup here.
+ */
+export const dayEntryOrders = pgTable(
+  "day_entry_orders",
+  {
+    schoolId: text("school_id").notNull(),
+    /** The day the order belongs to, as YYYY-MM-DD. */
+    date: date("date", { mode: "string" }).notNull(),
+    /** "event" or "absence" (the platform table the id lives in). */
+    subjectKind: text("subject_kind").notNull(),
+    subjectId: text("subject_id").notNull(),
+    position: integer("position").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.date, t.subjectKind, t.subjectId] }),
+    check("day_entry_orders_subject_kind", sql`${t.subjectKind} IN ('event', 'absence')`),
+  ],
+);
+
+export type DayEntryOrderRow = typeof dayEntryOrders.$inferSelect;

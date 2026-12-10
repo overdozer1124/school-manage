@@ -46,15 +46,13 @@ describe("the student view on the staff screen (Issue #46)", () => {
 
     // Student-facing events stand; staff dynamics do not: no
     // teacher's name, no leave, no trip purpose, no provisional
-    // staff entry anywhere in the view's content. The header is
+    // staff entry anywhere in the view's content. The sidebar is
     // outside that content: since Issue #131 it carries the
     // signed-in person's own name (here 田中先生, the fixture's
     // user), which is the staff screen's furniture, not the
     // student view leaking a name.
     expect(screen.getByText("授業参観")).toBeInTheDocument();
-    const text = [...document.querySelectorAll("main > *:not(header)")]
-      .map((el) => el.textContent ?? "")
-      .join("");
+    const text = document.querySelector(".app-content")?.textContent ?? "";
     for (const hidden of [
       "田中先生",
       "佐藤先生",
@@ -129,6 +127,21 @@ describe("the student view on the staff screen (Issue #46)", () => {
     expect(range.monthNotes).toEqual([
       { month: "2026-11", lifeGoal: "廊下を歩こう", healthGoal: "早寝・早起き・朝ごはん" },
     ]);
+  });
+
+  it("the month-goal editor's buttons carry the shared button classes (Issue #172)", async () => {
+    const api = createDevApi();
+    await openStudentView(api);
+    fireEvent.click(screen.getByRole("button", { name: "今月の目標を編集" }));
+    await screen.findByLabelText("生活目標");
+    expect(screen.getByRole("button", { name: "保存" })).toHaveClass(
+      "btn",
+      "btn-primary",
+      "btn-small",
+    );
+    const cancel = screen.getByRole("button", { name: "キャンセル" });
+    expect(cancel).toHaveClass("btn", "btn-small");
+    expect(cancel).not.toHaveClass("btn-primary");
   });
 
   it("closes the goal editor when the month moves, so one month's goals never land in another", async () => {
@@ -259,6 +272,7 @@ const PUBLIC_RANGE: PublicRangeData = {
     holidays: [],
     events: [],
     absences: [],
+    entryOrder: [],
     dailyValues: [],
     dutyAssignments: [],
   })),

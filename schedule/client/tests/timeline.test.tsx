@@ -260,6 +260,7 @@ function makeRange(
     absences: (fixture.absences ?? []).filter((a) =>
       inSpan(date, a["fromDate"] as string, a["toDate"] as string),
     ),
+    entryOrder: [],
     dailyValues: [],
     dutyAssignments: [],
   }));

@@ -125,7 +125,7 @@ function makeBootstrap(inputOpener: "popover" | "modal" = "popover"): BootstrapD
         "absence",
         "出張者",
         "person_title",
-        [{ kind: "person" }, { kind: "location" }, { kind: "time" }],
+        [{ kind: "person" }, { kind: "purpose" }, { kind: "location" }, { kind: "time" }],
         2,
       ),
       template(
@@ -208,6 +208,7 @@ function makeFakeApi(bootstrap: BootstrapData) {
         absences: state.absences.filter(
           (a) => (a["fromDate"] as string) <= date && date <= (a["toDate"] as string),
         ),
+        entryOrder: [],
         dailyValues: [],
         dutyAssignments: [],
       }));
@@ -309,6 +310,7 @@ function makeFakeApi(bootstrap: BootstrapData) {
     deleteViewDefinition: unused,
     setViewArchived: unused,
     setViewMonthNote: unused,
+    setDayEntryOrder: unused,
     upsertDutyDefinition: unused,
     deleteDutyDefinition: unused,
     upsertKindTemplate: unused,
@@ -468,6 +470,58 @@ describe("quick-entry popover (Issue #36)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // The cell line shows the school's word for the classification.
     expect(within(cell(DATE, 1)).getByText("佐藤花（年休）")).toBeInTheDocument();
+  });
+
+  it("a business trip asks for its purpose and location after the person (Issue #177)", async () => {
+    const { calls, state } = await renderApp();
+    const movementCell = cell(DATE, 1);
+    fireEvent.click(movementCell);
+    fireEvent.click(within(movementCell).getByRole("button", { name: "出張" }));
+    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    fireEvent.change(input, { target: { value: "田中一郎" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
+
+    const dialog = await screen.findByRole("dialog", { name: "田中一郎のクイック入力" });
+    // The trip's steps: the person, the purpose, the location,
+    // the time band — in that order.
+    const heads = within(dialog)
+      .getAllByRole("button")
+      .map((b) => b.textContent ?? "")
+      .filter((t) => ["出張者", "用務", "場所", "時間帯"].some((label) => t.includes(label)));
+    expect(
+      heads.map((t) => ["出張者", "用務", "場所", "時間帯"].find((l) => t.includes(l))),
+    ).toEqual(["出張者", "用務", "場所", "時間帯"]);
+
+    // The purpose step: typing the 用務 and pressing Enter saves
+    // it and moves to the location step.
+    fireEvent.click(within(dialog).getByRole("button", { name: /用務/ }));
+    const purposeInput = await within(dialog).findByLabelText("用務");
+    fireEvent.change(purposeInput, { target: { value: "県教委 研修会" } });
+    fireEvent.keyDown(purposeInput, { key: "Enter" });
+    await waitFor(() =>
+      expect(calls.updateAbsence.some((c) => c.absence["purpose"] === "県教委 研修会")).toBe(true),
+    );
+
+    // The location step: a free text (the absence's place is its
+    // own field, not the locations master), saved the same way.
+    const locationInput = await within(dialog).findByLabelText("場所");
+    fireEvent.change(locationInput, { target: { value: "県庁" } });
+    fireEvent.keyDown(locationInput, { key: "Enter" });
+    await waitFor(() =>
+      expect(calls.updateAbsence.some((c) => c.absence["location"] === "県庁")).toBe(true),
+    );
+    expect(within(dialog).getByRole("button", { name: /時間帯/ })).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const saved = state.absences.find((a) => a["purpose"] === "県教委 研修会");
+    expect(saved?.["location"]).toBe("県庁");
+    // The cell line: name, purpose, and the place in brackets.
+    expect(within(cell(DATE, 1)).getByText("田中一郎 県教委 研修会（県庁）")).toBeInTheDocument();
   });
 
   it("a bound item step saves its value through setEventValues", async () => {

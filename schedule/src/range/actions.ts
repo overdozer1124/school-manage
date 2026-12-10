@@ -14,6 +14,7 @@ import {
 import * as definitionsStore from "../db/definitions.js";
 import * as dailyValuesStore from "../db/dailyValues.js";
 import * as monthNotesStore from "../db/monthNotes.js";
+import * as entryOrderStore from "../db/entryOrder.js";
 import * as dutiesStore from "../db/duties.js";
 import * as eventValuesStore from "../db/eventValues.js";
 import * as templatesStore from "../db/kindTemplates.js";
@@ -29,6 +30,7 @@ import {
   MAX_RANGE_DAYS,
   getBootstrapInputSchema,
   getRangeInputSchema,
+  setDayEntryOrderInputSchema,
   type RangeDay,
   type RangeResult,
   type RangeUndecided,
@@ -166,6 +168,7 @@ export async function computeRange(
     assignments,
     conflicts,
     monthNotes,
+    entryOrders,
   ] = await Promise.all([
     definitionsStore.getDefinitionSet(db, schoolId),
     platformItems(platformClient, `${DAYS_PATH}?${range}`, input.cookie),
@@ -208,6 +211,9 @@ export async function computeRange(
       input.from.slice(0, 7),
       input.to.slice(0, 7),
     ),
+    // The days' saved entry orders (Issue #178), read from
+    // this database like the month notes.
+    entryOrderStore.getDayEntryOrders(db, schoolId, input.from, input.to),
   ]);
 
   // The view's own filter (Issue #32): which columns the
@@ -249,12 +255,14 @@ export async function computeRange(
     holidaysByDate.set(date, list);
   }
 
+  const entryOrderByDate = new Map(entryOrders.map((o) => [o.date, o.entries]));
   const days: RangeDay[] = dates.map((date) => ({
     date,
     day: dayFor(date, dayByDate.get(date), (holidaysByDate.get(date) ?? []).length > 0),
     holidays: holidaysByDate.get(date) ?? [],
     events: [],
     absences: [],
+    entryOrder: entryOrderByDate.get(date) ?? [],
     dailyValues: [],
     dutyAssignments: [],
   }));
@@ -337,6 +345,24 @@ export async function computeRange(
     }),
   ].filter((row) => allowedItemIds.has(row.itemDefinitionId));
 
+  // The saved order leaves this layer only for entries this
+  // response actually carries (Issue #178 review): a family
+  // audience's range holds no staff-only events and no absences,
+  // so their ids must not ride along in the day's order either.
+  // The staff range carries everything and keeps the full order.
+  for (const day of days) {
+    const present = new Set<string>();
+    for (const event of day.events) {
+      const id = stringField(event as Record<string, unknown>, "id");
+      if (id) present.add(`event:${id}`);
+    }
+    for (const absence of day.absences) {
+      const id = stringField(absence as Record<string, unknown>, "id");
+      if (id) present.add(`absence:${id}`);
+    }
+    day.entryOrder = day.entryOrder.filter((ref) => present.has(`${ref.kind}:${ref.id}`));
+  }
+
   return {
     view: { ...view, columns },
     from: input.from,
@@ -385,6 +411,20 @@ export function createRangeActions(
     getRange: scheduleAction("view.read", async ({ auth, request }): Promise<RangeResult> => {
       const input = getRangeInputSchema.parse(request);
       return computeRange(db, platformClient, dutyPlatform, auth.schoolId, input);
+    }),
+
+    // Saving one day's entry order (Issue #178) is a
+    // day-to-day running change like the month notes, so it
+    // takes daily.write (Admin and Editor); a Viewer never
+    // reorders. The platform's records are not touched — the
+    // order is display state of this product only. The save
+    // merges into the stored sequence (mergeDayEntryOrder):
+    // a family table's save cannot drop the positions of the
+    // staff-only entries it never saw.
+    setDayEntryOrder: scheduleAction("daily.write", async ({ auth, request }) => {
+      const input = setDayEntryOrderInputSchema.parse(request);
+      await entryOrderStore.mergeDayEntryOrder(db, auth.schoolId, input.date, input.entries);
+      return { saved: true };
     }),
 
     getBootstrap: scheduleAction("view.read", async ({ auth, request }) => {

@@ -55,6 +55,7 @@ function day(partial: Partial<RangeDayData> & { date: string }): RangeDayData {
     holidays: [],
     events: [],
     absences: [],
+    entryOrder: [],
     dailyValues: [],
     dutyAssignments: [],
     ...partial,

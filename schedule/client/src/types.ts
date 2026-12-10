@@ -227,6 +227,9 @@ export interface RangeDayData {
   holidays: Record<string, unknown>[];
   events: Record<string, unknown>[];
   absences: Record<string, unknown>[];
+  /** The day's saved entry order (Issue #178), empty when
+   *  the day was never ordered. */
+  entryOrder: { kind: "event" | "absence"; id: string }[];
   dailyValues: DailyValueData[];
   dutyAssignments: DutyAssignmentData[];
 }

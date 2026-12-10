@@ -257,7 +257,7 @@ export const DEV_BOOTSTRAP: BootstrapData = {
       kindCode: "business_trip",
       personLabel: "出張者",
       displaySource: "person_title",
-      steps: [{ kind: "person" }, { kind: "location" }, { kind: "time" }],
+      steps: [{ kind: "person" }, { kind: "purpose" }, { kind: "location" }, { kind: "time" }],
       itemDefinitionIds: [],
       sort: 2,
     },
@@ -653,6 +653,7 @@ function fixtureAbsences(): Record<string, unknown>[] {
     time: { kind: "all_day" },
     certainty: "confirmed",
     note: null,
+    location: null,
     revision: 1,
     createdBy: "dev-user",
     confirmedBy: "dev-user",
@@ -1487,6 +1488,27 @@ export function createDevApi(): ScheduleApi {
   // preset's November note, and rewritten by setViewMonthNote —
   // getRange reads back what was written, as on the server.
   const monthNotes = new Map<string, ViewMonthNoteData>();
+  // A day's saved entry order (Issue #178), keyed by date:
+  // setDayEntryOrder merges into it (the server's rule, kept
+  // in step with schedule/src/db/entryOrder.ts), and devDay
+  // reads it back.
+  const entryOrders = new Map<string, { kind: "event" | "absence"; id: string }[]>();
+  const mergeEntryOrder = (
+    saved: { kind: "event" | "absence"; id: string }[],
+    sent: { kind: "event" | "absence"; id: string }[],
+  ): { kind: "event" | "absence"; id: string }[] => {
+    const key = (entry: { kind: string; id: string }): string => `${entry.kind}:${entry.id}`;
+    const sentKeys = new Set(sent.map(key));
+    const savedKeys = new Set(saved.map(key));
+    const extended = [...saved, ...sent.filter((entry) => !savedKeys.has(key(entry)))];
+    const slots = extended.flatMap((entry, i) => (sentKeys.has(key(entry)) ? [i] : []));
+    const merged = [...extended];
+    slots.forEach((slot, j) => {
+      const entry = sent[j];
+      if (entry) merged[slot] = entry;
+    });
+    return merged;
+  };
   monthNotes.set("view-month-student|2026-11", {
     month: "2026-11",
     lifeGoal: "あいさつを自分からしよう",
@@ -1691,6 +1713,7 @@ export function createDevApi(): ScheduleApi {
       // pure per-day fixture for days, holidays, values and duties.
       events: [],
       absences: [],
+      entryOrder: structuredClone(entryOrders.get(date) ?? []),
       dailyValues,
       dutyAssignments: assignment ? [structuredClone(assignment)] : [],
     };
@@ -2470,6 +2493,18 @@ export function createDevApi(): ScheduleApi {
     // adapter's note store, and the next getRange for that view
     // and month reads it back — the server's contract, with the
     // same normalisation (a blank goal is no goal).
+    // One day's entry order (Issue #178): the write merges
+    // into the day's saved sequence in the adapter's store,
+    // and the next getRange reads it back — the server's
+    // contract.
+    async setDayEntryOrder(input) {
+      entryOrders.set(
+        input.date,
+        mergeEntryOrder(entryOrders.get(input.date) ?? [], structuredClone(input.entries)),
+      );
+      return { saved: true as const };
+    },
+
     async setViewMonthNote(input) {
       const view = boot.views.find((v) => v.id === input.viewId);
       if (!view) throw new Error(`view definition not found: ${input.viewId}`);

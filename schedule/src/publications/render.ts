@@ -1,5 +1,6 @@
 import {
   addDays,
+  applyEntryOrder,
   formatGroupedValues,
   weekStartOf,
   weekdayOf,
@@ -262,7 +263,11 @@ function absenceLineText(absence: Record_, ctx: PrintContext): string {
     return `${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {
-    return purpose ? `${name} ${purpose}` : name;
+    // Name, purpose, and the place in brackets (Issue #177):
+    // 田中先生 県教研大会（県庁）. Either text may be missing.
+    const location = stringField(absence, "location");
+    const head = purpose ? `${name} ${purpose}` : name;
+    return location ? `${head}（${location}）` : head;
   }
   return purpose ?? name;
 }
@@ -281,13 +286,28 @@ function entryLines(
   columns: ViewColumnRow[],
   ctx: PrintContext,
 ): string[] {
-  const lines = (events: Record_[], absences: Record_[], absenceFamily: boolean): string[] => [
-    ...events.map(
-      (e) =>
-        `${eventTimeText(e)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e) : eventTitle(e)}`,
-    ),
-    ...absences.map((a) => absenceLineText(a, ctx)),
-  ];
+  // The day's saved entry order (Issue #178) arranges the
+  // lines here exactly as on screen: the shared rule puts the
+  // saved entries first in their sequence, the rest after.
+  const lines = (events: Record_[], absences: Record_[], absenceFamily: boolean): string[] => {
+    const entries = [
+      ...events.map((e) => ({
+        kind: "event" as const,
+        record: e,
+        text: `${eventTimeText(e)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e) : eventTitle(e)}`,
+      })),
+      ...absences.map((a) => ({
+        kind: "absence" as const,
+        record: a,
+        text: absenceLineText(a, ctx),
+      })),
+    ];
+    return applyEntryOrder(
+      entries,
+      (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
+      day.entryOrder,
+    ).map((entry) => entry.text);
+  };
   if (column.sourceKind === "event_category") {
     const claimed = claimedProvisionalLabels(column, columns, ctx);
     return lines(
@@ -529,17 +549,25 @@ export function calendarDayText(
   columns: ViewColumnRow[],
   ctx: PrintContext,
 ): string {
-  const lines: string[] = [];
-  for (const event of day.events) {
-    lines.push(
-      provisionalTemplateOf(event, ctx)
+  const entries = [
+    ...day.events.map((event) => ({
+      kind: "event" as const,
+      record: event,
+      text: provisionalTemplateOf(event, ctx)
         ? provisionalLineText(event)
         : `${eventTimeText(event)}${eventTitle(event)}`,
-    );
-  }
-  for (const absence of day.absences) {
-    lines.push(absenceLineText(absence, ctx));
-  }
+    })),
+    ...day.absences.map((absence) => ({
+      kind: "absence" as const,
+      record: absence,
+      text: absenceLineText(absence, ctx),
+    })),
+  ];
+  const lines: string[] = applyEntryOrder(
+    entries,
+    (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
+    day.entryOrder,
+  ).map((entry) => entry.text);
   for (const column of columns) {
     if (column.sourceKind !== "daily_item") continue;
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);

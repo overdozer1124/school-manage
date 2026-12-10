@@ -205,6 +205,13 @@ export interface ScheduleApi {
     lifeGoal: string | null;
     healthGoal: string | null;
   }): Promise<ViewMonthNoteData>;
+  // Issue #178: replace one day's entry order (the sequence
+  // of its cell entries). The write is daily.write's on the
+  // server (Admin and Editor).
+  setDayEntryOrder(input: {
+    date: string;
+    entries: { kind: "event" | "absence"; id: string }[];
+  }): Promise<{ saved: true }>;
   upsertDutyDefinition(input: Record<string, unknown>): Promise<DutyDefinitionData>;
   deleteDutyDefinition(input: { id: string }): Promise<{ deleted: true }>;
   upsertKindTemplate(input: Record<string, unknown>): Promise<KindTemplateData>;
@@ -406,6 +413,7 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     deleteViewDefinition: (input) => call<{ deleted: true }>("deleteViewDefinition", input),
     setViewArchived: (input) => call<ViewDefinitionData>("setViewArchived", input),
     setViewMonthNote: (input) => call<ViewMonthNoteData>("setViewMonthNote", input),
+    setDayEntryOrder: (input) => call<{ saved: true }>("setDayEntryOrder", input),
     upsertDutyDefinition: (input) => call<DutyDefinitionData>("upsertDutyDefinition", input),
     deleteDutyDefinition: (input) => call<{ deleted: true }>("deleteDutyDefinition", input),
     upsertKindTemplate: (input) => call<KindTemplateData>("upsertKindTemplate", input),

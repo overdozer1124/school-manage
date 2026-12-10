@@ -96,10 +96,20 @@ export function MonthNotesHeader({
           </p>
         )}
         <div className="month-notes-actions">
-          <button type="button" onClick={() => void save()} disabled={busy}>
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            onClick={() => void save()}
+            disabled={busy}
+          >
             保存
           </button>
-          <button type="button" onClick={() => setEditing(false)} disabled={busy}>
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => setEditing(false)}
+            disabled={busy}
+          >
             キャンセル
           </button>
         </div>

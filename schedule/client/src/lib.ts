@@ -1250,7 +1250,11 @@ export function absenceLineText(
     return `${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {
-    return purpose ? `${name} ${purpose}` : name;
+    // Name, purpose, and the place in brackets (Issue #177):
+    // 田中先生 県教研大会（県庁）. Either text may be missing.
+    const location = stringField(absence, "location");
+    const head = purpose ? `${name} ${purpose}` : name;
+    return location ? `${head}（${location}）` : head;
   }
   return purpose ?? name;
 }
