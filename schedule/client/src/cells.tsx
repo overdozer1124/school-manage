@@ -116,7 +116,26 @@ export function useCloseOnOutsidePointer(active: boolean, onClose: () => void) {
     const handler = (e: PointerEvent) => {
       if (e.button !== 0) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest(".cell-active")) return;
+      if (!target) return;
+      if (target.closest(".cell-active")) return;
+      // A press on another activatable cell must not close this
+      // editor: closing re-renders the table before the mouse is
+      // released, and the browser then delivers the click to the
+      // row instead of the pressed cell, so the cell's own click
+      // (which moves activation) never fires. Leave the close to
+      // that click. Any element carrying a tabindex in these
+      // tables is such a cell (td, .transposed-cell, timeline and
+      // calendar cells).
+      if (target.closest("[tabindex]")) return;
+      // A press on a table wrap itself is its scrollbar (or its
+      // own background): scrolling the table is not a press
+      // outside the editor.
+      if (
+        target.classList.contains("rows-table-wrap") ||
+        target.classList.contains("calendar-grid-wrap") ||
+        target.classList.contains("timeline-wrap")
+      )
+        return;
       closeRef.current();
     };
     document.addEventListener("pointerdown", handler, true);

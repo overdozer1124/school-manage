@@ -1115,6 +1115,36 @@ describe("closing the cell editor (Issue #173)", () => {
     expect(within(second).getByLabelText(/行事の入力/)).toBeInTheDocument();
   });
 
+  it("pressing another cell does not close the editor before its click lands", async () => {
+    // A real mouse press fires pointerdown before click. Closing
+    // on the pointerdown re-renders the table mid-press and the
+    // browser retargets the click to the row, so the pressed cell
+    // never activates (found in a real browser, PR #179 review).
+    // The press alone must leave the editor open; the click that
+    // follows is what moves it.
+    await renderApp();
+    const first = cell(DATE, 0);
+    const second = cell("2026-11-17", 0);
+    fireEvent.click(first);
+    expect(within(first).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    fireEvent.pointerDown(second, { button: 0, pointerType: "mouse" });
+    expect(within(first).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    fireEvent.click(second);
+    expect(within(first).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
+    expect(within(second).getByLabelText(/行事の入力/)).toBeInTheDocument();
+  });
+
+  it("pressing the table wrap itself (its scrollbar) keeps the editor open", async () => {
+    await renderApp();
+    const eventsCell = cell(DATE, 0);
+    fireEvent.click(eventsCell);
+    expect(within(eventsCell).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    const wrap = eventsCell.closest(".rows-table-wrap");
+    expect(wrap).not.toBeNull();
+    fireEvent.pointerDown(wrap as Element, { button: 0, pointerType: "mouse" });
+    expect(within(eventsCell).getByLabelText(/行事の入力/)).toBeInTheDocument();
+  });
+
   it("an Enter that opens nothing closes the editor", async () => {
     const { calls } = await renderApp();
     const eventsCell = cell(DATE, 0);
