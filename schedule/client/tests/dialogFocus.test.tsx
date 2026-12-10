@@ -105,7 +105,7 @@ describe("dialog focus discipline (Issue #89)", () => {
     expect(document.activeElement).toBe(opener);
   }, 20000);
 
-  it("quick popover: focus enters, Tab cycles, Esc closes, focus returns to the cell's input", async () => {
+  it("quick popover: focus enters, Tab cycles, Esc closes, focus returns to the cell", async () => {
     const api = createDevApi();
     await renderApp(api);
     const eventsCell = cellFor("2026-11-16", 0);
@@ -119,9 +119,12 @@ describe("dialog focus discipline (Issue #89)", () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
     expectTabCyclesInside(dialog);
     await expectEscCloses(dialog);
-    // The focus returns to the cell's input, which held it
-    // before the popover opened and stayed mounted behind it.
-    expect(document.activeElement).toBe(input);
+    // Closing the popover ends the cell's turn at input (Issue
+    // #173), so the input that held the focus before the popover
+    // opened is gone by close time — and the dialog discipline's
+    // fallback lands the focus on the host cell itself.
+    expect(within(eventsCell).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(eventsCell);
   }, 20000);
 
   it("quick popover: an Esc that arrives the moment it appears still closes it", async () => {

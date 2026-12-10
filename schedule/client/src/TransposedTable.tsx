@@ -1,5 +1,10 @@
 import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { DailyCell, isImeKeyEvent, type CellEditorContext } from "./cells";
+import {
+  DailyCell,
+  isImeKeyEvent,
+  useCloseOnOutsidePointer,
+  type CellEditorContext,
+} from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import {
   dailyValueForTarget,
@@ -58,6 +63,13 @@ export function TransposedTable({
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [seed, setSeed] = useState<{ key: string; text: string } | null>(null);
+  // The same closing rules as the rows tables (Issue #173): a
+  // press outside the active cell ends its turn.
+  const deactivate = () => {
+    setActiveKey(null);
+    setSeed(null);
+  };
+  useCloseOnOutsidePointer(activeKey !== null, deactivate);
 
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const model = transposedModel(bootstrap, columns);
@@ -156,6 +168,7 @@ export function TransposedTable({
             active={active}
             seedText={seed?.key === key ? seed.text : null}
             onActivate={() => setActiveKey(key)}
+            onDeactivate={deactivate}
             targetId={targetId}
           />
         ) : (

@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { DailyCell, EntryCell, isImeKeyEvent, type CellEditorContext } from "./cells";
+import {
+  DailyCell,
+  EntryCell,
+  isImeKeyEvent,
+  useCloseOnOutsidePointer,
+  type CellEditorContext,
+} from "./cells";
 import type { EventDragContext } from "./drag";
 import {
   columnLabel,
@@ -115,11 +121,18 @@ export function RowsTable({
 /**
  * Which cell of a table is being edited, and the character typed
  * on the cell itself that seeds its draft (Issue #35). One table
- * holds one activation: starting input in another cell moves it.
+ * holds one activation: starting input in another cell moves it,
+ * and the turn can also end without moving — Esc, a press outside
+ * the cell, or the close of what the Enter opened (Issue #173).
  */
 export function useCellActivation() {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [seed, setSeed] = useState<{ key: string; text: string } | null>(null);
+  const deactivate = () => {
+    setActiveKey(null);
+    setSeed(null);
+  };
+  useCloseOnOutsidePointer(activeKey !== null, deactivate);
   return {
     cellProps(day: RangeDayData, column: ViewColumnData) {
       const key = `${day.date}|${column.id}`;
@@ -131,6 +144,7 @@ export function useCellActivation() {
           setActiveKey(key);
           setSeed({ key, text });
         },
+        onDeactivate: deactivate,
       };
     },
   };
@@ -158,6 +172,7 @@ export function TableBodyCell({
   seedText,
   onActivate,
   onSeed,
+  onDeactivate,
 }: {
   day: RangeDayData;
   column: ViewColumnData;
@@ -174,6 +189,7 @@ export function TableBodyCell({
   seedText: string | null;
   onActivate(): void;
   onSeed(text: string): void;
+  onDeactivate(): void;
 }) {
   // Duty cells are lines, not one text (Issue #38): each
   // assignment a line, with the （交代） mark and the ⚠ overlap
@@ -217,6 +233,7 @@ export function TableBodyCell({
       active,
       seedText,
       onActivate,
+      onDeactivate,
     };
     if (column.sourceKind === "event_category") return <EntryCell {...cellProps} />;
     if (column.sourceKind === "daily_item") {

@@ -1079,3 +1079,101 @@ describe("the development adapter's writes (Issue #35)", () => {
     expect(nov13.days[0]?.absences[0]).toMatchObject({ kind: "leave", staffId: "teacher-2" });
   });
 });
+
+describe("closing the cell editor (Issue #173)", () => {
+  it("Esc closes the editor and returns the focus to the cell", async () => {
+    await renderApp();
+    const eventsCell = cell(DATE, 0);
+    fireEvent.click(eventsCell);
+    const input = within(eventsCell).getByLabelText(/行事の入力/);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(within(eventsCell).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(eventsCell);
+  });
+
+  it("a press outside the cell closes the editor and drops the draft", async () => {
+    await renderApp();
+    const eventsCell = cell(DATE, 0);
+    fireEvent.click(eventsCell);
+    const input = within(eventsCell).getByLabelText(/行事の入力/);
+    fireEvent.change(input, { target: { value: "下書き" } });
+    fireEvent.pointerDown(document.body, { button: 0, pointerType: "mouse" });
+    expect(within(eventsCell).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
+    // Reopening starts from an empty draft: the dropped text is gone.
+    fireEvent.click(eventsCell);
+    expect(within(eventsCell).getByLabelText(/行事の入力/)).toHaveValue("");
+  });
+
+  it("clicking another cell moves the editor there", async () => {
+    await renderApp();
+    const first = cell(DATE, 0);
+    const second = cell("2026-11-17", 0);
+    fireEvent.click(first);
+    expect(within(first).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    fireEvent.click(second);
+    expect(within(first).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
+    expect(within(second).getByLabelText(/行事の入力/)).toBeInTheDocument();
+  });
+
+  it("pressing another cell does not close the editor before its click lands", async () => {
+    // A real mouse press fires pointerdown before click. Closing
+    // on the pointerdown re-renders the table mid-press and the
+    // browser retargets the click to the row, so the pressed cell
+    // never activates (found in a real browser, PR #179 review).
+    // The press alone must leave the editor open; the click that
+    // follows is what moves it.
+    await renderApp();
+    const first = cell(DATE, 0);
+    const second = cell("2026-11-17", 0);
+    fireEvent.click(first);
+    expect(within(first).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    fireEvent.pointerDown(second, { button: 0, pointerType: "mouse" });
+    expect(within(first).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    fireEvent.click(second);
+    expect(within(first).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
+    expect(within(second).getByLabelText(/行事の入力/)).toBeInTheDocument();
+  });
+
+  it("pressing the table wrap itself (its scrollbar) keeps the editor open", async () => {
+    await renderApp();
+    const eventsCell = cell(DATE, 0);
+    fireEvent.click(eventsCell);
+    expect(within(eventsCell).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    const wrap = eventsCell.closest(".rows-table-wrap");
+    expect(wrap).not.toBeNull();
+    fireEvent.pointerDown(wrap as Element, { button: 0, pointerType: "mouse" });
+    expect(within(eventsCell).getByLabelText(/行事の入力/)).toBeInTheDocument();
+  });
+
+  it("an Enter that opens nothing closes the editor", async () => {
+    const { calls } = await renderApp();
+    const eventsCell = cell(DATE, 0);
+    fireEvent.click(eventsCell);
+    fireEvent.click(within(eventsCell).getByRole("button", { name: "休暇" }));
+    const input = within(eventsCell).getByLabelText(/行事の入力/);
+    fireEvent.change(input, { target: { value: "外部講師" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createEvent).toHaveLength(1));
+    // A name matching nobody is kept as free text and opens
+    // neither the popover nor the modal: the turn ends here.
+    await waitFor(() =>
+      expect(within(eventsCell).queryByLabelText(/行事の入力/)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("a press inside the quick-entry popover keeps the editor; closing the popover ends the turn", async () => {
+    const { calls } = await renderApp();
+    const eventsCell = cell(DATE, 0);
+    fireEvent.click(eventsCell);
+    const input = within(eventsCell).getByLabelText(/行事の入力/);
+    fireEvent.change(input, { target: { value: "運動会" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createEvent).toHaveLength(1));
+    const dialog = await screen.findByRole("dialog", { name: /クイック入力/ });
+    fireEvent.pointerDown(dialog, { button: 0, pointerType: "mouse" });
+    expect(within(eventsCell).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(eventsCell).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
+  });
+});
