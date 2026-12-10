@@ -181,8 +181,17 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     },
     onDragEnd: endColumnDrag,
   });
-  const dragClass = (i: number) =>
-    `${dragIndex === i ? " dragging" : ""}${dragOverIndex === i && dragIndex !== null && dragIndex !== i ? " drag-over" : ""}`;
+  // The line marks where the dragged column lands: above the
+  // target when moving up, below it when moving down — the
+  // move itself takes the item out first, so a downward drop
+  // ends up after the target row.
+  const dragClass = (i: number) => {
+    let cls = dragIndex === i ? " dragging" : "";
+    if (dragOverIndex === i && dragIndex !== null && dragIndex !== i) {
+      cls += dragIndex < i ? " drag-over-after" : " drag-over";
+    }
+    return cls;
+  };
 
   const save = () => {
     if (!form) return;
