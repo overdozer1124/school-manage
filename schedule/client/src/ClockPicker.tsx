@@ -4,11 +4,17 @@ import { isCommitEnter } from "./cells";
 /**
  * The analog clock picker (DESIGN schedule 6.3), ported from the
  * prototype's client/src/ClockPicker.tsx for this implementation's
- * plain-CSS theme: an Android-style dial — pick the hour (with
- * AM/PM), then the minute in 5-minute steps — with direct text
- * entry always beside it (6.4). The detail modal's issue reuses
- * this same component; the quick-entry popover's time step is its
- * first home (Issue #36).
+ * plain-CSS theme: an Android-style dial — pick the hour, then the
+ * minute in 5-minute steps — with direct text entry always beside
+ * it (6.4). The detail modal's issue reuses this same component;
+ * the quick-entry popover's time step is its first home (Issue
+ * #36).
+ *
+ * The hour dial is a 24-hour double ring (Issue #192): the outer
+ * ring is 0–11 and the inner ring 12–23, so AM and PM need no
+ * separate buttons — one press on the inner ring picks an
+ * afternoon hour directly. The dial itself is ClockDial below, so
+ * the cell editors can float the same dial beside a cell.
  *
  * The value is "HH:MM" or "" (no time). Picking on the dial and
  * committing the text both go through onChange; the text input
@@ -18,32 +24,28 @@ import { isCommitEnter } from "./cells";
  * queued — an Enter that only confirms an IME conversion never
  * counts (PR #75's rule).
  */
-export function ClockPicker({
-  label,
+
+/** The dial box alone: the current value, the ring of hour or
+ *  minute buttons, and the hour/minute switch. Stateless about
+ *  where it lives — ClockPicker opens it under its text field,
+ *  and the daily-value cell editor floats it beside the cell in
+ *  an overlay (Issue #192). */
+export function ClockDial({
   value,
   onChange,
-  onEnter,
-  autoFocus,
+  onClose,
 }: {
-  label: string;
   value: string;
   onChange: (v: string) => void;
-  onEnter?: (value: string) => void;
-  autoFocus?: boolean;
+  onClose?: () => void;
 }) {
   const [mode, setMode] = useState<"hour" | "minute">("hour");
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState<string | null>(null);
 
   const [hhStr = "", mmStr = ""] = value.split(":");
   const hh = hhStr === "" ? null : Number(hhStr);
   const mm = mmStr === "" ? 0 : Number(mmStr);
-  const isPm = hh != null && hh >= 12;
-  const hour12 = hh == null ? null : hh % 12 === 0 ? 12 : hh % 12;
 
-  const setHour12 = (h12: number, pm: boolean) => {
-    let h = h12 % 12;
-    if (pm) h += 12;
+  const setHour = (h: number) => {
     onChange(`${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`);
     setMode("minute");
   };
@@ -51,6 +53,127 @@ export function ClockPicker({
     const h = hh ?? 0;
     onChange(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
   };
+
+  /** The center of the button for a clock slot (0 at the top,
+   *  advancing clockwise) on a ring of the given radius, in the
+   *  240px dial's coordinates. */
+  const position = (slot: number, r: number) => {
+    const angle = (slot / 12) * Math.PI * 2 - Math.PI / 2;
+    return { x: 120 + r * Math.cos(angle), y: 120 + r * Math.sin(angle) };
+  };
+
+  return (
+    <div className="clock-dial-box">
+      <div className="clock-dial-head">
+        <span className="clock-dial-value">{value === "" ? "--:--" : value}</span>
+      </div>
+      <div
+        className="clock-dial"
+        role="group"
+        aria-label={mode === "hour" ? "時を選ぶ" : "分を選ぶ"}
+      >
+        <div className="clock-dial-face" />
+        {mode === "hour" ? (
+          <>
+            {Array.from({ length: 12 }, (_, i) => {
+              const p = position(i, 88);
+              const selected = hh === i;
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  aria-label={`${i}時`}
+                  aria-pressed={selected}
+                  className={selected ? "clock-num selected" : "clock-num"}
+                  style={{ left: p.x, top: p.y }}
+                  onClick={() => setHour(i)}
+                >
+                  {String(i).padStart(2, "0")}
+                </button>
+              );
+            })}
+            {Array.from({ length: 12 }, (_, i) => {
+              const h = i + 12;
+              const p = position(i, 54);
+              const selected = hh === h;
+              return (
+                <button
+                  key={h}
+                  type="button"
+                  aria-label={`${h}時`}
+                  aria-pressed={selected}
+                  className={selected ? "clock-num inner selected" : "clock-num inner"}
+                  style={{ left: p.x, top: p.y }}
+                  onClick={() => setHour(h)}
+                >
+                  {String(h).padStart(2, "0")}
+                </button>
+              );
+            })}
+          </>
+        ) : (
+          Array.from({ length: 12 }, (_, i) => {
+            const m = i * 5;
+            const p = position(i, 88);
+            const selected = mm === m;
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-label={`${m}分`}
+                aria-pressed={selected}
+                className={selected ? "clock-num selected" : "clock-num"}
+                style={{ left: p.x, top: p.y }}
+                onClick={() => setMinute(m)}
+              >
+                {String(m).padStart(2, "0")}
+              </button>
+            );
+          })
+        )}
+      </div>
+      <div className="clock-dial-foot">
+        <button
+          type="button"
+          className={mode === "hour" ? "selected" : undefined}
+          onClick={() => setMode("hour")}
+        >
+          時
+        </button>
+        <button
+          type="button"
+          className={mode === "minute" ? "selected" : undefined}
+          onClick={() => setMode("minute")}
+        >
+          分（5分刻み）
+        </button>
+        {onClose && (
+          <button type="button" className="clock-dial-close" onClick={onClose}>
+            閉じる
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function ClockPicker({
+  label,
+  value,
+  onChange,
+  onEnter,
+  autoFocus,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  onEnter?: (value: string) => void;
+  autoFocus?: boolean;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState<string | null>(null);
 
   /** Settles the typed text: a HH:MM entry (or an empty one)
    *  goes through onChange in normalized form; anything else is
@@ -72,13 +195,6 @@ export function ClockPicker({
     return next;
   };
 
-  const positions = (count: number) =>
-    Array.from({ length: count }, (_, i) => {
-      const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
-      const r = 62;
-      return { x: 90 + r * Math.cos(angle), y: 90 + r * Math.sin(angle) };
-    });
-
   return (
     <div className="clock-picker">
       <span className="clock-picker-label">{label}</span>
@@ -89,6 +205,7 @@ export function ClockPicker({
           placeholder="13:30"
           value={text ?? value}
           autoFocus={autoFocus}
+          disabled={disabled}
           onChange={(e) => setText(e.target.value)}
           onBlur={(e) => commitText(e.target.value)}
           onKeyDown={(e) => {
@@ -107,6 +224,7 @@ export function ClockPicker({
           type="button"
           aria-label={`${label}を時計盤で選ぶ`}
           aria-expanded={open}
+          disabled={disabled}
           onClick={() => setOpen((v) => !v)}
         >
           時計盤
@@ -116,106 +234,14 @@ export function ClockPicker({
             type="button"
             aria-label={`${label}をクリア`}
             className="clock-picker-clear"
+            disabled={disabled}
             onClick={() => onChange("")}
           >
             クリア
           </button>
         )}
       </div>
-      {open && (
-        <div className="clock-dial-box">
-          <div className="clock-dial-head">
-            <button
-              type="button"
-              aria-label="午前"
-              aria-pressed={!isPm}
-              className={!isPm ? "selected" : undefined}
-              onClick={() => {
-                if (hh != null && isPm) {
-                  onChange(`${String(hh - 12).padStart(2, "0")}:${String(mm).padStart(2, "0")}`);
-                }
-              }}
-            >
-              午前
-            </button>
-            <span className="clock-dial-value">{value === "" ? "--:--" : value}</span>
-            <button
-              type="button"
-              aria-label="午後"
-              aria-pressed={isPm}
-              className={isPm ? "selected" : undefined}
-              onClick={() => {
-                if (hh != null && !isPm) {
-                  onChange(`${String(hh + 12).padStart(2, "0")}:${String(mm).padStart(2, "0")}`);
-                }
-              }}
-            >
-              午後
-            </button>
-          </div>
-          <div
-            className="clock-dial"
-            role="group"
-            aria-label={mode === "hour" ? "時を選ぶ" : "分を選ぶ"}
-          >
-            <div className="clock-dial-face" />
-            {mode === "hour"
-              ? positions(12).map((p, i) => {
-                  const h12 = i === 0 ? 12 : i;
-                  const selected = hour12 === h12;
-                  return (
-                    <button
-                      key={h12}
-                      type="button"
-                      aria-label={`${h12}時`}
-                      aria-pressed={selected}
-                      className={selected ? "clock-num selected" : "clock-num"}
-                      style={{ left: p.x, top: p.y }}
-                      onClick={() => setHour12(h12, isPm)}
-                    >
-                      {h12}
-                    </button>
-                  );
-                })
-              : positions(12).map((p, i) => {
-                  const m = i * 5;
-                  const selected = mm === m;
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      aria-label={`${m}分`}
-                      aria-pressed={selected}
-                      className={selected ? "clock-num selected" : "clock-num"}
-                      style={{ left: p.x, top: p.y }}
-                      onClick={() => setMinute(m)}
-                    >
-                      {String(m).padStart(2, "0")}
-                    </button>
-                  );
-                })}
-          </div>
-          <div className="clock-dial-foot">
-            <button
-              type="button"
-              className={mode === "hour" ? "selected" : undefined}
-              onClick={() => setMode("hour")}
-            >
-              時
-            </button>
-            <button
-              type="button"
-              className={mode === "minute" ? "selected" : undefined}
-              onClick={() => setMode("minute")}
-            >
-              分（5分刻み）
-            </button>
-            <button type="button" className="clock-dial-close" onClick={() => setOpen(false)}>
-              閉じる
-            </button>
-          </div>
-        </div>
-      )}
+      {open && <ClockDial value={value} onChange={onChange} onClose={() => setOpen(false)} />}
     </div>
   );
 }

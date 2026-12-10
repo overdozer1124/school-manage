@@ -569,6 +569,39 @@ describe("settings page", () => {
     await waitFor(() => expect(inPage.queryByText("高橋先生")).toBeInTheDocument());
   }, 20000);
 
+  it("a day pattern's period times are picked on the 24-hour dial (Issue #192)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "教職員・学年・クラス・日課");
+
+    fireEvent.click(inPage.getByRole("tab", { name: "日課・時限" }));
+    const row = inPage.getByText(/A日課/).closest("li") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "編集" }));
+    const editor = document.querySelector(".settings-form") as HTMLElement;
+    if (!editor) throw new Error("the masters editor did not open");
+    const firstPeriod = editor.querySelector(".settings-checks .settings-row") as HTMLElement;
+    if (!firstPeriod) throw new Error("no period row in the editor");
+    const inPeriod = within(firstPeriod);
+    // The period's start is a clock picker now, not a browser
+    // time input: the inner ring picks an afternoon hour.
+    fireEvent.click(inPeriod.getByRole("button", { name: "開始を時計盤で選ぶ" }));
+    fireEvent.click(inPeriod.getByRole("button", { name: "13時" }));
+    fireEvent.click(inPeriod.getByRole("button", { name: "15分" }));
+    expect(inPeriod.getByLabelText("開始（直接入力）")).toHaveValue("13:15");
+    fireEvent.click(within(editor).getByRole("button", { name: "日課・時限を保存" }));
+
+    // Reopening the pattern shows the picked time persisted.
+    await waitFor(() => expect(document.querySelector(".settings-form")).toBeNull());
+    const rowAgain = inPage.getByText(/A日課/).closest("li") as HTMLElement;
+    fireEvent.click(within(rowAgain).getByRole("button", { name: "編集" }));
+    const editorAgain = document.querySelector(".settings-form") as HTMLElement;
+    const firstPeriodAgain = editorAgain.querySelector(
+      ".settings-checks .settings-row",
+    ) as HTMLElement;
+    expect(within(firstPeriodAgain).getByLabelText("開始（直接入力）")).toHaveValue("13:15");
+  }, 20000);
+
   it("an Editor sees no settings button but does see the confirmation queue", async () => {
     const api = withRole(createDevApi(), "Editor", [
       "view.read",

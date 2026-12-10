@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ClockPicker } from "../ClockPicker";
 import type { MasterKindData } from "../types";
 import { newRowId, Section, type SectionCtx } from "./shared";
 
@@ -349,29 +350,25 @@ export function MastersSection({ ctx }: { ctx: SectionCtx }) {
                         })
                       }
                     />
-                    <input
-                      aria-label="開始時刻"
-                      type="time"
+                    <ClockPicker
+                      label="開始"
                       value={period.startsAt}
-                      onChange={(e) =>
+                      onChange={(v) =>
                         setForm({
                           ...form,
                           periods: form.periods.map((p, j) =>
-                            j === i ? { ...p, startsAt: e.target.value } : p,
+                            j === i ? { ...p, startsAt: v } : p,
                           ),
                         })
                       }
                     />
-                    <input
-                      aria-label="終了時刻"
-                      type="time"
+                    <ClockPicker
+                      label="終了"
                       value={period.endsAt}
-                      onChange={(e) =>
+                      onChange={(v) =>
                         setForm({
                           ...form,
-                          periods: form.periods.map((p, j) =>
-                            j === i ? { ...p, endsAt: e.target.value } : p,
-                          ),
+                          periods: form.periods.map((p, j) => (j === i ? { ...p, endsAt: v } : p)),
                         })
                       }
                     />
