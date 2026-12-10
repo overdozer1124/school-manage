@@ -219,6 +219,13 @@ describe("the left sidebar (Issue #176)", () => {
       // The pin toggle is a wide-screen choice; it is not
       // offered on a narrow screen.
       expect(screen.queryByRole("button", { name: /常に出す|自動で隠す/ })).not.toBeInTheDocument();
+      // Opened with the handle, a press outside the sidebar
+      // closes it again: touch has no mouseleave and no Esc
+      // (Issue #176 review).
+      fireEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
+      expect(document.querySelector(".app-sidebar")?.classList.contains("is-open")).toBe(true);
+      fireEvent.pointerDown(document.querySelector(".app-content") as Element);
+      expect(document.querySelector(".app-sidebar")?.classList.contains("is-open")).toBe(false);
     } finally {
       window.matchMedia = original;
     }

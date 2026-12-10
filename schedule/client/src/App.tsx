@@ -281,6 +281,7 @@ export function App({
   const [orderDragIndex, setOrderDragIndex] = useState<number | null>(null);
   const sidebarCloseTimer = useRef<number | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
 
   const cancelSidebarClose = useCallback(() => {
     if (sidebarCloseTimer.current !== null) {
@@ -297,6 +298,22 @@ export function App({
     cancelSidebarClose();
     sidebarCloseTimer.current = window.setTimeout(() => setSidebarOpen(false), 500);
   }, [effectiveSidebarMode, cancelSidebarClose]);
+  // In the overlay form, a press anywhere outside the sidebar closes
+  // it: touch devices get no mouseleave and no Esc, so without this an
+  // opened sidebar could never be dismissed (Issue #176 review).
+  useEffect(() => {
+    if (effectiveSidebarMode !== "auto" || !sidebarOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (asideRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(".sidebar-edge")) return;
+      setSidebarOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [effectiveSidebarMode, sidebarOpen]);
+
   const toggleSidebarMode = useCallback(() => {
     const next = sidebarMode === "pinned" ? "auto" : "pinned";
     setSidebarMode(next);
@@ -809,6 +826,7 @@ export function App({
           </button>
         )}
         <aside
+          ref={asideRef}
           className={`app-sidebar${effectiveSidebarMode === "auto" ? " is-overlay" : ""}${
             effectiveSidebarMode === "auto" && sidebarOpen ? " is-open" : ""
           }`}
