@@ -29,6 +29,7 @@ const COOKIE = "platform_session=full-token";
 const DATE = "2027-10-02";
 const OTHER_DATE = "2027-10-03";
 const FAMILY_DATE = "2027-10-04";
+const ADDED_DATE = "2027-10-05";
 const A = "school-a";
 
 type Record_ = Record<string, unknown>;
@@ -327,6 +328,40 @@ describe.skipIf(!url)("day entry order (Issue #178)", () => {
           { kind: "event", id: "ev-2" },
           { kind: "absence", id: "ab-1" },
           { kind: "event", id: "ev-1" },
+        ],
+      },
+    ]);
+  });
+
+  it("an entry added after the day was ordered can be moved to the front", async () => {
+    // A fresh day: order two entries first.
+    await range.setDayEntryOrder.run(auth("Admin"), {
+      date: ADDED_DATE,
+      entries: [
+        { kind: "event" as const, id: "ev-1" },
+        { kind: "event" as const, id: "ev-2" },
+      ],
+      cookie: COOKIE,
+    });
+    // ev-0 is added later (it has no saved position); the next
+    // save puts it first, and the merge honors that instead of
+    // pinning it to the end.
+    await range.setDayEntryOrder.run(auth("Editor"), {
+      date: ADDED_DATE,
+      entries: [
+        { kind: "event" as const, id: "ev-0" },
+        { kind: "event" as const, id: "ev-1" },
+        { kind: "event" as const, id: "ev-2" },
+      ],
+      cookie: COOKIE,
+    });
+    expect(await entryOrderStore.getDayEntryOrders(db, A, ADDED_DATE, ADDED_DATE)).toEqual([
+      {
+        date: ADDED_DATE,
+        entries: [
+          { kind: "event", id: "ev-0" },
+          { kind: "event", id: "ev-1" },
+          { kind: "event", id: "ev-2" },
         ],
       },
     ]);

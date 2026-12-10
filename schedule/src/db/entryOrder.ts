@@ -59,13 +59,15 @@ const refKey = (entry: EntryRef): string => `${entry.kind}:${entry.id}`;
  * so a save must not erase the positions of entries it never
  * sent. The rule:
  *
- * - Entries the sender sent keep the sent relative order, in
- *   the slots the sent entries already occupied in the saved
- *   sequence.
- * - Entries not sent keep their exact saved positions.
- * - Sent entries with no saved position yet append at the
- *   end, in sent order (a new entry lands last, as the Issue
- *   specifies).
+ * - The working sequence is the saved one with the sent-but-
+ *   unsaved entries appended (a newly added entry starts at
+ *   the end of its day, as the Issue specifies).
+ * - Within that working sequence, the slots the sent entries
+ *   occupy are refilled in the sent order. Entries not sent
+ *   keep their exact positions; a sent entry — saved or new —
+ *   can move anywhere among the sent entries' slots, so a
+ *   line added after the day was ordered can still be moved
+ *   to the front in the same save.
  *
  * A staff sender sees the whole day, so for it the merge is
  * exactly a replacement.
@@ -73,19 +75,13 @@ const refKey = (entry: EntryRef): string => `${entry.kind}:${entry.id}`;
 export function mergeEntryOrder(saved: readonly EntryRef[], sent: readonly EntryRef[]): EntryRef[] {
   const sentKeys = new Set(sent.map(refKey));
   const savedKeys = new Set(saved.map(refKey));
-  const slots: number[] = [];
-  saved.forEach((entry, i) => {
-    if (sentKeys.has(refKey(entry))) slots.push(i);
-  });
-  const sentInSaved = sent.filter((entry) => savedKeys.has(refKey(entry)));
-  const merged = [...saved];
+  const extended = [...saved, ...sent.filter((entry) => !savedKeys.has(refKey(entry)))];
+  const slots = extended.flatMap((entry, i) => (sentKeys.has(refKey(entry)) ? [i] : []));
+  const merged = [...extended];
   slots.forEach((slot, j) => {
-    const entry = sentInSaved[j];
+    const entry = sent[j];
     if (entry) merged[slot] = entry;
   });
-  for (const entry of sent) {
-    if (!savedKeys.has(refKey(entry))) merged.push(entry);
-  }
   return merged;
 }
 
