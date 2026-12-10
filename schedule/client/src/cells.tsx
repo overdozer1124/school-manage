@@ -44,12 +44,13 @@ import type {
  *
  * Which entries a column holds follows the data the view already
  * has: view columns carry no per-column kind binding in this
- * implementation, so the event_category column is the general entry
- * cell — every kind template is choosable in it, and the day's
- * events and absences both show as its entries. An event_list item
- * column is bound to the kind template of the item's own key (the
- * 〆切 column to the deadline template, the 職員動静 column to the
- * absence kinds), which is how the presets already name them.
+ * implementation. The event_category column takes events only
+ * (Issue #174) — trips, deadlines and leave are entered from
+ * their own columns — while the day's events and absences both
+ * still show as its entries. An event_list item column is bound
+ * to the kind template of the item's own key (the 〆切 column to
+ * the deadline template, the 職員動静 column to the absence
+ * kinds), which is how the presets already name them.
  *
  * A trip or leave whose person is not settled yet — a placeholder
  * name, or a trip known only by its title — is a provisional
