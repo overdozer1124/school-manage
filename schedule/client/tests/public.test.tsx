@@ -108,6 +108,7 @@ const RANGE: PublicRangeData = {
         },
       ],
       absences: [],
+      entryOrder: [],
       dailyValues: [],
       dutyAssignments: [],
     },

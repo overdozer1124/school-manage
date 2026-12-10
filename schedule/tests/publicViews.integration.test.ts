@@ -20,6 +20,7 @@ import { runMigrations } from "../src/db/migrate.js";
 import { createPlatformApiClient, PlatformRelayError } from "../src/platformClient.js";
 import { hashPublicToken } from "../src/publicViews/actions.js";
 import { createPublicPlatformClient } from "../src/publicViews/publicPlatform.js";
+import * as entryOrderStore from "../src/db/entryOrder.js";
 import * as tokensStore from "../src/db/publicTokens.js";
 import * as schoolCacheStore from "../src/db/schoolCache.js";
 
@@ -619,6 +620,30 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
     expect(text).not.toContain("職員だけのメモ");
     expect(text).not.toContain("日直");
     expect(text).not.toContain("年休");
+  });
+
+  it("the public range's entry order names only the events it returns (Issue #178 review)", async () => {
+    // The day's saved order on the staff side names a staff-only
+    // event and an absence alongside the public event.
+    await entryOrderStore.mergeDayEntryOrder(db, SCHOOL, DATE, [
+      { kind: "absence", id: "ab-staff" },
+      { kind: "event", id: "ev-staff-only" },
+      { kind: "event", id: "ev-day" },
+    ]);
+    const range = (await publicActions.getPublicRange.run({
+      token: familyToken,
+      slug: "test",
+      from: FROM,
+      to: TO,
+    })) as unknown as Record_;
+    const days = range["days"] as Record_[];
+    const day = days.find((d) => d["date"] === DATE) as Record_;
+    // Only the returned event's ref survives: no absence refs,
+    // and no staff-only event id — not even as an order entry.
+    expect(day["entryOrder"]).toEqual([{ kind: "event", id: "ev-day" }]);
+    const text = JSON.stringify(range);
+    expect(text).not.toContain("ev-staff-only");
+    expect(text).not.toContain("ab-staff");
   });
 
   it("the public range carries the view's month notes (Issue #46)", async () => {

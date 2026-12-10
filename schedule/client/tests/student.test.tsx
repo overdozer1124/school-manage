@@ -272,6 +272,7 @@ const PUBLIC_RANGE: PublicRangeData = {
     holidays: [],
     events: [],
     absences: [],
+    entryOrder: [],
     dailyValues: [],
     dutyAssignments: [],
   })),

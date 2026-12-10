@@ -209,6 +209,7 @@ function makeRange(view: ViewDefinitionData, fixture: RangeFixture = {}): RangeD
     absences: (fixture.absences ?? []).filter((a) =>
       inSpan(date, a["fromDate"] as string, a["toDate"] as string),
     ),
+    entryOrder: [],
     dailyValues: (fixture.lunchYes ?? []).includes(date)
       ? [
           {

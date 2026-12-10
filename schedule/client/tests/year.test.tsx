@@ -191,6 +191,7 @@ function makeRange(
     holidays: [],
     events: eventsByDate[date] ?? [],
     absences: [],
+    entryOrder: [],
     dailyValues: [],
     dutyAssignments: [],
   }));

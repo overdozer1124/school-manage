@@ -107,6 +107,94 @@ describe("schedule screen with the development adapter", () => {
   });
 });
 
+describe("day entry order (Issue #178)", () => {
+  const cellLines = (date: string): string[] => {
+    const row = document.querySelector(`tbody tr[data-date="${date}"]`);
+    const cell = row?.querySelector(".entry-cell");
+    return [...(cell?.querySelectorAll(".entry-line") ?? [])].map((li) => li.textContent ?? "");
+  };
+
+  it("reorders a cell's lines in the panel and reads the new order back", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    // 2026-11-10 holds two timed events, in time order.
+    await waitFor(() => {
+      expect(cellLines("2026-11-10")).toEqual(["09:00〜10:30 研究授業", "10:00〜11:00 学年会議"]);
+    });
+    // Activate the cell and open the reorder panel.
+    const row = document.querySelector(`tbody tr[data-date="2026-11-10"]`);
+    const cell = row?.querySelector(".entry-cell");
+    fireEvent.click(cell?.closest("td") as HTMLElement);
+    const openButton = await screen.findByRole("button", { name: "並べ替え" });
+    fireEvent.click(openButton);
+    expect(screen.getByRole("dialog", { name: "行の並び順" })).toBeInTheDocument();
+    // Move the second line up, then save.
+    fireEvent.click(screen.getByRole("button", { name: "10:00〜11:00 学年会議を上へ" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "行の並び順" })).not.toBeInTheDocument();
+    });
+    // The re-read range shows the saved order.
+    await waitFor(() => {
+      expect(cellLines("2026-11-10")).toEqual(["10:00〜11:00 学年会議", "09:00〜10:30 研究授業"]);
+    });
+  });
+
+  it("moves a line added after the day was ordered to the front", async () => {
+    const api = createDevApi();
+    // 2026-11-16 holds three events in its cell. Seed a saved
+    // order naming only the first two — the third stands for a
+    // line added after the day was ordered.
+    const range = await api.getRange({
+      from: "2026-11-16",
+      to: "2026-11-16",
+      viewId: "view-month-staff",
+    });
+    const events = range.days[0]?.events ?? [];
+    const idOf = (title: string): string =>
+      events.find((event) => event["title"] === title)?.["id"] as string;
+    await api.setDayEntryOrder({
+      date: "2026-11-16",
+      entries: [
+        { kind: "event", id: idOf("朝会") },
+        { kind: "event", id: idOf("打ち合わせ") },
+      ],
+    });
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    // The unsaved line shows last, behind the saved two.
+    await waitFor(() => {
+      expect(cellLines("2026-11-16")).toEqual([
+        "08:30〜08:50 朝会",
+        "08:40〜09:30 打ち合わせ",
+        "15:30〜16:30 職員会議",
+        "田中先生（年休）",
+      ]);
+    });
+    const row = document.querySelector(`tbody tr[data-date="2026-11-16"]`);
+    const cell = row?.querySelector(".entry-cell");
+    fireEvent.click(cell?.closest("td") as HTMLElement);
+    fireEvent.click(await screen.findByRole("button", { name: "並べ替え" }));
+    // Move the added line to the very front and save.
+    fireEvent.click(screen.getByRole("button", { name: "15:30〜16:30 職員会議を上へ" }));
+    fireEvent.click(screen.getByRole("button", { name: "15:30〜16:30 職員会議を上へ" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "行の並び順" })).not.toBeInTheDocument();
+    });
+    // The added line stays at the front after the re-read: the
+    // save was not pinned back to the end.
+    await waitFor(() => {
+      expect(cellLines("2026-11-16")).toEqual([
+        "15:30〜16:30 職員会議",
+        "08:30〜08:50 朝会",
+        "08:40〜09:30 打ち合わせ",
+        "田中先生（年休）",
+      ]);
+    });
+  });
+});
+
 describe("the left sidebar (Issue #176)", () => {
   const sidebarItemTexts = () =>
     [...document.querySelectorAll(".sidebar-items > *")].map((el) => el.textContent ?? "");
@@ -277,6 +365,7 @@ describe("401 / 403 handling", () => {
       deleteViewDefinition: fail,
       setViewArchived: fail,
       setViewMonthNote: fail,
+      setDayEntryOrder: fail,
       upsertDutyDefinition: fail,
       deleteDutyDefinition: fail,
       upsertKindTemplate: fail,

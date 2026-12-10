@@ -130,6 +130,9 @@ const unusedWrites = {
   setViewArchived: async (): Promise<never> => {
     throw new Error("not used");
   },
+  setDayEntryOrder: async (): Promise<never> => {
+    throw new Error("unused");
+  },
   setViewMonthNote: async (): Promise<never> => {
     throw new Error("not used");
   },
@@ -266,6 +269,7 @@ describe("the duty panel for a Viewer", () => {
       holidays: [],
       events: [],
       absences: [],
+      entryOrder: [],
       dailyValues: [],
       dutyAssignments: [assignment(assignmentId, date, personId)],
     });
@@ -468,6 +472,7 @@ describe("the duty panel when applying a proposal fails", () => {
           holidays: [],
           events: [],
           absences: [],
+          entryOrder: [],
           dailyValues: [],
           dutyAssignments: [
             {
@@ -622,6 +627,7 @@ describe("duty cell lines (pure)", () => {
       holidays: [],
       events: [],
       absences: [],
+      entryOrder: [],
       dailyValues: [],
       dutyAssignments: [
         {
@@ -664,6 +670,7 @@ describe("duty cell lines (pure)", () => {
       holidays: [],
       events: [],
       absences: [],
+      entryOrder: [],
       dailyValues: [],
       dutyAssignments: [],
     };
