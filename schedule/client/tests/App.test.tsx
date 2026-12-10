@@ -81,6 +81,29 @@ describe("schedule screen with the development adapter", () => {
     expect(await screen.findByText("2026年12月")).toBeInTheDocument();
     expect(document.querySelectorAll("tbody tr")).toHaveLength(31);
   });
+
+  it("gives the header and controls the common button classes (Issue #169)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    // The duty button waits for the range, like the table does.
+    await waitFor(() => {
+      expect(document.querySelectorAll("tbody tr")).toHaveLength(30);
+    });
+    // The controls' buttons all carry .btn; the table screen
+    // has no primary button, and the logout is the quiet kind.
+    for (const name of ["前へ", "次へ", "確認待ち", "設定", "発行・印刷"]) {
+      expect(screen.getByRole("button", { name })).toHaveClass("btn");
+    }
+    expect(screen.getByRole("button", { name: /^当番・競合/ })).toHaveClass("btn");
+    expect(screen.getByRole("button", { name: "ログアウト" })).toHaveClass("btn", "btn-quiet");
+    // The membership link is a link wearing the button's look.
+    expect(screen.getByRole("link", { name: "所属の管理" })).toHaveClass("btn");
+    // Nothing in the header keeps the browser's own button look.
+    const header = document.querySelector(".app-header");
+    for (const button of header?.querySelectorAll("button") ?? []) {
+      expect(button).toHaveClass("btn");
+    }
+  });
 });
 
 describe("401 / 403 handling", () => {

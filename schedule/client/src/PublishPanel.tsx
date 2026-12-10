@@ -244,7 +244,7 @@ export function PublishPanel({
       >
         <div className="duty-panel-head">
           <h2 id={headingId}>発行・印刷（{view.name}）</h2>
-          <button type="button" aria-label="閉じる" onClick={onClose}>
+          <button type="button" className="btn btn-quiet" aria-label="閉じる" onClick={onClose}>
             閉じる
           </button>
         </div>
@@ -336,7 +336,7 @@ export function PublishPanel({
             </div>
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy || versionLabel.trim() === ""}
               onClick={() => void publish()}
             >
@@ -361,7 +361,7 @@ export function PublishPanel({
               />
             </label>
             {monthFilter && (
-              <button type="button" onClick={() => setMonthFilter("")}>
+              <button type="button" className="btn" onClick={() => setMonthFilter("")}>
                 絞り込みをやめる
               </button>
             )}
@@ -389,18 +389,34 @@ export function PublishPanel({
                     {publication.snapshotNote ? `・${publication.snapshotNote}` : ""}
                   </span>
                   <span className="publication-actions">
-                    <button type="button" onClick={() => void showPreview(publication.id)}>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      onClick={() => void showPreview(publication.id)}
+                    >
                       プレビュー
                     </button>
-                    <button type="button" onClick={() => void print(publication.id)}>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      onClick={() => void print(publication.id)}
+                    >
                       印刷／PDF
                     </button>
-                    <button type="button" onClick={() => void showDiff(publication)}>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      onClick={() => void showDiff(publication)}
+                    >
                       前の版との違い
                     </button>
                     {canPublish && !publication.cancelledAt && (
                       <>
-                        <button type="button" onClick={() => startEdit(publication)}>
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          onClick={() => startEdit(publication)}
+                        >
                           ラベル・メモを編集
                         </button>
                         {confirmCancelId === publication.id ? (
@@ -408,18 +424,24 @@ export function PublishPanel({
                             取り消しますか？
                             <button
                               type="button"
+                              className="btn btn-small btn-danger"
                               disabled={busy}
                               onClick={() => void cancelVersion(publication.id)}
                             >
                               取り消す
                             </button>
-                            <button type="button" onClick={() => setConfirmCancelId(null)}>
+                            <button
+                              type="button"
+                              className="btn btn-small"
+                              onClick={() => setConfirmCancelId(null)}
+                            >
                               やめる
                             </button>
                           </span>
                         ) : (
                           <button
                             type="button"
+                            className="btn btn-small"
                             onClick={() => {
                               setConfirmCancelId(publication.id);
                               setEditingId(null);
@@ -452,12 +474,17 @@ export function PublishPanel({
                       </label>
                       <button
                         type="button"
+                        className="btn btn-small"
                         disabled={busy || editLabel.trim() === ""}
                         onClick={() => void saveEdit(publication.id)}
                       >
                         保存する
                       </button>
-                      <button type="button" onClick={() => setEditingId(null)}>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        onClick={() => setEditingId(null)}
+                      >
                         やめる
                       </button>
                     </span>

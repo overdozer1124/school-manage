@@ -21,6 +21,7 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
       </p>
       <div className="settings-row">
         <button
+          className="btn btn-small"
           type="button"
           className="btn"
           disabled={busy}
@@ -43,6 +44,7 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
       <div className="settings-row">
         {PRESETS.map((preset) => (
           <button
+            className="btn btn-small"
             key={preset.key}
             type="button"
             className="btn"

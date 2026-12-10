@@ -617,7 +617,12 @@ export function QuickPopover({
     >
       <div className="quick-popover-head">
         <span className="quick-popover-title">{title}</span>
-        <button type="button" aria-label="クイック入力を閉じる" onClick={onClose}>
+        <button
+          type="button"
+          className="btn btn-quiet btn-small"
+          aria-label="クイック入力を閉じる"
+          onClick={onClose}
+        >
           ×
         </button>
       </div>
@@ -875,16 +880,30 @@ export function QuickPopover({
         </p>
       )}
       <div className="quick-popover-foot">
-        <button type="button" disabled={!onOpenDetail} onClick={() => onOpenDetail?.(record)}>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={!onOpenDetail}
+          onClick={() => onOpenDetail?.(record)}
+        >
           詳細を開く
         </button>
         <span className="quick-foot-actions">
           {stepIndex + 1 < steps.length && (
-            <button type="button" onClick={() => setStepIndex(stepIndex + 1)}>
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={() => setStepIndex(stepIndex + 1)}
+            >
               スキップ
             </button>
           )}
-          <button type="button" disabled={busy} onClick={() => void goNext()}>
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            disabled={busy}
+            onClick={() => void goNext()}
+          >
             {stepIndex + 1 < steps.length ? "次へ" : "確定"}
           </button>
         </span>

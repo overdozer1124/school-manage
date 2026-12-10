@@ -16,6 +16,12 @@
   --dim: #6d675c;
   --border: #ddd5c5;
   --accent: #1e3a5f;
+  --accent-hover: #172e4d;
+  --accent-active: #122540;
+  --surface-hover: #f3efe6;
+  --surface-active: #eae3cf;
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
   --sat: #2563eb;
   --sun: #b91c1c;
   --warn: #b45309;
@@ -34,49 +40,57 @@ body {
   color: var(--text);
 }
 
-/* The app's shared button rules (Issue #169): the class names
-   and states are decided there; the settings pages (Issue
-   #166) build on them first, so the minimal rules live here,
-   in the theme's common place, and #169 finishes them (the
-   top screen's buttons, the panels' older rules) without a
-   second copy. The `button` element itself takes no rule —
-   cells and time slots wear the element with its look removed.
-   Colours are the light palette's own (#165). */
+/* The common button rules (Issue #169): one place decides how
+   a button looks on every schedule screen — the settings pages
+   (#166, #168) use the same classes. The rules hang on classes,
+   never on the button element itself: cells, time slots and
+   entries are buttons with their look taken away, and an
+   element rule would break them. Text keeps at least 4.5:1
+   against its background (--text on --surface and on the hover
+   shades, white on --accent and --danger), and the focus ring
+   --accent keeps at least 3:1 against the paper around it. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  box-sizing: border-box;
   min-height: 36px;
-  padding: 4px 14px;
+  padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: 14px;
-  cursor: pointer;
+  line-height: 1.4;
   text-decoration: none;
+  cursor: pointer;
 }
 
 .btn:hover:not(:disabled) {
-  background: #f3efe6;
+  background: var(--surface-hover);
 }
 
 .btn:active:not(:disabled) {
-  background: #eae4d3;
+  background: var(--surface-active);
 }
 
+/* The keyboard focus ring: shown for keyboard moves only
+   (:focus-visible), never for a mouse press. */
 .btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
+/* A disabled button is dimmed and does not answer the hover. */
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
+/* A chosen toggle or tab (aria-pressed / aria-selected) takes
+   the primary colour. */
 .btn[aria-pressed="true"],
 .btn[aria-selected="true"] {
   background: var(--accent);
@@ -84,53 +98,127 @@ body {
   color: #fff;
 }
 
-.btn-primary {
+.btn[aria-pressed="true"]:hover:not(:disabled),
+.btn[aria-selected="true"]:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* The one main action of a screen: save, issue, add. */
+.btn.btn-primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
 
-.btn-primary:hover:not(:disabled) {
-  background: #2a4d78;
+.btn.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
-.btn-primary:active:not(:disabled) {
-  background: #16293f;
+.btn.btn-primary:active:not(:disabled) {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
 }
 
-.btn-danger {
-  background: var(--sun);
-  border-color: var(--sun);
+/* Deleting or disabling, at the second step of its two-step
+   confirmation. */
+.btn.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
   color: #fff;
 }
 
-.btn-danger:hover:not(:disabled) {
-  background: #991b1b;
+.btn.btn-danger:hover:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
 }
 
-.btn-quiet {
-  border-color: transparent;
+.btn.btn-danger:active:not(:disabled) {
+  background: var(--danger-hover);
+  border-color: var(--danger-hover);
+}
+
+/* A quiet, frameless action: log out, close, remove. */
+.btn.btn-quiet {
   background: transparent;
-  color: var(--accent);
+  border-color: transparent;
+  color: var(--dim);
 }
 
-.btn-quiet:hover:not(:disabled) {
-  background: #f3efe6;
+.btn.btn-quiet:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 
-.btn-small {
+.btn.btn-quiet:active:not(:disabled) {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+/* Packed into a list's rows: edit, up, down. */
+.btn.btn-small {
   min-height: 30px;
-  padding: 2px 10px;
+  padding: 3px 10px;
   font-size: 13px;
 }
 
+/* Touch devices get the taller target (44px), small buttons
+   included. */
 @media (pointer: coarse) {
-  .btn {
+  .btn,
+  .btn.btn-small {
     min-height: 44px;
   }
-  .btn-small {
-    min-height: 36px;
+}
+
+/* The controls' view switch is a select, not a button, but it
+   stands in the same row: it takes the button's height, border
+   and corners, and the same focus ring. */
+.controls select {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.controls select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .controls select {
+    min-height: 44px;
   }
+}
+
+/* Dedicated buttons keep their own shape (Issue #169) — the
+   option lists, the clock dial, the timeline's slot form, the
+   entry actions and kind chips, the popover's step heads — but
+   the keyboard focus ring follows the common rule, so a Tab
+   move shows the same ring on every button. */
+.quick-suggestions button:focus-visible,
+.quick-options button:focus-visible,
+.quick-steps .step-head:focus-visible,
+.quick-people button:focus-visible,
+.clock-picker-row button:focus-visible,
+.clock-dial-head button:focus-visible,
+.clock-dial-foot button:focus-visible,
+.clock-dial .clock-num:focus-visible,
+.timeline-slot-form button:focus-visible,
+.entry-line .entry-actions button:focus-visible,
+.kind-chips .chip:focus-visible,
+button.transposed-event:focus-visible,
+.entry-text.entry-open:focus-visible,
+.grid-entry:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .schedule-app {
@@ -1049,15 +1137,6 @@ span.timeline-block {
   font-weight: 600;
 }
 
-.quick-popover-head button {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--dim);
-  cursor: pointer;
-  padding: 0 6px;
-}
-
 .quick-steps {
   display: flex;
   flex-wrap: wrap;
@@ -1174,22 +1253,6 @@ span.timeline-block {
   justify-content: space-between;
   gap: 8px;
   margin-top: 10px;
-}
-
-.quick-popover-foot button {
-  font-size: 12px;
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  cursor: pointer;
-}
-
-.quick-popover-foot button:disabled {
-  color: var(--dim);
-  cursor: default;
-  opacity: 0.6;
 }
 
 .quick-foot-actions {
@@ -1522,28 +1585,6 @@ span.timeline-block {
   font-size: 12px;
 }
 
-.duty-panel button {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.duty-panel button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.duty-panel button.accent-button {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-  margin-top: 4px;
-}
-
 .duty-panel input,
 .duty-panel select {
   border: 1px solid var(--border);
@@ -1676,7 +1717,11 @@ span.timeline-block {
 }
 
 @media print {
-  .controls {
+  /* No operation buttons on paper (Issue #169): the controls
+     and the session area (the logout among them) stay off the
+     printed sheet. */
+  .controls,
+  .session-area {
     display: none;
   }
   .schedule-app {
@@ -2297,12 +2342,6 @@ span.timeline-block {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-}
-
-.detail-actions .danger-button {
-  background: var(--sun);
-  border-color: var(--sun);
-  color: #fff;
 }
 
 /* An entry line that opens the detail modal reads as the text

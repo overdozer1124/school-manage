@@ -301,7 +301,7 @@ export function DutyPanel({
       >
         <div className="duty-panel-head">
           <h2 id={headingId}>当番・競合・交代</h2>
-          <button type="button" aria-label="閉じる" onClick={onClose}>
+          <button type="button" className="btn btn-quiet" aria-label="閉じる" onClick={onClose}>
             閉じる
           </button>
         </div>
@@ -345,7 +345,7 @@ export function DutyPanel({
                   {arrangeable && (
                     <button
                       type="button"
-                      className="accent-button"
+                      className="btn btn-primary"
                       onClick={() => void openArrange(c, key)}
                     >
                       交代を手配する
@@ -380,6 +380,7 @@ export function DutyPanel({
                             <span className="candidate-name">{staffName(bootstrap, personId)}</span>
                             <button
                               type="button"
+                              className="btn btn-small"
                               disabled={busy}
                               onClick={() =>
                                 void submitChange(c, { kind: "substitute", toPersonId: personId })
@@ -391,6 +392,7 @@ export function DutyPanel({
                               <button
                                 key={target.id}
                                 type="button"
+                                className="btn btn-small"
                                 disabled={busy}
                                 onClick={() =>
                                   void submitChange(c, {
@@ -414,7 +416,12 @@ export function DutyPanel({
                             value={waiveReason}
                             onChange={(e) => setWaiveReason(e.target.value)}
                           />
-                          <button type="button" disabled={busy} onClick={() => void submitWaive(c)}>
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={busy}
+                            onClick={() => void submitWaive(c)}
+                          >
                             警告のまま、このままにする
                           </button>
                         </div>
@@ -480,13 +487,18 @@ export function DutyPanel({
                 />
               </div>
               <div className="rotation-controls">
-                <button type="button" disabled={busy} onClick={() => void runPreview()}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => void runPreview()}
+                >
                   プレビュー
                 </button>
                 {preview && previewConditions && canWrite && (
                   <button
                     type="button"
-                    className="accent-button"
+                    className="btn btn-primary"
                     disabled={busy}
                     onClick={() => void runApply()}
                   >
@@ -540,6 +552,7 @@ export function DutyPanel({
                         <button
                           type="button"
                           disabled={busy}
+                          className="btn btn-small"
                           onClick={() => void decideChange(ch, true)}
                         >
                           適用する
@@ -547,6 +560,7 @@ export function DutyPanel({
                         <button
                           type="button"
                           disabled={busy}
+                          className="btn btn-small"
                           onClick={() => void decideChange(ch, false)}
                         >
                           見送る

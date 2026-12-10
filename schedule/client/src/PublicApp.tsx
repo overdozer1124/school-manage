@@ -149,7 +149,11 @@ export function PublicApp({ api }: { api: PublicApi }) {
       </header>
       <div className="controls">
         <div className="period-nav" role="group" aria-label="表示期間">
-          <button type="button" onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
+          >
             ‹ 前へ
           </button>
           <span className="period-label">
@@ -163,10 +167,14 @@ export function PublicApp({ api }: { api: PublicApi }) {
                 ? yearLabel(anchor)
                 : monthLabel(anchor)}
           </span>
-          <button type="button" onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
+          >
             次へ ›
           </button>
-          <button type="button" onClick={() => setAnchor(todayText())}>
+          <button type="button" className="btn" onClick={() => setAnchor(todayText())}>
             今日
           </button>
         </div>

@@ -43,3 +43,34 @@ describe("the schedule screens' theme", () => {
     expect(indexHtml).toMatch(/<meta\s+name="color-scheme"\s+content="light"\s*\/?>/);
   });
 });
+
+// The common button rules (Issue #169) live in one place in
+// theme.css; the panels' own button rules are gone, so a screen
+// cannot drift back to per-panel button looks. jsdom does not
+// apply the stylesheet, so — like the light-only checks above —
+// these read the file itself.
+describe("the common button rules (Issue #169)", () => {
+  it("defines the button classes and their states in one place", () => {
+    for (const needle of [
+      ".btn {",
+      ".btn.btn-primary",
+      ".btn.btn-danger",
+      ".btn.btn-quiet",
+      ".btn.btn-small",
+      ".btn:focus-visible",
+      ".btn:disabled",
+      'aria-selected="true"',
+      "@media (pointer: coarse)",
+    ]) {
+      expect(themeCss).toContain(needle);
+    }
+  });
+
+  it("keeps no per-panel button rules and no element rule", () => {
+    expect(themeCss).not.toContain(".duty-panel button");
+    expect(themeCss).not.toContain(".accent-button");
+    expect(themeCss).not.toContain(".danger-button");
+    expect(themeCss).not.toContain(".quick-popover-foot button");
+    expect(themeCss).not.toMatch(/(^|\n)button\s*\{/);
+  });
+});

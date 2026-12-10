@@ -356,7 +356,12 @@ export function App({
             : "まだ表がありません。標準の構成を用意すると、校種に合わせた表と項目が入り、職員用月表が開きます。"}
         </p>
         {canApplySetup && (
-          <button type="button" disabled={applyingSetup} onClick={() => void applyStandardSetup()}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={applyingSetup}
+            onClick={() => void applyStandardSetup()}
+          >
             {applyingSetup ? "用意しています…" : "標準の構成を用意する"}
           </button>
         )}
@@ -366,7 +371,7 @@ export function App({
           </p>
         )}
         {bootstrap.permissions.includes("definition.write") && (
-          <button ref={settingsButtonRef} type="button" onClick={() => setSettingsOpen(true)}>
+          <button ref={settingsButtonRef} type="button" className="btn" onClick={() => setSettingsOpen(true)}>
             設定
           </button>
         )}
@@ -396,7 +401,7 @@ export function App({
         <div className="session-area">
           {bootstrap.user.name && <span className="user-name">{bootstrap.user.name} さん</span>}
           {bootstrap.schools.length >= 2 && <a href="/platform/login">学校を選び直す</a>}
-          <button type="button" onClick={() => void handleLogout()}>
+          <button type="button" className="btn btn-quiet" onClick={() => void handleLogout()}>
             ログアウト
           </button>
         </div>
@@ -416,6 +421,7 @@ export function App({
           <div className="period-nav">
             <button
               type="button"
+              className="btn"
               aria-label="前へ"
               onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
             >
@@ -431,6 +437,7 @@ export function App({
             </span>
             <button
               type="button"
+              className="btn"
               aria-label="次へ"
               onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
             >
@@ -438,7 +445,7 @@ export function App({
             </button>
           </div>
           {rowsLayout && range && view.audience === "staff" && (
-            <button type="button" onClick={() => setPanelOpen(true)}>
+            <button type="button" className="btn" onClick={() => setPanelOpen(true)}>
               当番・競合
               {range.conflicts.length > 0 && `（警告${range.conflicts.length}件）`}
             </button>
@@ -449,12 +456,12 @@ export function App({
               Admin's (definition.write). Both are display
               choices here — the server checks every action. */}
           {(bootstrap.role === "Editor" || bootstrap.role === "Admin") && (
-            <button type="button" onClick={() => setPendingOpen(true)}>
+            <button type="button" className="btn" onClick={() => setPendingOpen(true)}>
               確認待ち
             </button>
           )}
           {bootstrap.permissions.includes("definition.write") && (
-            <button ref={settingsButtonRef} type="button" onClick={() => setSettingsOpen(true)}>
+            <button ref={settingsButtonRef} type="button" className="btn" onClick={() => setSettingsOpen(true)}>
               設定
             </button>
           )}
@@ -463,7 +470,11 @@ export function App({
               only to a school administrator (Admin in either
               product, as the platform's /me reports), and the
               members API checks again on every call. */}
-          {bootstrap.isSchoolAdmin && <a href="/platform/login?members=1">所属の管理</a>}
+          {bootstrap.isSchoolAdmin && (
+            <a className="btn" href="/platform/login?members=1">
+              所属の管理
+            </a>
+          )}
           {/* Issuing and the version list (Issue #40): the list
               and the preview are view.read, open to every role;
               the publish form inside is offered only to holders
@@ -479,7 +490,7 @@ export function App({
             view.layout === "two_column" ||
             view.layout === "year_columns" ||
             view.layout === "calendar_grid") && (
-            <button type="button" onClick={() => setPublishOpen(true)}>
+            <button type="button" className="btn" onClick={() => setPublishOpen(true)}>
               発行・印刷
             </button>
           )}
@@ -489,7 +500,12 @@ export function App({
       {drag.notice && (
         <p className="move-notice" role="alert">
           {drag.notice}{" "}
-          <button type="button" aria-label="お知らせを閉じる" onClick={drag.clearNotice}>
+          <button
+            type="button"
+            className="btn btn-quiet btn-small"
+            aria-label="お知らせを閉じる"
+            onClick={drag.clearNotice}
+          >
             閉じる
           </button>
         </p>

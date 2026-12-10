@@ -79,7 +79,7 @@ export function DayDetail({
       >
         <div className="duty-panel-head">
           <h2 id={headingId}>{dayLabel(day.date)} の詳細</h2>
-          <button type="button" onClick={onClose}>
+          <button type="button" className="btn btn-quiet" onClick={onClose}>
             閉じる
           </button>
         </div>

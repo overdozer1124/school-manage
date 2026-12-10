@@ -53,7 +53,12 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                 {template.steps.map((s) => STEP_KIND_LABELS[s.kind] ?? s.kind).join("→")}）
               </span>
             </span>{" "}
-            <button type="button" disabled={busy} onClick={() => openForm(template)}>
+            <button
+              className="btn btn-small"
+              type="button"
+              disabled={busy}
+              onClick={() => openForm(template)}
+            >
               編集
             </button>{" "}
             {deleteButton(`template:${template.id}`, "削除", async () => {
@@ -65,11 +70,17 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
       </ul>
       <div className="settings-row">
         {form === null && (
-          <button type="button" disabled={busy} onClick={() => openForm(null)}>
+          <button
+            className="btn btn-small"
+            type="button"
+            disabled={busy}
+            onClick={() => openForm(null)}
+          >
             テンプレートを追加
           </button>
         )}
         <button
+          className="btn btn-small"
           type="button"
           disabled={busy}
           onClick={() =>
@@ -212,6 +223,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                   </select>
                 )}
                 <button
+                  className="btn btn-small"
                   type="button"
                   onClick={() => setForm({ ...form, steps: form.steps.filter((_, j) => j !== i) })}
                 >
@@ -220,6 +232,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
               </div>
             ))}
             <button
+              className="btn btn-small"
               type="button"
               onClick={() =>
                 setForm({
@@ -254,7 +267,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-row">
             <button
               type="button"
-              className="accent-button"
+              className="btn btn-primary"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -283,7 +296,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
             >
               テンプレートを保存
             </button>
-            <button type="button" disabled={busy} onClick={() => setForm(null)}>
+            <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
               やめる
             </button>
           </div>

@@ -253,6 +253,7 @@ export function EventForm({
                 : a.name}
               <button
                 type="button"
+                className="btn btn-quiet btn-small"
                 aria-label={`${a.kind === "staff" ? a.staffId : a.name}を外す`}
                 onClick={() => setAssignees(assignees.filter((_, j) => j !== i))}
               >
@@ -279,6 +280,7 @@ export function EventForm({
           </select>
           <button
             type="button"
+            className="btn btn-small"
             onClick={() => {
               if (addPersonId === "") return;
               addAssignee({
