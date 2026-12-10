@@ -164,6 +164,34 @@ export function useCloseOnOutsidePointer(active: boolean, onClose: () => void) {
 }
 
 /**
+ * Commits the active time editor's draft before its cell loses
+ * the turn (Issue #194): resolves true when the cell may close
+ * (saved, cleared, or nothing to save) and false when it must
+ * stay open — an invalid value, with the notice already shown,
+ * or a save that did not land. Only one cell is active at a
+ * time, so one slot serves every table: DailyCell registers the
+ * combined guard of its time editors while it is active, and
+ * the tables run it before an outside press or a move to
+ * another cell ends the turn. Esc never runs it — Esc discards
+ * (Issue #173).
+ */
+export type CellLeaveGuard = () => Promise<boolean>;
+
+let activeLeaveGuard: CellLeaveGuard | null = null;
+
+export function runActiveLeaveGuard(): Promise<boolean> {
+  return activeLeaveGuard ? activeLeaveGuard() : Promise.resolve(true);
+}
+
+/** Whether a leave guard is registered at all: with none, the
+ *  tables end and move the turn synchronously, exactly as
+ *  before Issue #194 — only a time editor's commit needs the
+ *  asynchronous path. */
+export function hasActiveLeaveGuard(): boolean {
+  return activeLeaveGuard !== null;
+}
+
+/**
  * Esc inside a cell editor (Issue #173): closes the editor and
  * gives the cell itself the focus back, so keyboard work can
  * continue from the cell. An Esc that only cancels an IME
@@ -997,6 +1025,25 @@ export function DailyCell({
 }: CellProps) {
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   const [notice, setNotice] = useState<string | null>(null);
+  // The leave guards of this cell's time editors (Issue #194):
+  // each time control adds its own to the set, and while the
+  // cell is active the set, combined, is the guard the tables
+  // run before the turn moves on.
+  const leaveGuardsRef = useRef(new Set<CellLeaveGuard>());
+  const editorShown = active && bootstrap.permissions.includes("daily.write");
+  useEffect(() => {
+    if (!editorShown) return;
+    const combined: CellLeaveGuard = async () => {
+      for (const guard of [...leaveGuardsRef.current]) {
+        if (!(await guard())) return false;
+      }
+      return true;
+    };
+    activeLeaveGuard = combined;
+    return () => {
+      if (activeLeaveGuard === combined) activeLeaveGuard = null;
+    };
+  }, [editorShown]);
   if (!item) return <>{dailyCellText(day, column, bootstrap)}</>;
   // The transposed table's slice (Issue #45): this cell is one
   // row — one target — of the item, so it reads and writes only
@@ -1064,6 +1111,7 @@ export function DailyCell({
           save={(value) => save(target, value)}
           clear={() => clear(target)}
           onNotice={setNotice}
+          leaveGuards={leaveGuardsRef.current}
         />
         {notice && (
           <p className="cell-notice" role="alert">
@@ -1093,6 +1141,7 @@ export function DailyCell({
               save={(value) => save(targetRefForTarget(item, bootstrap, entry.id), value)}
               clear={() => clear(targetRefForTarget(item, bootstrap, entry.id))}
               onNotice={setNotice}
+              leaveGuards={leaveGuardsRef.current}
             />
           </div>
         ))
@@ -1107,6 +1156,7 @@ export function DailyCell({
           save={(value) => save(null, value)}
           clear={() => clear(null)}
           onNotice={setNotice}
+          leaveGuards={leaveGuardsRef.current}
         />
       )}
       {notice && (
@@ -1131,6 +1181,9 @@ interface ControlProps {
   save(value: unknown): Promise<boolean>;
   clear(): Promise<boolean>;
   onNotice(message: string | null): void;
+  /** The owning cell's leave-guard set (Issue #194): a time
+   *  control adds its commit-on-leave guard while it is shown. */
+  leaveGuards?: Set<CellLeaveGuard>;
 }
 
 /**
@@ -1150,6 +1203,7 @@ function DailyValueControl({
   save,
   clear,
   onNotice,
+  leaveGuards,
 }: ControlProps) {
   const [sel, setSel] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -1183,6 +1237,24 @@ function DailyValueControl({
     window.addEventListener("scroll", onScroll, true);
     return () => window.removeEventListener("scroll", onScroll, true);
   }, [dial]);
+
+  // Issue #194: the commit this editor runs when the cell is
+  // about to lose the turn to an outside press or another cell.
+  // The latest closure is kept in a ref (assigned below, where
+  // the commit functions live) so the guard registered once —
+  // here, before the value-type branches — always sees the
+  // current draft. Only time editors register a guard; every
+  // other kind keeps ending its turn by dropping the draft.
+  const commitOnLeaveRef = useRef<() => Promise<boolean>>(async () => true);
+  useEffect(() => {
+    if (!leaveGuards) return;
+    if (item.valueType !== "time" && item.valueType !== "time_range") return;
+    const guard: CellLeaveGuard = () => commitOnLeaveRef.current();
+    leaveGuards.add(guard);
+    return () => {
+      leaveGuards.delete(guard);
+    };
+  }, [leaveGuards, item.valueType]);
 
   const toggleDial = (which: "start" | "end", e: ReactMouseEvent<HTMLButtonElement>) => {
     if (dial?.which === which) {
@@ -1305,35 +1377,65 @@ function DailyValueControl({
     }
     if (await save(next)) setDraft(null);
   };
-  const commitTime = async () => {
+  /** Enter's commit for a time, shared with the leave guard
+   *  (Issue #194): true when the value landed (or there was
+   *  nothing to land); false when it did not — an invalid shape,
+   *  with the notice shown, or a save that failed. Enter ignores
+   *  the result, as before; the guard reads it to decide whether
+   *  the cell may close. */
+  const commitTime = async (): Promise<boolean> => {
     const next = time.trim();
     if (next === "") {
-      if (value && (await clear())) setDraft(null);
-      return;
+      if (!value) return true;
+      if (await clear()) {
+        setDraft(null);
+        return true;
+      }
+      return false;
     }
     if (!isValidTimeString(next)) {
       onNotice("時刻は HH:MM の形で入力してください");
-      return;
+      return false;
     }
     onNotice(null);
-    if (await save(next)) setDraft(null);
+    if (await save(next)) {
+      setDraft(null);
+      return true;
+    }
+    return false;
   };
-  const commitRange = async () => {
+  const commitRange = async (): Promise<boolean> => {
     const startsAt = time.trim();
     const endsAt = timeEnd.trim();
     if (!isValidTimeString(startsAt) || !isValidTimeString(endsAt)) {
       onNotice("時刻は HH:MM の形で入力してください");
-      return;
+      return false;
     }
     if (timeToMinutes(endsAt) <= timeToMinutes(startsAt)) {
       onNotice("終了は開始より後の時刻にしてください");
-      return;
+      return false;
     }
     onNotice(null);
     if (await save({ startsAt, endsAt })) {
       setDraft(null);
       setDraftEnd(null);
+      return true;
     }
+    return false;
+  };
+
+  // The leave guard's commit (Issue #194): an untouched editor
+  // has nothing to save — the tables must not see a write for a
+  // press that changed nothing. A seeded or shown value is not
+  // a draft; only what the user actually set is.
+  commitOnLeaveRef.current = async () => {
+    if (item.valueType === "time") {
+      return draft === null ? true : commitTime();
+    }
+    if (item.valueType === "time_range") {
+      return draft === null && draftEnd === null ? true : commitRange();
+    }
+    return true;
   };
   const commitNumber = async () => {
     const next = number.trim();

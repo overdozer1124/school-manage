@@ -1,7 +1,9 @@
-import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   DailyCell,
+  hasActiveLeaveGuard,
   isImeKeyEvent,
+  runActiveLeaveGuard,
   useCloseOnOutsidePointer,
   type CellEditorContext,
 } from "./cells";
@@ -63,13 +65,40 @@ export function TransposedTable({
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [seed, setSeed] = useState<{ key: string; text: string } | null>(null);
+  const activeKeyRef = useRef<string | null>(null);
+  activeKeyRef.current = activeKey;
   // The same closing rules as the rows tables (Issue #173): a
-  // press outside the active cell ends its turn.
+  // press outside the active cell ends its turn — after the
+  // active time editor's leave guard has committed its draft
+  // (Issue #194); an invalid value keeps the cell open. Esc
+  // keeps the plain deactivate: it discards.
   const deactivate = () => {
     setActiveKey(null);
     setSeed(null);
   };
-  useCloseOnOutsidePointer(activeKey !== null, deactivate);
+  const closeGuarded = () => {
+    if (!hasActiveLeaveGuard()) {
+      deactivate();
+      return;
+    }
+    void (async () => {
+      if (await runActiveLeaveGuard()) deactivate();
+    })();
+  };
+  useCloseOnOutsidePointer(activeKey !== null, closeGuarded);
+  const activateGuarded = (key: string, seedText?: string) => {
+    const apply = () => {
+      setActiveKey(key);
+      if (seedText !== undefined) setSeed({ key, text: seedText });
+    };
+    if (key === activeKeyRef.current || !hasActiveLeaveGuard()) {
+      apply();
+      return;
+    }
+    void (async () => {
+      if (await runActiveLeaveGuard()) apply();
+    })();
+  };
 
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const model = transposedModel(bootstrap, columns);
@@ -136,7 +165,7 @@ export function TransposedTable({
         onClick={
           editable
             ? () => {
-                setActiveKey(key);
+                activateGuarded(key);
               }
             : undefined
         }
@@ -147,12 +176,11 @@ export function TransposedTable({
                   return;
                 }
                 if (isImeKeyEvent(e)) {
-                  setActiveKey(key);
+                  activateGuarded(key);
                   return;
                 }
                 if (e.key.length === 1) {
-                  setActiveKey(key);
-                  setSeed({ key, text: e.key });
+                  activateGuarded(key, e.key);
                 }
               }
             : undefined
@@ -167,7 +195,7 @@ export function TransposedTable({
             editor={editor}
             active={active}
             seedText={seed?.key === key ? seed.text : null}
-            onActivate={() => setActiveKey(key)}
+            onActivate={() => activateGuarded(key)}
             onDeactivate={deactivate}
             targetId={targetId}
           />
