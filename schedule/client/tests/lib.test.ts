@@ -5,6 +5,7 @@ import {
   dailyCellText,
   dayMark,
   formatIssuedAt,
+  localToday,
   monthEndOf,
   rangeFor,
   stepAnchor,
@@ -224,5 +225,12 @@ describe("undecided section", () => {
     // December shows only the fully undecided group.
     const december = undecidedForMonth(range, "2026-12-01").map((e) => e["title"]);
     expect(december).toEqual(["研究発表会"]);
+  });
+});
+
+describe("today on this device", () => {
+  it("is the local calendar date, zero-padded", () => {
+    expect(localToday(new Date(2026, 0, 5, 0, 0))).toBe("2026-01-05");
+    expect(localToday(new Date(2026, 11, 31, 23, 59))).toBe("2026-12-31");
   });
 });

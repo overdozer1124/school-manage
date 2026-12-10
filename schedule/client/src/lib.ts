@@ -61,6 +61,15 @@ export function dayLabel(date: string): string {
   return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}（${weekdayLabel(date)}）`;
 }
 
+/** Today on this device, as "YYYY-MM-DD" in local time — the
+ *  date the rows tables mark as today. */
+export function localToday(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 /** "2026-11-15" -> "2026年度" (the school year the date belongs to) */
 export function yearLabel(anchor: string): string {
   return `${schoolYearOf(anchor)}年度`;

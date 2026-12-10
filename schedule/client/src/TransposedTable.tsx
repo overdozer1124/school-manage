@@ -228,7 +228,10 @@ export function TransposedTable({
                     ? day.events.filter((e) => eventTargetIds(e).includes(row.targetId as string))
                     : [];
                 return (
-                  <td key={day.date} className={marks.get(day.date)?.closed ? "closed" : undefined}>
+                  <td
+                    key={day.date}
+                    className={`kind-${marks.get(day.date)?.kind || "plain"}${marks.get(day.date)?.closed ? " closed" : ""}`}
+                  >
                     {model.shown.map(({ column, item }) =>
                       cellShell(day, column, row.targetId, item),
                     )}

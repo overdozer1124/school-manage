@@ -102,7 +102,10 @@ export function DayDetail({
               </tr>
             </thead>
             <tbody>
-              <tr data-date={day.date} className={mark.closed ? "closed" : undefined}>
+              <tr
+                data-date={day.date}
+                className={`kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
+              >
                 <th scope="row" className={`date-cell kind-${mark.kind || "plain"}`}>
                   <span className="date-num">{Number(day.date.slice(8, 10))}</span>
                   <span className="date-weekday">（{weekdayLabel(day.date)}）</span>

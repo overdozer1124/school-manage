@@ -21,7 +21,7 @@ const indexHtml = readFileSync(path.join(clientDir, "index.html"), "utf8");
 
 describe("the schedule screens' theme", () => {
   it("is the real theme, with the light palette", () => {
-    expect(themeCss).toContain("--bg: #faf8f3");
+    expect(themeCss).toContain("--bg: #f7f3ea");
     expect(themeCss).toContain("--text: #1f2937");
   });
 

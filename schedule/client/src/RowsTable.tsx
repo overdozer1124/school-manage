@@ -14,6 +14,7 @@ import {
   dayMark,
   dutyCellLines,
   eventCellLines,
+  localToday,
   weekdayLabel,
 } from "./lib";
 import type {
@@ -62,6 +63,7 @@ export function RowsTable({
 }) {
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const activation = useCellActivation();
+  const today = localToday();
 
   return (
     <div className="rows-table-wrap">
@@ -85,14 +87,26 @@ export function RowsTable({
         <tbody>
           {range.days.map((day) => {
             const mark = dayMark(day, bootstrap.masters.dayPatterns);
+            const isToday = day.date === today;
+            const rowClass = [
+              `kind-${mark.kind || "plain"}`,
+              mark.closed ? "closed" : "",
+              isToday ? "is-today" : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
             return (
               <tr
                 key={day.date}
                 data-date={day.date}
                 {...(drag ? drag.dropTargetProps(day.date) : {})}
-                className={mark.closed ? "closed" : undefined}
+                className={rowClass}
               >
-                <th scope="row" className={`date-cell kind-${mark.kind || "plain"}`}>
+                <th
+                  scope="row"
+                  className={`date-cell kind-${mark.kind || "plain"}`}
+                  aria-current={isToday ? "date" : undefined}
+                >
                   <span className="date-num">{Number(day.date.slice(8, 10))}</span>
                   <span className="date-weekday">（{weekdayLabel(day.date)}）</span>
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
@@ -150,6 +164,9 @@ export function useCellActivation() {
   };
 }
 
+/** The daily-item value types whose values are short marks. */
+const MARK_VALUE_TYPES = new Set(["symbol", "code", "boolean"]);
+
 /**
  * One body cell: a day × a view column. Entry and daily-value
  * columns are editable when the table carries an editor context
@@ -196,7 +213,7 @@ export function TableBodyCell({
   // warning as text next to it.
   const renderDutyCell = () =>
     dutyCellLines(day, column, bootstrap, conflicts).map((line, i) => (
-      <div key={line.assignmentId ?? `unassigned-${line.slot}-${i}`}>
+      <div key={line.assignmentId ?? `unassigned-${line.slot}-${i}`} className="duty-line">
         {line.text}
         {line.swapped && (
           <span className="duty-swapped" title="交代済み">
@@ -256,7 +273,24 @@ export function TableBodyCell({
   // hovers its day — every cell of the day lights together, so
   // the target reads as the day, not as one column.
   const dropTarget = drag !== undefined && drag.dropDate === day.date;
-  const classNames = [editable && active ? "cell-active" : "", dropTarget ? "drop-target" : ""]
+  // Mark columns (○ × and one-letter codes) stand centred under
+  // their heading, so the marks line up down the month. An item
+  // with targets shows one value per target ("1年 ○／2年 ×"),
+  // which reads better from the left, so it is not centred.
+  const markItem =
+    column.sourceKind === "daily_item"
+      ? bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId)
+      : undefined;
+  const markColumn =
+    markItem !== undefined &&
+    MARK_VALUE_TYPES.has(markItem.valueType) &&
+    markItem.targetGroupId === null &&
+    markItem.targetPlatformAxis === null;
+  const classNames = [
+    markColumn ? "cell-mark" : "",
+    editable && active ? "cell-active" : "",
+    dropTarget ? "drop-target" : "",
+  ]
     .filter(Boolean)
     .join(" ");
   return (
