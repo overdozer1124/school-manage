@@ -259,6 +259,23 @@ export function App({
   // open are the reader's own per-device preferences.
   const [sidebarOrder, setSidebarOrder] = useState<SidebarItemId[]>(readSidebarOrder);
   const [sidebarMode, setSidebarMode] = useState<"pinned" | "auto">(readSidebarMode);
+  // A narrow screen (a phone) cannot spare the sidebar's width:
+  // whatever the saved preference says, there the sidebar
+  // overlays the table and hides itself (Issue #176 review).
+  const [narrowScreen, setNarrowScreen] = useState<boolean>(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 767px)").matches,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 767px)");
+    const onChange = (e: MediaQueryListEvent) => setNarrowScreen(e.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  const effectiveSidebarMode = narrowScreen ? "auto" : sidebarMode;
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
   const [orderDragIndex, setOrderDragIndex] = useState<number | null>(null);
@@ -276,10 +293,10 @@ export function App({
     setSidebarOpen(true);
   }, [cancelSidebarClose]);
   const scheduleSidebarClose = useCallback(() => {
-    if (sidebarMode !== "auto") return;
+    if (effectiveSidebarMode !== "auto") return;
     cancelSidebarClose();
     sidebarCloseTimer.current = window.setTimeout(() => setSidebarOpen(false), 500);
-  }, [sidebarMode, cancelSidebarClose]);
+  }, [effectiveSidebarMode, cancelSidebarClose]);
   const toggleSidebarMode = useCallback(() => {
     const next = sidebarMode === "pinned" ? "auto" : "pinned";
     setSidebarMode(next);
@@ -778,8 +795,8 @@ export function App({
 
   return (
     <main className="schedule-app app-shell">
-      <div className={`app-layout${sidebarMode === "auto" ? " is-auto" : ""}`}>
-        {sidebarMode === "auto" && (
+      <div className={`app-layout${effectiveSidebarMode === "auto" ? " is-auto" : ""}`}>
+        {effectiveSidebarMode === "auto" && (
           <button
             type="button"
             className="sidebar-edge"
@@ -792,21 +809,24 @@ export function App({
           </button>
         )}
         <aside
-          className={`app-sidebar${sidebarMode === "auto" ? " is-overlay" : ""}${
-            sidebarMode === "auto" && sidebarOpen ? " is-open" : ""
+          className={`app-sidebar${effectiveSidebarMode === "auto" ? " is-overlay" : ""}${
+            effectiveSidebarMode === "auto" && sidebarOpen ? " is-open" : ""
           }`}
           onMouseEnter={cancelSidebarClose}
           onMouseLeave={scheduleSidebarClose}
           onFocus={() => {
-            if (sidebarMode === "auto") openSidebar();
+            if (effectiveSidebarMode === "auto") openSidebar();
           }}
           onBlur={(e) => {
-            if (sidebarMode === "auto" && !e.currentTarget.contains(e.relatedTarget as Node)) {
+            if (
+              effectiveSidebarMode === "auto" &&
+              !e.currentTarget.contains(e.relatedTarget as Node)
+            ) {
               scheduleSidebarClose();
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape" && sidebarMode === "auto") {
+            if (e.key === "Escape" && effectiveSidebarMode === "auto") {
               cancelSidebarClose();
               setSidebarOpen(false);
               contentRef.current?.focus();
@@ -816,16 +836,18 @@ export function App({
           <div className="sidebar-school">{bootstrap.school.name ?? "行事予定"}</div>
           <div className="sidebar-items">{visibleOrder.map((id) => renderSidebarItem(id))}</div>
           <div className="sidebar-foot">
-            <button
-              type="button"
-              className="btn btn-quiet sidebar-tool"
-              aria-pressed={sidebarMode === "pinned"}
-              title="縦帯の出し方を切り替える"
-              onClick={toggleSidebarMode}
-            >
-              <NavIcon name="pin" />
-              <span>{sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}</span>
-            </button>
+            {!narrowScreen && (
+              <button
+                type="button"
+                className="btn btn-quiet sidebar-tool"
+                aria-pressed={sidebarMode === "pinned"}
+                title="縦帯の出し方を切り替える"
+                onClick={toggleSidebarMode}
+              >
+                <NavIcon name="pin" />
+                <span>{sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-quiet sidebar-tool"

@@ -199,6 +199,30 @@ describe("the left sidebar (Issue #176)", () => {
     expect(document.querySelector(".app-sidebar")?.classList.contains("is-overlay")).toBe(true);
     localStorage.clear();
   });
+
+  it("overlays the sidebar on a narrow screen, whatever the saved preference (Issue #176 review)", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("767px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      await openApp();
+      // Nothing is saved (the default is pinned), yet the layout
+      // is the overlay one: a phone's width leaves the table its
+      // full measure, and the edge handle stands.
+      expect(document.querySelector(".app-layout")?.classList.contains("is-auto")).toBe(true);
+      expect(document.querySelector(".app-sidebar")?.classList.contains("is-overlay")).toBe(true);
+      expect(screen.getByRole("button", { name: "メニューを開く" })).toBeInTheDocument();
+      // The pin toggle is a wide-screen choice; it is not
+      // offered on a narrow screen.
+      expect(screen.queryByRole("button", { name: /常に出す|自動で隠す/ })).not.toBeInTheDocument();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
 });
 
 describe("401 / 403 handling", () => {
