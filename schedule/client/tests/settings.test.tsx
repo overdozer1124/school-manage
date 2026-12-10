@@ -358,6 +358,111 @@ describe("settings page", () => {
     expect(new Set(copiedColumns.map((c) => c.id)).size).toBe(copiedColumns.length);
   }, 20000);
 
+  it("reorders a view's columns by dragging the column rows and the sample headings", async () => {
+    const base = createDevApi();
+    const savedInputs: Record<string, unknown>[] = [];
+    const api: ScheduleApi = {
+      ...base,
+      upsertViewDefinition: async (input) => {
+        savedInputs.push(input);
+        return base.upsertViewDefinition(input);
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+
+    const columnRows = () => [...document.querySelectorAll<HTMLElement>(".settings-column-row")];
+    const rowLabels = () =>
+      columnRows().map((row) => row.querySelectorAll("span")[1]?.textContent ?? "");
+    const previewHeads = () => {
+      const preview = document.querySelector(".settings-preview") as HTMLElement;
+      return [...preview.querySelectorAll("th")].map((th) => th.textContent ?? "");
+    };
+
+    const before = rowLabels();
+    expect(before.length).toBeGreaterThan(2);
+    expect(previewHeads()).toEqual(["日付", ...before]);
+    // The id behind each label, in the order the screen shows
+    // them, so the saved order can be checked against the drag.
+    const bootstrap = await base.getBootstrap();
+    const original = bootstrap.views.find((v) => v.name === "職員用月表") as ViewDefinitionData;
+    const idByLabel = new Map(before.map((label, i) => [label, original.columns[i]?.id]));
+
+    // Dragging the first column row onto the third moves it
+    // there — in the list and in the sample alike. While it is
+    // held, the row under the drag is marked at the edge where
+    // the column will land: moving down, that is the target's
+    // far edge (the move takes the column out first, so it
+    // ends up after the target) — in the list and, mirrored,
+    // in the sample's heading.
+    fireEvent.dragStart(columnRows()[0] as HTMLElement);
+    fireEvent.dragOver(columnRows()[2] as HTMLElement);
+    expect(columnRows()[2]).toHaveClass("drag-over-after");
+    const headsDuring = document.querySelectorAll(".settings-preview th");
+    expect(headsDuring[3]).toHaveClass("drag-over-after");
+    fireEvent.drop(columnRows()[2] as HTMLElement);
+    const afterRowDrag = [before[1], before[2], before[0], ...before.slice(3)] as string[];
+    expect(rowLabels()).toEqual(afterRowDrag);
+    expect(previewHeads()).toEqual(["日付", ...afterRowDrag]);
+
+    // The sample's headings drag too: dropping the first
+    // column's heading on the second's swaps them back.
+    const heads = document.querySelectorAll(".settings-preview th");
+    fireEvent.dragStart(heads[1] as HTMLElement);
+    fireEvent.drop(heads[2] as HTMLElement);
+    const afterHeadDrag = [afterRowDrag[1], afterRowDrag[0], ...afterRowDrag.slice(2)] as string[];
+    expect(rowLabels()).toEqual(afterHeadDrag);
+    expect(previewHeads()).toEqual(["日付", ...afterHeadDrag]);
+
+    // Saving sends the columns in the dragged order, numbered
+    // from 1 in that order.
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(() => expect(savedInputs).toHaveLength(1));
+    const savedColumns = (savedInputs[0] as Record<string, unknown>).columns as {
+      id: string;
+      sort: number;
+    }[];
+    expect(savedColumns.map((c) => c.id)).toEqual(
+      afterHeadDrag.map((label) => idByLabel.get(label)),
+    );
+    expect(savedColumns.map((c) => c.sort)).toEqual(savedColumns.map((_, i) => i + 1));
+  }, 20000);
+
+  it("marks the near edge when a column is dragged up, and lands it there", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+
+    const columnRows = () => [...document.querySelectorAll<HTMLElement>(".settings-column-row")];
+    const rowLabels = () =>
+      columnRows().map((row) => row.querySelectorAll("span")[1]?.textContent ?? "");
+    const before = rowLabels();
+    expect(before.length).toBeGreaterThan(3);
+
+    // Dragging the fourth column's sample heading onto the
+    // second's: moving up, the mark stands at the target's near
+    // edge, and the column lands exactly there.
+    const heads = document.querySelectorAll(".settings-preview th");
+    fireEvent.dragStart(heads[4] as HTMLElement);
+    fireEvent.dragOver(heads[2] as HTMLElement);
+    expect(heads[2]).toHaveClass("drag-over");
+    expect(heads[2]).not.toHaveClass("drag-over-after");
+    expect(columnRows()[1]).toHaveClass("drag-over");
+    fireEvent.drop(heads[2] as HTMLElement);
+    expect(rowLabels()).toEqual([
+      before[0],
+      before[3],
+      before[1],
+      before[2],
+      ...before.slice(4),
+    ] as string[]);
+  }, 20000);
+
   it("stopping a duty removes it from the rotation, and resuming restores it", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");

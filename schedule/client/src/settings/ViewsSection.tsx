@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type DragEvent as ReactDragEvent } from "react";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
   BootstrapData,
@@ -19,8 +19,9 @@ import {
  *  at the top, worked on in tabs — 列と見た目 (the name, who it
  *  is shown to, the shape and period, the columns and a sample
  *  of the finished table), 公開URL (issue / revoke / history),
- *  and しまう・削除. Columns move by dragging or by the up /
- *  down buttons; the sample under the columns shows a few days'
+ *  and しまう・削除. Columns move by dragging — the column
+ *  rows and the sample's headings alike — or by the up / down
+ *  buttons; the sample under the columns shows a few days'
  *  rows, not only the headings, so the shape of the finished
  *  table is visible before saving. A staff-only item is dimmed
  *  in the column picker while the view is shown to families —
@@ -63,6 +64,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   const [addKind, setAddKind] = useState("daily_item");
   const [addRef, setAddRef] = useState("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const selected = views.find((v) => v.id === selectedId) ?? null;
 
@@ -148,6 +150,47 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     const [moved] = columns.splice(from, 1);
     columns.splice(to, 0, moved as ViewColumnData);
     setForm({ ...form, columns });
+  };
+
+  // One drag state serves both drag surfaces — the column
+  // rows and the sample's headings name the same columns in
+  // the same order, so a drag begun on one can land on the
+  // other and the highlight follows either way.
+  const beginColumnDrag = (e: ReactDragEvent, i: number) => {
+    setDragIndex(i);
+    // Firefox starts no drag at all unless the drag carries
+    // data; the index itself is never read back (the state
+    // above is the record), it only has to be present.
+    e.dataTransfer?.setData("text/plain", String(i));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+  };
+  const endColumnDrag = () => {
+    setDragIndex(null);
+    setDragOverIndex(null);
+  };
+  const columnDragProps = (i: number) => ({
+    draggable: true,
+    onDragStart: (e: ReactDragEvent) => beginColumnDrag(e, i),
+    onDragOver: (e: ReactDragEvent) => {
+      e.preventDefault();
+      if (dragIndex !== null && dragIndex !== i) setDragOverIndex(i);
+    },
+    onDrop: () => {
+      if (dragIndex !== null) moveColumn(dragIndex, i);
+      endColumnDrag();
+    },
+    onDragEnd: endColumnDrag,
+  });
+  // The line marks where the dragged column lands: above the
+  // target when moving up, below it when moving down — the
+  // move itself takes the item out first, so a downward drop
+  // ends up after the target row.
+  const dragClass = (i: number) => {
+    let cls = dragIndex === i ? " dragging" : "";
+    if (dragOverIndex === i && dragIndex !== null && dragIndex !== i) {
+      cls += dragIndex < i ? " drag-over-after" : " drag-over";
+    }
+    return cls;
   };
 
   const save = () => {
@@ -321,7 +364,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                 </select>
               </label>
               <fieldset className="settings-checks">
-                <legend>列（上から順に左から並びます）</legend>
+                <legend>列（上から順に左から並びます。ドラッグでも並び替えられます）</legend>
                 {form.columns.map((column, i) => {
                   const columnItem =
                     column.sourceKind === "daily_item"
@@ -332,15 +375,16 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   return (
                     <div
                       key={column.id}
-                      className="settings-row"
-                      draggable
-                      onDragStart={() => setDragIndex(i)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => {
-                        if (dragIndex !== null) moveColumn(dragIndex, i);
-                        setDragIndex(null);
-                      }}
+                      className={`settings-row settings-column-row${dragClass(i)}`}
+                      {...columnDragProps(i)}
                     >
+                      <span
+                        className="settings-drag-handle"
+                        aria-hidden="true"
+                        title="ドラッグで並び替え"
+                      >
+                        ⠿
+                      </span>
                       <span>{columnLabel(column, previewBootstrap)}</span>
                       {staffOnlyInFamilyView && (
                         <span className="dim">（職員だけの項目です。この表には出ません）</span>
@@ -464,8 +508,15 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   <thead>
                     <tr>
                       <th>日付</th>
-                      {form.columns.map((column) => (
-                        <th key={column.id}>{columnLabel(column, previewBootstrap)}</th>
+                      {form.columns.map((column, i) => (
+                        <th
+                          key={column.id}
+                          className={`settings-preview-head${dragClass(i)}`}
+                          title="ドラッグで並び替え"
+                          {...columnDragProps(i)}
+                        >
+                          {columnLabel(column, previewBootstrap)}
+                        </th>
                       ))}
                     </tr>
                   </thead>
