@@ -2183,34 +2183,12 @@ span.timeline-block {
 }
 
 /* The screens Issue #168 rebuilds stand on the settings page
-   in their present form (Issue #166): their controls were
-   styled as the duty panel's, so the same rules are repeated
-   here under the page's own scope — the panel itself is gone
-   from settings, and #168 replaces these sections wholesale. */
+   in their present form (Issue #166). Their buttons follow
+   the common rules (Issue #169) like every other screen; the
+   wrapper keeps the text size and the fields' look until
+   #168 replaces these sections wholesale. */
 .settings-legacy {
   font-size: 14px;
-}
-
-.settings-legacy button {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.settings-legacy button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.settings-legacy button.accent-button {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-  margin-top: 4px;
 }
 
 .settings-legacy input,
