@@ -131,6 +131,21 @@ describe("the student view on the staff screen (Issue #46)", () => {
     ]);
   });
 
+  it("the month-goal editor's buttons carry the shared button classes (Issue #172)", async () => {
+    const api = createDevApi();
+    await openStudentView(api);
+    fireEvent.click(screen.getByRole("button", { name: "今月の目標を編集" }));
+    await screen.findByLabelText("生活目標");
+    expect(screen.getByRole("button", { name: "保存" })).toHaveClass(
+      "btn",
+      "btn-primary",
+      "btn-small",
+    );
+    const cancel = screen.getByRole("button", { name: "キャンセル" });
+    expect(cancel).toHaveClass("btn", "btn-small");
+    expect(cancel).not.toHaveClass("btn-primary");
+  });
+
   it("closes the goal editor when the month moves, so one month's goals never land in another", async () => {
     const api = createDevApi();
     await openStudentView(api);
