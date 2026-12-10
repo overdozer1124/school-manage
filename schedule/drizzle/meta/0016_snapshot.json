@@ -1,5 +1,5 @@
 {
-  "id": "8bc11c1c-bf16-409c-91e9-4bd6a5d12624",
+  "id": "3ba92410-4989-4fcb-b39e-271be199ed9f",
   "prevId": "4910f060-7e29-4f53-81af-74a945444c7f",
   "version": "7",
   "dialect": "postgresql",
@@ -225,59 +225,6 @@
         "daily_values_slot_check": {
           "name": "daily_values_slot_check",
           "value": "\"daily_values\".\"slot\" in ('all_day', 'am', 'pm') or \"daily_values\".\"slot\" ~ '^[0-9]+$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.day_entry_orders": {
-      "name": "day_entry_orders",
-      "schema": "",
-      "columns": {
-        "school_id": {
-          "name": "school_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "date": {
-          "name": "date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject_kind": {
-          "name": "subject_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "subject_id": {
-          "name": "subject_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "day_entry_orders_school_id_date_subject_kind_subject_id_pk": {
-          "name": "day_entry_orders_school_id_date_subject_kind_subject_id_pk",
-          "columns": ["school_id", "date", "subject_kind", "subject_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "day_entry_orders_subject_kind": {
-          "name": "day_entry_orders_subject_kind",
-          "value": "\"day_entry_orders\".\"subject_kind\" IN ('event', 'absence')"
         }
       },
       "isRLSEnabled": false

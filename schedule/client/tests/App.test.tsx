@@ -82,14 +82,14 @@ describe("schedule screen with the development adapter", () => {
     expect(document.querySelectorAll("tbody tr")).toHaveLength(31);
   });
 
-  it("gives the header and controls the common button classes (Issue #169)", async () => {
+  it("gives the sidebar the common button classes (Issues #169, #176)", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
     // The duty button waits for the range, like the table does.
     await waitFor(() => {
       expect(document.querySelectorAll("tbody tr")).toHaveLength(30);
     });
-    // The controls' buttons all carry .btn; the table screen
+    // The sidebar's buttons all carry .btn; the table screen
     // has no primary button, and the logout is the quiet kind.
     for (const name of ["前へ", "次へ", "確認待ち", "設定", "発行・印刷"]) {
       expect(screen.getByRole("button", { name })).toHaveClass("btn");
@@ -98,9 +98,10 @@ describe("schedule screen with the development adapter", () => {
     expect(screen.getByRole("button", { name: "ログアウト" })).toHaveClass("btn", "btn-quiet");
     // The membership link is a link wearing the button's look.
     expect(screen.getByRole("link", { name: "所属の管理" })).toHaveClass("btn");
-    // Nothing in the header keeps the browser's own button look.
-    const header = document.querySelector(".app-header");
-    for (const button of header?.querySelectorAll("button") ?? []) {
+    // Nothing in the sidebar keeps the browser's own button look.
+    const sidebar = document.querySelector(".app-sidebar");
+    expect(sidebar).not.toBeNull();
+    for (const button of sidebar?.querySelectorAll("button") ?? []) {
       expect(button).toHaveClass("btn");
     }
   });
@@ -137,6 +138,131 @@ describe("day entry order (Issue #178)", () => {
     await waitFor(() => {
       expect(cellLines("2026-11-10")).toEqual(["10:00〜11:00 学年会議", "09:00〜10:30 研究授業"]);
     });
+  });
+});
+
+describe("the left sidebar (Issue #176)", () => {
+  const sidebarItemTexts = () =>
+    [...document.querySelectorAll(".sidebar-items > *")].map((el) => el.textContent ?? "");
+
+  const openApp = async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    await waitFor(() => {
+      expect(document.querySelectorAll("tbody tr")).toHaveLength(30);
+    });
+  };
+
+  it("stands everything the top rows held, school name and period included", async () => {
+    await openApp();
+    expect(document.querySelector(".app-header")).toBeNull();
+    const sidebar = document.querySelector(".app-sidebar");
+    expect(sidebar).not.toBeNull();
+    expect(sidebar?.querySelector(".sidebar-school")?.textContent).toBe("開発用小学校");
+    // The period stands in the sidebar now, not above the table.
+    expect(sidebar?.querySelector(".period-label")?.textContent).toBe("2026年11月");
+    for (const name of ["前へ", "次へ", "確認待ち", "設定", "発行・印刷", "ログアウト"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: /^当番・競合/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "所属の管理" })).toBeInTheDocument();
+    expect(sidebarItemTexts()).toHaveLength(7);
+    localStorage.clear();
+  });
+
+  it("reorders from the panel, keeps the order across a reload, and resets", async () => {
+    await openApp();
+    const before = sidebarItemTexts();
+    expect(before[0]).toContain("表");
+    fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
+    // Move the view switch down one: the period move takes the top.
+    fireEvent.click(screen.getByRole("button", { name: "表の切り替えを下へ" }));
+    const after = sidebarItemTexts();
+    expect(after[0]).toContain("期間");
+    expect(after[1]).toContain("表");
+    expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
+      "period",
+      "view",
+      "duties",
+      "pending",
+      "publish",
+      "settings",
+      "members",
+    ]);
+    // A fresh mount reads the saved order back.
+    cleanup();
+    await openApp();
+    expect(sidebarItemTexts()[0]).toContain("期間");
+    // The reset restores the standard order.
+    fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
+    fireEvent.click(screen.getByRole("button", { name: "標準の並びに戻す" }));
+    expect(sidebarItemTexts()[0]).toContain("表");
+    localStorage.clear();
+  });
+
+  it("a saved order with unknown and missing ids still shows every item", async () => {
+    localStorage.setItem("schedule.sidebarOrder", JSON.stringify(["settings", "bogus", "view"]));
+    await openApp();
+    const texts = sidebarItemTexts();
+    expect(texts).toHaveLength(7);
+    expect(texts[0]).toContain("設定");
+    expect(texts[1]).toContain("表");
+    // The ids the save predates stand after the saved ones.
+    expect(texts[6]).toContain("所属の管理");
+    localStorage.clear();
+  });
+
+  it("switches between pinned and auto-hide, and keeps the choice", async () => {
+    await openApp();
+    const sidebar = document.querySelector(".app-sidebar");
+    expect(sidebar?.classList.contains("is-overlay")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "常に出す" }));
+    expect(localStorage.getItem("schedule.sidebarMode")).toBe("auto");
+    expect(sidebar?.classList.contains("is-overlay")).toBe(true);
+    expect(sidebar?.classList.contains("is-open")).toBe(false);
+    // The edge strip is offered, and focusing into the sidebar
+    // opens it; Escape closes it again.
+    expect(screen.getByRole("button", { name: "メニューを開く" })).toBeInTheDocument();
+    fireEvent.focus(screen.getByRole("button", { name: "ログアウト" }));
+    expect(sidebar?.classList.contains("is-open")).toBe(true);
+    fireEvent.keyDown(sidebar as Element, { key: "Escape" });
+    expect(sidebar?.classList.contains("is-open")).toBe(false);
+    // A fresh mount keeps the auto choice.
+    cleanup();
+    await openApp();
+    expect(document.querySelector(".app-sidebar")?.classList.contains("is-overlay")).toBe(true);
+    localStorage.clear();
+  });
+
+  it("overlays the sidebar on a narrow screen, whatever the saved preference (Issue #176 review)", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("767px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      await openApp();
+      // Nothing is saved (the default is pinned), yet the layout
+      // is the overlay one: a phone's width leaves the table its
+      // full measure, and the edge handle stands.
+      expect(document.querySelector(".app-layout")?.classList.contains("is-auto")).toBe(true);
+      expect(document.querySelector(".app-sidebar")?.classList.contains("is-overlay")).toBe(true);
+      expect(screen.getByRole("button", { name: "メニューを開く" })).toBeInTheDocument();
+      // The pin toggle is a wide-screen choice; it is not
+      // offered on a narrow screen.
+      expect(screen.queryByRole("button", { name: /常に出す|自動で隠す/ })).not.toBeInTheDocument();
+      // Opened with the handle, a press outside the sidebar
+      // closes it again: touch has no mouseleave and no Esc
+      // (Issue #176 review).
+      fireEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
+      expect(document.querySelector(".app-sidebar")?.classList.contains("is-open")).toBe(true);
+      fireEvent.pointerDown(document.querySelector(".app-content") as Element);
+      expect(document.querySelector(".app-sidebar")?.classList.contains("is-open")).toBe(false);
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });
 

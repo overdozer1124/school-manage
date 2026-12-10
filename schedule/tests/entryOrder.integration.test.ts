@@ -18,15 +18,17 @@ import * as entryOrderStore from "../src/db/entryOrder.js";
 // Day entry order tests (Issue #178): the sequence a day's
 // cell entries are read in — events and absences together —
 // is saved on the schedule side through setDayEntryOrder
-// (daily.write: Admin and Editor), replaces the day's whole
-// sequence in one write, and rides getRange as the day's
-// entryOrder for every audience. The platform's records are
-// never touched. Runs only when SCHEDULE_DATABASE_URL is set.
+// (daily.write: Admin and Editor), merged into the day's
+// saved sequence in one write, and rides getRange as the
+// day's entryOrder, narrowed to the entries each audience's
+// range actually carries. The platform's records are never
+// touched. Runs only when SCHEDULE_DATABASE_URL is set.
 const url = process.env.SCHEDULE_DATABASE_URL;
 
 const COOKIE = "platform_session=full-token";
 const DATE = "2027-10-02";
 const OTHER_DATE = "2027-10-03";
+const FAMILY_DATE = "2027-10-04";
 const A = "school-a";
 
 type Record_ = Record<string, unknown>;
@@ -213,6 +215,7 @@ describe.skipIf(!url)("day entry order (Issue #178)", () => {
     fake = new FakePlatform();
     fake.events.set("ev-1", eventRecord("ev-1", "運動会"));
     fake.events.set("ev-2", eventRecord("ev-2", "PTA総会"));
+    fake.events.set("ev-0", { ...eventRecord("ev-0", "職員会議"), visibility: "staff_only" });
     fake.absences.set("ab-1", absenceRecord("ab-1"));
     const client = createPlatformApiClient({
       baseUrl: "http://platform.test",
@@ -227,6 +230,14 @@ describe.skipIf(!url)("day entry order (Issue #178)", () => {
       audience: "staff",
       periodScope: "month",
       columns: [{ id: "col-events", sourceKind: "event_category", sort: 1 }],
+    });
+    await views.upsertViewDefinition.run(auth("Admin"), {
+      id: "view-family",
+      name: "保護者用月表（並び順）",
+      layout: "month_rows",
+      audience: "family",
+      periodScope: "month",
+      columns: [{ id: "col-events-family", sourceKind: "event_category", sort: 1 }],
     });
   });
 
@@ -263,24 +274,103 @@ describe.skipIf(!url)("day entry order (Issue #178)", () => {
     expect(other?.entryOrder).toEqual([]);
   });
 
-  it("replaces the day's whole sequence in one write", async () => {
-    const entries = [{ kind: "event" as const, id: "ev-1" }];
+  it("a save that names the whole day replaces the sequence", async () => {
+    // The previous test left [ab-1, ev-2, ev-1]; a staff save
+    // names every entry, so the merge is a replacement.
+    const entries = [
+      { kind: "event" as const, id: "ev-1" },
+      { kind: "absence" as const, id: "ab-1" },
+      { kind: "event" as const, id: "ev-2" },
+    ];
     await range.setDayEntryOrder.run(auth("Admin"), { date: DATE, entries, cookie: COOKIE });
     const stored = await entryOrderStore.getDayEntryOrders(db, A, DATE, DATE);
     expect(stored).toEqual([{ date: DATE, entries }]);
-    // An empty write clears the day's order.
+    // An empty write names nothing, so nothing moves.
     await range.setDayEntryOrder.run(auth("Admin"), { date: DATE, entries: [], cookie: COOKIE });
-    expect(await entryOrderStore.getDayEntryOrders(db, A, DATE, DATE)).toEqual([]);
+    expect(await entryOrderStore.getDayEntryOrders(db, A, DATE, DATE)).toEqual([
+      { date: DATE, entries },
+    ]);
+  });
+
+  it("a family table's save keeps the staff-only positions (Issue #178 review)", async () => {
+    // A fresh day, so the saved order is exactly what the
+    // first (complete) save sets: staff entries included.
+    const full = [
+      { kind: "event" as const, id: "ev-0" },
+      { kind: "event" as const, id: "ev-1" },
+      { kind: "absence" as const, id: "ab-1" },
+      { kind: "event" as const, id: "ev-2" },
+    ];
+    await range.setDayEntryOrder.run(auth("Admin"), {
+      date: FAMILY_DATE,
+      entries: full,
+      cookie: COOKIE,
+    });
+    // A family table never carries ev-0 or ab-1; its save sends
+    // only the two family events, swapped.
+    await range.setDayEntryOrder.run(auth("Editor"), {
+      date: FAMILY_DATE,
+      entries: [
+        { kind: "event" as const, id: "ev-2" },
+        { kind: "event" as const, id: "ev-1" },
+      ],
+      cookie: COOKIE,
+    });
+    const stored = await entryOrderStore.getDayEntryOrders(db, A, FAMILY_DATE, FAMILY_DATE);
+    // The family events swapped; the staff-only event and the
+    // absence kept their exact positions.
+    expect(stored).toEqual([
+      {
+        date: FAMILY_DATE,
+        entries: [
+          { kind: "event", id: "ev-0" },
+          { kind: "event", id: "ev-2" },
+          { kind: "absence", id: "ab-1" },
+          { kind: "event", id: "ev-1" },
+        ],
+      },
+    ]);
+  });
+
+  it("a family range's entryOrder names only the entries it carries", async () => {
+    const result = await range.getRange.run(auth("Editor"), {
+      from: DATE,
+      to: DATE,
+      viewId: "view-family",
+      cookie: COOKIE,
+    });
+    const day = result.days[0];
+    // DATE's saved order is [ev-1, ab-1, ev-2] by now; no
+    // staff-only event id, no absence id: the order is
+    // narrowed to the family events, in their saved sequence.
+    expect(day?.entryOrder).toEqual([
+      { kind: "event", id: "ev-1" },
+      { kind: "event", id: "ev-2" },
+    ]);
+  });
+
+  it("refuses a sequence that names the same entry twice", async () => {
+    await expect(
+      range.setDayEntryOrder.run(auth("Admin"), {
+        date: OTHER_DATE,
+        entries: [
+          { kind: "event" as const, id: "ev-1" },
+          { kind: "event" as const, id: "ev-1" },
+        ],
+        cookie: COOKIE,
+      }),
+    ).rejects.toThrow();
+    expect(await entryOrderStore.getDayEntryOrders(db, A, OTHER_DATE, OTHER_DATE)).toEqual([]);
   });
 
   it("refuses a Viewer: reordering is a writer's change", async () => {
     await expect(
       range.setDayEntryOrder.run(auth("Viewer"), {
-        date: DATE,
+        date: OTHER_DATE,
         entries: [{ kind: "event" as const, id: "ev-1" }],
         cookie: COOKIE,
       }),
     ).rejects.toThrow();
-    expect(await entryOrderStore.getDayEntryOrders(db, A, DATE, DATE)).toEqual([]);
+    expect(await entryOrderStore.getDayEntryOrders(db, A, OTHER_DATE, OTHER_DATE)).toEqual([]);
   });
 });

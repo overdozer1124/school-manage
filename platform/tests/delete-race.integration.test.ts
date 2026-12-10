@@ -426,6 +426,7 @@ describe.skipIf(!url)("revisioned delete race", () => {
         subdivisionKey: "annual",
         purpose: "当初の用務",
         note: "当初のメモ",
+        location: null,
       },
       actor,
       "tentative",

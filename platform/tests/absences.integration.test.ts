@@ -40,6 +40,7 @@ function absenceInput(
     subdivisionKey: null,
     purpose: null,
     note: null,
+    location: null,
     certainty: "tentative",
     ...overrides,
   };
@@ -798,6 +799,79 @@ describe.skipIf(!url)("staff absences", () => {
     const item = listAsOther.json.items?.find((i) => i.id === "abs-trip-texts");
     expect(item?.purpose).toBe("県大会の引率");
     expect(item?.note).toBe("バス手配済み");
+  });
+
+  it("stores an absence's location: a trip's is staff information, a leave's is one of its private texts (Issue #177)", async () => {
+    const trip = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceInput("abs-trip-location", {
+        staffId: "staff-1",
+        fromDate: "2026-11-20",
+        toDate: "2026-11-20",
+        kind: "business_trip",
+        subdivisionKey: null,
+        purpose: "県教委 研修会",
+        location: "県庁",
+        certainty: "confirmed",
+      }),
+    });
+    expect(trip.status).toBe(201);
+    expect(trip.json.location).toBe("県庁");
+
+    const tripAsOther = await api("GET", `${ABSENCES}/abs-trip-location`, { cookie: teacher2A() });
+    expect(tripAsOther.status).toBe(200);
+    expect(tripAsOther.json.location).toBe("県庁");
+
+    // A leave's location follows its purpose and note: the create
+    // answer to the Editor — neither Admin nor the person — is
+    // shaped without it, and other staff never read it.
+    const leave = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceInput("abs-leave-location", {
+        staffId: "staff-1",
+        fromDate: "2026-11-21",
+        toDate: "2026-11-21",
+        subdivisionKey: "sick",
+        purpose: "通院",
+        location: "市民病院",
+        certainty: "confirmed",
+      }),
+    });
+    expect(leave.status).toBe(201);
+    expect("location" in leave.json).toBe(false);
+
+    const leaveAsOther = await api("GET", `${ABSENCES}/abs-leave-location`, {
+      cookie: teacher2A(),
+    });
+    expect(leaveAsOther.status).toBe(200);
+    expect("location" in leaveAsOther.json).toBe(false);
+
+    const leaveAsAdmin = await api("GET", `${ABSENCES}/abs-leave-location`, { cookie: adminA() });
+    expect(leaveAsAdmin.json.location).toBe("市民病院");
+    const leaveAsSelf = await api("GET", `${ABSENCES}/abs-leave-location`, {
+      cookie: teacher1A(),
+    });
+    expect(leaveAsSelf.json.location).toBe("市民病院");
+
+    // The Editor's save cannot replace what they cannot see: the
+    // location they send is ignored and the stored one stands.
+    const updated = await api("PUT", `${ABSENCES}/abs-leave-location`, {
+      cookie: editorA(),
+      body: absenceInput("abs-leave-location", {
+        staffId: "staff-1",
+        fromDate: "2026-11-22",
+        toDate: "2026-11-22",
+        subdivisionKey: "sick",
+        purpose: "通院",
+        location: "別の場所",
+        certainty: "confirmed",
+        revision: 1,
+      }),
+    });
+    expect(updated.status).toBe(200);
+    const after = await api("GET", `${ABSENCES}/abs-leave-location`, { cookie: adminA() });
+    expect(after.json.location).toBe("市民病院");
+    expect(after.json.fromDate).toBe("2026-11-22");
   });
 
   it("hands no absence to a non-member, and requires a session at all", async () => {

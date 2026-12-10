@@ -29,11 +29,12 @@ import type {
  * 6.5): the leave kind takes the subdivision step in place of the
  * location step. Two steps can fall away for data reasons, and
  * say so by their absence: an item step the school has not bound
- * to an item definition yet (the deadline default), and the
- * location step of an absence kind — a platform absence carries
- * no location field, so there is nowhere for the value to land
- * until a home for it is decided. A subdivision step whose kind
- * has no subdivisions defined falls away the same way.
+ * to an item definition yet (the deadline default), and a
+ * subdivision step whose kind has no subdivisions defined. A
+ * purpose step stands for absences only: an event's title is
+ * typed in the cell itself, while an absence's 用務 needs its
+ * own step (Issue #177, which also gave the absence a location
+ * of its own, so its location step now stands too).
  *
  * Provisional entries (a placeholder name, a title-only trip)
  * never open this popover: their person is not settled, and the
@@ -47,7 +48,7 @@ export interface QuickPopoverTarget {
 }
 
 interface PopStep {
-  kind: "person" | "location" | "subdivision" | "item" | "time";
+  kind: "person" | "purpose" | "location" | "subdivision" | "item" | "time";
   label: string;
   itemDefinitionId: string | null;
 }
@@ -122,13 +123,16 @@ export function popoverSteps(target: QuickPopoverTarget, bootstrap: BootstrapDat
   for (const step of target.template.steps) {
     if (step.kind === "person") {
       steps.push({ kind: "person", label: target.template.personLabel, itemDefinitionId: null });
-    } else if (step.kind === "location") {
-      // A platform absence has no location field (see the module
-      // comment); an event's location step always stands — the
-      // list may be empty, and direct input remains (6.4).
-      if (target.subjectKind === "event") {
-        steps.push({ kind: "location", label: "場所", itemDefinitionId: null });
+    } else if (step.kind === "purpose") {
+      // An absence's 用務 (see the module comment).
+      if (target.subjectKind === "absence") {
+        steps.push({ kind: "purpose", label: "用務", itemDefinitionId: null });
       }
+    } else if (step.kind === "location") {
+      // The location step always stands — the list may be empty,
+      // and direct input remains (6.4). An event's value lands in
+      // its location fields; an absence's in its own (Issue #177).
+      steps.push({ kind: "location", label: "場所", itemDefinitionId: null });
     } else if (step.kind === "subdivision") {
       const kind = stringField(target.record, "kind") ?? target.template.kindCode;
       const options = bootstrap.absenceSubdivisions.filter((s) => s.code === kind);
@@ -205,10 +209,12 @@ export function QuickPopover({
     subjectKind === "absence" ? stringField(target.record, "staffId") : null,
   );
   const [locationText, setLocationText] = useState(() => {
+    if (subjectKind === "absence") return stringField(target.record, "location") ?? "";
     const id = stringField(target.record, "locationId");
     const found = id ? bootstrap.locations.find((l) => l.id === id) : undefined;
     return found?.name ?? stringField(target.record, "locationText") ?? "";
   });
+  const [purposeText, setPurposeText] = useState(() => stringField(target.record, "purpose") ?? "");
   const [locationHi, setLocationHi] = useState(0);
   const [subdivision, setSubdivision] = useState<string | null>(() =>
     stringField(target.record, "subdivisionKey"),
@@ -305,6 +311,7 @@ export function QuickPopover({
             certainty: stringField(record, "certainty") ?? "confirmed",
             purpose: record["purpose"] ?? null,
             note: record["note"] ?? null,
+            location: record["location"] ?? null,
             subdivisionKey: stringField(record, "subdivisionKey"),
             ...patch,
           },
@@ -325,7 +332,12 @@ export function QuickPopover({
         return subjectKind === "event"
           ? JSON.stringify(people) !== JSON.stringify(assigneesOf(record))
           : holderId !== stringField(record, "staffId");
+      case "purpose":
+        return purposeText.trim() !== (stringField(record, "purpose") ?? "");
       case "location": {
+        if (subjectKind === "absence") {
+          return locationText.trim() !== (stringField(record, "location") ?? "");
+        }
         const id = stringField(record, "locationId");
         const initial =
           (id ? bootstrap.locations.find((l) => l.id === id)?.name : undefined) ??
@@ -374,8 +386,13 @@ export function QuickPopover({
           return subjectKind === "event"
             ? await saveRecord({ assignees: override?.people ?? people })
             : await saveRecord({ staffId: override?.holderId ?? holderId });
+        case "purpose":
+          return await saveRecord({ purpose: purposeText.trim() || null });
         case "location": {
           const text = (override?.text ?? locationText).trim();
+          if (subjectKind === "absence") {
+            return await saveRecord({ location: text || null });
+          }
           const matched = text
             ? bootstrap.locations.find((l) => normalizeName(l.name) === normalizeName(text))
             : undefined;
@@ -735,6 +752,24 @@ export function QuickPopover({
                 ))}
               </ul>
             )}
+          </div>
+        )}
+
+        {step.kind === "purpose" && (
+          <div>
+            <input
+              aria-label="用務"
+              value={purposeText}
+              autoFocus
+              disabled={busy}
+              placeholder="用務を入力（例：県教委 研修会）"
+              onChange={(e) => setPurposeText(e.target.value)}
+              onKeyDown={(e) => {
+                if (!isCommitEnter(e)) return;
+                e.preventDefault();
+                void goNext();
+              }}
+            />
           </div>
         )}
 

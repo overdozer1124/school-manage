@@ -35,7 +35,17 @@ export type GetRangeInput = z.infer<typeof getRangeInputSchema>;
  *  sanity bound — a day's cells hold far fewer entries. */
 export const setDayEntryOrderInputSchema = z.object({
   date: dateStringSchema,
-  entries: z.array(entryRefSchema).max(500),
+  entries: z
+    .array(entryRefSchema)
+    .max(500)
+    // The same entry twice has no meaning in a sequence, and
+    // would only surface later as a primary-key clash (500);
+    // refuse it here as a 400 instead (Issue #178 review).
+    .refine(
+      (entries) =>
+        new Set(entries.map((entry) => `${entry.kind}:${entry.id}`)).size === entries.length,
+      { message: "entries must not repeat an entry" },
+    ),
   cookie: nonEmptyString,
 });
 export type SetDayEntryOrderInput = z.infer<typeof setDayEntryOrderInputSchema>;
