@@ -23,7 +23,6 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
         <button
           className="btn btn-small"
           type="button"
-          className="btn"
           disabled={busy}
           onClick={() =>
             void run(async () => {
@@ -47,7 +46,6 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
             className="btn btn-small"
             key={preset.key}
             type="button"
-            className="btn"
             disabled={busy}
             onClick={() =>
               void run(

@@ -371,7 +371,12 @@ export function App({
           </p>
         )}
         {bootstrap.permissions.includes("definition.write") && (
-          <button ref={settingsButtonRef} type="button" className="btn" onClick={() => setSettingsOpen(true)}>
+          <button
+            ref={settingsButtonRef}
+            type="button"
+            className="btn"
+            onClick={() => setSettingsOpen(true)}
+          >
             設定
           </button>
         )}
@@ -461,7 +466,12 @@ export function App({
             </button>
           )}
           {bootstrap.permissions.includes("definition.write") && (
-            <button ref={settingsButtonRef} type="button" className="btn" onClick={() => setSettingsOpen(true)}>
+            <button
+              ref={settingsButtonRef}
+              type="button"
+              className="btn"
+              onClick={() => setSettingsOpen(true)}
+            >
               設定
             </button>
           )}

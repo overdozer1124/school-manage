@@ -161,8 +161,7 @@ describe("settings page", () => {
     // rows — not only the first read — hold the tie.
     const before = await base.getDefinitions();
     const deadline = before.itemDefinitions.find((i) => i.key === "deadline") as
-      | ItemDefinitionData
-      | undefined;
+      ItemDefinitionData | undefined;
     expect(deadline).toBeDefined();
     const tied = deadline as ItemDefinitionData;
     await base.upsertItemDefinition({
@@ -332,8 +331,7 @@ describe("settings page", () => {
 
     const bootstrap = await base.getBootstrap();
     const original = bootstrap.views.find((v) => v.name === "職員用月表") as
-      | ViewDefinitionData
-      | undefined;
+      ViewDefinitionData | undefined;
     expect(original).toBeDefined();
     const originalIds = new Set((original as ViewDefinitionData).columns.map((c) => c.id));
     expect(originalIds.size).toBeGreaterThan(0);

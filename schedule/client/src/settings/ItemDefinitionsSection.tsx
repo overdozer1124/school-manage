@@ -19,8 +19,7 @@ import {
  *  up / down buttons — no number to type. Deleting stands at
  *  the panel's foot, behind the panel's own second step. */
 export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
-  const { defs, api, run, busy, deleteButton, setDefs, views, reloadDefinitions, setNotice } =
-    ctx;
+  const { defs, api, run, busy, deleteButton, setDefs, views, reloadDefinitions, setNotice } = ctx;
   const items = defs?.itemDefinitions ?? [];
   const groups = defs?.targetGroups ?? [];
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -196,9 +195,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
           // the count of rows can already be taken by a stored
           // number when the numbers have gaps or a tie (PR
           // #171 review).
-          sort: editing
-            ? editing.sort
-            : items.reduce((max, i) => Math.max(max, i.sort), 0) + 1,
+          sort: editing ? editing.sort : items.reduce((max, i) => Math.max(max, i.sort), 0) + 1,
           options: options.map((o, i) => ({
             id: o.id || newRowId("opt"),
             code: o.code,
