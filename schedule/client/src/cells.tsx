@@ -1156,13 +1156,37 @@ function DailyValueControl({
   const [draftEnd, setDraftEnd] = useState<string | null>(null);
   // The clock dial floated beside this editor (Issue #192):
   // which field it edits, and where it opens. The dial writes
-  // the draft only — saving stays with Enter and the outside
-  // press, exactly as for typed input.
+  // the draft only — Enter saves and an outside press discards,
+  // exactly as for typed input.
   const [dial, setDial] = useState<{ which: "start" | "end"; x: number; y: number } | null>(null);
+  const startInputRef = useRef<HTMLInputElement | null>(null);
+  const endInputRef = useRef<HTMLInputElement | null>(null);
+
+  /** Closes the dial and hands focus back to the field it was
+   *  opened from (PR #193 review): the dial's buttons hold focus
+   *  while it is open, so without this the focus falls to the
+   *  page body when the dial goes away, and the cell's own Esc
+   *  and the field's Enter stop reaching the editor. */
+  const closeDial = () => {
+    const which = dial?.which;
+    setDial(null);
+    (which === "end" ? endInputRef.current : startInputRef.current)?.focus();
+  };
+
+  // The dial's position is fixed when it opens; if the table
+  // scrolls while it is open, the dial would stay behind,
+  // detached from its cell — close it instead (PR #193 review,
+  // optional point).
+  useEffect(() => {
+    if (!dial) return;
+    const onScroll = () => closeDial();
+    window.addEventListener("scroll", onScroll, true);
+    return () => window.removeEventListener("scroll", onScroll, true);
+  }, [dial]);
 
   const toggleDial = (which: "start" | "end", e: ReactMouseEvent<HTMLButtonElement>) => {
     if (dial?.which === which) {
-      setDial(null);
+      closeDial();
       return;
     }
     const rect = e.currentTarget.getBoundingClientRect();
@@ -1183,7 +1207,7 @@ function DailyValueControl({
     if (!dial || e.key !== "Escape" || e.nativeEvent.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
-    setDial(null);
+    closeDial();
   };
 
   const currentSelect =
@@ -1339,14 +1363,14 @@ function DailyValueControl({
             if (e.key === "Escape" && !e.nativeEvent.isComposing) {
               e.preventDefault();
               e.stopPropagation();
-              setDial(null);
+              closeDial();
             }
           }}
         >
           <ClockDial
             value={dial.which === "end" ? timeEnd : time}
             onChange={(v) => (dial.which === "end" ? setDraftEnd(v) : setDraft(v))}
-            onClose={() => setDial(null)}
+            onClose={closeDial}
           />
         </div>,
         document.body,
@@ -1357,6 +1381,7 @@ function DailyValueControl({
     return (
       <>
         <input
+          ref={startInputRef}
           aria-label={label}
           value={time}
           placeholder="HH:MM"
@@ -1389,6 +1414,7 @@ function DailyValueControl({
       <>
         <span className="time-range-editor">
           <input
+            ref={startInputRef}
             aria-label={`${label} 開始`}
             value={time}
             placeholder="HH:MM"
@@ -1414,6 +1440,7 @@ function DailyValueControl({
           </button>
           <span>〜</span>
           <input
+            ref={endInputRef}
             aria-label={`${label} 終了`}
             value={timeEnd}
             placeholder="HH:MM"

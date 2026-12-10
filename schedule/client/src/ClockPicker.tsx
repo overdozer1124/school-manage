@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { isCommitEnter } from "./cells";
 
 /**
@@ -40,6 +40,7 @@ export function ClockDial({
   onClose?: () => void;
 }) {
   const [mode, setMode] = useState<"hour" | "minute">("hour");
+  const faceRef = useRef<HTMLDivElement | null>(null);
 
   const [hhStr = "", mmStr = ""] = value.split(":");
   const hh = hhStr === "" ? null : Number(hhStr);
@@ -48,6 +49,11 @@ export function ClockDial({
   const setHour = (h: number) => {
     onChange(`${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`);
     setMode("minute");
+    // The pressed hour button unmounts as the dial switches to
+    // minutes, which would drop the focus to the page body and
+    // leave Esc with nowhere to land (PR #193 review). Keep the
+    // focus inside the dial, on its face.
+    faceRef.current?.focus({ preventScroll: true });
   };
   const setMinute = (m: number) => {
     const h = hh ?? 0;
@@ -71,6 +77,8 @@ export function ClockDial({
         className="clock-dial"
         role="group"
         aria-label={mode === "hour" ? "時を選ぶ" : "分を選ぶ"}
+        ref={faceRef}
+        tabIndex={-1}
       >
         <div className="clock-dial-face" />
         {mode === "hour" ? (
