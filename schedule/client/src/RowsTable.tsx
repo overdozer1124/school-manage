@@ -88,7 +88,11 @@ export function RowsTable({
           {range.days.map((day) => {
             const mark = dayMark(day, bootstrap.masters.dayPatterns);
             const isToday = day.date === today;
-            const rowClass = [mark.closed ? "closed" : "", isToday ? "is-today" : ""]
+            const rowClass = [
+              `kind-${mark.kind || "plain"}`,
+              mark.closed ? "closed" : "",
+              isToday ? "is-today" : "",
+            ]
               .filter(Boolean)
               .join(" ");
             return (
@@ -96,7 +100,7 @@ export function RowsTable({
                 key={day.date}
                 data-date={day.date}
                 {...(drag ? drag.dropTargetProps(day.date) : {})}
-                className={rowClass === "" ? undefined : rowClass}
+                className={rowClass}
               >
                 <th
                   scope="row"

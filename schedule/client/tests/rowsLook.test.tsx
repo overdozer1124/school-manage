@@ -6,10 +6,11 @@ import { createDevApi } from "../src/devAdapter";
 
 // The rows table's reading aids: today's row is marked (for the
 // accent the stylesheet gives it, and for assistive technology
-// through aria-current), the short mark columns are told apart
-// so they can stand centred, and each duty line is its own box
-// so its warning badge sits beside the name. Only Date is faked,
-// so the screen's own timers still run.
+// through aria-current), each row names its day kind (for the
+// Saturday and Sunday / holiday tints), the short mark columns
+// are told apart so they can stand centred, and each duty line
+// is its own box so its warning badge sits beside the name.
+// Only Date is faked, so the screen's own timers still run.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 12, 9, 0));
@@ -46,6 +47,17 @@ describe("the rows table's reading aids", () => {
     await renderNovember();
     expect(document.querySelectorAll("tr.is-today")).toHaveLength(0);
     expect(document.querySelectorAll('[aria-current="date"]')).toHaveLength(0);
+  });
+
+  it("marks Saturdays and Sundays / holidays on the whole row, for their tints", async () => {
+    await renderNovember();
+    const row = (date: string) => document.querySelector(`tr[data-date="${date}"]`);
+    expect(row("2026-11-07")).toHaveClass("kind-sat");
+    expect(row("2026-11-01")).toHaveClass("kind-holiday");
+    // 文化の日 falls on a Tuesday and is tinted as a holiday.
+    expect(row("2026-11-03")).toHaveClass("kind-holiday");
+    expect(row("2026-11-02")).toHaveClass("kind-plain");
+    expect(row("2026-11-02")).not.toHaveClass("kind-sat", "kind-holiday");
   });
 
   it("tells the mark columns apart from the text columns", async () => {

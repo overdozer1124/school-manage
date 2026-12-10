@@ -471,7 +471,7 @@ export function WeekTimeline({
             return (
               <div
                 key={day.date}
-                className={`timeline-day-column${mark.closed ? " closed" : ""}${drag?.dropDate === day.date ? " drop-target" : ""}`}
+                className={`timeline-day-column kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}${drag?.dropDate === day.date ? " drop-target" : ""}`}
                 data-date={day.date}
                 {...(drag ? drag.dropTargetProps(day.date) : {})}
                 style={{

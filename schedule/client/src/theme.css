@@ -7,34 +7,42 @@
  * (Issue #165): the palette never follows the device's dark
  * setting, so the colours below are the only ones.
  *
- * The palette is a cool, quiet gray with the navy accent: the
- * page is a light gray, the tables and panels stand on it as
- * white cards with a soft shadow, and the lines inside a table
- * are lighter than the card's own edge, so the grid reads
- * without crowding the entries. Text keeps at least 4.5:1:
- * --text and --dim on --surface, --bg, --surface-sunken and the
- * hover shades; --warn-text on --warn-bg.
+ * The palette is white with the navy accent, and no gray
+ * surfaces: the page and the table heads are white, the tables
+ * and panels stand on the page as cards with a soft shadow, and
+ * the lines inside a table are lighter than the card's own edge.
+ * The days carry pale tints, as the school's paper sheets do:
+ * Sundays and holidays pink, Saturdays blue, other closed days a
+ * faint lavender, and today a pale yellow. Text keeps at least
+ * 4.5:1 on every one of these (--text, --dim, --accent and the
+ * Saturday blue and Sunday red alike), and --warn-text on
+ * --warn-bg.
  */
 :root {
   color-scheme: light;
-  --bg: #f4f5f7;
+  --bg: #ffffff;
   --surface: #ffffff;
-  /* The recessed band of a card: table heads, closed days. */
-  --surface-sunken: #f7f8fa;
+  /* The pale blue of small recessed parts: chips, popover steps,
+     the clock dial, the settings table head. */
+  --tint: #f3f6fc;
   --text: #1f2937;
   --dim: #5b6474;
   /* The edge of a card or a control. */
-  --border: #dfe3e8;
+  --border: #d9e0ea;
   /* The lines inside a table: lighter than the card's edge. */
-  --line: #eaedf1;
-  /* The line under a table's head, and a control's edge on hover. */
-  --border-strong: #c9cfd8;
+  --line: #e6ebf2;
+  /* A control's edge on hover. */
+  --border-strong: #b9c4d4;
   --accent: #1e3a5f;
   --accent-hover: #172e4d;
   --accent-active: #122540;
-  --accent-soft: #eef2f8;
-  --surface-hover: #eff1f4;
-  --surface-active: #e4e7ec;
+  --surface-hover: #eef3fb;
+  --surface-active: #e2e9f5;
+  /* The day tints. */
+  --sun-bg: #fff1f3;
+  --sat-bg: #eef5ff;
+  --closed-bg: #f7f5fc;
+  --today-bg: #fff8e1;
   --danger: #b91c1c;
   --danger-hover: #991b1b;
   --sat: #2563eb;
@@ -341,17 +349,20 @@ button.transposed-event:focus-visible,
   border-bottom: none;
 }
 
-/* The head is a quiet band: smaller, dimmer letters over the
-   columns, with a firmer line under it. */
+/* The head is white, with small navy letters over the columns
+   and a navy rule under its last row. */
 .rows-table thead th {
   background: var(--bg);
-  color: var(--dim);
+  color: var(--accent);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   padding-top: 8px;
   padding-bottom: 8px;
-  border-bottom-color: var(--border-strong);
+}
+
+.rows-table thead tr:last-child th {
+  border-bottom: 2px solid var(--accent);
 }
 
 /* Column headings stay on one line; the transposed table's day
@@ -359,10 +370,6 @@ button.transposed-event:focus-visible,
    day type to keep its many day columns narrow. */
 .rows-table:not(.transposed-table) thead th {
   white-space: nowrap;
-}
-
-.rows-table tr.closed {
-  background: var(--surface-sunken);
 }
 
 /* Short mark columns (○ × and one-letter codes) stand centred
@@ -411,6 +418,45 @@ button.transposed-event:focus-visible,
   white-space: normal;
 }
 
+/* The day tints, the same on every layout: a closed day takes
+   the faint lavender, and a Saturday or a Sunday / holiday takes
+   its own pale blue or pink over that (the kind rules come
+   last). The rows table tints the day's whole row; the year
+   table its date cell (a year row spans twelve months); the
+   transposed table, the calendar and the timeline the day's
+   column or cell, head included. The tints are opaque, so the
+   heads that stay in view while a table scrolls stay opaque.
+   Colour is never the only signal: the weekday letter and the
+   holiday or day-type name are printed with the date. */
+.rows-table tr.closed,
+.year-table .date-cell.closed,
+.transposed-table .closed,
+.grid-cell.closed,
+.timeline-day-head.closed,
+.timeline-day-column.closed {
+  background-color: var(--closed-bg);
+}
+
+.rows-table tr.kind-sat,
+.year-table .date-cell.kind-sat,
+.transposed-table .kind-sat,
+.grid-weekday.kind-sat,
+.grid-cell.kind-sat,
+.timeline-day-head.kind-sat,
+.timeline-day-column.kind-sat {
+  background-color: var(--sat-bg);
+}
+
+.rows-table tr.kind-holiday,
+.year-table .date-cell.kind-holiday,
+.transposed-table .kind-holiday,
+.grid-weekday.kind-holiday,
+.grid-cell.kind-holiday,
+.timeline-day-head.kind-holiday,
+.timeline-day-column.kind-holiday {
+  background-color: var(--sun-bg);
+}
+
 /* Screen-only reading aids for the rows tables; paper keeps the
    plain sheet.
    - The row under the pointer is lightly tinted, so a long row
@@ -420,17 +466,18 @@ button.transposed-event:focus-visible,
      table's target column) stay opaque.
    - Today's row (aria-current="date" on its date) carries the
      accent: a bar at the left edge and the date number in a
-     filled badge, on a faint accent row. */
+     filled badge, on a pale yellow row (over the day's own
+     tint, so a Saturday today still reads as today). */
 @media screen {
   .rows-table tbody tr:hover > * {
     background-image: linear-gradient(
-      color-mix(in srgb, var(--accent) 5%, transparent),
-      color-mix(in srgb, var(--accent) 5%, transparent)
+      color-mix(in srgb, var(--sat) 6%, transparent),
+      color-mix(in srgb, var(--sat) 6%, transparent)
     );
   }
 
   .rows-table tbody tr.is-today {
-    background: var(--accent-soft);
+    background: var(--today-bg);
   }
 
   .rows-table tbody tr.is-today > .date-cell {
@@ -451,10 +498,10 @@ button.transposed-event:focus-visible,
 /* The L3 year table (Issue #42): twelve month blocks in one table,
    sized by its content rather than the screen — the wrapper
    (.rows-table-wrap) scrolls sideways, as the design intends.
-   A closed day shades its date cell (the rows table shades the
+   A closed day tints its date cell (the rows table tints the
    whole row; a year row spans twelve months, so the mark stays
    with the day it belongs to), and a date a month does not have
-   is a blank, recessed cell. */
+   is a hatched cell. */
 .year-table {
   width: auto;
 }
@@ -474,12 +521,8 @@ button.transposed-event:focus-visible,
   border-left: 2px solid var(--border);
 }
 
-.year-table .date-cell.closed {
-  background: color-mix(in srgb, var(--bg) 65%, transparent);
-}
-
 .year-table .no-date {
-  background: var(--bg);
+  background: repeating-linear-gradient(135deg, var(--surface) 0 6px, var(--line) 6px 7px);
 }
 
 /* The two-column student table (Issue #46): the month's rows
@@ -588,17 +631,6 @@ button.transposed-event:focus-visible,
 .transposed-table .day-col.kind-holiday .date-num,
 .transposed-table .day-col.kind-holiday .date-weekday {
   color: var(--sun);
-}
-
-.transposed-table .day-col.closed {
-  background: color-mix(in srgb, var(--bg) 65%, transparent);
-}
-
-/* A closed day shades its whole column, head and body alike —
-   the rows table shades the day's whole row, and here the day
-   is the column. */
-.transposed-table td.closed {
-  background: color-mix(in srgb, var(--bg) 65%, transparent);
 }
 
 /* The month a multi-month span turns into, named on the
@@ -769,10 +801,6 @@ span.grid-bar {
 
 .grid-cell.outside {
   opacity: 0.45;
-}
-
-.grid-cell.closed {
-  background: color-mix(in srgb, var(--bg) 65%, transparent);
 }
 
 .grid-cell-head {
@@ -985,10 +1013,6 @@ span.timeline-chip {
   border-right: none;
 }
 
-.timeline-day-column.closed {
-  background-color: color-mix(in srgb, var(--bg) 65%, transparent);
-}
-
 /* A slot is a transparent button laid over its interval: the
    hover and the keyboard focus are what show it. */
 .timeline-slot {
@@ -1044,7 +1068,7 @@ span.timeline-block {
 .timeline-period-label {
   padding: 4px 6px;
   border-right: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--tint);
   display: flex;
   flex-direction: column;
 }
@@ -1086,7 +1110,7 @@ span.timeline-block {
   gap: 8px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--tint);
 }
 
 .timeline-slot-form input {
@@ -1153,7 +1177,7 @@ span.timeline-block {
   padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--tint);
   color: var(--dim);
   cursor: pointer;
 }
@@ -1284,7 +1308,7 @@ span.timeline-block {
   padding: 2px 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--bg);
+  background: var(--tint);
   color: var(--dim);
   cursor: pointer;
 }
@@ -1324,7 +1348,7 @@ span.timeline-block {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 1px 4px 1px 8px;
-  background: var(--bg);
+  background: var(--tint);
 }
 
 .quick-people button {
@@ -1365,7 +1389,7 @@ span.timeline-block {
 .quick-suggestions button.highlighted,
 .quick-suggestions button:hover,
 .quick-options button:hover {
-  background: var(--bg);
+  background: var(--tint);
   border-color: var(--border);
 }
 
@@ -1425,7 +1449,7 @@ span.timeline-block {
   padding: 2px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--tint);
   color: var(--text);
   cursor: pointer;
 }
@@ -1435,7 +1459,7 @@ span.timeline-block {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 8px;
-  background: var(--bg);
+  background: var(--tint);
 }
 
 .clock-dial-head {
@@ -1850,7 +1874,7 @@ span.timeline-block {
 }
 
 .change-item {
-  background: var(--bg);
+  background: var(--tint);
   border-radius: 6px;
   padding: 4px 8px;
   display: flex;
@@ -1914,7 +1938,11 @@ span.timeline-block {
   position: sticky;
   top: 0;
   z-index: 2;
-  box-shadow: inset 0 -1px 0 var(--border-strong);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.app-shell .rows-table thead tr:last-child th {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 /* The year table's header is two rows: the month row's height
@@ -2255,7 +2283,7 @@ span.timeline-block {
 }
 
 .settings-table thead th {
-  background: var(--bg);
+  background: var(--tint);
   font-weight: 600;
 }
 
