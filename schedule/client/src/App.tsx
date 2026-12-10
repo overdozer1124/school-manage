@@ -50,13 +50,172 @@ import type { BootstrapData, RangeData, SummaryData } from "./types";
  * for it — a caller the platform does not entitle reads why there
  * (Issue #131).
  *
- * The header carries the session area (Issue #131): the school's
- * name, the signed-in person's name from the bootstrap (the
- * platform's /auth/me, relayed by this server), a school switch
- * when the person belongs to more than one school — it leads to
- * the login page's school selection — and the logout button,
- * which ends the platform session and moves to /platform/login.
+ * The session area (Issue #131) stands in the left sidebar
+ * (Issue #176): the school's name, the signed-in person's name
+ * from the bootstrap (the platform's /auth/me, relayed by this
+ * server), a school switch when the person belongs to more than
+ * one school — it leads to the login page's school selection —
+ * and the logout button, which ends the platform session and
+ * moves to /platform/login. The sidebar also carries the view
+ * switch and the other controls that used to stand above the
+ * table; its order and whether it stays open are the reader's
+ * own per-device preferences, kept in the browser.
  */
+const SIDEBAR_ORDER_KEY = "schedule.sidebarOrder";
+const SIDEBAR_MODE_KEY = "schedule.sidebarMode";
+
+/** The sidebar's reorderable items (Issue #176), in the order
+ * they stand until the reader rearranges them. The school name
+ * above them and the session area below them never move. */
+const SIDEBAR_ITEM_IDS = [
+  "view",
+  "period",
+  "duties",
+  "pending",
+  "publish",
+  "settings",
+  "members",
+] as const;
+type SidebarItemId = (typeof SIDEBAR_ITEM_IDS)[number];
+
+const SIDEBAR_ITEM_LABELS: Record<SidebarItemId, string> = {
+  view: "表の切り替え",
+  period: "期間の移動",
+  duties: "当番・競合",
+  pending: "確認待ち",
+  publish: "発行・印刷",
+  settings: "設定",
+  members: "所属の管理",
+};
+
+function readLocal(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* a browser that refuses storage just loses the preference */
+  }
+}
+
+/** The saved order, cleaned: unknown ids dropped, ids the save
+ * predates appended, so a stored order can never hide a button. */
+function readSidebarOrder(): SidebarItemId[] {
+  try {
+    const raw = readLocal(SIDEBAR_ORDER_KEY);
+    if (!raw) return [...SIDEBAR_ITEM_IDS];
+    const saved: unknown = JSON.parse(raw);
+    if (!Array.isArray(saved)) return [...SIDEBAR_ITEM_IDS];
+    const known = saved.filter(
+      (x): x is SidebarItemId =>
+        typeof x === "string" && (SIDEBAR_ITEM_IDS as readonly string[]).includes(x),
+    );
+    const deduped = [...new Set(known)];
+    const missing = SIDEBAR_ITEM_IDS.filter((id) => !deduped.includes(id));
+    return [...deduped, ...missing];
+  } catch {
+    return [...SIDEBAR_ITEM_IDS];
+  }
+}
+
+function readSidebarMode(): "pinned" | "auto" {
+  return readLocal(SIDEBAR_MODE_KEY) === "auto" ? "auto" : "pinned";
+}
+
+/** Small stroke icons for the sidebar's items (Issue #176 asks
+ * for an icon next to the words; the words always stay). */
+function NavIcon({
+  name,
+}: {
+  name: "grid" | "calendar" | "alert" | "check" | "printer" | "sliders" | "users" | "pin";
+}) {
+  const shapes = {
+    grid: (
+      <>
+        <rect x="3" y="3" width="7" height="7" />
+        <rect x="14" y="3" width="7" height="7" />
+        <rect x="14" y="14" width="7" height="7" />
+        <rect x="3" y="14" width="7" height="7" />
+      </>
+    ),
+    calendar: (
+      <>
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <line x1="16" y1="2" x2="16" y2="6" />
+        <line x1="8" y1="2" x2="8" y2="6" />
+        <line x1="3" y1="10" x2="21" y2="10" />
+      </>
+    ),
+    alert: (
+      <>
+        <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+        <line x1="12" y1="9" x2="12" y2="13" />
+        <line x1="12" y1="17" x2="12.01" y2="17" />
+      </>
+    ),
+    check: (
+      <>
+        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+        <polyline points="22 4 12 14.01 9 11.01" />
+      </>
+    ),
+    printer: (
+      <>
+        <polyline points="6 9 6 2 18 2 18 9" />
+        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+        <rect x="6" y="14" width="12" height="8" />
+      </>
+    ),
+    sliders: (
+      <>
+        <line x1="4" y1="21" x2="4" y2="14" />
+        <line x1="4" y1="10" x2="4" y2="3" />
+        <line x1="12" y1="21" x2="12" y2="12" />
+        <line x1="12" y1="8" x2="12" y2="3" />
+        <line x1="20" y1="21" x2="20" y2="16" />
+        <line x1="20" y1="12" x2="20" y2="3" />
+        <line x1="1" y1="14" x2="7" y2="14" />
+        <line x1="9" y1="8" x2="15" y2="8" />
+        <line x1="17" y1="16" x2="23" y2="16" />
+      </>
+    ),
+    users: (
+      <>
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </>
+    ),
+    pin: (
+      <>
+        <path d="M9 4h6l-1 7 3 3H7l3-7z" />
+        <line x1="12" y1="14" x2="12" y2="21" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      className="nav-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {shapes[name]}
+    </svg>
+  );
+}
+
 export function App({
   api,
   initialAnchor,
@@ -96,6 +255,77 @@ export function App({
     }
     settingsWasOpenRef.current = settingsOpen;
   }, [settingsOpen]);
+  // The sidebar (Issue #176): its order and whether it stays
+  // open are the reader's own per-device preferences.
+  const [sidebarOrder, setSidebarOrder] = useState<SidebarItemId[]>(readSidebarOrder);
+  const [sidebarMode, setSidebarMode] = useState<"pinned" | "auto">(readSidebarMode);
+  // A narrow screen (a phone) cannot spare the sidebar's width:
+  // whatever the saved preference says, there the sidebar
+  // overlays the table and hides itself (Issue #176 review).
+  const [narrowScreen, setNarrowScreen] = useState<boolean>(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 767px)").matches,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 767px)");
+    const onChange = (e: MediaQueryListEvent) => setNarrowScreen(e.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  const effectiveSidebarMode = narrowScreen ? "auto" : sidebarMode;
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [reorderOpen, setReorderOpen] = useState(false);
+  const [orderDragIndex, setOrderDragIndex] = useState<number | null>(null);
+  const sidebarCloseTimer = useRef<number | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
+
+  const cancelSidebarClose = useCallback(() => {
+    if (sidebarCloseTimer.current !== null) {
+      window.clearTimeout(sidebarCloseTimer.current);
+      sidebarCloseTimer.current = null;
+    }
+  }, []);
+  const openSidebar = useCallback(() => {
+    cancelSidebarClose();
+    setSidebarOpen(true);
+  }, [cancelSidebarClose]);
+  const scheduleSidebarClose = useCallback(() => {
+    if (effectiveSidebarMode !== "auto") return;
+    cancelSidebarClose();
+    sidebarCloseTimer.current = window.setTimeout(() => setSidebarOpen(false), 500);
+  }, [effectiveSidebarMode, cancelSidebarClose]);
+  // In the overlay form, a press anywhere outside the sidebar closes
+  // it: touch devices get no mouseleave and no Esc, so without this an
+  // opened sidebar could never be dismissed (Issue #176 review).
+  useEffect(() => {
+    if (effectiveSidebarMode !== "auto" || !sidebarOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (asideRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(".sidebar-edge")) return;
+      setSidebarOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [effectiveSidebarMode, sidebarOpen]);
+
+  const toggleSidebarMode = useCallback(() => {
+    const next = sidebarMode === "pinned" ? "auto" : "pinned";
+    setSidebarMode(next);
+    writeLocal(SIDEBAR_MODE_KEY, next);
+    cancelSidebarClose();
+    setSidebarOpen(next === "auto" ? false : true);
+  }, [sidebarMode, cancelSidebarClose]);
+  const applySidebarOrder = useCallback((next: SidebarItemId[]) => {
+    setSidebarOrder(next);
+    writeLocal(SIDEBAR_ORDER_KEY, JSON.stringify(next));
+  }, []);
+
   // Bumped after a saved write (a cell edit, or a change landed
   // from the duty panel), so the table (and its conflict marks)
   // is read again.
@@ -399,183 +629,334 @@ export function App({
     view.layout === "transposed" &&
     (view.periodScope === "week" || view.periodScope === "two_weeks");
 
+  // The sidebar (Issue #176): the period's own label stands with
+  // the period move, as it did in the controls row.
+  const periodText =
+    view.layout === "week_rows" || view.layout === "week_timeline" || transposedWeek
+      ? range
+        ? `${range.from} 〜 ${range.to}`
+        : ""
+      : view.layout === "year_columns" ||
+          (view.layout === "transposed" && view.periodScope === "year")
+        ? yearLabel(anchor)
+        : monthLabel(anchor);
+  // Which sidebar items this reader and view offer. An item the
+  // screen cannot offer is not rendered and not rearranged; the
+  // saved order still keeps its place for when it returns.
+  const availableItems: Record<SidebarItemId, boolean> = {
+    view: true,
+    period: true,
+    duties: Boolean(rowsLayout && range && view.audience === "staff"),
+    pending: bootstrap.role === "Editor" || bootstrap.role === "Admin",
+    publish: Boolean(
+      rowsLayout ||
+      view.layout === "two_column" ||
+      view.layout === "year_columns" ||
+      view.layout === "calendar_grid",
+    ),
+    settings: bootstrap.permissions.includes("definition.write"),
+    members: Boolean(bootstrap.isSchoolAdmin),
+  };
+  const visibleOrder = sidebarOrder.filter((id) => availableItems[id]);
+  /** A new order for the visible items, merged back into the
+   * full saved order so hidden items keep their places. */
+  const applyVisibleOrder = (nextVisible: SidebarItemId[]) => {
+    let k = 0;
+    applySidebarOrder(
+      sidebarOrder.map((id) => {
+        if (!availableItems[id]) return id;
+        const next = nextVisible[k++];
+        return next ?? id;
+      }),
+    );
+  };
+  const moveVisibleItem = (visibleIndex: number, dir: -1 | 1) => {
+    const target = visibleIndex + dir;
+    if (target < 0 || target >= visibleOrder.length) return;
+    const moved = visibleOrder[visibleIndex];
+    if (moved === undefined) return;
+    const nextVisible = [...visibleOrder];
+    nextVisible.splice(visibleIndex, 1);
+    nextVisible.splice(target, 0, moved);
+    applyVisibleOrder(nextVisible);
+  };
+
+  const renderSidebarItem = (id: SidebarItemId) => {
+    switch (id) {
+      case "view":
+        return (
+          <div className="sidebar-item" key={id}>
+            <label className="sidebar-item-label">
+              <NavIcon name="grid" />表{" "}
+              <select aria-label="表" value={view.id} onChange={(e) => setViewId(e.target.value)}>
+                {bootstrap.views
+                  .filter((v) => !v.isArchived)
+                  .map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+        );
+      case "period":
+        return (
+          <div className="sidebar-item" key={id}>
+            <span className="sidebar-item-label">
+              <NavIcon name="calendar" />
+              期間
+            </span>
+            <div className="period-label">{periodText}</div>
+            <div className="period-nav">
+              <button
+                type="button"
+                className="btn"
+                aria-label="前へ"
+                onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
+              >
+                ← 前
+              </button>
+              <button
+                type="button"
+                className="btn"
+                aria-label="次へ"
+                onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
+              >
+                次 →
+              </button>
+            </div>
+          </div>
+        );
+      case "duties":
+        return (
+          <button
+            key={id}
+            type="button"
+            className="btn sidebar-action"
+            onClick={() => setPanelOpen(true)}
+          >
+            <NavIcon name="alert" />
+            <span>
+              当番・競合
+              {range && range.conflicts.length > 0 && `（警告${range.conflicts.length}件）`}
+            </span>
+          </button>
+        );
+      case "pending":
+        // The confirmation queue is the editors' work list
+        // (DESIGN-AUTH-TENANCY 4.6): offered to Editor and
+        // Admin, never to Viewer. The settings screens are
+        // Admin's (definition.write). Both are display
+        // choices here — the server checks every action.
+        return (
+          <button
+            key={id}
+            type="button"
+            className="btn sidebar-action"
+            onClick={() => setPendingOpen(true)}
+          >
+            <NavIcon name="check" />
+            <span>確認待ち</span>
+          </button>
+        );
+      case "publish":
+        // Issuing and the version list (Issue #40): the list
+        // and the preview are view.read, open to every role;
+        // the publish form inside is offered only to holders
+        // of the publish permission, and the server checks
+        // it again on the action. Issuing covers the paper
+        // layouts: the month / week rows tables, the
+        // two-column student table (Issue #46), the year table
+        // and the month calendar (Issue #49). The week
+        // timeline and the transposed table stay screen forms
+        // and are not issued.
+        return (
+          <button
+            key={id}
+            type="button"
+            className="btn sidebar-action"
+            onClick={() => setPublishOpen(true)}
+          >
+            <NavIcon name="printer" />
+            <span>発行・印刷</span>
+          </button>
+        );
+      case "settings":
+        return (
+          <button
+            key={id}
+            ref={settingsButtonRef}
+            type="button"
+            className="btn sidebar-action"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <NavIcon name="sliders" />
+            <span>設定</span>
+          </button>
+        );
+      case "members":
+        // The platform's membership administration (Issue
+        // #130) lives on the login page; the link is offered
+        // only to a school administrator (Admin in either
+        // product, as the platform's /me reports), and the
+        // members API checks again on every call.
+        return (
+          <a key={id} className="btn sidebar-action" href="/platform/login?members=1">
+            <NavIcon name="users" />
+            <span>所属の管理</span>
+          </a>
+        );
+    }
+  };
+
   return (
     <main className="schedule-app app-shell">
-      <header className="app-header">
-        <h1>{bootstrap.school.name ?? "行事予定"}</h1>
-        <div className="session-area">
-          {bootstrap.user.name && <span className="user-name">{bootstrap.user.name} さん</span>}
-          {bootstrap.schools.length >= 2 && <a href="/platform/login">学校を選び直す</a>}
-          <button type="button" className="btn btn-quiet" onClick={() => void handleLogout()}>
-            ログアウト
-          </button>
-        </div>
-        <div className="controls">
-          <label>
-            表{" "}
-            <select aria-label="表" value={view.id} onChange={(e) => setViewId(e.target.value)}>
-              {bootstrap.views
-                .filter((v) => !v.isArchived)
-                .map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <div className="period-nav">
-            <button
-              type="button"
-              className="btn"
-              aria-label="前へ"
-              onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
-            >
-              ← 前
-            </button>
-            <span className="period-label">
-              {view.layout === "week_rows" || view.layout === "week_timeline" || transposedWeek
-                ? `${range ? `${range.from} 〜 ${range.to}` : ""}`
-                : view.layout === "year_columns" ||
-                    (view.layout === "transposed" && view.periodScope === "year")
-                  ? yearLabel(anchor)
-                  : monthLabel(anchor)}
-            </span>
-            <button
-              type="button"
-              className="btn"
-              aria-label="次へ"
-              onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
-            >
-              次 →
-            </button>
-          </div>
-          {rowsLayout && range && view.audience === "staff" && (
-            <button type="button" className="btn" onClick={() => setPanelOpen(true)}>
-              当番・競合
-              {range.conflicts.length > 0 && `（警告${range.conflicts.length}件）`}
-            </button>
-          )}
-          {/* The confirmation queue is the editors' work list
-              (DESIGN-AUTH-TENANCY 4.6): offered to Editor and
-              Admin, never to Viewer. The settings screens are
-              Admin's (definition.write). Both are display
-              choices here — the server checks every action. */}
-          {(bootstrap.role === "Editor" || bootstrap.role === "Admin") && (
-            <button type="button" className="btn" onClick={() => setPendingOpen(true)}>
-              確認待ち
-            </button>
-          )}
-          {bootstrap.permissions.includes("definition.write") && (
-            <button
-              ref={settingsButtonRef}
-              type="button"
-              className="btn"
-              onClick={() => setSettingsOpen(true)}
-            >
-              設定
-            </button>
-          )}
-          {/* The platform's membership administration (Issue
-              #130) lives on the login page; the link is offered
-              only to a school administrator (Admin in either
-              product, as the platform's /me reports), and the
-              members API checks again on every call. */}
-          {bootstrap.isSchoolAdmin && (
-            <a className="btn" href="/platform/login?members=1">
-              所属の管理
-            </a>
-          )}
-          {/* Issuing and the version list (Issue #40): the list
-              and the preview are view.read, open to every role;
-              the publish form inside is offered only to holders
-              of the publish permission, and the server checks
-              it again on the action. */}
-          {/* Issuing covers the paper layouts: the month / week
-              rows tables, the two-column student table (Issue
-              #46: the printed sheet is the layout's reason to
-              exist), and — Issue #49 — the year table and the
-              month calendar. The week timeline and the transposed
-              table stay screen forms and are not issued. */}
-          {(rowsLayout ||
-            view.layout === "two_column" ||
-            view.layout === "year_columns" ||
-            view.layout === "calendar_grid") && (
-            <button type="button" className="btn" onClick={() => setPublishOpen(true)}>
-              発行・印刷
-            </button>
-          )}
-        </div>
-      </header>
-
-      {drag.notice && (
-        <p className="move-notice" role="alert">
-          {drag.notice}{" "}
+      <div className={`app-layout${effectiveSidebarMode === "auto" ? " is-auto" : ""}`}>
+        {effectiveSidebarMode === "auto" && (
           <button
             type="button"
-            className="btn btn-quiet btn-small"
-            aria-label="お知らせを閉じる"
-            onClick={drag.clearNotice}
+            className="sidebar-edge"
+            aria-label="メニューを開く"
+            onMouseEnter={openSidebar}
+            onFocus={openSidebar}
+            onClick={openSidebar}
           >
-            閉じる
+            <span aria-hidden="true">≡</span>
           </button>
-        </p>
-      )}
-      {!supported && (
-        <p className="unsupported">このレイアウト（{view.layout}）は今後の Issue で対応します。</p>
-      )}
-      {supported && range && view.layout === "year_columns" && (
-        <YearTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
-      )}
-      {supported && range && view.layout === "year_columns" && summary && (
-        <SummaryTable summary={summary} />
-      )}
-      {supported && range && view.layout === "calendar_grid" && (
-        <CalendarGrid
-          bootstrap={bootstrap}
-          range={range}
-          anchor={anchor}
-          editor={editor}
-          drag={drag}
-        />
-      )}
-      {supported && range && view.layout === "week_timeline" && (
-        <WeekTimeline bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
-      )}
-      {supported && range && view.layout === "transposed" && (
-        <TransposedTable bootstrap={bootstrap} range={range} editor={editor} />
-      )}
-      {rowsLayout && range && (
-        <>
-          <RowsTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
-          <UndecidedSection events={undecidedForMonth(range, anchor)} />
-          {view.layout === "month_rows" && summary && (
-            <SummarySection period={summary.months[0] ?? summary.total} />
+        )}
+        <aside
+          ref={asideRef}
+          className={`app-sidebar${effectiveSidebarMode === "auto" ? " is-overlay" : ""}${
+            effectiveSidebarMode === "auto" && sidebarOpen ? " is-open" : ""
+          }`}
+          onMouseEnter={cancelSidebarClose}
+          onMouseLeave={scheduleSidebarClose}
+          onFocus={() => {
+            if (effectiveSidebarMode === "auto") openSidebar();
+          }}
+          onBlur={(e) => {
+            if (
+              effectiveSidebarMode === "auto" &&
+              !e.currentTarget.contains(e.relatedTarget as Node)
+            ) {
+              scheduleSidebarClose();
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && effectiveSidebarMode === "auto") {
+              cancelSidebarClose();
+              setSidebarOpen(false);
+              contentRef.current?.focus();
+            }
+          }}
+        >
+          <div className="sidebar-school">{bootstrap.school.name ?? "行事予定"}</div>
+          <div className="sidebar-items">{visibleOrder.map((id) => renderSidebarItem(id))}</div>
+          <div className="sidebar-foot">
+            {!narrowScreen && (
+              <button
+                type="button"
+                className="btn btn-quiet sidebar-tool"
+                aria-pressed={sidebarMode === "pinned"}
+                title="縦帯の出し方を切り替える"
+                onClick={toggleSidebarMode}
+              >
+                <NavIcon name="pin" />
+                <span>{sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-quiet sidebar-tool"
+              onClick={() => setReorderOpen(true)}
+            >
+              <span aria-hidden="true">↕</span>
+              <span>並びを変える</span>
+            </button>
+            <div className="sidebar-session">
+              {bootstrap.user.name && <span className="user-name">{bootstrap.user.name} さん</span>}
+              {bootstrap.schools.length >= 2 && <a href="/platform/login">学校を選び直す</a>}
+              <button type="button" className="btn btn-quiet" onClick={() => void handleLogout()}>
+                ログアウト
+              </button>
+            </div>
+          </div>
+        </aside>
+        <div className="app-content" ref={contentRef} tabIndex={-1}>
+          {drag.notice && (
+            <p className="move-notice" role="alert">
+              {drag.notice}{" "}
+              <button
+                type="button"
+                className="btn btn-quiet btn-small"
+                aria-label="お知らせを閉じる"
+                onClick={drag.clearNotice}
+              >
+                閉じる
+              </button>
+            </p>
           )}
-        </>
-      )}
-      {supported && range && view.layout === "two_column" && (
-        <>
-          <MonthNotesHeader
-            key={`${range.view.id}:${anchor.slice(0, 7)}`}
-            range={range}
-            anchor={anchor}
-            api={api}
-            canEdit={bootstrap.permissions.includes("daily.write")}
-            onSaved={editor.onSaved}
-          />
-          <TwoColumnTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
-          <UndecidedSection events={undecidedForMonth(range, anchor)} />
-          {summary && <SummarySection period={summary.months[0] ?? summary.total} />}
-        </>
-      )}
-      {supported &&
-        range &&
-        !summary &&
-        summaryError &&
-        (view.layout === "month_rows" ||
-          view.layout === "two_column" ||
-          view.layout === "year_columns") && <SummaryFailure message={summaryError} />}
-      {supported && !range && <p>読み込み中…</p>}
+          {!supported && (
+            <p className="unsupported">
+              このレイアウト（{view.layout}）は今後の Issue で対応します。
+            </p>
+          )}
+          {supported && range && view.layout === "year_columns" && (
+            <YearTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+          )}
+          {supported && range && view.layout === "year_columns" && summary && (
+            <SummaryTable summary={summary} />
+          )}
+          {supported && range && view.layout === "calendar_grid" && (
+            <CalendarGrid
+              bootstrap={bootstrap}
+              range={range}
+              anchor={anchor}
+              editor={editor}
+              drag={drag}
+            />
+          )}
+          {supported && range && view.layout === "week_timeline" && (
+            <WeekTimeline bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+          )}
+          {supported && range && view.layout === "transposed" && (
+            <TransposedTable bootstrap={bootstrap} range={range} editor={editor} />
+          )}
+          {rowsLayout && range && (
+            <>
+              <RowsTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+              <UndecidedSection events={undecidedForMonth(range, anchor)} />
+              {view.layout === "month_rows" && summary && (
+                <SummarySection period={summary.months[0] ?? summary.total} />
+              )}
+            </>
+          )}
+          {supported && range && view.layout === "two_column" && (
+            <>
+              <MonthNotesHeader
+                key={`${range.view.id}:${anchor.slice(0, 7)}`}
+                range={range}
+                anchor={anchor}
+                api={api}
+                canEdit={bootstrap.permissions.includes("daily.write")}
+                onSaved={editor.onSaved}
+              />
+              <TwoColumnTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+              <UndecidedSection events={undecidedForMonth(range, anchor)} />
+              {summary && <SummarySection period={summary.months[0] ?? summary.total} />}
+            </>
+          )}
+          {supported &&
+            range &&
+            !summary &&
+            summaryError &&
+            (view.layout === "month_rows" ||
+              view.layout === "two_column" ||
+              view.layout === "year_columns") && <SummaryFailure message={summaryError} />}
+          {supported && !range && <p>読み込み中…</p>}
+        </div>
+      </div>
       {panelOpen && range && (
         <DutyPanel
           bootstrap={bootstrap}
@@ -602,6 +983,92 @@ export function App({
           periodLabel={publicationPeriodLabel(view, publicationPeriodFor(view, anchor))}
           onClose={() => setPublishOpen(false)}
         />
+      )}
+      {reorderOpen && (
+        <div
+          className="duty-panel-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReorderOpen(false);
+          }}
+        >
+          <section
+            className="duty-panel sidebar-order-panel"
+            role="dialog"
+            aria-label="縦帯の並び順"
+          >
+            <div className="duty-panel-head">
+              <h2>縦帯の並び順</h2>
+              <button type="button" className="btn btn-quiet" onClick={() => setReorderOpen(false)}>
+                閉じる
+              </button>
+            </div>
+            <p className="sidebar-order-note">
+              ドラッグか「上へ」「下へ」で入れ替えます。並びはこの端末のブラウザに保存されます。
+            </p>
+            <ul className="sidebar-order-list">
+              {visibleOrder.map((id, i) => (
+                <li
+                  key={id}
+                  className={`sidebar-order-row${orderDragIndex === i ? " dragging" : ""}`}
+                  draggable
+                  onDragStart={(e) => {
+                    setOrderDragIndex(i);
+                    e.dataTransfer?.setData("text/plain", SIDEBAR_ITEM_LABELS[id]);
+                    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onDragEnd={() => setOrderDragIndex(null)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const moved =
+                      orderDragIndex !== null ? visibleOrder[orderDragIndex] : undefined;
+                    if (orderDragIndex !== null && orderDragIndex !== i && moved !== undefined) {
+                      const nextVisible = [...visibleOrder];
+                      nextVisible.splice(orderDragIndex, 1);
+                      nextVisible.splice(i, 0, moved);
+                      applyVisibleOrder(nextVisible);
+                    }
+                    setOrderDragIndex(null);
+                  }}
+                >
+                  <span
+                    className="settings-drag-handle"
+                    aria-hidden="true"
+                    title="ドラッグで並び替え"
+                  >
+                    ⠿
+                  </span>
+                  <span className="sidebar-order-label">{SIDEBAR_ITEM_LABELS[id]}</span>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    aria-label={`${SIDEBAR_ITEM_LABELS[id]}を上へ`}
+                    disabled={i === 0}
+                    onClick={() => moveVisibleItem(i, -1)}
+                  >
+                    上へ
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    aria-label={`${SIDEBAR_ITEM_LABELS[id]}を下へ`}
+                    disabled={i === visibleOrder.length - 1}
+                    onClick={() => moveVisibleItem(i, 1)}
+                  >
+                    下へ
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => applySidebarOrder([...SIDEBAR_ITEM_IDS])}
+            >
+              標準の並びに戻す
+            </button>
+          </section>
+        </div>
       )}
       {drag.ghost && (
         <div
