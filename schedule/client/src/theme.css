@@ -2659,3 +2659,48 @@ span.timeline-block {
   border-radius: 8px;
   background: #fff;
 }
+
+/* The entry-order panel (Issue #178): a cell's lines, arranged
+   by drag or by the up/down buttons, saved as the day's order. */
+.entry-order-open {
+  margin-top: 4px;
+}
+.entry-order-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.entry-order-panel .sidebar-order-note {
+  color: var(--muted, #5c665f);
+  font-size: 13px;
+  margin: 4px 0 10px;
+}
+.entry-order-panel .sidebar-order-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.entry-order-panel .sidebar-order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border, #d8dcd6);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--surface, #fff);
+}
+.entry-order-panel .sidebar-order-row.dragging {
+  opacity: 0.55;
+}
+.entry-order-panel .sidebar-order-label {
+  flex: 1;
+  min-width: 0;
+}
+.entry-order-panel .settings-drag-handle {
+  cursor: grab;
+  color: var(--muted, #5c665f);
+  user-select: none;
+}

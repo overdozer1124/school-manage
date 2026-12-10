@@ -10,3 +10,4 @@ export * from "./masters.js";
 export * from "./events.js";
 export * from "./school.js";
 export * from "./standardSetup.js";
+export * from "./entryOrder.js";

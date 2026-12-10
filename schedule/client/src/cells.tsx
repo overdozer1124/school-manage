@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
+import {
+  applyEntryOrder,
+  isValidTimeString,
+  timeToMinutes,
+  type EntryRef,
+} from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
@@ -424,6 +429,81 @@ export function EntryCell({
   onDeactivate,
 }: CellProps) {
   const plan = entryPlan(day, column, bootstrap);
+  // The cell's lines in their reading order (Issue #178): the
+  // plan's events and absences together, arranged by the day's
+  // saved entry order — the shared rule every table, the
+  // public view and the printed publications apply alike.
+  type CellEntry = {
+    kind: "event" | "absence";
+    record: Record<string, unknown>;
+    text: string;
+  };
+  const cellEntries: CellEntry[] =
+    plan === null
+      ? []
+      : applyEntryOrder(
+          [
+            ...plan.events.map((event): CellEntry => ({
+              kind: "event",
+              record: event,
+              text: `${eventTimeText(event)}${
+                plan.absenceFamily && provisionalTemplateOf(event, bootstrap)
+                  ? provisionalLineText(event)
+                  : eventTitle(event)
+              }`,
+            })),
+            ...plan.absences.map((absence): CellEntry => ({
+              kind: "absence",
+              record: absence,
+              text: absenceLineText(absence, bootstrap),
+            })),
+          ],
+          (entry) => ({
+            kind: entry.kind,
+            id: stringField(entry.record, "id") ?? "",
+          }),
+          day.entryOrder,
+        );
+  // The day's whole entry sequence, in its current reading
+  // order: a reorder in this cell replaces this cell's entries
+  // in their slots of this sequence, and the whole sequence is
+  // what is saved (Issue #178: the order is per day, not per
+  // column, so another column showing some of the same entries
+  // reads the same order).
+  const daySequence = (): EntryRef[] =>
+    applyEntryOrder(
+      [
+        ...day.events.map((event): EntryRef => ({
+          kind: "event",
+          id: stringField(event, "id") ?? "",
+        })),
+        ...day.absences.map((absence): EntryRef => ({
+          kind: "absence",
+          id: stringField(absence, "id") ?? "",
+        })),
+      ],
+      (ref) => ref,
+      day.entryOrder,
+    );
+  /** Saves this cell's entries in the given order: they take
+   *  their own slots in the day's sequence, every other entry
+   *  of the day keeps its place. */
+  const saveCellOrder = async (nextCell: readonly CellEntry[]): Promise<void> => {
+    const cellKeys = new Set(
+      cellEntries.map((e) => `${e.kind}:${stringField(e.record, "id") ?? ""}`),
+    );
+    const nextRefs = nextCell.map((e): EntryRef => ({
+      kind: e.kind,
+      id: stringField(e.record, "id") ?? "",
+    }));
+    let k = 0;
+    const merged = daySequence().map((ref) =>
+      cellKeys.has(`${ref.kind}:${ref.id}`) ? (nextRefs[k++] ?? ref) : ref,
+    );
+    for (; k < nextRefs.length; k++) merged.push(nextRefs[k] as EntryRef);
+    await editor.api.setDayEntryOrder({ date: day.date, entries: merged });
+    editor.onSaved();
+  };
   const isViewer = bootstrap.role === "Viewer";
   // A Viewer starts input only for their own trips and leave
   // (Issue #35): on a Viewer's screen the event kinds are not
@@ -450,6 +530,10 @@ export function EntryCell({
   // 「詳細を開く」, or — in a school whose default input behaviour
   // is the modal — by the Enter that just created the entry.
   const [detail, setDetail] = useState<DetailTarget | null>(null);
+  // The reorder panel's working copy of this cell's lines
+  // (Issue #178), null while the panel is closed.
+  const [reorderList, setReorderList] = useState<CellEntry[] | null>(null);
+  const [reorderDragIndex, setReorderDragIndex] = useState<number | null>(null);
 
   const dayScheduleId =
     typeof day.day["dayScheduleId"] === "string" ? (day.day["dayScheduleId"] as string) : null;
@@ -650,20 +734,7 @@ export function EntryCell({
   return (
     <div className="entry-cell">
       <ul className="entry-list">
-        {plan.events.map((event) =>
-          renderLine(
-            "event",
-            event,
-            `${eventTimeText(event)}${
-              plan.absenceFamily && provisionalTemplateOf(event, bootstrap)
-                ? provisionalLineText(event)
-                : eventTitle(event)
-            }`,
-          ),
-        )}
-        {plan.absences.map((absence) =>
-          renderLine("absence", absence, absenceLineText(absence, bootstrap)),
-        )}
+        {cellEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text))}
       </ul>
       {active && template && (
         <div className="entry-editor" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
@@ -727,6 +798,17 @@ export function EntryCell({
           />
         </div>
       )}
+      {active && !isViewer && cellEntries.length >= 2 && (
+        <div className="entry-order-open">
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => setReorderList([...cellEntries])}
+          >
+            並べ替え
+          </button>
+        </div>
+      )}
       {notice && (
         <p className="cell-notice" role="alert">
           {notice}
@@ -756,6 +838,116 @@ export function EntryCell({
             setPopover(null);
           }}
         />
+      )}
+      {reorderList && (
+        <div
+          className="duty-panel-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReorderList(null);
+          }}
+        >
+          <section className="duty-panel entry-order-panel" role="dialog" aria-label="行の並び順">
+            <div className="duty-panel-head">
+              <h2>行の並び順</h2>
+              <button type="button" className="btn btn-quiet" onClick={() => setReorderList(null)}>
+                閉じる
+              </button>
+            </div>
+            <p className="sidebar-order-note">
+              ドラッグか「上へ」「下へ」で入れ替えます。並びはこの日のすべての表で共通です。
+            </p>
+            <ul className="sidebar-order-list">
+              {reorderList.map((entry, i) => {
+                const move = (delta: number) => {
+                  const next = [...reorderList];
+                  const [taken] = next.splice(i, 1);
+                  if (!taken) return;
+                  next.splice(i + delta, 0, taken);
+                  setReorderList(next);
+                };
+                return (
+                  <li
+                    key={`${entry.kind}:${stringField(entry.record, "id") ?? entry.text}`}
+                    className={`sidebar-order-row${reorderDragIndex === i ? " dragging" : ""}`}
+                    draggable
+                    onDragStart={(e) => {
+                      setReorderDragIndex(i);
+                      e.dataTransfer?.setData("text/plain", entry.text);
+                      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragEnd={() => setReorderDragIndex(null)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const moved =
+                        reorderDragIndex !== null ? reorderList[reorderDragIndex] : undefined;
+                      if (
+                        reorderDragIndex !== null &&
+                        reorderDragIndex !== i &&
+                        moved !== undefined
+                      ) {
+                        const next = [...reorderList];
+                        next.splice(reorderDragIndex, 1);
+                        next.splice(i, 0, moved);
+                        setReorderList(next);
+                      }
+                      setReorderDragIndex(null);
+                    }}
+                  >
+                    <span
+                      className="settings-drag-handle"
+                      aria-hidden="true"
+                      title="ドラッグで並び替え"
+                    >
+                      ⠿
+                    </span>
+                    <span className="sidebar-order-label">{entry.text}</span>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      aria-label={`${entry.text}を上へ`}
+                      disabled={i === 0}
+                      onClick={() => move(-1)}
+                    >
+                      ↑ 上へ
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      aria-label={`${entry.text}を下へ`}
+                      disabled={i === reorderList.length - 1}
+                      onClick={() => move(1)}
+                    >
+                      ↓ 下へ
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="entry-order-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  saveCellOrder(reorderList)
+                    .then(() => setReorderList(null))
+                    .catch((cause: unknown) => {
+                      setReorderList(null);
+                      fail(cause);
+                    })
+                    .finally(() => setBusy(false));
+                }}
+              >
+                保存する
+              </button>
+              <button type="button" className="btn" onClick={() => setReorderList(null)}>
+                キャンセル
+              </button>
+            </div>
+          </section>
+        </div>
       )}
       {detail && (
         <DetailModal

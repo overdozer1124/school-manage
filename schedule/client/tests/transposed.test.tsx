@@ -263,6 +263,7 @@ function makeRange(
       holidays: [],
       events: (fixture.events ?? []).filter((e) => e["startsOn"] === date && e["endsOn"] === date),
       absences: [],
+      entryOrder: [],
       dailyValues,
       dutyAssignments: [],
     };

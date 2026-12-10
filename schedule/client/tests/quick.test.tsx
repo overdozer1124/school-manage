@@ -208,6 +208,7 @@ function makeFakeApi(bootstrap: BootstrapData) {
         absences: state.absences.filter(
           (a) => (a["fromDate"] as string) <= date && date <= (a["toDate"] as string),
         ),
+        entryOrder: [],
         dailyValues: [],
         dutyAssignments: [],
       }));
@@ -309,6 +310,7 @@ function makeFakeApi(bootstrap: BootstrapData) {
     deleteViewDefinition: unused,
     setViewArchived: unused,
     setViewMonthNote: unused,
+    setDayEntryOrder: unused,
     upsertDutyDefinition: unused,
     deleteDutyDefinition: unused,
     upsertKindTemplate: unused,

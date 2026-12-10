@@ -286,6 +286,7 @@ function makeFakeApi(
         absences: state.absences.filter(
           (a) => (a["fromDate"] as string) <= date && date <= (a["toDate"] as string),
         ),
+        entryOrder: [],
         dailyValues: state.daily.get(date) ?? [],
         dutyAssignments: [],
       }));
@@ -480,6 +481,9 @@ function makeFakeApi(
     },
     setViewArchived: async (): Promise<never> => {
       throw new Error("not used");
+    },
+    setDayEntryOrder: async (): Promise<never> => {
+      throw new Error("unused");
     },
     setViewMonthNote: async (): Promise<never> => {
       throw new Error("not used");

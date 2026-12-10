@@ -106,6 +106,40 @@ describe("schedule screen with the development adapter", () => {
   });
 });
 
+describe("day entry order (Issue #178)", () => {
+  const cellLines = (date: string): string[] => {
+    const row = document.querySelector(`tbody tr[data-date="${date}"]`);
+    const cell = row?.querySelector(".entry-cell");
+    return [...(cell?.querySelectorAll(".entry-line") ?? [])].map((li) => li.textContent ?? "");
+  };
+
+  it("reorders a cell's lines in the panel and reads the new order back", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    // 2026-11-10 holds two timed events, in time order.
+    await waitFor(() => {
+      expect(cellLines("2026-11-10")).toEqual(["09:00〜10:30 研究授業", "10:00〜11:00 学年会議"]);
+    });
+    // Activate the cell and open the reorder panel.
+    const row = document.querySelector(`tbody tr[data-date="2026-11-10"]`);
+    const cell = row?.querySelector(".entry-cell");
+    fireEvent.click(cell?.closest("td") as HTMLElement);
+    const openButton = await screen.findByRole("button", { name: "並べ替え" });
+    fireEvent.click(openButton);
+    expect(screen.getByRole("dialog", { name: "行の並び順" })).toBeInTheDocument();
+    // Move the second line up, then save.
+    fireEvent.click(screen.getByRole("button", { name: "10:00〜11:00 学年会議を上へ" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "行の並び順" })).not.toBeInTheDocument();
+    });
+    // The re-read range shows the saved order.
+    await waitFor(() => {
+      expect(cellLines("2026-11-10")).toEqual(["10:00〜11:00 学年会議", "09:00〜10:30 研究授業"]);
+    });
+  });
+});
+
 describe("401 / 403 handling", () => {
   const failingApi = (error: Error): ScheduleApi => {
     const fail = async (): Promise<never> => {
@@ -151,6 +185,7 @@ describe("401 / 403 handling", () => {
       deleteViewDefinition: fail,
       setViewArchived: fail,
       setViewMonthNote: fail,
+      setDayEntryOrder: fail,
       upsertDutyDefinition: fail,
       deleteDutyDefinition: fail,
       upsertKindTemplate: fail,

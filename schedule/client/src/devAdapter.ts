@@ -1487,6 +1487,9 @@ export function createDevApi(): ScheduleApi {
   // preset's November note, and rewritten by setViewMonthNote —
   // getRange reads back what was written, as on the server.
   const monthNotes = new Map<string, ViewMonthNoteData>();
+  // A day's saved entry order (Issue #178), keyed by date:
+  // setDayEntryOrder replaces it, and devDay reads it back.
+  const entryOrders = new Map<string, { kind: "event" | "absence"; id: string }[]>();
   monthNotes.set("view-month-student|2026-11", {
     month: "2026-11",
     lifeGoal: "あいさつを自分からしよう",
@@ -1691,6 +1694,7 @@ export function createDevApi(): ScheduleApi {
       // pure per-day fixture for days, holidays, values and duties.
       events: [],
       absences: [],
+      entryOrder: structuredClone(entryOrders.get(date) ?? []),
       dailyValues,
       dutyAssignments: assignment ? [structuredClone(assignment)] : [],
     };
@@ -2470,6 +2474,14 @@ export function createDevApi(): ScheduleApi {
     // adapter's note store, and the next getRange for that view
     // and month reads it back — the server's contract, with the
     // same normalisation (a blank goal is no goal).
+    // One day's entry order (Issue #178): the write replaces
+    // the day's sequence in the adapter's store, and the next
+    // getRange reads it back — the server's contract.
+    async setDayEntryOrder(input) {
+      entryOrders.set(input.date, structuredClone(input.entries));
+      return { saved: true as const };
+    },
+
     async setViewMonthNote(input) {
       const view = boot.views.find((v) => v.id === input.viewId);
       if (!view) throw new Error(`view definition not found: ${input.viewId}`);
