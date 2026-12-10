@@ -13,12 +13,10 @@ import {
   dailyValueText,
   eventTimeText,
   eventTitle,
-  freeTextNameOf,
   matchStaffByName,
   plainDailyValue,
   provisionalLineText,
   provisionalTemplateOf,
-  staffNameOf,
   targetRefForTarget,
   templateForKind,
 } from "./lib";
@@ -256,9 +254,15 @@ function entryPlan(
   const templates = bootstrap.kindTemplates;
   if (column.sourceKind === "event_category") {
     const claimed = claimedProvisionalLabels(column, bootstrap);
+    // The event column takes events only (Issue #174): trips,
+    // deadlines and leave are entered from their own columns, so
+    // the kind chips — every template of the school — no longer
+    // stand here. What the column SHOWS is unchanged: absences
+    // still appear in it.
+    const eventTemplate = templateForKind(bootstrap, "event", "event");
     return {
-      templates,
-      primary: templateForKind(bootstrap, "event", "event") ?? templates[0] ?? null,
+      templates: eventTemplate ? [eventTemplate] : [],
+      primary: eventTemplate ?? templates[0] ?? null,
       events: day.events.filter((e) => {
         const provisional = provisionalTemplateOf(e, bootstrap);
         return !provisional || !claimed.has(provisional.name);
@@ -338,7 +342,7 @@ export function buildEventRecord(
   };
 }
 
-function buildAbsenceRecord(
+export function buildAbsenceRecord(
   staffId: string,
   template: KindTemplateData,
   date: string,
@@ -435,8 +439,6 @@ export function EntryCell({
   // title with nobody attached yet (buildTitleOnlyEntry).
   const [inputMode, setInputMode] = useState<"person" | "title">("person");
   const [draft, setDraft] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The entry the quick-entry popover is detailing (Issue #36),
@@ -583,167 +585,6 @@ export function EntryCell({
     }
   };
 
-  const submitEditEvent = async (event: Record<string, unknown>) => {
-    const id = stringField(event, "id");
-    const revision = revisionOf(event);
-    const title = editDraft.trim();
-    if (!id || revision === null || !title || busy) return;
-    const provisional = provisionalTemplateOf(event, bootstrap);
-    if (provisional) {
-      const matched = matchStaffByName(title, bootstrap.masters.staff);
-      if (matched) {
-        if (isViewer && matched.id !== bootstrap.teacherId) {
-          setNotice("自分の出張・休暇だけ変更できます");
-          return;
-        }
-        // The placeholder gives way to the real person: the
-        // entry is registered as a platform absence — and so
-        // joins duty-conflict derivation — and the provisional
-        // event goes away. A title-only trip keeps its title as
-        // the absence's purpose where the kind reads person and
-        // title together (a placeholder name was never a title,
-        // so it leaves no purpose).
-        setBusy(true);
-        setNotice(null);
-        try {
-          await editor.api.createAbsence({
-            absence: buildAbsenceRecord(
-              matched.id,
-              provisional,
-              stringField(event, "startsOn") ?? day.date,
-              bootstrap.role,
-              freeTextNameOf(event) === null && provisional.displaySource === "person_title"
-                ? eventTitle(event)
-                : null,
-            ),
-          });
-          try {
-            await editor.api.deleteEvent({ id, revision });
-          } catch (cause) {
-            if (cause instanceof UnauthorizedError) {
-              fail(cause);
-              return;
-            }
-            // The absence stands; only removing the provisional
-            // event failed. Say so plainly, close the editor and
-            // re-read, leaving the provisional entry to be deleted
-            // by hand — with the editor left open, one more Enter
-            // would register the same absence a second time
-            // (PR #75 re-review; the same shape as PR #76's
-            // propose / apply split).
-            setNotice("不在は登録しました。仮の予定は消せなかったので、削除してください");
-            setEditingId(null);
-            editor.onSaved();
-            return;
-          }
-          setEditingId(null);
-          editor.onSaved();
-        } catch (cause) {
-          fail(cause);
-        } finally {
-          setBusy(false);
-        }
-        return;
-      }
-      // Still provisional: a placeholder name is rewritten under
-      // the new name; a title-only entry takes the new title.
-      setBusy(true);
-      setNotice(null);
-      try {
-        const next =
-          freeTextNameOf(event) !== null
-            ? {
-                ...buildFreeTextEntry(
-                  title,
-                  provisional,
-                  stringField(event, "startsOn") ?? day.date,
-                ),
-                id,
-              }
-            : { ...event, title };
-        await editor.api.updateEvent({ id, revision, event: next });
-        setEditingId(null);
-        editor.onSaved();
-      } catch (cause) {
-        fail(cause);
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    setBusy(true);
-    setNotice(null);
-    try {
-      await editor.api.updateEvent({ id, revision, event: { ...event, title } });
-      setEditingId(null);
-      editor.onSaved();
-    } catch (cause) {
-      fail(cause);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submitEditAbsence = async (absence: Record<string, unknown>) => {
-    const id = stringField(absence, "id");
-    const revision = revisionOf(absence);
-    if (!id || revision === null || busy) return;
-    const matched = matchStaffByName(editDraft, bootstrap.masters.staff);
-    if (!matched) {
-      // An absence names a roster member; a name that matches
-      // nobody cannot become its holder, so the edit stays open.
-      setNotice(`名簿に一致する教職員がいません：${editDraft.trim()}`);
-      return;
-    }
-    if (isViewer && matched.id !== bootstrap.teacherId) {
-      setNotice("自分の出張・休暇だけ変更できます");
-      return;
-    }
-    setBusy(true);
-    setNotice(null);
-    try {
-      await editor.api.updateAbsence({
-        id,
-        revision,
-        absence: {
-          id,
-          staffId: matched.id,
-          fromDate: stringField(absence, "fromDate") ?? day.date,
-          toDate: stringField(absence, "toDate") ?? day.date,
-          time: absence["time"] ?? { kind: "all_day" },
-          kind: stringField(absence, "kind") ?? "",
-          certainty: stringField(absence, "certainty") ?? "confirmed",
-          purpose: absence["purpose"] ?? null,
-          note: absence["note"] ?? null,
-          subdivisionKey: absence["subdivisionKey"] ?? null,
-        },
-      });
-      setEditingId(null);
-      editor.onSaved();
-    } catch (cause) {
-      fail(cause);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const removeEntry = async (subjectKind: "event" | "absence", record: Record<string, unknown>) => {
-    const id = stringField(record, "id");
-    const revision = revisionOf(record);
-    if (!id || revision === null || busy) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      if (subjectKind === "event") await editor.api.deleteEvent({ id, revision });
-      else await editor.api.deleteAbsence({ id, revision });
-      editor.onSaved();
-    } catch (cause) {
-      fail(cause);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   /** Whether this caller may change one entry: Admin and Editor
    *  may; a Viewer only their own absences. */
   const canChange = (subjectKind: "event" | "absence", record: Record<string, unknown>) => {
@@ -759,36 +600,16 @@ export function EntryCell({
   ) => {
     const id = stringField(record, "id") ?? text;
     const changeable = canChange(subjectKind, record);
-    // Re-editing an absence rewrites its holder from the typed
-    // name, so it is offered only when the record carries the full
-    // shape; the restricted shape (another person's leave, PR #64)
-    // would lose its hidden texts to a rewrite from what is shown.
+    // An entry opens its detail modal only when this caller may
+    // see its whole shape: the restricted shape (another person's
+    // leave for a non-admin, PR #64) carries nothing to show, so
+    // its line stays plain text — not a button, no modal, and no
+    // way to delete it from here (Issue #174). An admin is served
+    // the full shape of anyone's leave, so their lines open the
+    // modal and can be edited and deleted there. Editing and
+    // deleting live only in the modal now; the row carries no
+    // buttons of its own.
     const editable = changeable && (subjectKind === "event" || "purpose" in record);
-    if (editingId === id) {
-      return (
-        <li key={id} className="entry-line editing">
-          <input
-            aria-label="予定の再編集"
-            value={editDraft}
-            disabled={busy}
-            autoFocus
-            onChange={(e) => setEditDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (isCommitEnter(e)) {
-                e.preventDefault();
-                void (subjectKind === "event"
-                  ? submitEditEvent(record)
-                  : submitEditAbsence(record));
-              }
-              if (e.key === "Escape") setEditingId(null);
-            }}
-          />
-          <button type="button" onClick={() => setEditingId(null)}>
-            取消
-          </button>
-        </li>
-      );
-    }
     // Drag & drop moving (Issue #50; DESIGN schedule 6.2-4.1):
     // an event this caller may change is grabbable — the press
     // records a drag candidate in the table's drag context, and
@@ -820,36 +641,6 @@ export function EntryCell({
           </button>
         ) : (
           <span className="entry-text">{text}</span>
-        )}
-        {changeable && (
-          <span className="entry-actions">
-            {editable && (
-              <button
-                type="button"
-                aria-label={`${text}を編集`}
-                onClick={() => {
-                  setNotice(null);
-                  setEditingId(id);
-                  setEditDraft(
-                    subjectKind === "event"
-                      ? provisionalTemplateOf(record, bootstrap)
-                        ? provisionalLineText(record)
-                        : eventTitle(record)
-                      : staffNameOf(bootstrap, stringField(record, "staffId") ?? ""),
-                  );
-                }}
-              >
-                編集
-              </button>
-            )}
-            <button
-              type="button"
-              aria-label={`${text}を削除`}
-              onClick={() => void removeEntry(subjectKind, record)}
-            >
-              削除
-            </button>
-          </span>
         )}
       </li>
     );
