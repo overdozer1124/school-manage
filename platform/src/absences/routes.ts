@@ -51,7 +51,7 @@ import type { Membership, Product } from "../db/schema.js";
  * read answers with the full record only for an Admin of the school
  * or the person the absence is about, and with the public shape —
  * which has no subdivision field — for everyone else. A leave
- * absence's purpose and note are private under the same judgment
+ * absence's texts (purpose, note and location) are private under the same judgment
  * (the Issue #25 follow-up): for everyone else a leave answers with
  * the restricted shape, which has neither the subdivision nor the
  * texts. Other kinds keep their texts in the public shape.
@@ -233,7 +233,7 @@ function canWriteAbsence(existing: Absence, authed: AuthedMember, flags: RoleFla
  * The stored values a full-replace update keeps for the fields its
  * caller may not see. The input schema requires every field, but a
  * caller who was never shown a field — the subdivision for anyone
- * but an Admin and the person, a leave's purpose and note under the
+ * but an Admin and the person, a leave's texts (purpose, note, location) under the
  * same judgment — cannot name its value: leaving the key out would
  * refuse the edit with a 400, and sending null would silently clear
  * what is stored. So whatever the body carries for such a field is
@@ -248,6 +248,7 @@ function carriedFields(existing: Absence, viewer: AbsenceViewer): Partial<Absenc
   if (!canViewAbsenceTexts(existing, viewer)) {
     carried.purpose = existing.purpose;
     carried.note = existing.note;
+    carried.location = existing.location;
   }
   return carried;
 }

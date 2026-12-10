@@ -187,6 +187,9 @@ export function DetailModal({
   );
   const [toDate, setToDate] = useState(() => stringField(target.record, "toDate") ?? target.date);
   const [purpose, setPurpose] = useState(() => stringField(target.record, "purpose") ?? "");
+  const [absenceLocation, setAbsenceLocation] = useState(
+    () => stringField(target.record, "location") ?? "",
+  );
   const [note, setNote] = useState(() => stringField(target.record, "note") ?? "");
   const [subdivisionKey, setSubdivisionKey] = useState<string>(
     () => stringField(target.record, "subdivisionKey") ?? "",
@@ -350,6 +353,9 @@ export function DetailModal({
             kind: stringField(record, "kind") ?? template.kindCode,
             certainty: finalCertainty,
             purpose: isLeaveAbsence ? (record["purpose"] ?? null) : purpose.trim() || null,
+            location: isLeaveAbsence
+              ? (record["location"] ?? null)
+              : absenceLocation.trim() || null,
             note: note || null,
             subdivisionKey: subdivisionKey || null,
           },
@@ -651,6 +657,8 @@ export function DetailModal({
               isLeaveAbsence={isLeaveAbsence}
               purpose={purpose}
               onPurposeChange={setPurpose}
+              location={absenceLocation}
+              onLocationChange={setAbsenceLocation}
               subdivisionOptions={subdivisionOptions}
               subdivisionKey={subdivisionKey}
               onSubdivisionKeyChange={setSubdivisionKey}

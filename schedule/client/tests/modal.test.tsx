@@ -170,6 +170,21 @@ describe("the detail modal (Issue #37)", () => {
     expect(within(trip).getByLabelText("出張者")).toHaveValue("teacher-1");
     expect(within(trip).getByLabelText("用務")).toHaveValue("県教研大会");
     expect(within(trip).queryByLabelText("件名")).not.toBeInTheDocument();
+
+    // The trip's place （場所， Issue #177): empty for this
+    // fixture. Setting it saves with the record, and the cell
+    // line gains it in brackets behind the purpose.
+    const locationInput = within(trip).getByLabelText("場所");
+    expect(locationInput).toHaveValue("");
+    fireEvent.change(locationInput, { target: { value: "県庁" } });
+    fireEvent.click(within(trip).getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The dialog closing and the cell line being redrawn with the
+    // saved place are separate moments; wait for the redrawn line
+    // itself instead of reading the cell right after the close.
+    await within(cellFor("2026-11-20", 7)).findByRole("button", {
+      name: "田中先生 県教研大会（県庁）",
+    });
   }, 20000);
 
   it("the clock dial and direct text entry save the same time", async () => {

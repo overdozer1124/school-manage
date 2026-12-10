@@ -281,6 +281,10 @@ const absenceTexts = {
   purpose: nonEmptyString.nullable(),
   /** A free-text memo, or null. */
   note: z.string().nullable(),
+  /** Where the trip / training takes the person （場所）, or null.
+   *  A plain text, not a reference to the locations master: an
+   *  absence's place is the person's own word for it (Issue #177). */
+  location: z.string().nullable(),
 };
 
 /** The creator and confirmation stamps an absence carries besides
@@ -417,7 +421,8 @@ export function canViewAbsenceSubdivision(
 }
 
 /**
- * Who may see an absence's purpose and note. For any kind but leave
+ * Who may see an absence's texts — its purpose, note and location
+ * (Issue #177: the location follows the texts' rule). For any kind but leave
  * the texts are ordinary staff information — colleagues covering for
  * the absentee work from them — so every member may see them. For
  * leave, the texts are private under the same judgment as the

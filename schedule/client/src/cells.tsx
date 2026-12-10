@@ -365,6 +365,7 @@ export function buildAbsenceRecord(
     certainty: role === "Viewer" ? "tentative" : "confirmed",
     purpose,
     note: null,
+    location: null,
     subdivisionKey: null,
   };
 }

@@ -6,8 +6,9 @@ import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
  * The detail modal's absence form (Issue #37, DESIGN 6.3.1): the
  * person leads, and a leave shows only the taker, the leave
  * classification, the dates, the time band and a memo — no title
- * field, no place. A trip carries its purpose （用務） instead.
- * The field state lives in the modal; this is its rendering.
+ * field. A trip carries its purpose （用務） and its place
+ * （場所， Issue #177) instead. The field state lives in the
+ * modal; this is its rendering.
  */
 export function AbsenceForm({
   template,
@@ -17,6 +18,8 @@ export function AbsenceForm({
   isLeaveAbsence,
   purpose,
   onPurposeChange,
+  location,
+  onLocationChange,
   subdivisionOptions,
   subdivisionKey,
   onSubdivisionKeyChange,
@@ -39,6 +42,8 @@ export function AbsenceForm({
   isLeaveAbsence: boolean;
   purpose: string;
   onPurposeChange(value: string): void;
+  location: string;
+  onLocationChange(value: string): void;
   subdivisionOptions: AbsenceSubdivisionData[];
   subdivisionKey: string;
   onSubdivisionKeyChange(value: string): void;
@@ -87,6 +92,19 @@ export function AbsenceForm({
             aria-label="用務"
             value={purpose}
             onChange={(e) => onPurposeChange(e.target.value)}
+          />
+        </div>
+      )}
+      {!isLeaveAbsence && (
+        <div>
+          <label className="detail-label" htmlFor="detail-location">
+            場所
+          </label>
+          <input
+            id="detail-location"
+            aria-label="場所"
+            value={location}
+            onChange={(e) => onLocationChange(e.target.value)}
           />
         </div>
       )}
