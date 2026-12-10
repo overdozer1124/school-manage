@@ -56,7 +56,7 @@ describe("schedule screen with the development adapter", () => {
     await api.setViewArchived({ id: "view-month-staff", archived: true });
     render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    const select = screen.getByLabelText("ビュー") as HTMLSelectElement;
+    const select = screen.getByLabelText("表") as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual([
       "職員用週表（2週間）",
       "職員用カレンダー",

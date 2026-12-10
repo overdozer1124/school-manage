@@ -159,7 +159,7 @@ describe("the detail modal (Issue #37)", () => {
     expect(within(event).getByLabelText("件名")).toHaveValue("授業参観");
     expect(within(event).getByLabelText("場所")).toBeInTheDocument();
     expect(within(event).getByLabelText("登録済みの人から担当者を選ぶ")).toBeInTheDocument();
-    expect(within(event).getByLabelText("公開範囲")).toBeInTheDocument();
+    expect(within(event).getByLabelText("見せる相手")).toBeInTheDocument();
 
     // A trip is led by its person and carries its purpose （用務）.
     fireEvent.keyDown(event, { key: "Escape" });

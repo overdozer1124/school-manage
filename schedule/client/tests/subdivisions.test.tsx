@@ -31,13 +31,18 @@ async function openSettings(api: ScheduleApi = createDevApi()) {
   render(<App api={api} initialAnchor="2026-11-15" />);
   await screen.findByText("開発用小学校");
   fireEvent.click(screen.getByRole("button", { name: "設定" }));
-  const dialog = await screen.findByRole("dialog", { name: "設定・マスタ" });
-  const inDialog = within(dialog);
-  // The section's rows land with the panel's loads.
+  // The settings are a page now (Issue #166): the subdivisions
+  // stand on their own screen of it, in their present form.
+  const page = (await screen.findByRole("heading", { name: "設定" })).closest(
+    ".settings-page",
+  ) as HTMLElement;
+  const inDialog = within(page);
+  fireEvent.click(inDialog.getByRole("button", { name: "休暇の分類" }));
+  // The section's rows land with the page's loads.
   await waitFor(() => expect(inDialog.queryByText("年休（キー：annual）")).toBeInTheDocument(), {
     timeout: 5000,
   });
-  return { dialog, inDialog };
+  return { dialog: page, inDialog };
 }
 
 function rowOf(inDialog: ReturnType<typeof within>, text: string): HTMLElement {
@@ -74,10 +79,8 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
       { timeout: 5000 },
     );
 
-    fireEvent.click(inDialog.getByRole("button", { name: "閉じる" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "設定・マスタ" })).not.toBeInTheDocument(),
-    );
+    fireEvent.click(inDialog.getByRole("button", { name: "← 表に戻る" }));
+    await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
 
     // The leave on 11/13: its classification select now offers
     // the added classification under its renamed label.
@@ -188,10 +191,8 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     await waitFor(() => expect(rowLabels()[0]).toBe("特休（キー：special）"), { timeout: 5000 });
     expect(rowLabels()[1]).toBe("年休（キー：annual）");
 
-    fireEvent.click(inDialog.getByRole("button", { name: "閉じる" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "設定・マスタ" })).not.toBeInTheDocument(),
-    );
+    fireEvent.click(inDialog.getByRole("button", { name: "← 表に戻る" }));
+    await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
 
     // The absence modal offers the classifications in the new
     // order.
@@ -428,10 +429,8 @@ describe("a reorder save that fails part-way, behind the panel (Issue #108)", ()
       { timeout: 5000 },
     );
 
-    fireEvent.click(inDialog.getByRole("button", { name: "閉じる" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "設定・マスタ" })).not.toBeInTheDocument(),
-    );
+    fireEvent.click(inDialog.getByRole("button", { name: "← 表に戻る" }));
+    await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
 
     // The modal's choices are the stored order: 看護 carries
     // its new number 40, level with 病休's, and the key order

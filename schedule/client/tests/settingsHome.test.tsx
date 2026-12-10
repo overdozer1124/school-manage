@@ -1,0 +1,138 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../src/App";
+import { createDevApi } from "../src/devAdapter";
+import { settingsHints } from "../src/settings/HomeScreen";
+import type { MastersData, ViewDefinitionData } from "../src/types";
+
+/**
+ * The settings home screen's 「見ておくとよいところ」 (Issue
+ * #166): judged on the client from the loaded state, each hint
+ * naming what is off and ending by saying the app works as it
+ * stands. These tests pin the three judgements and the
+ * screen's own rendering against the dev fixture.
+ */
+
+function view(
+  id: string,
+  audience: string,
+  columnItemIds: string[],
+  isArchived = false,
+): ViewDefinitionData {
+  return {
+    id,
+    name: id,
+    layout: "month_rows",
+    layoutParams: null,
+    audience,
+    periodScope: "month",
+    printSettings: null,
+    isArchived,
+    columns: columnItemIds.map((itemId, i) => ({
+      id: `${id}-col-${i}`,
+      viewDefinitionId: id,
+      sourceKind: "daily_item" as const,
+      itemDefinitionId: itemId,
+      dutyDefinitionId: null,
+      targetGroupId: null,
+      groupSameValues: true,
+      widthHint: null,
+      sort: i + 1,
+    })),
+  };
+}
+
+const items = [
+  { id: "item-a", name: "項目A", isActive: true },
+  { id: "item-b", name: "項目B", isActive: true },
+  { id: "item-off", name: "止めた項目", isActive: false },
+] as Parameters<typeof settingsHints>[0]["items"];
+
+function masters(staff: unknown[]): MastersData {
+  return { staff, grades: [], dayPatterns: [] } as unknown as MastersData;
+}
+
+const linkedStaff = [{ id: "s1", name: "田中先生", personId: "p1", active: true }];
+
+afterEach(cleanup);
+
+describe("settingsHints", () => {
+  it("family views whose columns differ are pointed out, by name", () => {
+    const hints = settingsHints({
+      views: [
+        view("保護者用月表", "family", ["item-a", "item-b"]),
+        view("生徒用月表", "family", ["item-a"]),
+      ],
+      items,
+      masters: masters(linkedStaff),
+    });
+    expect(hints).toHaveLength(1);
+    expect(hints[0]?.text).toContain(
+      "保護者・生徒向けの表で、列がそろっていないものがあります（生徒用月表）",
+    );
+    expect(hints[0]?.text).toContain("直さなくても使えます。");
+    expect(hints[0]?.screen).toBe("views");
+  });
+
+  it("family views with the same columns, and archived ones, raise nothing", () => {
+    const hints = settingsHints({
+      views: [
+        view("保護者用月表", "family", ["item-a"]),
+        view("生徒用月表", "family", ["item-a"]),
+        view("しまった表", "family", ["item-b"], true),
+      ],
+      items: [
+        { id: "item-a", name: "項目A", isActive: true },
+        { id: "item-off", name: "止めた項目", isActive: false },
+      ] as Parameters<typeof settingsHints>[0]["items"],
+      masters: masters(linkedStaff),
+    });
+    expect(hints).toHaveLength(0);
+  });
+
+  it("an active item no view carries is pointed out; a stopped one is not", () => {
+    const hints = settingsHints({
+      views: [view("職員用月表", "staff", ["item-a"])],
+      items,
+      masters: masters(linkedStaff),
+    });
+    expect(hints.map((h) => h.text)).toEqual([
+      expect.stringContaining("どの表の列にも入っていない項目があります（項目B）"),
+    ]);
+  });
+
+  it("a staff record with no account link is pointed out", () => {
+    const hints = settingsHints({
+      views: [view("職員用月表", "staff", ["item-a", "item-b"])],
+      items,
+      masters: masters([
+        { id: "s1", name: "田中先生", personId: "p1", active: true },
+        { id: "s2", name: "佐藤先生", personId: null, active: true },
+      ]),
+    });
+    expect(hints.map((h) => h.text)).toEqual([
+      expect.stringContaining("ログインの利用者と結び付いていない教職員がいます（佐藤先生）"),
+    ]);
+  });
+});
+
+describe("settings home screen", () => {
+  it("shows the counts, the hints and the common-fix paths", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    await screen.findByRole("heading", { name: "はじめに" });
+
+    // The dev fixture's staff beyond the first carry no account
+    // link, so the hint stands on the home screen.
+    expect(
+      screen.getByText(/ログインの利用者と結び付いていない教職員がいます/),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/直さなくても使えます。/).length).toBeGreaterThan(0);
+
+    // A common-fix path leads to its screen.
+    fireEvent.click(screen.getByRole("button", { name: "表に列を足す" }));
+    expect(await screen.findByRole("heading", { name: "表" })).toBeInTheDocument();
+  }, 20000);
+});
