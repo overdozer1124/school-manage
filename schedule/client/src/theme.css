@@ -1726,37 +1726,33 @@ span.timeline-block {
    directions at once: a header sticks only within the box that
    scrolls it, so a sideways-only wrapper (overflow-x alone)
    leaves the header nothing to stick to when the page scrolls.
-   The school name and the controls stay above the scroll —
-   they may scroll away, they are not required to — which keeps
-   the view switch and the period steppers in reach; Issue #176
-   reshapes that area next. */
+   The wrapper's height is capped at the viewport minus the
+   header area above it (169px: the main padding, the school
+   name and the controls), so the table reaches the bottom of
+   the screen while the page itself still scrolls: the sections
+   under the table (the month's unplaced items, the tallies,
+   the month notes) are reached by scrolling the page, never
+   squeezed into the screen at the table's expense (PR #180
+   review). The two-column layout has the month-notes band
+   above it too, so its cap is smaller by that band's height.
+   Issue #176 reshapes the header area next; the offsets here
+   are measured against the current one. */
 .app-shell {
   max-width: none;
   margin: 0;
-  height: 100vh;
-  height: 100dvh;
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
 }
 
 .app-shell .rows-table-wrap,
 .app-shell .calendar-grid-wrap,
 .app-shell .timeline-wrap {
-  flex: 1 1 auto;
-  min-height: 0;
   overflow: auto;
-}
-
-.app-shell .two-column {
-  flex: 1 1 auto;
-  min-height: 0;
-  align-items: stretch;
+  max-height: calc(100dvh - 169px);
 }
 
 .app-shell .two-column > * {
   overflow: auto;
-  min-height: 0;
+  max-height: calc(100dvh - 264px);
 }
 
 /* The stuck headers: their backgrounds are already opaque
@@ -1827,18 +1823,16 @@ span.timeline-block {
   .month-notes-edit-button {
     display: none;
   }
-  /* Paper is not the screen (Issue #175): the full-height shell
-     and its inner scrolls open out, and the stuck headers take
-     their natural places, so the printed sheet is unchanged. */
-  .app-shell {
-    height: auto;
-    display: block;
-  }
+  /* Paper is not the screen (Issue #175): the capped wrapper
+     heights and their inner scrolls open out, and the stuck
+     headers take their natural places, so the printed sheet
+     is unchanged. */
   .app-shell .rows-table-wrap,
   .app-shell .calendar-grid-wrap,
   .app-shell .timeline-wrap,
   .app-shell .two-column > * {
     overflow: visible;
+    max-height: none;
   }
   .app-shell .rows-table thead th,
   .app-shell .grid-week-head,
