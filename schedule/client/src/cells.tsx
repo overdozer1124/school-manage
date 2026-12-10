@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   applyEntryOrder,
   isValidTimeString,
@@ -6,6 +13,7 @@ import {
   type EntryRef,
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
+import { ClockDial } from "./ClockPicker";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
 import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
@@ -122,6 +130,11 @@ export function useCloseOnOutsidePointer(active: boolean, onClose: () => void) {
       const target = e.target as HTMLElement | null;
       if (!target) return;
       if (target.closest(".cell-active")) return;
+      // The clock dial a time cell floats beside itself (Issue
+      // #192) is portaled out of the table, so it is not inside
+      // .cell-active — but a press on it is a press inside this
+      // editor: choosing a time must not end the cell's turn.
+      if (target.closest(".cell-clock-overlay")) return;
       // A press on another activatable cell must not close this
       // editor: closing re-renders the table before the mouse is
       // released, and the browser then delivers the click to the
@@ -1141,6 +1154,61 @@ function DailyValueControl({
   const [sel, setSel] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [draftEnd, setDraftEnd] = useState<string | null>(null);
+  // The clock dial floated beside this editor (Issue #192):
+  // which field it edits, and where it opens. The dial writes
+  // the draft only — Enter saves and an outside press discards,
+  // exactly as for typed input.
+  const [dial, setDial] = useState<{ which: "start" | "end"; x: number; y: number } | null>(null);
+  const startInputRef = useRef<HTMLInputElement | null>(null);
+  const endInputRef = useRef<HTMLInputElement | null>(null);
+
+  /** Closes the dial and hands focus back to the field it was
+   *  opened from (PR #193 review): the dial's buttons hold focus
+   *  while it is open, so without this the focus falls to the
+   *  page body when the dial goes away, and the cell's own Esc
+   *  and the field's Enter stop reaching the editor. */
+  const closeDial = () => {
+    const which = dial?.which;
+    setDial(null);
+    (which === "end" ? endInputRef.current : startInputRef.current)?.focus();
+  };
+
+  // The dial's position is fixed when it opens; if the table
+  // scrolls while it is open, the dial would stay behind,
+  // detached from its cell — close it instead (PR #193 review,
+  // optional point).
+  useEffect(() => {
+    if (!dial) return;
+    const onScroll = () => closeDial();
+    window.addEventListener("scroll", onScroll, true);
+    return () => window.removeEventListener("scroll", onScroll, true);
+  }, [dial]);
+
+  const toggleDial = (which: "start" | "end", e: ReactMouseEvent<HTMLButtonElement>) => {
+    if (dial?.which === which) {
+      closeDial();
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const width = 268;
+    const height = 348;
+    const x = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const y =
+      rect.bottom + 6 + height <= window.innerHeight
+        ? rect.bottom + 6
+        : Math.max(8, rect.top - height - 6);
+    setDial({ which, x, y });
+  };
+
+  /** Esc while the dial is open closes the dial alone; the
+   *  cell's own Esc (closeOnEscape on the wrapping div) ends
+   *  the editing only once the dial is gone. */
+  const closeDialOnEscape = (e: ReactKeyboardEvent) => {
+    if (!dial || e.key !== "Escape" || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeDial();
+  };
 
   const currentSelect =
     item.valueType === "symbol" || item.valueType === "code"
@@ -1282,53 +1350,122 @@ function DailyValueControl({
     if (await save(parsed)) setDraft(null);
   };
 
+  // The dial overlay, portaled to the page: the table wraps
+  // clip what overflows them, so the dial cannot live inside
+  // the cell. useCloseOnOutsidePointer treats a press on it as
+  // a press inside this editor, and Esc closes it alone first.
+  const dialOverlay = dial
+    ? createPortal(
+        <div
+          className="cell-clock-overlay"
+          style={{ left: dial.x, top: dial.y }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.stopPropagation();
+              closeDial();
+            }
+          }}
+        >
+          <ClockDial
+            value={dial.which === "end" ? timeEnd : time}
+            onChange={(v) => (dial.which === "end" ? setDraftEnd(v) : setDraft(v))}
+            onClose={closeDial}
+          />
+        </div>,
+        document.body,
+      )
+    : null;
+
   if (item.valueType === "time") {
     return (
-      <input
-        aria-label={label}
-        value={time}
-        placeholder="HH:MM"
-        autoFocus={autoFocus}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (isCommitEnter(e)) {
-            e.preventDefault();
-            void commitTime();
-          }
-        }}
-      />
-    );
-  }
-  if (item.valueType === "time_range") {
-    return (
-      <span className="time-range-editor">
+      <>
         <input
-          aria-label={`${label} 開始`}
+          ref={startInputRef}
+          aria-label={label}
           value={time}
           placeholder="HH:MM"
           autoFocus={autoFocus}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
+            closeDialOnEscape(e);
             if (isCommitEnter(e)) {
               e.preventDefault();
-              void commitRange();
+              void commitTime();
             }
           }}
         />
-        <span>〜</span>
-        <input
-          aria-label={`${label} 終了`}
-          value={timeEnd}
-          placeholder="HH:MM"
-          onChange={(e) => setDraftEnd(e.target.value)}
-          onKeyDown={(e) => {
-            if (isCommitEnter(e)) {
-              e.preventDefault();
-              void commitRange();
-            }
-          }}
-        />
-      </span>
+        <button
+          type="button"
+          className="btn btn-small"
+          aria-label={`${label}を時計盤で選ぶ`}
+          aria-expanded={dial?.which === "start"}
+          onClick={(e) => toggleDial("start", e)}
+          onKeyDown={closeDialOnEscape}
+        >
+          時計盤
+        </button>
+        {dialOverlay}
+      </>
+    );
+  }
+  if (item.valueType === "time_range") {
+    return (
+      <>
+        <span className="time-range-editor">
+          <input
+            ref={startInputRef}
+            aria-label={`${label} 開始`}
+            value={time}
+            placeholder="HH:MM"
+            autoFocus={autoFocus}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              closeDialOnEscape(e);
+              if (isCommitEnter(e)) {
+                e.preventDefault();
+                void commitRange();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-small"
+            aria-label={`${label}の開始を時計盤で選ぶ`}
+            aria-expanded={dial?.which === "start"}
+            onClick={(e) => toggleDial("start", e)}
+            onKeyDown={closeDialOnEscape}
+          >
+            時計盤
+          </button>
+          <span>〜</span>
+          <input
+            ref={endInputRef}
+            aria-label={`${label} 終了`}
+            value={timeEnd}
+            placeholder="HH:MM"
+            onChange={(e) => setDraftEnd(e.target.value)}
+            onKeyDown={(e) => {
+              closeDialOnEscape(e);
+              if (isCommitEnter(e)) {
+                e.preventDefault();
+                void commitRange();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-small"
+            aria-label={`${label}の終了を時計盤で選ぶ`}
+            aria-expanded={dial?.which === "end"}
+            onClick={(e) => toggleDial("end", e)}
+            onKeyDown={closeDialOnEscape}
+          >
+            時計盤
+          </button>
+        </span>
+        {dialOverlay}
+      </>
     );
   }
   if (item.valueType === "number") {

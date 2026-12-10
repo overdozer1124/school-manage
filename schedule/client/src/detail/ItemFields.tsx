@@ -1,4 +1,5 @@
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
+import { ClockPicker } from "../ClockPicker";
 import type { BootstrapData, EventValueData, ItemDefinitionData, KindTemplateData } from "../types";
 
 /**
@@ -128,9 +129,14 @@ export function ItemFields({
         const setDraft = (next: ItemDraft) => onDraftChange(def.id, next);
         return (
           <div key={def.id}>
-            <label className="detail-label" htmlFor={`detail-item-${def.id}`}>
-              {def.name}
-            </label>
+            {/* The time types render ClockPicker, which carries
+                its own label; the plain label belongs to the
+                other types (Issue #192). */}
+            {def.valueType !== "time" && def.valueType !== "time_range" && (
+              <label className="detail-label" htmlFor={`detail-item-${def.id}`}>
+                {def.name}
+              </label>
+            )}
             {def.valueType === "symbol" || def.valueType === "code" ? (
               <select
                 id={`detail-item-${def.id}`}
@@ -175,25 +181,28 @@ export function ItemFields({
                     </option>
                   ))}
               </select>
+            ) : def.valueType === "time" ? (
+              <ClockPicker
+                label={def.name}
+                value={draft.text}
+                disabled={!valuesLoaded}
+                onChange={(v) => setDraft({ ...draft, text: v })}
+              />
             ) : def.valueType === "time_range" ? (
-              <span className="time-range-editor">
-                <input
-                  id={`detail-item-${def.id}`}
-                  aria-label={`${def.name} 開始`}
+              <>
+                <ClockPicker
+                  label={`${def.name} 開始`}
                   value={draft.text}
-                  placeholder="HH:MM"
                   disabled={!valuesLoaded}
-                  onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+                  onChange={(v) => setDraft({ ...draft, text: v })}
                 />
-                <span>〜</span>
-                <input
-                  aria-label={`${def.name} 終了`}
+                <ClockPicker
+                  label={`${def.name} 終了`}
                   value={draft.end}
-                  placeholder="HH:MM"
                   disabled={!valuesLoaded}
-                  onChange={(e) => setDraft({ ...draft, end: e.target.value })}
+                  onChange={(v) => setDraft({ ...draft, end: v })}
                 />
-              </span>
+              </>
             ) : (
               <input
                 id={`detail-item-${def.id}`}

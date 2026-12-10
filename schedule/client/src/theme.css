@@ -260,7 +260,6 @@ body {
 .quick-steps .step-head:focus-visible,
 .quick-people button:focus-visible,
 .clock-picker-row button:focus-visible,
-.clock-dial-head button:focus-visible,
 .clock-dial-foot button:focus-visible,
 .clock-dial .clock-num:focus-visible,
 .timeline-slot-form button:focus-visible,
@@ -1662,8 +1661,10 @@ span.timeline-block {
 }
 
 /* The clock picker (DESIGN schedule 6.3), ported with the
- * prototype's component: a text field, an AM/PM head, and the
- * 180px dial of hour and 5-minute buttons. */
+ * prototype's component: a text field, the current value, and
+ * the 240px dial — a 24-hour double ring of hour buttons
+ * (outer 0–11, inner 12–23; Issue #192) and the ring of
+ * 5-minute buttons. */
 .clock-picker {
   margin-top: 6px;
 }
@@ -1687,7 +1688,6 @@ span.timeline-block {
 }
 
 .clock-picker-row button,
-.clock-dial-head button,
 .clock-dial-foot button {
   font-size: 12px;
   padding: 2px 8px;
@@ -1709,11 +1709,10 @@ span.timeline-block {
 .clock-dial-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   margin-bottom: 6px;
 }
 
-.clock-dial-head button.selected,
 .clock-dial-foot button.selected {
   background: var(--accent);
   color: var(--surface);
@@ -1727,8 +1726,8 @@ span.timeline-block {
 
 .clock-dial {
   position: relative;
-  width: 180px;
-  height: 180px;
+  width: 240px;
+  height: 240px;
   margin: 0 auto;
 }
 
@@ -1742,15 +1741,26 @@ span.timeline-block {
 
 .clock-dial .clock-num {
   position: absolute;
-  width: 32px;
-  height: 32px;
-  margin: -16px 0 0 -16px;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
   border: 1px solid transparent;
   border-radius: 50%;
   background: none;
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
+}
+
+/* The inner ring (12–23) sits on a smaller radius, so its
+ * numbers are a little smaller and paler, as in Material's
+ * 24-hour dial. */
+.clock-dial .clock-num.inner {
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  font-size: 11px;
+  color: var(--dim);
 }
 
 .clock-dial .clock-num:hover {
@@ -1770,6 +1780,26 @@ span.timeline-block {
 
 .clock-dial-foot .clock-dial-close {
   margin-left: auto;
+}
+
+/* The dial floated beside a daily-value cell (Issue #192): the
+ * table wraps clip what overflows them, so the dial is portaled
+ * to the page and positioned fixed over the table instead. */
+.cell-clock-overlay {
+  position: fixed;
+  z-index: 60;
+}
+
+.cell-clock-overlay .clock-dial-box {
+  margin-top: 0;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+}
+
+/* The settings rows hold a clock picker per period time; the
+ * picker's own top margin would misalign the row. */
+.settings-row .clock-picker {
+  margin-top: 0;
 }
 
 .undecided {

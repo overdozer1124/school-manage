@@ -87,6 +87,66 @@ function withSubmitItem(api: ScheduleApi): ScheduleApi {
   };
 }
 
+/** Binds a 集合時刻 time item to the event template, the way a
+ *  school would in the settings screen （追加項目）. The values
+ *  live in this wrapper's own map, for the same reason as
+ *  withSubmitItem's; savedValues reads back what a save sent. */
+function withClockItem(api: ScheduleApi): {
+  api: ScheduleApi;
+  savedValues: () => { itemDefinitionId: string; value: unknown }[];
+} {
+  const values = new Map<string, { itemDefinitionId: string; value: unknown }[]>();
+  const wrapped: ScheduleApi = {
+    ...api,
+    getBootstrap: async (): Promise<BootstrapData> => {
+      const bootstrap = await api.getBootstrap();
+      return {
+        ...bootstrap,
+        itemDefinitions: [
+          ...bootstrap.itemDefinitions,
+          {
+            id: "item-gather-time",
+            key: "gather_time",
+            name: "集合時刻",
+            valueType: "time",
+            targetGroupId: null,
+            targetPlatformAxis: null,
+            granularity: "event",
+            defaultVisibility: "staff_only",
+            sort: 9,
+            options: [],
+          },
+        ],
+        kindTemplates: bootstrap.kindTemplates.map((t) =>
+          t.key === "event" ? { ...t, itemDefinitionIds: ["item-gather-time"] } : t,
+        ),
+      };
+    },
+    getEventValues: async (input) =>
+      (values.get(input.subjectId) ?? []).map((row, i) => ({
+        id: `wrap-v-${i}`,
+        itemDefinitionId: row.itemDefinitionId,
+        targetId: null,
+        targetRef: null,
+        valueText: null,
+        valueTime: typeof row.value === "string" ? row.value : null,
+        valueTimeEnd: null,
+        valueNumber: null,
+        valueBoolean: null,
+        valueOptionId: null,
+        valuePersonId: null,
+      })),
+    setEventValues: async (input) => {
+      values.set(
+        input.subjectId,
+        input.values.map((v) => ({ itemDefinitionId: v.itemDefinitionId, value: v.value })),
+      );
+      return [];
+    },
+  };
+  return { api: wrapped, savedValues: () => [...values.values()].flat() };
+}
+
 /** The button that opens an entry's detail modal: the entry's
  *  own line, told apart from the 編集 / 削除 buttons beside it
  *  (their aria-labels carry the entry's text too). */
@@ -209,7 +269,9 @@ describe("the detail modal (Issue #37)", () => {
     expect(directTime).toEqual({ kind: "clock", startsAt: "09:30", endsAt: null });
 
     // Move it away by text, then bring it back with the dial:
-    // 午前， 9時, 30分 — the same 09:30 the typing produced.
+    // 9時, 30分 — the same 09:30 the typing produced. The dial
+    // is a 24-hour double ring (Issue #192), so no AM/PM button
+    // is involved.
     // The reopened modal reads the cell's record, so wait until
     // the range reload has landed in the cell's line.
     await waitFor(() =>
@@ -228,17 +290,34 @@ describe("the detail modal (Issue #37)", () => {
     );
     dialog = await openEvent();
     fireEvent.click(within(dialog).getByRole("button", { name: "開始を時計盤で選ぶ" }));
-    // The dial's own 午前 is told apart from the 時間帯 chip of
-    // the same name by scoping to the dial box.
     const dialBox = dialog.querySelector(".clock-dial-box");
     if (!dialBox) throw new Error("the dial did not open");
     const dial = within(dialBox as HTMLElement);
-    fireEvent.click(dial.getByRole("button", { name: "午前" }));
+    expect(dial.queryByRole("button", { name: "午前" })).not.toBeInTheDocument();
+    expect(dial.queryByRole("button", { name: "午後" })).not.toBeInTheDocument();
     fireEvent.click(dial.getByRole("button", { name: "9時" }));
     fireEvent.click(dial.getByRole("button", { name: "30分" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(await savedTime()).toEqual(directTime);
+  }, 20000);
+
+  it("a time item in the modal is picked on the 24-hour dial (Issue #192)", async () => {
+    const { api, savedValues } = withClockItem(createDevApi());
+    await renderApp(api);
+    fireEvent.click(entryButton(cellFor("2026-11-06", 0), "授業参観"));
+    const dialog = await screen.findByRole("dialog", { name: "行事の詳細" });
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("集合時刻（直接入力）")).toBeEnabled(),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "集合時刻を時計盤で選ぶ" }));
+    // The inner ring picks an afternoon hour in one press.
+    fireEvent.click(within(dialog).getByRole("button", { name: "15時" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "45分" }));
+    expect(within(dialog).getByLabelText("集合時刻（直接入力）")).toHaveValue("15:45");
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(savedValues()).toContainEqual({ itemDefinitionId: "item-gather-time", value: "15:45" });
   }, 20000);
 
   it("a time can be given as lesson periods of the day's pattern", async () => {

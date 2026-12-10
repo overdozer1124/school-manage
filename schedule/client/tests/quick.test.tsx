@@ -719,6 +719,38 @@ describe("clock picker (Issue #36)", () => {
     expect(seen).toEqual(["09:00", "09:30"]);
   });
 
+  it("the hour dial is a 24-hour double ring with no AM/PM buttons (Issue #192)", () => {
+    const seen: string[] = [];
+    function Harness() {
+      const [value, setValue] = useState("");
+      return (
+        <ClockPicker
+          label="開始"
+          value={value}
+          onChange={(v) => {
+            seen.push(v);
+            setValue(v);
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "開始を時計盤で選ぶ" }));
+    // The outer ring is 0–11 and the inner ring 12–23, every
+    // hour a button of its own; AM/PM buttons are gone.
+    for (const h of [0, 5, 11, 12, 15, 23]) {
+      expect(screen.getByRole("button", { name: `${h}時` })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: "午前" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "午後" })).not.toBeInTheDocument();
+    // One press on the inner ring picks an afternoon hour and
+    // moves on to the minutes.
+    fireEvent.click(screen.getByRole("button", { name: "15時" }));
+    expect(seen).toEqual(["15:00"]);
+    fireEvent.click(screen.getByRole("button", { name: "45分" }));
+    expect(seen).toEqual(["15:00", "15:45"]);
+  });
+
   it("the text field commits an HH:MM entry", () => {
     const onChange = vi.fn();
     render(<ClockPicker label="開始" value="" onChange={onChange} />);

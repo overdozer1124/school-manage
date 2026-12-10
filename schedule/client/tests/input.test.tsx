@@ -1035,6 +1035,92 @@ describe("daily-value cells (Issue #35)", () => {
     });
   });
 
+  it("a time column's clock dial picks the time without ending the edit (Issue #192)", async () => {
+    const { calls } = await renderApp();
+    const dismissalCell = cell(DATE, 2);
+    fireEvent.click(dismissalCell);
+    fireEvent.click(
+      within(dismissalCell).getByRole("button", { name: "下校（1年）を時計盤で選ぶ" }),
+    );
+    const overlay = document.querySelector(".cell-clock-overlay");
+    if (!overlay) throw new Error("the dial did not open");
+    const dial = within(overlay as HTMLElement);
+    // The inner ring picks an afternoon hour in one press; the
+    // dial writes the field but neither saves nor ends the edit.
+    fireEvent.click(dial.getByRole("button", { name: "16時" }));
+    fireEvent.click(dial.getByRole("button", { name: "30分" }));
+    expect(within(dismissalCell).getByLabelText("下校（1年）")).toHaveValue("16:30");
+    expect(calls.setDailyValue).toHaveLength(0);
+    // A press inside the dial is a press inside the editor: the
+    // outside-press closer leaves the edit open.
+    fireEvent.pointerDown(dial.getByRole("button", { name: "分（5分刻み）" }));
+    expect(within(dismissalCell).getByLabelText("下校（1年）")).toBeInTheDocument();
+    // Esc closes the dial alone; the edit continues.
+    fireEvent.keyDown(dial.getByRole("button", { name: "分（5分刻み）" }), { key: "Escape" });
+    expect(document.querySelector(".cell-clock-overlay")).not.toBeInTheDocument();
+    expect(within(dismissalCell).getByLabelText("下校（1年）")).toHaveValue("16:30");
+    // Enter saves as usual.
+    fireEvent.keyDown(within(dismissalCell).getByLabelText("下校（1年）"), { key: "Enter" });
+    await waitFor(() => expect(calls.setDailyValue).toHaveLength(1));
+    expect(calls.setDailyValue[0]).toMatchObject({
+      date: DATE,
+      itemDefinitionId: "item-dismissal",
+      value: "16:30",
+    });
+  });
+
+  it("closing the dial hands focus back to the field, so the next Esc ends the edit (PR #193 review)", async () => {
+    await renderApp();
+    const dismissalCell = cell(DATE, 2);
+    fireEvent.click(dismissalCell);
+    fireEvent.click(
+      within(dismissalCell).getByRole("button", { name: "下校（1年）を時計盤で選ぶ" }),
+    );
+    const overlay = document.querySelector(".cell-clock-overlay");
+    if (!overlay) throw new Error("the dial did not open");
+    const dial = within(overlay as HTMLElement);
+    // Picking an hour with the mouse swaps the dial to minutes;
+    // the focus stays inside the dial (on its face), not lost to
+    // the page, so Esc still reaches it and closes the dial alone…
+    fireEvent.click(dial.getByRole("button", { name: "16時" }));
+    const face = dial.getByRole("group", { name: "分を選ぶ" });
+    expect(document.activeElement).toBe(face);
+    fireEvent.keyDown(face, { key: "Escape" });
+    expect(document.querySelector(".cell-clock-overlay")).not.toBeInTheDocument();
+    // …and the focus is back on the field, not lost to the page,
+    // so the cell's own Esc reaches the editor and ends it.
+    const input = within(dismissalCell).getByLabelText("下校（1年）");
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(within(dismissalCell).queryByLabelText("下校（1年）")).not.toBeInTheDocument();
+  });
+
+  it("a time picked on the dial saves with Enter after the dial closes (PR #193 review)", async () => {
+    const { calls } = await renderApp();
+    const dismissalCell = cell(DATE, 2);
+    fireEvent.click(dismissalCell);
+    fireEvent.click(
+      within(dismissalCell).getByRole("button", { name: "下校（1年）を時計盤で選ぶ" }),
+    );
+    const overlay = document.querySelector(".cell-clock-overlay");
+    if (!overlay) throw new Error("the dial did not open");
+    const dial = within(overlay as HTMLElement);
+    fireEvent.click(dial.getByRole("button", { name: "16時" }));
+    fireEvent.click(dial.getByRole("button", { name: "30分" }));
+    fireEvent.click(dial.getByRole("button", { name: "閉じる" }));
+    expect(document.querySelector(".cell-clock-overlay")).not.toBeInTheDocument();
+    const input = within(dismissalCell).getByLabelText("下校（1年）");
+    expect(input).toHaveValue("16:30");
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.setDailyValue).toHaveLength(1));
+    expect(calls.setDailyValue[0]).toMatchObject({
+      date: DATE,
+      itemDefinitionId: "item-dismissal",
+      value: "16:30",
+    });
+  });
+
   it("a saved time does not shadow a newer value on the next read", async () => {
     const { calls, state } = await renderApp();
     const dismissalCell = cell(DATE, 2);
