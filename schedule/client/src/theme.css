@@ -1,31 +1,50 @@
 /*
- * Theme for the schedule screens (Issue #34), ported from the
- * prototype's client/src/theme.css: the same warm paper palette and
- * CSS variables, kept as plain CSS (the prototype's Tailwind setup
- * is not part of this implementation). Print keeps the day colours
- * and, with them, the weekday letters and holiday names the table
- * always prints alongside (DESIGN schedule 9.1). The screens are
- * light-only (Issue #165): the palette never follows the device's
- * dark setting, so the paper colours below are the only ones.
+ * Theme for the schedule screens (Issue #34), kept as plain CSS
+ * variables (the prototype's Tailwind setup is not part of this
+ * implementation). Print keeps the day colours and, with them, the
+ * weekday letters and holiday names the table always prints
+ * alongside (DESIGN schedule 9.1). The screens are light-only
+ * (Issue #165): the palette never follows the device's dark
+ * setting, so the colours below are the only ones.
+ *
+ * The palette is a cool, quiet gray with the navy accent: the
+ * page is a light gray, the tables and panels stand on it as
+ * white cards with a soft shadow, and the lines inside a table
+ * are lighter than the card's own edge, so the grid reads
+ * without crowding the entries. Text keeps at least 4.5:1:
+ * --text and --dim on --surface, --bg, --surface-sunken and the
+ * hover shades; --warn-text on --warn-bg.
  */
 :root {
   color-scheme: light;
-  --bg: #faf8f3;
+  --bg: #f4f5f7;
   --surface: #ffffff;
+  /* The recessed band of a card: table heads, closed days. */
+  --surface-sunken: #f7f8fa;
   --text: #1f2937;
-  --dim: #6d675c;
-  --border: #ddd5c5;
+  --dim: #5b6474;
+  /* The edge of a card or a control. */
+  --border: #dfe3e8;
+  /* The lines inside a table: lighter than the card's edge. */
+  --line: #eaedf1;
+  /* The line under a table's head, and a control's edge on hover. */
+  --border-strong: #c9cfd8;
   --accent: #1e3a5f;
   --accent-hover: #172e4d;
   --accent-active: #122540;
-  --surface-hover: #f3efe6;
-  --surface-active: #eae3cf;
+  --accent-soft: #eef2f8;
+  --surface-hover: #eff1f4;
+  --surface-active: #e4e7ec;
   --danger: #b91c1c;
   --danger-hover: #991b1b;
   --sat: #2563eb;
   --sun: #b91c1c;
   --warn: #b45309;
-  --radius: 10px;
+  --warn-bg: #fff4e5;
+  --warn-text: #9a3412;
+  --radius: 12px;
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
+  --shadow-md: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px rgb(15 23 42 / 0.06);
   font-family:
     "Hiragino Kaku Gothic ProN",
     "Hiragino Sans",
@@ -38,6 +57,8 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 /* The common button rules (Issue #169): one place decides how
@@ -61,15 +82,22 @@ body {
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
+  box-shadow: var(--shadow-sm);
   font: inherit;
   font-size: 14px;
   line-height: 1.4;
   text-decoration: none;
   cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .btn:hover:not(:disabled) {
   background: var(--surface-hover);
+  border-color: var(--border-strong);
 }
 
 .btn:active:not(:disabled) {
@@ -143,7 +171,13 @@ body {
 .btn.btn-quiet {
   background: transparent;
   border-color: transparent;
+  box-shadow: none;
   color: var(--dim);
+}
+
+.btn.btn-quiet:hover:not(:disabled),
+.btn.btn-quiet:active:not(:disabled) {
+  border-color: transparent;
 }
 
 .btn.btn-quiet:hover:not(:disabled) {
@@ -261,34 +295,85 @@ button.transposed-event:focus-visible,
   text-align: center;
 }
 
+/* The tables stand on the page as white cards (the rows table,
+   the year and transposed tables and the day detail share these
+   rules). The lines inside are lighter than the card's edge, and
+   the cells on the card's edge drop their outer line, so the
+   card's own border is the only frame — no doubled line where
+   the table meets it. */
 .rows-table-wrap {
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
 }
 
 .rows-table {
   border-collapse: collapse;
   width: 100%;
   font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
 }
 
 .rows-table th,
 .rows-table td {
-  border: 1px solid var(--border);
-  padding: 4px 8px;
+  border: 1px solid var(--line);
+  padding: 5px 10px;
   text-align: left;
   vertical-align: top;
 }
 
+.rows-table tr > :first-child {
+  border-left: none;
+}
+
+.rows-table tr > :last-child {
+  border-right: none;
+}
+
+.rows-table thead tr:first-child > * {
+  border-top: none;
+}
+
+.rows-table tbody tr:last-child > * {
+  border-bottom: none;
+}
+
+/* The head is a quiet band: smaller, dimmer letters over the
+   columns, with a firmer line under it. */
 .rows-table thead th {
   background: var(--bg);
+  color: var(--dim);
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.04em;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border-bottom-color: var(--border-strong);
+}
+
+/* Column headings stay on one line; the transposed table's day
+   headings are the exception — they stack the date, weekday and
+   day type to keep its many day columns narrow. */
+.rows-table:not(.transposed-table) thead th {
+  white-space: nowrap;
 }
 
 .rows-table tr.closed {
-  background: color-mix(in srgb, var(--bg) 65%, transparent);
+  background: var(--surface-sunken);
+}
+
+/* Short mark columns (○ × and one-letter codes) stand centred
+   under their heading, so the marks line up down the month. An
+   open cell's editor keeps the usual left alignment. */
+.rows-table td.cell-mark {
+  text-align: center;
+}
+
+.rows-table td.cell-mark.cell-active {
+  text-align: left;
 }
 
 .date-cell {
@@ -297,7 +382,13 @@ button.transposed-event:focus-visible,
 }
 
 .date-cell .date-num {
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.date-cell .date-weekday {
+  font-size: 12px;
+  color: var(--dim);
 }
 
 .date-cell.kind-sat .date-num,
@@ -320,6 +411,43 @@ button.transposed-event:focus-visible,
   white-space: normal;
 }
 
+/* Screen-only reading aids for the rows tables; paper keeps the
+   plain sheet.
+   - The row under the pointer is lightly tinted, so a long row
+     reads straight across. The tint is a background image laid
+     over the cell's own background colour, so the opaque cells
+     that stay in view while the table scrolls (the transposed
+     table's target column) stay opaque.
+   - Today's row (aria-current="date" on its date) carries the
+     accent: a bar at the left edge and the date number in a
+     filled badge, on a faint accent row. */
+@media screen {
+  .rows-table tbody tr:hover > * {
+    background-image: linear-gradient(
+      color-mix(in srgb, var(--accent) 5%, transparent),
+      color-mix(in srgb, var(--accent) 5%, transparent)
+    );
+  }
+
+  .rows-table tbody tr.is-today {
+    background: var(--accent-soft);
+  }
+
+  .rows-table tbody tr.is-today > .date-cell {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+
+  .rows-table tbody tr.is-today .date-num {
+    display: inline-block;
+    min-width: 1.5em;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    text-align: center;
+  }
+}
+
 /* The L3 year table (Issue #42): twelve month blocks in one table,
    sized by its content rather than the screen — the wrapper
    (.rows-table-wrap) scrolls sideways, as the design intends.
@@ -334,6 +462,16 @@ button.transposed-event:focus-visible,
 .year-table .year-month-head {
   text-align: center;
   font-size: 15px;
+  color: var(--text);
+}
+
+/* Each month block opens with a wider line, so the twelve
+   blocks stay apart under the table's light inner lines (the
+   wider border wins where two cells' borders meet). */
+.year-table .year-month-head,
+.year-table .date-col,
+.year-table .date-cell {
+  border-left: 2px solid var(--border);
 }
 
 .year-table .date-cell.closed {
@@ -530,6 +668,7 @@ span.transposed-event {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
   overflow-x: auto;
 }
 
@@ -712,6 +851,7 @@ span.grid-entry {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
   overflow-x: auto;
   font-size: 13px;
 }
@@ -1503,16 +1643,31 @@ span.timeline-block {
 
 /* Duty marks in the table (Issue #38): the swapped mark is quiet,
    the warning names the overlap in text — neither is colour-only. */
+.duty-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+
 .duty-swapped {
-  margin-left: 4px;
   font-size: 11px;
   color: var(--dim);
 }
 
+/* The warning is a small amber badge: the words stay (the
+   overlap is named in text, never by colour alone), the badge
+   only makes them easy to spot down the column. */
 .duty-warning {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
   font-size: 11px;
   font-weight: 600;
-  color: var(--warn);
+  line-height: 1.8;
+  white-space: nowrap;
 }
 
 /* The duty panel (Issue #38), ported from the prototype's
@@ -1759,7 +1914,7 @@ span.timeline-block {
   position: sticky;
   top: 0;
   z-index: 2;
-  box-shadow: inset 0 -1px 0 var(--border);
+  box-shadow: inset 0 -1px 0 var(--border-strong);
 }
 
 /* The year table's header is two rows: the month row's height
