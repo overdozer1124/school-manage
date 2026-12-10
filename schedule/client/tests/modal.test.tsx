@@ -179,11 +179,12 @@ describe("the detail modal (Issue #37)", () => {
     fireEvent.change(locationInput, { target: { value: "県庁" } });
     fireEvent.click(within(trip).getByRole("button", { name: "保存する" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(
-      within(cellFor("2026-11-20", 7)).getByRole("button", {
-        name: "田中先生 県教研大会（県庁）",
-      }),
-    ).toBeInTheDocument();
+    // The dialog closing and the cell line being redrawn with the
+    // saved place are separate moments; wait for the redrawn line
+    // itself instead of reading the cell right after the close.
+    await within(cellFor("2026-11-20", 7)).findByRole("button", {
+      name: "田中先生 県教研大会（県庁）",
+    });
   }, 20000);
 
   it("the clock dial and direct text entry save the same time", async () => {

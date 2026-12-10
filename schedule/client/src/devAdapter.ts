@@ -257,7 +257,7 @@ export const DEV_BOOTSTRAP: BootstrapData = {
       kindCode: "business_trip",
       personLabel: "出張者",
       displaySource: "person_title",
-      steps: [{ kind: "person" }, { kind: "location" }, { kind: "time" }],
+      steps: [{ kind: "person" }, { kind: "purpose" }, { kind: "location" }, { kind: "time" }],
       itemDefinitionIds: [],
       sort: 2,
     },
