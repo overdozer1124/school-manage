@@ -212,7 +212,6 @@ body {
 .clock-dial-foot button:focus-visible,
 .clock-dial .clock-num:focus-visible,
 .timeline-slot-form button:focus-visible,
-.entry-line .entry-actions button:focus-visible,
 .kind-chips .chip:focus-visible,
 button.transposed-event:focus-visible,
 .entry-text.entry-open:focus-visible,
@@ -1009,12 +1008,6 @@ span.timeline-block {
   gap: 6px;
 }
 
-.entry-line .entry-actions {
-  margin-left: auto;
-  white-space: nowrap;
-}
-
-.entry-line .entry-actions button,
 .kind-chips .chip {
   font-size: 11px;
   padding: 1px 6px;

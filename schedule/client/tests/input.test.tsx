@@ -203,7 +203,11 @@ function dailyValue(partial: Partial<DailyValueData> & { date: string }): DailyV
   };
 }
 
-function makeFakeApi(bootstrap: BootstrapData, seedEvents: Record<string, unknown>[] = []) {
+function makeFakeApi(
+  bootstrap: BootstrapData,
+  seedEvents: Record<string, unknown>[] = [],
+  seedAbsences: Record<string, unknown>[] = [],
+) {
   const state: FakeState = {
     events: [
       {
@@ -227,7 +231,7 @@ function makeFakeApi(bootstrap: BootstrapData, seedEvents: Record<string, unknow
       },
       ...seedEvents,
     ],
-    absences: [],
+    absences: [...seedAbsences],
     daily: new Map([[DATE, [dailyValue({ date: DATE, valueOptionId: "opt-lunch-no" })]]]),
     eventValues: new Map(),
   };
@@ -338,6 +342,7 @@ function makeFakeApi(bootstrap: BootstrapData, seedEvents: Record<string, unknow
     },
     deleteAbsence: async (input) => {
       calls.deleteAbsence.push(input);
+      state.absences = state.absences.filter((a) => a["id"] !== input.id);
       return { deleted: true };
     },
     setDailyValue: async (input) => {
@@ -578,10 +583,14 @@ function cell(date: string, columnIndex: number): HTMLElement {
 async function renderApp(
   role = "Admin",
   teacherId: string | null = "staff-9",
-  options: { seedEvents?: Record<string, unknown>[]; withMovement?: boolean } = {},
+  options: {
+    seedEvents?: Record<string, unknown>[];
+    seedAbsences?: Record<string, unknown>[];
+    withMovement?: boolean;
+  } = {},
 ) {
   const bootstrap = makeBootstrap(role, teacherId, options.withMovement ?? false);
-  const fake = makeFakeApi(bootstrap, options.seedEvents ?? []);
+  const fake = makeFakeApi(bootstrap, options.seedEvents ?? [], options.seedAbsences ?? []);
   render(<App api={fake.api} initialAnchor={DATE} />);
   await screen.findByText("テスト学校");
   await waitFor(() => expect(document.querySelectorAll("tbody tr")).toHaveLength(30));
@@ -624,13 +633,15 @@ describe("entry cells (Issue #35)", () => {
   });
 
   it("in a leave entry, the typed name becomes the holder", async () => {
-    const { calls } = await renderApp();
-    const eventsCell = cell(DATE, 0);
-    fireEvent.click(eventsCell);
+    const { calls } = await renderApp("Admin", "staff-9", { withMovement: true });
+    // Leave is entered from the staff-movement column (Issue
+    // #174: the event column takes events only).
+    const moveCell = cell(DATE, 3);
+    fireEvent.click(moveCell);
     // Clicking the cell moves focus into its input (必須 1).
-    expect(document.activeElement).toBe(within(eventsCell).getByLabelText(/行事の入力/));
-    fireEvent.click(within(eventsCell).getByRole("button", { name: "休暇" }));
-    const input = within(eventsCell).getByLabelText(/行事の入力/);
+    expect(document.activeElement).toBe(within(moveCell).getByLabelText(/職員動静の入力/));
+    fireEvent.click(within(moveCell).getByRole("button", { name: "休暇" }));
+    const input = within(moveCell).getByLabelText(/職員動静の入力/);
     fireEvent.change(input, { target: { value: "田中一郎" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
@@ -645,11 +656,11 @@ describe("entry cells (Issue #35)", () => {
   });
 
   it("a name matching nobody is kept as free text, not dropped", async () => {
-    const { calls } = await renderApp();
-    const eventsCell = cell(DATE, 0);
-    fireEvent.click(eventsCell);
-    fireEvent.click(within(eventsCell).getByRole("button", { name: "休暇" }));
-    const input = within(eventsCell).getByLabelText(/行事の入力/);
+    const { calls } = await renderApp("Admin", "staff-9", { withMovement: true });
+    const moveCell = cell(DATE, 3);
+    fireEvent.click(moveCell);
+    fireEvent.click(within(moveCell).getByRole("button", { name: "休暇" }));
+    const input = within(moveCell).getByLabelText(/職員動静の入力/);
     fireEvent.change(input, { target: { value: "外部講師" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createEvent).toHaveLength(1));
@@ -658,25 +669,31 @@ describe("entry cells (Issue #35)", () => {
       title: "外部講師（休暇）",
       assignees: [{ kind: "free_text", name: "外部講師", role: "取得者" }],
     });
-    await waitFor(() =>
-      expect(within(cell(DATE, 0)).getByText("外部講師（休暇）")).toBeInTheDocument(),
-    );
+    // Shown in the column it was typed in, by the name as typed.
+    await waitFor(() => expect(within(cell(DATE, 3)).getByText("外部講師")).toBeInTheDocument());
   });
 
   it("an existing entry can be re-edited and deleted on its own", async () => {
     const { calls } = await renderApp();
     const eventsCell = cell(DATE, 0);
-    fireEvent.click(within(eventsCell).getByRole("button", { name: "職員会議を編集" }));
-    const edit = within(eventsCell).getByLabelText("予定の再編集");
+    // Editing and deleting live in the entry's detail (Issue
+    // #174): the line itself opens it, there are no buttons on
+    // the line.
+    fireEvent.click(within(eventsCell).getByRole("button", { name: "職員会議" }));
+    const dialog = await screen.findByRole("dialog", { name: "行事の詳細" });
+    const edit = within(dialog).getByLabelText("件名");
     expect(edit).toHaveValue("職員会議");
     fireEvent.change(edit, { target: { value: "朝会" } });
-    fireEvent.keyDown(edit, { key: "Enter" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
     await waitFor(() => expect(calls.updateEvent).toHaveLength(1));
     expect(calls.updateEvent[0]).toMatchObject({ id: "ev-existing", revision: 3 });
     expect(calls.updateEvent[0]?.event).toMatchObject({ title: "朝会" });
     await waitFor(() => expect(within(cell(DATE, 0)).getByText("朝会")).toBeInTheDocument());
 
-    fireEvent.click(within(cell(DATE, 0)).getByRole("button", { name: "朝会を削除" }));
+    fireEvent.click(within(cell(DATE, 0)).getByRole("button", { name: "朝会" }));
+    const dialogAgain = await screen.findByRole("dialog", { name: "行事の詳細" });
+    fireEvent.click(within(dialogAgain).getByRole("button", { name: "この予定を削除" }));
+    fireEvent.click(within(dialogAgain).getByRole("button", { name: "削除する" }));
     await waitFor(() => expect(calls.deleteEvent).toHaveLength(1));
     expect(calls.deleteEvent[0]).toEqual({ id: "ev-existing", revision: 4 });
     await waitFor(() => expect(within(cell(DATE, 0)).queryByText("朝会")).not.toBeInTheDocument());
@@ -753,20 +770,21 @@ describe("provisional entries in absence columns (PR #75 review, 推奨 3)", () 
     expect(within(cell(DATE, 0)).queryByText(/生徒指導担当/)).not.toBeInTheDocument();
   });
 
-  it("rewriting a placeholder with a roster name registers it as a real absence", async () => {
+  it("giving a placeholder a roster name in its detail registers it as a real absence", async () => {
     const { calls } = await renderApp("Admin", "staff-9", {
       withMovement: true,
       seedEvents: [provisionalName],
     });
     const moveCell = cell(DATE, 3);
     await waitFor(() => expect(within(moveCell).getByText("生徒指導担当")).toBeInTheDocument());
-    fireEvent.click(within(moveCell).getByRole("button", { name: "生徒指導担当を編集" }));
-    const edit = within(moveCell).getByLabelText("予定の再編集");
+    fireEvent.click(within(moveCell).getByRole("button", { name: "生徒指導担当" }));
+    const dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
+    const edit = within(dialog).getByLabelText("出張者の名前");
     // The draft starts from the name as typed, not the stored
     // title with its kind suffix.
     expect(edit).toHaveValue("生徒指導担当");
     fireEvent.change(edit, { target: { value: "田中一郎" } });
-    fireEvent.keyDown(edit, { key: "Enter" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
     await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
     expect(calls.createAbsence[0]?.absence).toMatchObject({
       staffId: "staff-1",
@@ -788,32 +806,38 @@ describe("provisional entries in absence columns (PR #75 review, 推奨 3)", () 
     control.failDeleteEvent = true;
     const moveCell = cell(DATE, 3);
     await waitFor(() => expect(within(moveCell).getByText("生徒指導担当")).toBeInTheDocument());
-    fireEvent.click(within(moveCell).getByRole("button", { name: "生徒指導担当を編集" }));
-    const edit = within(moveCell).getByLabelText("予定の再編集");
-    fireEvent.change(edit, { target: { value: "田中一郎" } });
-    fireEvent.keyDown(edit, { key: "Enter" });
+    fireEvent.click(within(moveCell).getByRole("button", { name: "生徒指導担当" }));
+    const dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
+    fireEvent.change(within(dialog).getByLabelText("出張者の名前"), {
+      target: { value: "田中一郎" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
     // The absence was registered; only the provisional's removal
     // failed (PR #75 re-review).
     await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
     expect(calls.deleteEvent).toEqual([{ id: "ev-provisional", revision: 2 }]);
-    // The dedicated notice shows instead of the generic failure,
-    // and the editor is closed, so another Enter cannot register
-    // the same absence again.
+    // The dedicated notice shows in the detail instead of the
+    // generic failure, and the form stays open on the leftover:
+    // saving again retries only the removal, so the same absence
+    // cannot be registered twice.
     await waitFor(() =>
-      expect(within(cell(DATE, 3)).getByRole("alert")).toHaveTextContent(
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
         "不在は登録しました。仮の予定は消せなかったので、削除してください",
       ),
     );
-    expect(within(cell(DATE, 3)).queryByLabelText("予定の再編集")).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(calls.deleteEvent).toHaveLength(2));
+    expect(calls.createAbsence).toHaveLength(1);
     // After the re-read both stand: the new absence and the
     // leftover provisional next to it.
     await waitFor(() => expect(within(cell(DATE, 3)).getByText("田中一郎")).toBeInTheDocument());
     expect(within(cell(DATE, 3)).getByText("生徒指導担当")).toBeInTheDocument();
-    // The leftover can still be deleted by hand, and doing so
-    // registers nothing new.
+    // The leftover can still be deleted by hand, from this same
+    // detail, and doing so registers nothing new.
     control.failDeleteEvent = false;
-    fireEvent.click(within(cell(DATE, 3)).getByRole("button", { name: "生徒指導担当を削除" }));
-    await waitFor(() => expect(calls.deleteEvent).toHaveLength(2));
+    fireEvent.click(within(dialog).getByRole("button", { name: "この予定を削除" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "削除する" }));
+    await waitFor(() => expect(calls.deleteEvent).toHaveLength(3));
     await waitFor(() =>
       expect(within(cell(DATE, 3)).queryByText("生徒指導担当")).not.toBeInTheDocument(),
     );
@@ -850,11 +874,12 @@ describe("provisional entries in absence columns (PR #75 review, 推奨 3)", () 
     await waitFor(() =>
       expect(within(moveCell).getByText("生徒指導担当者部会")).toBeInTheDocument(),
     );
-    fireEvent.click(within(moveCell).getByRole("button", { name: "生徒指導担当者部会を編集" }));
-    const edit = within(moveCell).getByLabelText("予定の再編集");
+    fireEvent.click(within(moveCell).getByRole("button", { name: "生徒指導担当者部会" }));
+    const dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
+    const edit = within(dialog).getByLabelText("件名");
     expect(edit).toHaveValue("生徒指導担当者部会");
     fireEvent.change(edit, { target: { value: "佐藤花" } });
-    fireEvent.keyDown(edit, { key: "Enter" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
     await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
     expect(calls.createAbsence[0]?.absence).toMatchObject({
       staffId: "staff-2",
@@ -865,6 +890,70 @@ describe("provisional entries in absence columns (PR #75 review, 推奨 3)", () 
     await waitFor(() =>
       expect(within(cell(DATE, 3)).getByText("佐藤花 生徒指導担当者部会")).toBeInTheDocument(),
     );
+  });
+});
+
+describe("entry lines without buttons (Issue #174)", () => {
+  // Another person's leave, as the platform sends it to a
+  // reader who may not see its detail: no purpose, no note.
+  const otherLeave = {
+    id: "ab-leave",
+    staffId: "staff-1",
+    fromDate: DATE,
+    toDate: DATE,
+    time: { kind: "all_day" },
+    kind: "leave",
+    certainty: "confirmed",
+    subdivisionKey: null,
+    revision: 1,
+  };
+
+  it("the event column offers only events, while the staff-movement column still offers trips and leave", async () => {
+    await renderApp("Admin", "staff-9", { withMovement: true });
+    const eventsCell = cell(DATE, 0);
+    fireEvent.click(eventsCell);
+    // No kind chips in the event column any more: what is typed
+    // there is an event, and trips / leave are entered from the
+    // staff-movement column instead.
+    expect(within(eventsCell).queryByRole("button", { name: "出張" })).not.toBeInTheDocument();
+    expect(within(eventsCell).queryByRole("button", { name: "休暇" })).not.toBeInTheDocument();
+    expect(within(eventsCell).getByLabelText(/行事の入力/)).toBeInTheDocument();
+    const moveCell = cell(DATE, 3);
+    fireEvent.click(moveCell);
+    expect(within(moveCell).getByRole("button", { name: "出張" })).toBeInTheDocument();
+    expect(within(moveCell).getByRole("button", { name: "休暇" })).toBeInTheDocument();
+  });
+
+  it("an admin can open another person's leave in its detail and delete it there", async () => {
+    // To an admin the platform hands the full record, purpose
+    // and note included.
+    const { calls } = await renderApp("Admin", "staff-9", {
+      seedAbsences: [{ ...otherLeave, purpose: "私用のため", note: null }],
+    });
+    const eventsCell = cell(DATE, 0);
+    await waitFor(() => expect(within(eventsCell).getByText("田中一郎")).toBeInTheDocument());
+    // The platform hands an admin the full record even when the
+    // leave is set to be hidden (ODN's decision, 2026-12-10), so
+    // the line opens its detail like any other entry.
+    fireEvent.click(within(eventsCell).getByRole("button", { name: "田中一郎" }));
+    const dialog = await screen.findByRole("dialog", { name: "休暇の詳細" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "この不在を削除" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "削除する" }));
+    await waitFor(() => expect(calls.deleteAbsence).toHaveLength(1));
+    expect(calls.deleteAbsence[0]).toMatchObject({ id: "ab-leave", revision: 1 });
+    await waitFor(() =>
+      expect(within(cell(DATE, 0)).queryByText("田中一郎")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("a leave whose detail the platform hides from the reader is a plain line, with no way to open or delete it", async () => {
+    const { calls } = await renderApp("Editor", "staff-9", { seedAbsences: [otherLeave] });
+    const eventsCell = cell(DATE, 0);
+    await waitFor(() => expect(within(eventsCell).getByText("田中一郎")).toBeInTheDocument());
+    expect(within(eventsCell).queryByRole("button", { name: /田中一郎/ })).not.toBeInTheDocument();
+    fireEvent.click(within(eventsCell).getByText("田中一郎"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.deleteAbsence).toHaveLength(0);
   });
 });
 
@@ -985,21 +1074,24 @@ describe("daily-value cells (Issue #35)", () => {
 
 describe("a Viewer's screen (Issue #35)", () => {
   it("starts no daily input, and only their own absence entries", async () => {
-    const { calls } = await renderApp("Viewer", "staff-1");
+    const { calls } = await renderApp("Viewer", "staff-1", { withMovement: true });
     // Daily-value cells stay read-only text.
     const lunchCell = cell(DATE, 1);
     fireEvent.click(lunchCell);
     expect(within(lunchCell).queryByLabelText("給食")).not.toBeInTheDocument();
 
-    // The entry cell offers only the absence kinds.
+    // The event column takes nothing from a Viewer (Issue #174:
+    // events only there, and a Viewer enters no events); their
+    // own absences are entered from the staff-movement column.
     const eventsCell = cell(DATE, 0);
     fireEvent.click(eventsCell);
-    expect(within(eventsCell).queryByRole("button", { name: "行事" })).not.toBeInTheDocument();
-    expect(within(eventsCell).queryByRole("button", { name: "〆切" })).not.toBeInTheDocument();
+    expect(within(eventsCell).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
+    const moveCell = cell(DATE, 3);
+    fireEvent.click(moveCell);
     // Their own name is already in the input; saving makes their
     // leave, as tentative.
-    fireEvent.click(within(eventsCell).getByRole("button", { name: "休暇" }));
-    const input = within(eventsCell).getByLabelText(/行事の入力/);
+    fireEvent.click(within(moveCell).getByRole("button", { name: "休暇" }));
+    const input = within(moveCell).getByLabelText(/職員動静の入力/);
     expect(input).toHaveValue("田中一郎");
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
@@ -1009,9 +1101,10 @@ describe("a Viewer's screen (Issue #35)", () => {
       certainty: "tentative",
     });
     expect(calls.createEvent).toHaveLength(0);
-    // Other people's entries carry no controls.
+    // Other people's entries carry no controls: the line is not
+    // even a button.
     expect(
-      within(cell(DATE, 0)).queryByRole("button", { name: "職員会議を削除" }),
+      within(cell(DATE, 0)).queryByRole("button", { name: /職員会議/ }),
     ).not.toBeInTheDocument();
   });
 });
@@ -1146,18 +1239,18 @@ describe("closing the cell editor (Issue #173)", () => {
   });
 
   it("an Enter that opens nothing closes the editor", async () => {
-    const { calls } = await renderApp();
-    const eventsCell = cell(DATE, 0);
-    fireEvent.click(eventsCell);
-    fireEvent.click(within(eventsCell).getByRole("button", { name: "休暇" }));
-    const input = within(eventsCell).getByLabelText(/行事の入力/);
+    const { calls } = await renderApp("Admin", "staff-9", { withMovement: true });
+    const moveCell = cell(DATE, 3);
+    fireEvent.click(moveCell);
+    fireEvent.click(within(moveCell).getByRole("button", { name: "休暇" }));
+    const input = within(moveCell).getByLabelText(/職員動静の入力/);
     fireEvent.change(input, { target: { value: "外部講師" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createEvent).toHaveLength(1));
     // A name matching nobody is kept as free text and opens
     // neither the popover nor the modal: the turn ends here.
     await waitFor(() =>
-      expect(within(eventsCell).queryByLabelText(/行事の入力/)).not.toBeInTheDocument(),
+      expect(within(moveCell).queryByLabelText(/職員動静の入力/)).not.toBeInTheDocument(),
     );
   });
 

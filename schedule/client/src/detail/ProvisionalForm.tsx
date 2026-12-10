@@ -52,7 +52,7 @@ export function ProvisionalForm({
     <>
       <p className="detail-note">
         仮の予定です。{template.personLabel}
-        が決まったら、セルの再編集で名簿の名前に書き換えると不在として登録されます。
+        が決まったら、ここで名簿の名前に書き換えて保存すると不在として登録されます。
       </p>
       <div>
         <label className="detail-label" htmlFor="detail-provisional-text">

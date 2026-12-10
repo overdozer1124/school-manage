@@ -99,12 +99,14 @@ function makeBootstrap(inputOpener: "popover" | "modal" = "popover"): BootstrapD
         columns: [
           column("col-events", "event_category", null, 1),
           column("col-movement", "daily_item", "item-staff-movement", 2),
+          column("col-deadline", "daily_item", "item-deadline", 3),
         ],
       },
     ],
     itemDefinitions: [
       item("item-staff-movement", "staff_movement", "職員動静", "event_list", 1),
       item("item-note", "note", "提出物メモ", "text", 2),
+      item("item-deadline", "deadline", "〆切", "event_list", 3),
     ],
     targetGroups: [],
     kindTemplates: [
@@ -470,10 +472,11 @@ describe("quick-entry popover (Issue #36)", () => {
 
   it("a bound item step saves its value through setEventValues", async () => {
     const { calls, state } = await renderApp();
-    const eventsCell = cell(DATE, 0);
-    fireEvent.click(eventsCell);
-    fireEvent.click(within(eventsCell).getByRole("button", { name: "〆切" }));
-    const input = within(eventsCell).getByLabelText(/行事の入力/);
+    // Deadlines are entered from their own column (Issue #174:
+    // the event column takes events only).
+    const deadlineCell = cell(DATE, 2);
+    fireEvent.click(deadlineCell);
+    const input = within(deadlineCell).getByLabelText(/〆切の入力/);
     fireEvent.change(input, { target: { value: "作品票提出" } });
     fireEvent.keyDown(input, { key: "Enter" });
     const dialog = await screen.findByRole("dialog", { name: "作品票提出のクイック入力" });

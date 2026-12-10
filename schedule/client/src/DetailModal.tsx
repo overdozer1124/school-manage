@@ -1,12 +1,14 @@
 import { useEffect, useId, useState } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
-import { buildFreeTextEntry, buildTitleOnlyEntry } from "./cells";
+import { buildAbsenceRecord, buildFreeTextEntry, buildTitleOnlyEntry } from "./cells";
 import { useDialogFocus } from "./useDialogFocus";
 import { eventValueInputOf } from "./QuickPopover";
 import {
+  eventTitle,
   formatIssuedAt,
   freeTextNameOf,
+  matchStaffByName,
   normalizeName,
   provisionalLineText,
   schoolYearOf,
@@ -60,9 +62,12 @@ import { calendarTimeOf, periodChoicesOf, timeStateOf, type TimeState } from "./
  * A provisional entry (a placeholder name, a title-only trip —
  * cells.tsx) opens here as what it is: an event standing in for
  * an absence kind. Its form keeps the absence template's framing
- * and its record's shape: rewriting it here never turns it into
- * an absence — that conversion stays with the cell's inline
- * re-edit, where the roster match is the whole act (PR #75).
+ * and its record's shape. Saving a name that matches the roster
+ * registers it as that person's real absence and removes the
+ * provisional event (the conversion PR #75 put in the cell's
+ * inline re-edit, moved here when Issue #174 retired the inline
+ * edit — ODN's decision, 2026-12-10); any other text rewrites
+ * the provisional event itself, as before.
  *
  * This file holds the modal's state and its save; the three
  * forms (absence / provisional / event), the time editor and the
@@ -195,6 +200,10 @@ export function DetailModal({
   const [provisionalDate, setProvisionalDate] = useState(
     () => stringField(target.record, "startsOn") ?? target.date,
   );
+  // Set when the roster-match registration below has landed but
+  // removing the provisional event has not: another 保存 then
+  // retries only the removal, never a second registration.
+  const [absenceRegistered, setAbsenceRegistered] = useState(false);
 
   // ---- additional items ----------------------------------------
   const itemDefs = itemDefsOf(template, bootstrap);
@@ -371,6 +380,60 @@ export function DetailModal({
         return;
       }
       if (!validateTime(true)) return;
+      // A name that matches the roster registers the entry as
+      // that person's real absence and removes the provisional
+      // event (Issue #174; the conversion PR #75 put in the
+      // cell's inline re-edit, moved here with it). The absence
+      // takes the form's date, with the all-day time shape the
+      // inline conversion always made; a title-only entry keeps
+      // its title as the absence's purpose.
+      const matched = matchStaffByName(text, bootstrap.masters.staff);
+      if (matched) {
+        if (isViewer && matched.id !== bootstrap.teacherId) {
+          setNotice("自分の出張・休暇だけ変更できます");
+          return;
+        }
+        setBusy(true);
+        try {
+          if (!absenceRegistered) {
+            await api.createAbsence({
+              absence: buildAbsenceRecord(
+                matched.id,
+                provisional,
+                provisionalDate,
+                bootstrap.role,
+                freeTextNameOf(record) === null && provisional.displaySource === "person_title"
+                  ? eventTitle(record)
+                  : null,
+              ),
+            });
+            setAbsenceRegistered(true);
+          }
+        } catch (cause) {
+          fail(cause);
+          setBusy(false);
+          return;
+        }
+        try {
+          await api.deleteEvent({ id: recordId, revision: revisionOf(record) ?? 0 });
+        } catch (cause) {
+          if (cause instanceof UnauthorizedError) {
+            fail(cause);
+          } else {
+            // The absence stands; the provisional event could
+            // not be removed. The form stays open on it, so it
+            // can be deleted here by hand (PR #75's wording).
+            setNotice("不在は登録しました。仮の予定は消せなかったので、削除してください");
+            onSaved();
+          }
+          setBusy(false);
+          return;
+        }
+        setBusy(false);
+        onSaved();
+        onClose();
+        return;
+      }
       setBusy(true);
       try {
         const base =
