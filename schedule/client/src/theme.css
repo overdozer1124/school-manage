@@ -1916,6 +1916,38 @@ span.timeline-block {
   margin: 4px 0 8px;
 }
 
+/* Column reordering by drag (the settings view screen): the
+   handle on each column row, the dragged row faded, and the
+   drop target marked — on a row the line sits on its top
+   edge (the list runs downward), on a sample heading on its
+   left edge (the headings run sideways). */
+.settings-drag-handle {
+  cursor: grab;
+  color: var(--dim);
+  user-select: none;
+  padding: 0 2px;
+}
+
+.settings-column-row.dragging {
+  opacity: 0.5;
+}
+
+.settings-column-row.drag-over {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.settings-preview-head {
+  cursor: grab;
+}
+
+.settings-preview-head.dragging {
+  opacity: 0.5;
+}
+
+.settings-preview-head.drag-over {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 /* The armed second step of a definition delete (PR #78
    re-review): what cascade-deleting the row takes with it,
    spelled out next to the 「本当に削除」 button before the
