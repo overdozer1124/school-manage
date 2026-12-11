@@ -199,7 +199,7 @@ type AuthContext = {
 ### 4.5 公開範囲のサーバー側フィルタと公開 URL（M-1 の中心、D-3）
 
 **ログインした職員**
-- `getRange({ from, to, viewId })` では、サーバー側で実効ランクを計算する：`max(0, ビューの audience のランク)`。職員が生徒用ビューで「生徒にどう見えるか」を確かめられる。
+- `getRange({ from, to, viewId })` では、サーバー側で実効ランクを計算する：`max(0, ビューの audience のランク)`。職員が保護者・生徒向けのビューで「保護者・生徒にどう見えるか」を確かめられる。受け手の段階は、職員（staff）／保護者・生徒（family）／公開（public）の3つ（2026-12-08、Issue #163。行事予定の DESIGN §4.8.3）。
 - 試作の `client/src/audience.ts` の純粋関数を共有パッケージに移し、サーバーとクライアントの両方から使う。
 
 **休暇の分類（D-5）**
@@ -208,9 +208,9 @@ type AuthContext = {
 - 集計・CSV 書き出し・テンプレートにも同じ規則を当てる。
 
 **未ログインの公開閲覧（保護者・児童生徒・地域）**
-- school-timetable の仕組み（`public_view_token`＋allowlist）に揃える。ただし行事予定では、**トークンを学校単位ではなくビュー単位にする**。生徒用・保護者用でトークンを分け、片方だけ無効化できるようにする。
+- school-timetable の仕組み（`public_view_token`＋allowlist）に揃える。ただし行事予定では、**トークンを学校単位ではなくビュー単位にする**。ビューごとにトークンを分け、片方だけ無効化できるようにする（保護者用月表と生徒用月表は受け手が同じ family でも、ビューが別なのでトークンも別）。
   - `public_view_tokens`（school_id, view_definition_id, token_hash, created_by, created_at, revoked_at）。トークンはハッシュだけを保存し、Admin が発行・無効化する。
-  - 発行できるのは audience が guardian／student／public のビューだけ。職員用ビューには発行できない。
+  - 発行できるのは audience が family／public のビューだけ。職員用ビューには発行できない。
 - 公開閲覧で呼べるのは `PublicAction` として宣言した読み取りだけ（allowlist）。中身は次のとおり。
   - `getPublicRange`：トークンのビューの audience で絞った予定と、列に出る項目の日次値。当番・人名・担当者名・休暇は返さない。
   - `getPublicBootstrap`：学校名、ビュー定義、列に出る項目と対象軸、祝日だけ。
