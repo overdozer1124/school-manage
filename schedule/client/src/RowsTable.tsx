@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   DailyCell,
   EntryCell,
+  hasActiveLeaveGuard,
   isImeKeyEvent,
+  runActiveLeaveGuard,
   useCloseOnOutsidePointer,
   type CellEditorContext,
 } from "./cells";
@@ -142,22 +144,51 @@ export function RowsTable({
 export function useCellActivation() {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [seed, setSeed] = useState<{ key: string; text: string } | null>(null);
+  const activeKeyRef = useRef<string | null>(null);
+  activeKeyRef.current = activeKey;
   const deactivate = () => {
     setActiveKey(null);
     setSeed(null);
   };
-  useCloseOnOutsidePointer(activeKey !== null, deactivate);
+  // An outside press ends the turn only after the active time
+  // editor's leave guard has committed its draft (Issue #194);
+  // an invalid value keeps the cell open instead. Esc and the
+  // editor's own closes keep using the plain deactivate above —
+  // they discard.
+  const closeGuarded = () => {
+    if (!hasActiveLeaveGuard()) {
+      deactivate();
+      return;
+    }
+    void (async () => {
+      if (await runActiveLeaveGuard()) deactivate();
+    })();
+  };
+  useCloseOnOutsidePointer(activeKey !== null, closeGuarded);
+  // Moving to another cell commits first, too. Activating the
+  // cell that is already active (a press inside it) never runs
+  // the guard — it is not leaving.
+  const activateGuarded = (key: string, seedText?: string) => {
+    const apply = () => {
+      setActiveKey(key);
+      if (seedText !== undefined) setSeed({ key, text: seedText });
+    };
+    if (key === activeKeyRef.current || !hasActiveLeaveGuard()) {
+      apply();
+      return;
+    }
+    void (async () => {
+      if (await runActiveLeaveGuard()) apply();
+    })();
+  };
   return {
     cellProps(day: RangeDayData, column: ViewColumnData) {
       const key = `${day.date}|${column.id}`;
       return {
         active: activeKey === key,
         seedText: seed?.key === key ? seed.text : null,
-        onActivate: () => setActiveKey(key),
-        onSeed: (text: string) => {
-          setActiveKey(key);
-          setSeed({ key, text });
-        },
+        onActivate: () => activateGuarded(key),
+        onSeed: (text: string) => activateGuarded(key, text),
         onDeactivate: deactivate,
       };
     },

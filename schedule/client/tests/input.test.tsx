@@ -36,6 +36,7 @@ function makeBootstrap(
   role: string,
   teacherId: string | null,
   withMovement = false,
+  withRange = false,
 ): BootstrapData {
   const item = (
     id: string,
@@ -143,6 +144,21 @@ function makeBootstrap(
                 },
               ]
             : []),
+          ...(withRange
+            ? [
+                {
+                  id: "col-range",
+                  viewDefinitionId: "view-month",
+                  sourceKind: "daily_item" as const,
+                  itemDefinitionId: "item-range",
+                  dutyDefinitionId: null,
+                  targetGroupId: null,
+                  groupSameValues: true,
+                  widthHint: null,
+                  sort: 5,
+                },
+              ]
+            : []),
         ],
       },
     ],
@@ -159,6 +175,7 @@ function makeBootstrap(
       ...(withMovement
         ? [item("item-staff-movement", "staff_movement", "職員動静", "event_list", 3)]
         : []),
+      ...(withRange ? [item("item-range", "range", "時間帯", "time_range", 4)] : []),
     ],
     targetGroups: [],
     kindTemplates: [
@@ -591,9 +608,15 @@ async function renderApp(
     seedEvents?: Record<string, unknown>[];
     seedAbsences?: Record<string, unknown>[];
     withMovement?: boolean;
+    withRange?: boolean;
   } = {},
 ) {
-  const bootstrap = makeBootstrap(role, teacherId, options.withMovement ?? false);
+  const bootstrap = makeBootstrap(
+    role,
+    teacherId,
+    options.withMovement ?? false,
+    options.withRange ?? false,
+  );
   const fake = makeFakeApi(bootstrap, options.seedEvents ?? [], options.seedAbsences ?? []);
   render(<App api={fake.api} initialAnchor={DATE} />);
   await screen.findByText("テスト学校");
@@ -1118,6 +1141,165 @@ describe("daily-value cells (Issue #35)", () => {
       date: DATE,
       itemDefinitionId: "item-dismissal",
       value: "16:30",
+    });
+  });
+
+  describe("saving a time cell on an outside press (Issue #194)", () => {
+    const outsidePress = () =>
+      fireEvent.pointerDown(document.body, { button: 0, pointerType: "mouse" });
+
+    it("a typed time is saved when the press lands outside the cell", async () => {
+      const { calls } = await renderApp();
+      const dismissalCell = cell(DATE, 2);
+      fireEvent.click(dismissalCell);
+      const input = within(dismissalCell).getByLabelText("下校（1年）");
+      fireEvent.change(input, { target: { value: "15:20" } });
+      outsidePress();
+      await waitFor(() => expect(calls.setDailyValue).toHaveLength(1));
+      expect(calls.setDailyValue[0]).toMatchObject({
+        date: DATE,
+        itemDefinitionId: "item-dismissal",
+        value: "15:20",
+      });
+      // The editor closed once the value landed…
+      await waitFor(() =>
+        expect(within(dismissalCell).queryByLabelText("下校（1年）")).not.toBeInTheDocument(),
+      );
+      // …and reopening shows the saved value.
+      fireEvent.click(dismissalCell);
+      expect(within(dismissalCell).getByLabelText("下校（1年）")).toHaveValue("15:20");
+    });
+
+    it("every changed field of a multi-field cell is saved", async () => {
+      const { calls } = await renderApp();
+      const dismissalCell = cell(DATE, 2);
+      fireEvent.click(dismissalCell);
+      fireEvent.change(within(dismissalCell).getByLabelText("下校（1年）"), {
+        target: { value: "15:20" },
+      });
+      fireEvent.change(within(dismissalCell).getByLabelText("下校（2年）"), {
+        target: { value: "15:30" },
+      });
+      outsidePress();
+      await waitFor(() => expect(calls.setDailyValue).toHaveLength(2));
+      expect(calls.setDailyValue.map((c) => c.value)).toEqual(["15:20", "15:30"]);
+    });
+
+    it("a time picked on the dial is saved by an outside press", async () => {
+      const { calls } = await renderApp();
+      const dismissalCell = cell(DATE, 2);
+      fireEvent.click(dismissalCell);
+      fireEvent.click(
+        within(dismissalCell).getByRole("button", { name: "下校（1年）を時計盤で選ぶ" }),
+      );
+      const overlay = document.querySelector(".cell-clock-overlay");
+      if (!overlay) throw new Error("the dial did not open");
+      const dial = within(overlay as HTMLElement);
+      fireEvent.click(dial.getByRole("button", { name: "16時" }));
+      fireEvent.click(dial.getByRole("button", { name: "30分" }));
+      outsidePress();
+      await waitFor(() => expect(calls.setDailyValue).toHaveLength(1));
+      expect(calls.setDailyValue[0]).toMatchObject({ value: "16:30" });
+    });
+
+    it("an untouched time cell closes without a save", async () => {
+      const { calls } = await renderApp();
+      const dismissalCell = cell(DATE, 2);
+      fireEvent.click(dismissalCell);
+      expect(within(dismissalCell).getByLabelText("下校（1年）")).toBeInTheDocument();
+      outsidePress();
+      await waitFor(() =>
+        expect(within(dismissalCell).queryByLabelText("下校（1年）")).not.toBeInTheDocument(),
+      );
+      expect(calls.setDailyValue).toHaveLength(0);
+      expect(calls.deleteDailyValue).toHaveLength(0);
+    });
+
+    it("an invalid time keeps the cell open with its notice, and Esc still discards", async () => {
+      const { calls } = await renderApp();
+      const dismissalCell = cell(DATE, 2);
+      fireEvent.click(dismissalCell);
+      const input = within(dismissalCell).getByLabelText("下校（1年）");
+      fireEvent.change(input, { target: { value: "25:00" } });
+      outsidePress();
+      // The notice appears and the editor stays open — the
+      // decision (a) for Issue #194's 論点1: never drop silently.
+      await waitFor(() =>
+        expect(
+          within(dismissalCell).getByText("時刻は HH:MM の形で入力してください"),
+        ).toBeInTheDocument(),
+      );
+      expect(within(dismissalCell).getByLabelText("下校（1年）")).toBeInTheDocument();
+      expect(calls.setDailyValue).toHaveLength(0);
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(within(dismissalCell).queryByLabelText("下校（1年）")).not.toBeInTheDocument();
+      expect(calls.setDailyValue).toHaveLength(0);
+    });
+
+    it("Esc discards a typed time without saving", async () => {
+      const { calls } = await renderApp();
+      const dismissalCell = cell(DATE, 2);
+      fireEvent.click(dismissalCell);
+      const input = within(dismissalCell).getByLabelText("下校（1年）");
+      fireEvent.change(input, { target: { value: "15:20" } });
+      fireEvent.keyDown(input, { key: "Escape" });
+      expect(within(dismissalCell).queryByLabelText("下校（1年）")).not.toBeInTheDocument();
+      expect(calls.setDailyValue).toHaveLength(0);
+    });
+
+    it("moving to another cell saves the time first", async () => {
+      const { calls } = await renderApp();
+      const dismissalCell = cell(DATE, 2);
+      fireEvent.click(dismissalCell);
+      fireEvent.change(within(dismissalCell).getByLabelText("下校（1年）"), {
+        target: { value: "15:20" },
+      });
+      const eventsCell = cell("2026-11-17", 0);
+      fireEvent.pointerDown(eventsCell, { button: 0, pointerType: "mouse" });
+      fireEvent.click(eventsCell);
+      await waitFor(() => expect(calls.setDailyValue).toHaveLength(1));
+      expect(calls.setDailyValue[0]).toMatchObject({ value: "15:20" });
+      await waitFor(() =>
+        expect(within(eventsCell).getByLabelText(/行事の入力/)).toBeInTheDocument(),
+      );
+    });
+
+    it("a time range is saved by an outside press", async () => {
+      const { calls } = await renderApp("Admin", "staff-9", { withRange: true });
+      const rangeCell = cell(DATE, 3);
+      fireEvent.click(rangeCell);
+      fireEvent.change(within(rangeCell).getByLabelText("時間帯 開始"), {
+        target: { value: "09:00" },
+      });
+      fireEvent.change(within(rangeCell).getByLabelText("時間帯 終了"), {
+        target: { value: "10:00" },
+      });
+      outsidePress();
+      await waitFor(() => expect(calls.setDailyValue).toHaveLength(1));
+      expect(calls.setDailyValue[0]).toMatchObject({
+        itemDefinitionId: "item-range",
+        value: { startsAt: "09:00", endsAt: "10:00" },
+      });
+    });
+
+    it("a range whose end is not after its start keeps the cell open", async () => {
+      const { calls } = await renderApp("Admin", "staff-9", { withRange: true });
+      const rangeCell = cell(DATE, 3);
+      fireEvent.click(rangeCell);
+      fireEvent.change(within(rangeCell).getByLabelText("時間帯 開始"), {
+        target: { value: "10:00" },
+      });
+      fireEvent.change(within(rangeCell).getByLabelText("時間帯 終了"), {
+        target: { value: "09:00" },
+      });
+      outsidePress();
+      await waitFor(() =>
+        expect(
+          within(rangeCell).getByText("終了は開始より後の時刻にしてください"),
+        ).toBeInTheDocument(),
+      );
+      expect(within(rangeCell).getByLabelText("時間帯 開始")).toBeInTheDocument();
+      expect(calls.setDailyValue).toHaveLength(0);
     });
   });
 
