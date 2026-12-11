@@ -626,6 +626,18 @@ button.transposed-event:focus-visible,
   width: 92px;
 }
 
+/* The day number sits in a fixed two-digit box, right-aligned, so the
+   weekday starts at the same place on every row (Issue #196). The box
+   carries the horizontal padding today's filled badge needs on every
+   row, so the badge itself never pushes the weekday sideways. */
+.date-num {
+  display: inline-block;
+  min-width: 2ch;
+  padding: 0 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .date-cell .date-num {
   font-size: 15px;
   font-weight: 700;
@@ -717,13 +729,9 @@ button.transposed-event:focus-visible,
   }
 
   .rows-table tbody tr.is-today .date-num {
-    display: inline-block;
-    min-width: 1.5em;
-    padding: 0 6px;
     border-radius: 999px;
     background: var(--accent);
     color: #fff;
-    text-align: center;
   }
 }
 

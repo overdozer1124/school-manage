@@ -112,8 +112,8 @@ export function YearTable({
                       {...(drag ? drag.dropTargetProps(date) : {})}
                       className={`date-cell kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
                     >
-                      <span className="date-num">{dayNum}</span>
-                      <span className="date-weekday">（{weekdayLabel(date)}）</span>
+                      <span className="date-num">{dayNum}</span>{" "}
+                      <span className="date-weekday">{weekdayLabel(date)}</span>
                       {mark.sub && <span className="date-sub">{mark.sub}</span>}
                     </th>
                     {columns.map((column) => (

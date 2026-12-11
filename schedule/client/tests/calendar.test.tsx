@@ -491,6 +491,17 @@ describe("CalendarGrid: the day detail and input", () => {
     expect(dialog.querySelector("thead")).toHaveTextContent("給食");
   });
 
+  it("writes the day detail's date as the day number and the weekday, with no brackets (Issue #196)", async () => {
+    renderWithEditor({ events: [eventOn("ev-1", "2026-11-16", "2026-11-16", "避難訓練")] });
+    fireEvent.click(cell("2026-11-16"));
+    const dialog = await screen.findByRole("dialog", { name: "11/16（月） の詳細" });
+    const head = dialog.querySelector("th.date-cell");
+    expect(head?.querySelector(".date-num")).toHaveTextContent("16");
+    expect(head?.querySelector(".date-weekday")).toHaveTextContent("月");
+    expect(head?.textContent).toMatch(/^16 月/);
+    expect(head?.textContent).not.toContain("（");
+  });
+
   it("opens the day's detail from the keyboard: focus the cell, press Enter", async () => {
     renderWithEditor({ events: [eventOn("ev-1", "2026-11-16", "2026-11-16", "避難訓練")] });
     const c = screen.getByRole("button", { name: "11月16日の詳細" });

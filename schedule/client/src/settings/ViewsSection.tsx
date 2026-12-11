@@ -521,7 +521,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {["1（月）", "2（火）", "3（水）"].map((day) => (
+                    {["1 月", "2 火", "3 水"].map((day) => (
                       <tr key={day}>
                         <td>{day}</td>
                         {form.columns.map((column) => (

@@ -271,6 +271,19 @@ describe("YearTable: the twelve blocks and their empty cells", () => {
     expect(screen.queryByText("下校")).not.toBeInTheDocument();
   });
 
+  it("writes the date as the day number and the weekday, with no brackets (Issue #196)", () => {
+    render(<YearTable bootstrap={makeBootstrap()} range={makeRange(yearView, 2026)} />);
+    const head = (date: string) => document.querySelector(`th[data-date="${date}"]`);
+    // 2026-11-01 is a Sunday; 2026-11-16 is a Monday.
+    expect(head("2026-11-01")?.querySelector(".date-num")).toHaveTextContent("1");
+    expect(head("2026-11-01")?.querySelector(".date-weekday")).toHaveTextContent("日");
+    expect(head("2026-11-01")?.textContent).toMatch(/^1 日/);
+    expect(head("2026-11-16")?.querySelector(".date-num")).toHaveTextContent("16");
+    expect(head("2026-11-16")?.querySelector(".date-weekday")).toHaveTextContent("月");
+    expect(head("2026-11-16")?.textContent).toMatch(/^16 月/);
+    expect(head("2026-11-16")?.textContent).not.toContain("（");
+  });
+
   it("leaves February's and April's missing dates empty (school year 2026)", () => {
     render(
       <YearTable

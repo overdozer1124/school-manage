@@ -236,8 +236,8 @@ export function TransposedTable({
                   {monthStart && (
                     <span className="date-month">{Number(day.date.slice(5, 7))}月</span>
                   )}
-                  <span className="date-num">{Number(day.date.slice(8, 10))}</span>
-                  <span className="date-weekday">（{weekdayLabel(day.date)}）</span>
+                  <span className="date-num">{Number(day.date.slice(8, 10))}</span>{" "}
+                  <span className="date-weekday">{weekdayLabel(day.date)}</span>
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
               );

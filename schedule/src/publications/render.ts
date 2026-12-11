@@ -668,7 +668,7 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
         const cells = columns
           .map((column) => `<td>${cellHtml(day, column, columns, ctx)}</td>`)
           .join("");
-        return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span> <span class="date-weekday">（${weekdayLabel(day.date)}）</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
+        return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
       })
       .join("\n");
     return `<table>
@@ -709,7 +709,7 @@ ${rows}
             return `<th scope="row" class="date-cell no-date"></th>${columns.map(() => `<td class="no-date"></td>`).join("")}`;
           }
           const mark = dayMark(day, ctx);
-          const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span> <span class="date-weekday">（${weekdayLabel(day.date)}）</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>`;
+          const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>`;
           return (
             dateCell +
             columns.map((column) => `<td>${cellHtml(day, column, columns, ctx)}</td>`).join("")
@@ -842,7 +842,7 @@ th, td { border: 1px solid #999; padding: 2px 4px; vertical-align: top; text-ali
 thead th { background: #eee; }
 tr.closed { background: #f3f4f6; }
 .date-cell { white-space: nowrap; width: 92px; }
-.date-num { font-weight: 600; }
+.date-num { display: inline-block; min-width: 2ch; padding: 0 6px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
