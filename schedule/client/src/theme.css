@@ -623,7 +623,9 @@ button.transposed-event:focus-visible,
 
 .date-cell {
   white-space: nowrap;
-  width: 92px;
+  /* 68px: the number box and weekday need about 55px; the wider
+     92px left a large empty band right of the weekday (Issue #198). */
+  width: 68px;
 }
 
 /* The day number sits in a fixed two-digit box, right-aligned, so the
