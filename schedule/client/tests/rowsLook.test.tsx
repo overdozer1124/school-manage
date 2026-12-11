@@ -42,6 +42,21 @@ describe("the rows table's reading aids", () => {
     expect(document.querySelector('tr[data-date="2026-11-01"]')).not.toHaveClass("is-today");
   });
 
+  it("writes the date as the day number and the weekday, with no brackets (Issue #196)", async () => {
+    await renderNovember();
+    const head = (date: string) => document.querySelector(`tr[data-date="${date}"] th`);
+    // 2026-11-01 is a Sunday; 2026-11-16 is a Monday.
+    expect(head("2026-11-01")?.querySelector(".date-num")).toHaveTextContent("1");
+    expect(head("2026-11-01")?.querySelector(".date-weekday")).toHaveTextContent("日");
+    expect(head("2026-11-01")?.textContent).toMatch(/^1 日/);
+    expect(head("2026-11-16")?.querySelector(".date-num")).toHaveTextContent("16");
+    expect(head("2026-11-16")?.querySelector(".date-weekday")).toHaveTextContent("月");
+    expect(head("2026-11-16")?.textContent).toMatch(/^16 月/);
+    for (const th of document.querySelectorAll("tbody th.date-cell")) {
+      expect(th.textContent).not.toContain("（");
+    }
+  });
+
   it("marks no row when today is outside the shown month", async () => {
     vi.setSystemTime(new Date(2027, 0, 20, 9, 0));
     await renderNovember();

@@ -109,8 +109,8 @@ export function RowsTable({
                   className={`date-cell kind-${mark.kind || "plain"}`}
                   aria-current={isToday ? "date" : undefined}
                 >
-                  <span className="date-num">{Number(day.date.slice(8, 10))}</span>
-                  <span className="date-weekday">（{weekdayLabel(day.date)}）</span>
+                  <span className="date-num">{Number(day.date.slice(8, 10))}</span>{" "}
+                  <span className="date-weekday">{weekdayLabel(day.date)}</span>
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
                 {columns.map((column) => (

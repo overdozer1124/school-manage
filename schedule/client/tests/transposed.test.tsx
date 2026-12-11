@@ -393,6 +393,22 @@ describe("TransposedTable: rows are targets, columns are days", () => {
     expect(rowOf("サッカー部")).not.toHaveTextContent("大");
   });
 
+  it("writes each column's date as the day number and the weekday, with no brackets (Issue #196)", () => {
+    render(
+      <TransposedTable bootstrap={makeBootstrap()} range={makeRange(clubView, { values: [] })} />,
+    );
+    const head = (date: string) =>
+      document.querySelector(`.transposed-table thead th[data-date="${date}"]`);
+    // 2026-11-01 is a Sunday; 2026-11-16 is a Monday.
+    expect(head("2026-11-01")?.querySelector(".date-num")).toHaveTextContent("1");
+    expect(head("2026-11-01")?.querySelector(".date-weekday")).toHaveTextContent("日");
+    expect(head("2026-11-01")?.textContent).toContain("1 日");
+    expect(head("2026-11-16")?.querySelector(".date-num")).toHaveTextContent("16");
+    expect(head("2026-11-16")?.querySelector(".date-weekday")).toHaveTextContent("月");
+    expect(head("2026-11-16")?.textContent).toContain("16 月");
+    expect(head("2026-11-16")?.textContent).not.toContain("（");
+  });
+
   it("stands a targetless value of a shown item in its own row", () => {
     render(
       <TransposedTable
