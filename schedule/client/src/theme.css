@@ -2301,10 +2301,6 @@ span.timeline-block {
 /* The settings screens (Issue #39): the duty panel's shell, one
    size wider, with one section per definition kind. Forms are
    plain stacked labels; lists keep the panel's row rhythm. */
-.settings-panel {
-  max-width: 880px;
-}
-
 .settings-section {
   border-top: 1px solid var(--border);
   padding: 8px 0 16px;
@@ -2362,10 +2358,6 @@ span.timeline-block {
   font-size: 12px;
   color: var(--dim);
   padding: 0 4px;
-}
-
-.settings-group {
-  margin-bottom: 12px;
 }
 
 .settings-preview {
@@ -2531,6 +2523,22 @@ span.timeline-block {
 /* A list and its editor side by side: the editor is a panel
    that stands to the right of the table, and the table keeps
    its place while the panel is open. */
+/* The two-column screens (Issue #168): the target groups
+   stand on the left, their members on the right; the columns
+   stack on a narrow screen, as the settings layout does. */
+.settings-two-columns {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 2fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .settings-two-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
 .settings-with-editor {
   display: flex;
   gap: 16px;
@@ -2778,29 +2786,6 @@ span.timeline-block {
    .dim keeps its smaller size there). */
 .dim {
   color: var(--dim);
-}
-
-/* The screens Issue #168 rebuilds stand on the settings page
-   in their present form (Issue #166). Their buttons follow
-   the common rules (Issue #169) like every other screen; the
-   wrapper keeps the text size and the fields' look until
-   #168 replaces these sections wholesale. */
-.settings-legacy {
-  font-size: 14px;
-}
-
-.settings-legacy input,
-.settings-legacy select {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: 6px;
-  padding: 6px 8px;
-  font-size: 14px;
-}
-
-.settings-legacy .dim {
-  font-size: 12px;
 }
 
 /* The detail modal (Issue #37): the duty panel's shell, a form
