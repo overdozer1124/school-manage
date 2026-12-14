@@ -73,7 +73,16 @@ function makeBootstrap(
     kindCode: key,
     personLabel,
     displaySource,
-    steps: [{ kind: "person" }, { kind: "time" }],
+    // The steps follow the real templates (devAdapter): a trip
+    // asks for its purpose and place, a leave for its
+    // classification. The detail modal's provisional form keys
+    // its 件名・場所 fields off the purpose step (Issue #200).
+    steps:
+      key === "business_trip"
+        ? [{ kind: "person" }, { kind: "purpose" }, { kind: "location" }, { kind: "time" }]
+        : key === "leave"
+          ? [{ kind: "person" }, { kind: "subdivision" }, { kind: "time" }]
+          : [{ kind: "person" }, { kind: "time" }],
     itemDefinitionIds: [],
     sort,
   });
@@ -795,6 +804,108 @@ describe("provisional entries in absence columns (PR #75 review, 推奨 3)", () 
       expect(within(cell(DATE, 3)).getByText("生徒指導担当")).toBeInTheDocument(),
     );
     expect(within(cell(DATE, 0)).queryByText(/生徒指導担当/)).not.toBeInTheDocument();
+  });
+
+  it("converting a detailed placeholder carries its purpose, place and time into the absence (Issue #200)", async () => {
+    const detailed = {
+      ...provisionalName,
+      id: "ev-provisional-detailed",
+      title: "外部講師（出張）",
+      purpose: "県教委研修",
+      locationText: "県庁",
+      time: { kind: "clock", startsAt: "09:00", endsAt: "12:00" },
+      assignees: [{ kind: "free_text", name: "外部講師", role: "出張者" }],
+      revision: 3,
+    };
+    const { calls } = await renderApp("Admin", "staff-9", {
+      withMovement: true,
+      seedEvents: [detailed],
+    });
+    const moveCell = cell(DATE, 3);
+    // The cell line reads the way a roster trip does, with the
+    // time in front of it.
+    await waitFor(() =>
+      expect(within(moveCell).getByText(/外部講師 県教委研修（県庁）/)).toBeInTheDocument(),
+    );
+    fireEvent.click(within(moveCell).getByRole("button", { name: /外部講師 県教委研修/ }));
+    const dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
+    expect(within(dialog).getByLabelText("出張者の名前")).toHaveValue("外部講師");
+    expect(within(dialog).getByLabelText("件名")).toHaveValue("県教委研修");
+    expect(within(dialog).getByLabelText("場所")).toHaveValue("県庁");
+    fireEvent.change(within(dialog).getByLabelText("出張者の名前"), {
+      target: { value: "田中一郎" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
+    expect(calls.createAbsence[0]?.absence).toMatchObject({
+      staffId: "staff-1",
+      kind: "business_trip",
+      purpose: "県教委研修",
+      location: "県庁",
+      time: { kind: "clock", startsAt: "09:00", endsAt: "12:00" },
+    });
+    expect(calls.deleteEvent).toEqual([{ id: "ev-provisional-detailed", revision: 3 }]);
+  });
+
+  // A leave provisional that somehow carries a purpose and a
+  // place on the event itself (the pre-fix detail offered both
+  // fields for it, so a reader could put them there): a leave's
+  // purpose is Admin-and-self information, and leave's input
+  // shape is #202 / #203's to decide — the detail of a leave
+  // provisional stays name-only (Issue #200 review).
+  const provisionalLeave = {
+    ...provisionalName,
+    id: "ev-provisional-leave",
+    kindLabel: "休暇",
+    title: "外部講師（休暇）",
+    purpose: "病気療養",
+    locationText: "自宅",
+    assignees: [{ kind: "free_text", name: "外部講師", role: "取得者" }],
+    revision: 2,
+  };
+
+  it("a provisional leave shows no purpose or place fields, and its save settles neither (Issue #200 review)", async () => {
+    const { calls } = await renderApp("Admin", "staff-9", {
+      withMovement: true,
+      seedEvents: [provisionalLeave],
+    });
+    const moveCell = cell(DATE, 3);
+    fireEvent.click(within(moveCell).getByRole("button", { name: /外部講師/ }));
+    const dialog = await screen.findByRole("dialog", { name: "休暇の詳細" });
+    expect(within(dialog).getByLabelText("取得者の名前")).toHaveValue("外部講師");
+    expect(within(dialog).queryByLabelText("件名")).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("場所")).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(calls.updateEvent).toHaveLength(1));
+    // The form settles neither field: what the event already
+    // carries rides along exactly as stored — the form's own
+    // (unshown) drafts never reach the save, and the stored
+    // values are not cleared either.
+    expect(calls.updateEvent[0]?.event["purpose"]).toBe("病気療養");
+    expect(calls.updateEvent[0]?.event["locationText"]).toBe("自宅");
+    expect(calls.createAbsence).toHaveLength(0);
+  });
+
+  it("converting a provisional leave carries no purpose or place into the absence (Issue #200 review)", async () => {
+    const { calls } = await renderApp("Admin", "staff-9", {
+      withMovement: true,
+      seedEvents: [provisionalLeave],
+    });
+    const moveCell = cell(DATE, 3);
+    fireEvent.click(within(moveCell).getByRole("button", { name: /外部講師/ }));
+    const dialog = await screen.findByRole("dialog", { name: "休暇の詳細" });
+    fireEvent.change(within(dialog).getByLabelText("取得者の名前"), {
+      target: { value: "田中一郎" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
+    expect(calls.createAbsence[0]?.absence).toMatchObject({
+      staffId: "staff-1",
+      kind: "leave",
+      purpose: null,
+      location: null,
+    });
+    expect(calls.deleteEvent).toEqual([{ id: "ev-provisional-leave", revision: 2 }]);
   });
 
   it("giving a placeholder a roster name in its detail registers it as a real absence", async () => {

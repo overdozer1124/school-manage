@@ -197,6 +197,7 @@ export function createPublicationActions(
         kindTemplates,
         dutyDefinitions,
         absenceSubdivisions: subdivisions,
+        locations: definitionSet.locations,
         staff,
         grades,
         dayPatterns,

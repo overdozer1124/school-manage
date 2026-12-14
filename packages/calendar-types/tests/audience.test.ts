@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calendarEventInputSchema,
   calendarEventRecordSchema,
   coversSchoolYear,
   eventDateSpan,
@@ -198,6 +199,7 @@ describe("calendarEventRecordSchema", () => {
     time: { kind: "periods" as const, from: 1, to: 4 },
     locationId: null,
     locationText: "体育館",
+    purpose: null,
     description: null,
     certainty: "confirmed" as const,
     visibility: "family" as const,
@@ -214,6 +216,36 @@ describe("calendarEventRecordSchema", () => {
 
   it("accepts a full record", () => {
     expect(calendarEventRecordSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("carries a purpose on the record (Issue #200)", () => {
+    const parsed = calendarEventRecordSchema.parse({ ...base, purpose: "県教委研修" });
+    expect(parsed.purpose).toBe("県教委研修");
+  });
+
+  it("accepts an input with no purpose at all (Issue #200)", () => {
+    const input = {
+      schoolId: base.schoolId,
+      id: base.id,
+      title: base.title,
+      kind: base.kind,
+      kindLabel: base.kindLabel,
+      datePrecision: base.datePrecision,
+      startsOn: base.startsOn,
+      endsOn: base.endsOn,
+      time: base.time,
+      locationId: base.locationId,
+      locationText: base.locationText,
+      description: base.description,
+      certainty: base.certainty,
+      visibility: base.visibility,
+      targets: base.targets,
+      impacts: base.impacts,
+      assignees: base.assignees,
+    };
+    const parsed = calendarEventInputSchema.safeParse(input);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.purpose).toBeUndefined();
   });
 
   it("accepts an undecided record whose startsOn is April 1 of its school year", () => {

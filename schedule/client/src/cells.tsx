@@ -383,6 +383,7 @@ export function buildEventRecord(
     time: null,
     locationId: null,
     locationText: null,
+    purpose: null,
     description: null,
     certainty: "confirmed",
     visibility: "staff_only",
@@ -493,7 +494,7 @@ export function EntryCell({
               record: event,
               text: `${eventTimeText(event)}${
                 plan.absenceFamily && provisionalTemplateOf(event, bootstrap)
-                  ? provisionalLineText(event)
+                  ? provisionalLineText(event, bootstrap)
                   : eventTitle(event)
               }`,
             })),
@@ -647,13 +648,18 @@ export function EntryCell({
     setBusy(true);
     setNotice(null);
     try {
-      // The record Enter just made, when it is a settled entry:
-      // the quick-entry popover (Issue #36) opens on it below, or
-      // the detail modal (Issue #37) in a school whose default
-      // input behaviour is the modal (DESIGN schedule 6.5). A
-      // provisional entry — a placeholder name, a title-only trip —
-      // gets neither: its person is not settled, and the steps
-      // exist to detail a settled entry.
+      // The record Enter just made, when a follow-up opens on it:
+      // the quick-entry popover (Issue #36), or the detail modal
+      // (Issue #37) in a school whose default input behaviour is
+      // the modal (DESIGN schedule 6.5). A settled entry always
+      // gets the follow-up. A provisional entry — a placeholder
+      // name, a title-only trip — gets one only when its kind
+      // template carries a purpose step (Issue #200): the popover
+      // then walks the template's steps without the person (the
+      // 件名・場所・時間 of a trip), so a name the roster does
+      // not know can still be detailed. A title-only entry and a
+      // provisional of a purpose-less kind (leave) get neither,
+      // as before.
       let created: { subjectKind: "event" | "absence"; record: Record<string, unknown> } | null =
         null;
       if (template.subjectKind === "event") {
@@ -681,7 +687,17 @@ export function EntryCell({
           });
           created = { subjectKind: "absence", record: result.record };
         } else {
-          await editor.api.createEvent({ event: buildFreeTextEntry(text, template, day.date) });
+          const result = await editor.api.createEvent({
+            event: buildFreeTextEntry(text, template, day.date),
+          });
+          // Issue #200: a provisional entry of a kind whose
+          // template asks for a purpose (a trip) opens the same
+          // follow-up a roster match would — the popover walks
+          // the steps without the person step (QuickPopover
+          // decides), the modal opens the provisional form.
+          if (template.steps.some((s) => s.kind === "purpose")) {
+            created = { subjectKind: "event", record: result.record };
+          }
         }
       }
       // The draft clears only once the entry stands, so the cell is
@@ -702,10 +718,10 @@ export function EntryCell({
           dayScheduleId,
         });
       } else {
-        // Nothing follows the Enter — a provisional or free-text
-        // entry opens neither — so the cell's turn ends here
-        // (Issue #173). When the popover or the modal opens,
-        // closing that ends the turn instead.
+        // Nothing follows the Enter — a title-only entry, or a
+        // provisional of a purpose-less kind — so the cell's
+        // turn ends here (Issue #173). When the popover or the
+        // modal opens, closing that ends the turn instead.
         onDeactivate();
       }
     } catch (cause) {

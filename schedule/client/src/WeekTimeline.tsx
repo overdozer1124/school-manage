@@ -93,7 +93,7 @@ function dayEntries(day: RangeDayData, bootstrap: BootstrapData): TlEntry[] {
   const entries: TlEntry[] = [];
   for (const event of day.events) {
     const plain = provisionalTemplateOf(event, bootstrap)
-      ? provisionalLineText(event)
+      ? provisionalLineText(event, bootstrap)
       : eventTitle(event);
     entries.push({
       subjectKind: "event",

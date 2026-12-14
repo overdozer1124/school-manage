@@ -36,9 +36,15 @@ import type {
  * own step (Issue #177, which also gave the absence a location
  * of its own, so its location step now stands too).
  *
- * Provisional entries (a placeholder name, a title-only trip)
- * never open this popover: their person is not settled, and the
- * steps exist to detail a settled entry (cells.tsx decides).
+ * Provisional entries open this popover only in one case (Issue
+ * #200): a placeholder name typed under a kind whose template
+ * carries a purpose step (a trip). The popover then walks the
+ * template's steps without the person step — the name is already
+ * typed — and the steps land on the provisional event itself:
+ * the purpose in its purpose field, the place in its location
+ * fields, the time in its time. A title-only trip and a
+ * provisional of a purpose-less kind (leave) never open it
+ * (cells.tsx decides).
  */
 
 export interface QuickPopoverTarget {
@@ -116,16 +122,30 @@ function clockPart(record: Record<string, unknown>, key: "startsAt" | "endsAt"):
   return t["kind"] === "clock" && typeof t[key] === "string" ? (t[key] as string) : "";
 }
 
+/** A provisional entry standing in for an absence kind: the
+ *  record is an event, the framing template an absence template
+ *  (Issue #200). */
+export function isProvisionalTarget(target: QuickPopoverTarget): boolean {
+  return target.subjectKind === "event" && target.template.subjectKind === "absence";
+}
+
 /** The steps this entry's popover walks, in template order, with
  *  the falls-away of the module comment applied. */
 export function popoverSteps(target: QuickPopoverTarget, bootstrap: BootstrapData): PopStep[] {
   const steps: PopStep[] = [];
+  const provisional = isProvisionalTarget(target);
   for (const step of target.template.steps) {
     if (step.kind === "person") {
-      steps.push({ kind: "person", label: target.template.personLabel, itemDefinitionId: null });
+      // A provisional entry's person is the typed placeholder
+      // name itself: there is no person step to walk (Issue #200).
+      if (!provisional) {
+        steps.push({ kind: "person", label: target.template.personLabel, itemDefinitionId: null });
+      }
     } else if (step.kind === "purpose") {
-      // An absence's 用務 (see the module comment).
-      if (target.subjectKind === "absence") {
+      // An absence's 用務 (see the module comment) — and a
+      // provisional entry's 件名, which is the same field on the
+      // event it is held as (Issue #200).
+      if (target.subjectKind === "absence" || provisional) {
         steps.push({ kind: "purpose", label: "用務", itemDefinitionId: null });
       }
     } else if (step.kind === "location") {
@@ -155,7 +175,7 @@ export function popoverSteps(target: QuickPopoverTarget, bootstrap: BootstrapDat
     } else if (step.kind === "time") {
       steps.push({
         kind: "time",
-        label: target.subjectKind === "absence" ? "時間帯" : "時間",
+        label: target.subjectKind === "absence" || provisional ? "時間帯" : "時間",
         itemDefinitionId: null,
       });
     }
@@ -593,8 +613,13 @@ export function QuickPopover({
       : undefined;
 
   // ---- time step pieces ----------------------------------------
+  // A provisional entry takes the absence's modes: it stands in
+  // for an absence, and its time lands in the absence unchanged
+  // when the entry is converted (Issue #200).
   const timeModes: TimeMode[] =
-    subjectKind === "absence" ? ["all_day", "am", "pm", "clock"] : ["all_day", "clock"];
+    subjectKind === "absence" || isProvisionalTarget(target)
+      ? ["all_day", "am", "pm", "clock"]
+      : ["all_day", "clock"];
 
   /** The kind chips are the time step's own control (6.5): the
    *  selected kind's chip holds the focus when the step opens,

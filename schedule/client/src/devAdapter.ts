@@ -831,7 +831,7 @@ function devCellLines(input: {
         return [
           ...day.events
             .filter((e) => provisionalTemplateOf(e, bootstrap) !== null)
-            .map((e) => provisionalLineText(e)),
+            .map((e) => provisionalLineText(e, bootstrap)),
           ...(staffView ? day.absences.map((a) => absenceLineText(a, bootstrap)) : []),
         ];
       }
@@ -841,7 +841,7 @@ function devCellLines(input: {
         return [
           ...day.events
             .filter((e) => provisionalTemplateOf(e, bootstrap)?.key === bound.key)
-            .map((e) => provisionalLineText(e)),
+            .map((e) => provisionalLineText(e, bootstrap)),
           ...(staffView
             ? day.absences
                 .filter((a) => a["kind"] === bound.kindCode)
@@ -895,7 +895,7 @@ function devCalendarLines(input: {
   for (const event of day.events) {
     lines.push(
       provisionalTemplateOf(event, bootstrap)
-        ? provisionalLineText(event)
+        ? provisionalLineText(event, bootstrap)
         : `${eventTimeText(event)}${eventTitle(event)}`,
     );
   }

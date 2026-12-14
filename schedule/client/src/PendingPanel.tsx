@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { ApiError, type ScheduleApi } from "./api";
-import { absenceKindLabel, dayLabel, pendingRange, staffName } from "./lib";
+import {
+  absenceKindLabel,
+  dayLabel,
+  pendingRange,
+  provisionalLineText,
+  provisionalTemplateOf,
+  staffName,
+} from "./lib";
 import { useDialogFocus } from "./useDialogFocus";
 import type { BootstrapData, PendingRecord } from "./types";
 
@@ -186,7 +193,10 @@ export function PendingPanel({
                           {typeof event["startsOn"] === "string"
                             ? dayLabel(event["startsOn"] as string)
                             : "日付未定"}
-                          ：{String(event["title"] ?? "")}
+                          ：
+                          {provisionalTemplateOf(event, bootstrap)
+                            ? provisionalLineText(event, bootstrap)
+                            : String(event["title"] ?? "")}
                           {provisional && (
                             <span className="dim">
                               （仮の予定：{String(event["kindLabel"])}の担当が未確定です）

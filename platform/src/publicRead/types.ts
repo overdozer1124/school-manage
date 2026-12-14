@@ -77,6 +77,10 @@ export type PublicGrade = z.infer<typeof publicGradeSchema>;
  * Defined field by field because the record schema carries a
  * superRefine and cannot be omit-ed; the field list is the event
  * fields of calendar-types' entities, minus identity and stamps.
+ * One field is left out on purpose: the event's purpose (Issue
+ * #200) is staff working information in the same way an absence's
+ * purpose is, so the public shape never carries it — a parse
+ * through this schema drops it.
  */
 export const publicCalendarEventSchema = z.object({
   id: nonEmptyString,

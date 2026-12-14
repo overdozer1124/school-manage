@@ -90,7 +90,7 @@ function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
         subjectKind: "event",
         record: event,
         text: provisionalTemplateOf(event, bootstrap)
-          ? provisionalLineText(event)
+          ? provisionalLineText(event, bootstrap)
           : `${eventTimeText(event)}${eventTitle(event)}`,
         start: span.start,
         end: span.end,
@@ -125,7 +125,7 @@ function dayLines(day: RangeDayData, bootstrap: BootstrapData): GridEntry[] {
       subjectKind: "event",
       record: event,
       text: provisionalTemplateOf(event, bootstrap)
-        ? provisionalLineText(event)
+        ? provisionalLineText(event, bootstrap)
         : `${eventTimeText(event)}${eventTitle(event)}`,
       start: span.start,
       end: span.end,

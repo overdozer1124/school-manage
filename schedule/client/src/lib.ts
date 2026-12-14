@@ -1214,11 +1214,26 @@ export function freeTextNameOf(event: Record<string, unknown>): string | null {
   return null;
 }
 
-/** How a provisional entry reads in its own column: the
- *  placeholder name exactly as typed — no kind suffix — or, for
- *  a title-only entry, the title itself. */
-export function provisionalLineText(event: Record<string, unknown>): string {
-  return freeTextNameOf(event) ?? eventTitle(event);
+/** How a provisional entry reads in its own column: a named
+ *  entry reads the way a roster-matched absence of its kind
+ *  does — the name, the purpose （件名） and the place in
+ *  brackets, each part left out when it is missing (Issue #200:
+ *  「名前 件名（場所）」) — or, for a title-only entry, the title
+ *  itself, as before. The place is the location master's name
+ *  when the entry points at one, else its free-text location. */
+export function provisionalLineText(
+  event: Record<string, unknown>,
+  bootstrap?: BootstrapData,
+): string {
+  const name = freeTextNameOf(event);
+  if (name === null) return eventTitle(event);
+  const purpose = stringField(event, "purpose");
+  const locationId = stringField(event, "locationId");
+  const location =
+    (locationId ? bootstrap?.locations.find((l) => l.id === locationId)?.name : undefined) ??
+    stringField(event, "locationText");
+  const head = purpose ? `${name} ${purpose}` : name;
+  return location ? `${head}（${location}）` : head;
 }
 
 /**

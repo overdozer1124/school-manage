@@ -733,6 +733,68 @@ describe.skipIf(!url)("calendar events", () => {
     expect(read.json.revision).toBe(1);
   });
 
+  it("stores, reads back and updates an event's purpose (Issue #200)", async () => {
+    const created = await api("POST", BASE, {
+      cookie: editorA(),
+      body: dayEvent("ev-purpose", { purpose: "県教委研修" }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.purpose).toBe("県教委研修");
+
+    const fetched = await api("GET", `${BASE}/ev-purpose`, { cookie: viewerA() });
+    expect(fetched.status).toBe(200);
+    expect(fetched.json.purpose).toBe("県教委研修");
+
+    // An update that replaces the purpose.
+    const replaced = await api("PUT", `${BASE}/ev-purpose`, {
+      cookie: editorA(),
+      body: { ...dayEvent("ev-purpose", { purpose: "市教委研修" }), revision: 1 },
+    });
+    expect(replaced.status).toBe(200);
+    expect(replaced.json.purpose).toBe("市教委研修");
+
+    // An update that sends purpose: null clears it.
+    const cleared = await api("PUT", `${BASE}/ev-purpose`, {
+      cookie: editorA(),
+      body: { ...dayEvent("ev-purpose", { purpose: null }), revision: 2 },
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.json.purpose).toBeNull();
+  });
+
+  it("keeps the stored purpose when an update does not send one (Issue #200)", async () => {
+    const created = await api("POST", BASE, {
+      cookie: editorA(),
+      body: dayEvent("ev-purpose-kept", { purpose: "県教委研修" }),
+    });
+    expect(created.status).toBe(201);
+
+    // A caller that does not know the purpose field at all — an
+    // older screen, another product — saves the event for an
+    // unrelated change; the stored purpose must survive.
+    const body = dayEvent("ev-purpose-kept", { title: "行事（変更）" }) as Record<string, unknown>;
+    expect("purpose" in body).toBe(false);
+    const updated = await api("PUT", `${BASE}/ev-purpose-kept`, {
+      cookie: editorA(),
+      body: { ...body, revision: 1 },
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.json.title).toBe("行事（変更）");
+    expect(updated.json.purpose).toBe("県教委研修");
+
+    const fetched = await api("GET", `${BASE}/ev-purpose-kept`, { cookie: viewerA() });
+    expect(fetched.json.purpose).toBe("県教委研修");
+  });
+
+  it("reads a purpose-less event's purpose back as null (Issue #200)", async () => {
+    const created = await api("POST", BASE, {
+      cookie: editorA(),
+      body: dayEvent("ev-no-purpose"),
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.purpose).toBeNull();
+  });
+
   it("accepts an update sent in the read shape, as a move sends it", async () => {
     await api("POST", BASE, { cookie: editorA(), body: dayEvent("ev-move-shape") });
     const read = await api("GET", `${BASE}/ev-move-shape`, { cookie: editorA() });

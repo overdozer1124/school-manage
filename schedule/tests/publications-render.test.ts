@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ViewDefinitionWithColumns } from "../src/db/views.js";
 import {
+  calendarDayText,
   renderPublicationDocument,
+  type PrintContext,
   type RenderPublicationInput,
 } from "../src/publications/render.js";
 import type { RangeDay, RangeResult } from "../src/range/types.js";
@@ -56,12 +58,69 @@ function input(layout: string, days: RangeDay[]): RenderPublicationInput {
       kindTemplates: [],
       dutyDefinitions: [],
       absenceSubdivisions: [],
+      locations: [],
       staff: [],
       grades: [],
       dayPatterns: [],
     },
   };
 }
+
+describe("calendarDayText: a provisional entry's line (Issue #200)", () => {
+  const ctx = {
+    itemDefinitions: [],
+    targetGroups: [],
+    kindTemplates: [
+      {
+        id: "tpl-business-trip",
+        schoolId: "school-1",
+        key: "business_trip",
+        name: "出張",
+        subjectKind: "absence",
+        kindCode: "business_trip",
+        personLabel: "出張者",
+        displaySource: "person_title",
+        steps: [{ kind: "person" }, { kind: "purpose" }, { kind: "location" }, { kind: "time" }],
+        itemDefinitionIds: [],
+        sort: 2,
+      },
+    ],
+    dutyDefinitions: [],
+    absenceSubdivisions: [],
+    locations: [{ id: "loc-hall", name: "市民会館" }],
+    staff: [],
+    grades: [],
+    dayPatterns: [],
+  } as unknown as PrintContext;
+
+  const provisional = {
+    id: "ev-provisional",
+    kind: "other",
+    kindLabel: "出張",
+    title: "山田太郎（出張）",
+    purpose: "県教委研修",
+    locationId: null,
+    locationText: "県庁",
+    time: null,
+    assignees: [{ kind: "free_text", name: "山田太郎", role: "出張者" }],
+  };
+
+  it("reads name, purpose and place, the way the screen does", () => {
+    const d = day("2026-11-16");
+    d.events = [provisional as never];
+    expect(calendarDayText(d, [], ctx)).toContain("山田太郎 県教委研修（県庁）");
+  });
+
+  it("resolves a master location by name, and a purpose-less entry is the name alone", () => {
+    const d = day("2026-11-16");
+    d.events = [{ ...provisional, locationId: "loc-hall", locationText: null } as never];
+    expect(calendarDayText(d, [], ctx)).toContain("山田太郎 県教委研修（市民会館）");
+    const bare = day("2026-11-16");
+    bare.events = [{ ...provisional, purpose: null, locationText: null } as never];
+    expect(calendarDayText(bare, [], ctx)).toContain("山田太郎");
+    expect(calendarDayText(bare, [], ctx)).not.toContain("県教委研修");
+  });
+});
 
 describe("renderPublicationDocument: the date column (Issue #196)", () => {
   it("writes the day number and the weekday with no brackets in the rows table", () => {
