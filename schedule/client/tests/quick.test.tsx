@@ -553,7 +553,7 @@ describe("quick-entry popover (Issue #36)", () => {
     expect(within(cell(DATE, 1)).getByText("佐藤花 1h＋年休②③")).toBeInTheDocument();
   });
 
-  it("a leave's slots form refuses added hours that run into a chosen slot (Issue #202)", async () => {
+  it("a leave's slots form refuses added hours that do not end by the first slot (Issue #202)", async () => {
     const { calls } = await renderApp();
     const movementCell = cell(DATE, 1);
     fireEvent.click(movementCell);
@@ -575,14 +575,17 @@ describe("quick-entry popover (Issue #36)", () => {
     fireEvent.change(within(dialog).getByLabelText("前に足すの時間数"), {
       target: { value: "1" },
     });
-    // ② stands 13:25–16:00; an hour recorded from 13:00 stands
-    // 13:00–14:00, inside it. The problem stands under the
-    // choices before any save is attempted.
+    // ② stands 13:25–16:00; an hour recorded from 13:00 ends
+    // at 14:00, past ②'s start, so it does not stand before
+    // the slot. The problem stands under the choices before
+    // any save is attempted.
     fireEvent.change(within(dialog).getByLabelText("前に足すの開始時刻"), {
       target: { value: "13:00" },
     });
     expect(
-      await within(dialog).findByText("前に足す時間が区分の時間帯と重なっています"),
+      await within(dialog).findByText(
+        "前に足す時間は、最初の区分が始まるまでに収まるようにしてください",
+      ),
     ).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "確定" }));
@@ -590,7 +593,9 @@ describe("quick-entry popover (Issue #36)", () => {
     // and the popover's notice both carry it).
     const alerts = await within(dialog).findAllByRole("alert");
     expect(
-      alerts.some((a) => a.textContent?.includes("前に足す時間が区分の時間帯と重なっています")),
+      alerts.some((a) =>
+        a.textContent?.includes("前に足す時間は、最初の区分が始まるまでに収まるようにしてください"),
+      ),
     ).toBe(true);
     expect(
       calls.updateAbsence.some(

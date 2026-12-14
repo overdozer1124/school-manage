@@ -359,10 +359,10 @@ describe.skipIf(!url)("leave slots", () => {
     expect(noSubdivision.status).toBe(400);
   });
 
-  it("refuses added hours whose recorded start runs into a chosen slot", async () => {
+  it("refuses added hours that do not stand on their own side of the slots", async () => {
     // ② stands 13:25–16:00. An hour before it recorded from
-    // 13:00 stands 13:00–14:00, inside it; an hour after it
-    // recorded from 15:30 stands 15:30–16:30, into its end.
+    // 13:00 ends at 14:00, past its start; an hour after it
+    // recorded from 15:30 begins before its end.
     const before = await api("POST", ABSENCES, {
       cookie: editorA(),
       body: absenceWithSlots(
@@ -379,6 +379,25 @@ describe.skipIf(!url)("leave slots", () => {
       ),
     });
     expect(after.status).toBe(400);
+    // Hours placed wholly on the wrong side touch no slot at
+    // all — the hour before stands after ②, the hour after
+    // stands before it — and are refused all the same.
+    const beforeWrongSide = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceWithSlots(
+        "abs-slots-before-wrong-side",
+        slotsTime(["s2"], { hoursBefore: 1, startsBefore: "17:00" }),
+      ),
+    });
+    expect(beforeWrongSide.status).toBe(400);
+    const afterWrongSide = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceWithSlots(
+        "abs-slots-after-wrong-side",
+        slotsTime(["s2"], { hoursAfter: 1, startsAfter: "09:00" }),
+      ),
+    });
+    expect(afterWrongSide.status).toBe(400);
     // An hour that only touches ②'s start (12:25 + 1h ends at
     // 13:25) stands.
     const touching = await api("POST", ABSENCES, {

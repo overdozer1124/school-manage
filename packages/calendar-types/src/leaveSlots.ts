@@ -98,8 +98,8 @@ export interface LeaveSlotsProblem {
     | "subdivision_mismatch"
     | "day_type_mismatch"
     | "overlap"
-    | "before_overlaps_slot"
-    | "after_overlaps_slot";
+    | "before_not_before_slots"
+    | "after_not_after_slots";
   slotId?: string;
   otherSlotId?: string;
 }
@@ -112,15 +112,23 @@ export interface LeaveSlotsProblem {
  * type of day, and no two chosen slots overlap in time (the
  * break between two slots is not an overlap: ② ends 16:00 and
  * ③ starts 16:15, and the pair is the everyday combination).
- * An added span of hours whose start is recorded stands from
- * that start for its hours, and it too must not run into a
- * chosen slot's span — hours recorded from 13:00 for one hour
- * would stand inside ② (13:25–16:00), not before it. Hours
- * with no recorded start stand by the wider fallback reading
- * (leaveSlotsClockRanges), which by construction ends at the
- * first slot's start and begins at the last slot's end, so
- * they are not judged here. Touching a slot's edge is not an
- * overlap, on either side.
+ * The added hours must stand on their own side of the slots:
+ * hours before, when their start is recorded, must end by the
+ * first slot's start — an hour recorded from 17:00 stands
+ * after ② (13:25–16:00) altogether, and one from 13:00 stands
+ * between ① and ③, and neither is hours before the slots,
+ * however the table's 「1h＋年休②」 would read — and hours
+ * after must begin at the last slot's end. A span on the
+ * wrong side can stand clear of every slot, so this is a
+ * position check, not an overlap check; it covers overlap on
+ * the span's own side too, since a span ending past the
+ * first slot's start runs into that slot or beyond it.
+ * Hours with no recorded start stand by the wider fallback
+ * reading (leaveSlotsClockRanges), which by construction
+ * ends at the first slot's start and begins at the last
+ * slot's end, so they are not judged here. Touching the
+ * boundary — ending exactly at the first slot's start,
+ * beginning exactly at the last slot's end — stands.
  * Repetition of one slot is the schema's own rule (time.ts) and
  * is not repeated here. An empty problem list means the time
  * stands; the caller judges one absence over several dates by
@@ -163,27 +171,22 @@ export function validateLeaveSlotsTime(
       problems.push({ code: "overlap", slotId: a.id, otherSlotId: b.id });
     }
   }
-  // The added hours with a recorded start stand as one span
-  // each; neither span may run into a chosen slot.
-  const addedSpan = (
-    hours: number | null,
-    startsAt: string | null,
-  ): { from: number; to: number } | null =>
-    hours !== null && startsAt !== null
-      ? { from: timeToMinutes(startsAt), to: timeToMinutes(startsAt) + hours * 60 }
-      : null;
-  const added: {
-    code: "before_overlaps_slot" | "after_overlaps_slot";
-    span: { from: number; to: number };
-  }[] = [];
-  const beforeSpan = addedSpan(time.hoursBefore, time.startsBefore);
-  if (beforeSpan) added.push({ code: "before_overlaps_slot", span: beforeSpan });
-  const afterSpan = addedSpan(time.hoursAfter, time.startsAfter);
-  if (afterSpan) added.push({ code: "after_overlaps_slot", span: afterSpan });
-  for (const { code, span } of added) {
-    for (const slot of ordered) {
-      if (span.from < timeToMinutes(slot.endsAt) && timeToMinutes(slot.startsAt) < span.to) {
-        problems.push({ code, slotId: slot.id });
+  // The added hours with a recorded start must stand on
+  // their own side of the chosen slots, read in clock order:
+  // the hours before end by the first slot's start, the hours
+  // after begin at the last slot's end.
+  const first = ordered[0];
+  const last = ordered[ordered.length - 1];
+  if (first && last) {
+    if (time.hoursBefore !== null && time.startsBefore !== null) {
+      const endsAt = timeToMinutes(time.startsBefore) + time.hoursBefore * 60;
+      if (endsAt > timeToMinutes(first.startsAt)) {
+        problems.push({ code: "before_not_before_slots", slotId: first.id });
+      }
+    }
+    if (time.hoursAfter !== null && time.startsAfter !== null) {
+      if (timeToMinutes(time.startsAfter) < timeToMinutes(last.endsAt)) {
+        problems.push({ code: "after_not_after_slots", slotId: last.id });
       }
     }
   }

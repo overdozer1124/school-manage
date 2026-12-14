@@ -120,10 +120,10 @@ export function leaveSlotsProblemText(problem: LeaveSlotsProblem): string {
       return "この日の種別では使えない区分が含まれています";
     case "overlap":
       return "時間帯が重なる区分は一緒に選べません";
-    case "before_overlaps_slot":
-      return "前に足す時間が区分の時間帯と重なっています";
-    case "after_overlaps_slot":
-      return "後に足す時間が区分の時間帯と重なっています";
+    case "before_not_before_slots":
+      return "前に足す時間は、最初の区分が始まるまでに収まるようにしてください";
+    case "after_not_after_slots":
+      return "後に足す時間は、最後の区分が終わってから始まるようにしてください";
   }
 }
 

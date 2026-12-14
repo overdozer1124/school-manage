@@ -183,36 +183,47 @@ describe("validateLeaveSlotsTime", () => {
     expect(judge(time({ slotIds: ["s4"] }), null)).toEqual([]);
   });
 
-  it("refuses added hours whose recorded start runs into a chosen slot", () => {
-    // ② stands 13:25–16:00. An hour before it, recorded from
-    // 13:00, stands 13:00–14:00 — inside ②'s own span.
+  it("refuses added hours that do not stand on their own side of the slots", () => {
+    // ② stands 13:25–16:00. Hours before it must end by its
+    // start: an hour recorded from 13:00 ends at 14:00, past it.
     expect(
       validateLeaveSlotsTime(
         time({ slotIds: ["s2"], hoursBefore: 1, startsBefore: "13:00" }),
         ARAKI_SLOTS,
         { dayType: "class_day", subdivisionKey: "annual" },
       ),
-    ).toEqual([{ code: "before_overlaps_slot", slotId: "s2" }]);
-    // An hour after it, recorded from 15:30, stands 15:30–16:30
-    // and runs into ②'s end.
+    ).toEqual([{ code: "before_not_before_slots", slotId: "s2" }]);
+    // Hours after it must begin at its end: an hour recorded
+    // from 15:30 begins before ② is over.
     expect(judge(time({ slotIds: ["s2"], hoursAfter: 1, startsAfter: "15:30" }))).toEqual([
-      "after_overlaps_slot",
+      "after_not_after_slots",
     ]);
   });
 
-  it("names every slot a long added span runs into", () => {
-    // 11:30 + 2h stands 11:30–13:30: into ① (ends 12:55) and
-    // into ② (starts 13:25).
+  it("refuses hours placed wholly on the wrong side of the slots", () => {
+    // Neither span touches ② (13:25–16:00) at all — the hour
+    // before stands after it, the hour after stands before it —
+    // but each stands on the wrong side, so the table's
+    // 「1h＋年休②」 / 「年休②＋1h」 would read backwards.
+    expect(judge(time({ slotIds: ["s2"], hoursBefore: 1, startsBefore: "17:00" }))).toEqual([
+      "before_not_before_slots",
+    ]);
+    expect(judge(time({ slotIds: ["s2"], hoursAfter: 1, startsAfter: "09:00" }))).toEqual([
+      "after_not_after_slots",
+    ]);
+  });
+
+  it("refuses hours before that stand between two chosen slots", () => {
+    // ① ends 12:55 and ③ starts 16:15. An hour from 13:00
+    // stands in the gap between them — after the first slot
+    // has begun, so it is not hours before the slots.
     expect(
       validateLeaveSlotsTime(
-        time({ slotIds: ["s1", "s2"], hoursBefore: 2, startsBefore: "11:30" }),
+        time({ slotIds: ["s1", "s3"], hoursBefore: 1, startsBefore: "13:00" }),
         ARAKI_SLOTS,
         { dayType: "class_day", subdivisionKey: "annual" },
       ),
-    ).toEqual([
-      { code: "before_overlaps_slot", slotId: "s1" },
-      { code: "before_overlaps_slot", slotId: "s2" },
-    ]);
+    ).toEqual([{ code: "before_not_before_slots", slotId: "s1" }]);
   });
 
   it("accepts added hours that only touch a slot's edge, and hours with no recorded start", () => {
