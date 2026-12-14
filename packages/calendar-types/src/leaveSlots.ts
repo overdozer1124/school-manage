@@ -97,7 +97,9 @@ export interface LeaveSlotsProblem {
     | "inactive_slot"
     | "subdivision_mismatch"
     | "day_type_mismatch"
-    | "overlap";
+    | "overlap"
+    | "before_overlaps_slot"
+    | "after_overlaps_slot";
   slotId?: string;
   otherSlotId?: string;
 }
@@ -110,6 +112,15 @@ export interface LeaveSlotsProblem {
  * type of day, and no two chosen slots overlap in time (the
  * break between two slots is not an overlap: ② ends 16:00 and
  * ③ starts 16:15, and the pair is the everyday combination).
+ * An added span of hours whose start is recorded stands from
+ * that start for its hours, and it too must not run into a
+ * chosen slot's span — hours recorded from 13:00 for one hour
+ * would stand inside ② (13:25–16:00), not before it. Hours
+ * with no recorded start stand by the wider fallback reading
+ * (leaveSlotsClockRanges), which by construction ends at the
+ * first slot's start and begins at the last slot's end, so
+ * they are not judged here. Touching a slot's edge is not an
+ * overlap, on either side.
  * Repetition of one slot is the schema's own rule (time.ts) and
  * is not repeated here. An empty problem list means the time
  * stands; the caller judges one absence over several dates by
@@ -150,6 +161,30 @@ export function validateLeaveSlotsTime(
     const b = ordered[i + 1] as LeaveSlotLike;
     if (timeToMinutes(b.startsAt) < timeToMinutes(a.endsAt)) {
       problems.push({ code: "overlap", slotId: a.id, otherSlotId: b.id });
+    }
+  }
+  // The added hours with a recorded start stand as one span
+  // each; neither span may run into a chosen slot.
+  const addedSpan = (
+    hours: number | null,
+    startsAt: string | null,
+  ): { from: number; to: number } | null =>
+    hours !== null && startsAt !== null
+      ? { from: timeToMinutes(startsAt), to: timeToMinutes(startsAt) + hours * 60 }
+      : null;
+  const added: {
+    code: "before_overlaps_slot" | "after_overlaps_slot";
+    span: { from: number; to: number };
+  }[] = [];
+  const beforeSpan = addedSpan(time.hoursBefore, time.startsBefore);
+  if (beforeSpan) added.push({ code: "before_overlaps_slot", span: beforeSpan });
+  const afterSpan = addedSpan(time.hoursAfter, time.startsAfter);
+  if (afterSpan) added.push({ code: "after_overlaps_slot", span: afterSpan });
+  for (const { code, span } of added) {
+    for (const slot of ordered) {
+      if (span.from < timeToMinutes(slot.endsAt) && timeToMinutes(slot.startsAt) < span.to) {
+        problems.push({ code, slotId: slot.id });
+      }
     }
   }
   return problems;

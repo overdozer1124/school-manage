@@ -182,6 +182,49 @@ describe("validateLeaveSlotsTime", () => {
   it("with the day type undecided, a long-vacation slot is not a mismatch", () => {
     expect(judge(time({ slotIds: ["s4"] }), null)).toEqual([]);
   });
+
+  it("refuses added hours whose recorded start runs into a chosen slot", () => {
+    // ② stands 13:25–16:00. An hour before it, recorded from
+    // 13:00, stands 13:00–14:00 — inside ②'s own span.
+    expect(
+      validateLeaveSlotsTime(
+        time({ slotIds: ["s2"], hoursBefore: 1, startsBefore: "13:00" }),
+        ARAKI_SLOTS,
+        { dayType: "class_day", subdivisionKey: "annual" },
+      ),
+    ).toEqual([{ code: "before_overlaps_slot", slotId: "s2" }]);
+    // An hour after it, recorded from 15:30, stands 15:30–16:30
+    // and runs into ②'s end.
+    expect(judge(time({ slotIds: ["s2"], hoursAfter: 1, startsAfter: "15:30" }))).toEqual([
+      "after_overlaps_slot",
+    ]);
+  });
+
+  it("names every slot a long added span runs into", () => {
+    // 11:30 + 2h stands 11:30–13:30: into ① (ends 12:55) and
+    // into ② (starts 13:25).
+    expect(
+      validateLeaveSlotsTime(
+        time({ slotIds: ["s1", "s2"], hoursBefore: 2, startsBefore: "11:30" }),
+        ARAKI_SLOTS,
+        { dayType: "class_day", subdivisionKey: "annual" },
+      ),
+    ).toEqual([
+      { code: "before_overlaps_slot", slotId: "s1" },
+      { code: "before_overlaps_slot", slotId: "s2" },
+    ]);
+  });
+
+  it("accepts added hours that only touch a slot's edge, and hours with no recorded start", () => {
+    // 12:25 + 1h ends exactly at ②'s start, and an hour from
+    // 16:00 stands from ②'s end: touching is not overlapping.
+    expect(judge(time({ slotIds: ["s2"], hoursBefore: 1, startsBefore: "12:25" }))).toEqual([]);
+    expect(judge(time({ slotIds: ["s2"], hoursAfter: 1, startsAfter: "16:00" }))).toEqual([]);
+    // With no recorded start the hours stand by the wider
+    // fallback reading, which cannot run into a slot here.
+    expect(judge(time({ slotIds: ["s2"], hoursBefore: 1 }))).toEqual([]);
+    expect(judge(time({ slotIds: ["s2"], hoursAfter: 1 }))).toEqual([]);
+  });
 });
 
 describe("sortedLeaveSlotIds", () => {

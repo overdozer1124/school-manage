@@ -359,6 +359,38 @@ describe.skipIf(!url)("leave slots", () => {
     expect(noSubdivision.status).toBe(400);
   });
 
+  it("refuses added hours whose recorded start runs into a chosen slot", async () => {
+    // ② stands 13:25–16:00. An hour before it recorded from
+    // 13:00 stands 13:00–14:00, inside it; an hour after it
+    // recorded from 15:30 stands 15:30–16:30, into its end.
+    const before = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceWithSlots(
+        "abs-slots-before-overlap",
+        slotsTime(["s2"], { hoursBefore: 1, startsBefore: "13:00" }),
+      ),
+    });
+    expect(before.status).toBe(400);
+    const after = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceWithSlots(
+        "abs-slots-after-overlap",
+        slotsTime(["s2"], { hoursAfter: 1, startsAfter: "15:30" }),
+      ),
+    });
+    expect(after.status).toBe(400);
+    // An hour that only touches ②'s start (12:25 + 1h ends at
+    // 13:25) stands.
+    const touching = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceWithSlots(
+        "abs-slots-before-touching",
+        slotsTime(["s2"], { hoursBefore: 1, startsBefore: "12:25" }),
+      ),
+    });
+    expect(touching.status, JSON.stringify(touching.json)).toBe(201);
+  });
+
   it("refuses to delete a slot an absence still names; retiring stays possible", async () => {
     const removed = await api("DELETE", `${SLOTS}/s2`, {
       cookie: editorA(),

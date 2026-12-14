@@ -18,7 +18,8 @@ import type { BootstrapData } from "../types";
  * hours that may be added before and after them in whole hours,
  * and the optional start each added span stands from. The
  * combinations the basic rule refuses (a slot twice, two slots
- * whose times overlap) are named under the choices, and the
+ * whose times overlap, added hours whose recorded start runs
+ * into a slot) are named under the choices, and the
  * callers refuse to save while a problem stands.
  *
  * The slot names are shown only to a reader who may see the
@@ -119,6 +120,10 @@ export function leaveSlotsProblemText(problem: LeaveSlotsProblem): string {
       return "この日の種別では使えない区分が含まれています";
     case "overlap":
       return "時間帯が重なる区分は一緒に選べません";
+    case "before_overlaps_slot":
+      return "前に足す時間が区分の時間帯と重なっています";
+    case "after_overlaps_slot":
+      return "後に足す時間が区分の時間帯と重なっています";
   }
 }
 
