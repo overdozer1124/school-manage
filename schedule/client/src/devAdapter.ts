@@ -327,6 +327,9 @@ export const DEV_BOOTSTRAP: BootstrapData = {
     key: key as string,
     label: label as string,
     sort: sort as number,
+    // The shipped defaults start hidden, as on the platform
+    // (Issue #203).
+    visibleToStaff: false,
     revision: 1,
   })),
   // The leave slots (Issue #202): a development fixture in the
@@ -2728,7 +2731,14 @@ export function createDevApi(): ScheduleApi {
         boot.absenceSubdivisions
           .filter((s) => s.code === input.record.code)
           .reduce((max, s) => Math.max(max, s.sort), 0) + 10;
-      const record = { ...input.record, sort, revision: 1 };
+      // A create that names no visibility starts hidden, as
+      // on the platform (Issue #203).
+      const record = {
+        ...input.record,
+        sort,
+        visibleToStaff: input.record.visibleToStaff ?? false,
+        revision: 1,
+      };
       boot.absenceSubdivisions.push(record);
       return structuredClone(record);
     },
@@ -2797,6 +2807,7 @@ export function createDevApi(): ScheduleApi {
           key,
           label,
           sort,
+          visibleToStaff: false,
           revision: 1,
         };
         boot.absenceSubdivisions.push(record);

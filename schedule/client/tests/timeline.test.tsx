@@ -178,7 +178,15 @@ function makeBootstrap(views: ViewDefinitionData[] = [timelineView]): BootstrapD
     dutyDefinitions: [],
     locations: [],
     absenceSubdivisions: [
-      { id: "subdiv-annual", code: "leave", key: "annual", label: "年休", sort: 10, revision: 1 },
+      {
+        id: "subdiv-annual",
+        code: "leave",
+        key: "annual",
+        label: "年休",
+        sort: 10,
+        visibleToStaff: false,
+        revision: 1,
+      },
     ],
     leaveSlots: [
       {

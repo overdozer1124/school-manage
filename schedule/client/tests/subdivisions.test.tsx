@@ -143,6 +143,47 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     expect(inDialog.queryByText("年休（キー：annual）")).toBeInTheDocument();
   }, 20000);
 
+  it("the staff-visibility toggle saves with the classification, with the word about existing absences (Issue #203)", async () => {
+    const api = createDevApi();
+    const { inDialog } = await openSettings(api);
+
+    fireEvent.click(
+      within(rowOf(inDialog, "年休（キー：annual）")).getByRole("button", { name: "編集" }),
+    );
+    const toggle = inDialog.getByLabelText("ほかの職員にもこの分類を見せる") as HTMLInputElement;
+    // The shipped classifications start hidden.
+    expect(toggle.checked).toBe(false);
+    expect(
+      inDialog.queryByText("切り替えると、この分類ですでにある休暇の見え方も変わります。"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(true);
+    // Flipping it says what it reaches: the absences already
+    // taken under this classification change their showing too.
+    expect(
+      inDialog.getByText("切り替えると、この分類ですでにある休暇の見え方も変わります。"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(inDialog.getByRole("button", { name: "分類を保存" }));
+    await waitFor(async () => {
+      const { items } = await api.getSubdivisions();
+      expect(items.find((s) => s.key === "annual")?.visibleToStaff).toBe(true);
+    });
+
+    // Reopening the editor shows the stored setting.
+    fireEvent.click(
+      within(rowOf(inDialog, "年休（キー：annual）")).getByRole("button", { name: "編集" }),
+    );
+    expect(
+      (inDialog.getByLabelText("ほかの職員にもこの分類を見せる") as HTMLInputElement).checked,
+    ).toBe(true);
+
+    // A classification added without the toggle starts hidden.
+    const { items } = await api.getSubdivisions();
+    expect(items.find((s) => s.key === "sick")?.visibleToStaff).toBe(false);
+  }, 20000);
+
   it("an existing classification's key cannot be changed in the edit form", async () => {
     const { inDialog } = await openSettings();
 

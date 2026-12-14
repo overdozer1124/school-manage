@@ -356,6 +356,23 @@ export const absencePublicSchema = entityMetaSchema
 export type AbsencePublic = z.infer<typeof absencePublicSchema>;
 
 /**
+ * The shape handed to a reader who may see the subdivision but
+ * not the texts (Issue #203): a colleague reading a leave whose
+ * classification the school set visible to staff. The record
+ * names its classification, and its time — a slots leave keeps
+ * its slot ids and added hours — while the purpose, note and
+ * location stay out, exactly as in the restricted shape.
+ */
+export const absenceSubdivisionPublicSchema = entityMetaSchema
+  .extend({
+    ...absenceBase,
+    ...absenceStamps,
+    subdivisionKey: nonEmptyString.nullable(),
+  })
+  .refine((v) => v.toDate >= v.fromDate, { message: "toDate must not be before fromDate" });
+export type AbsenceSubdivisionPublic = z.infer<typeof absenceSubdivisionPublicSchema>;
+
+/**
  * The most restricted shape, handed to a reader who may see neither
  * the subdivision nor the texts of a leave absence: a leave's purpose
  * and note can name the very circumstances the private subdivision
@@ -385,6 +402,14 @@ export const absenceSubdivisionRecordSchema = entityMetaSchema.extend({
    *  key through a composite foreign key, so a key never changes
    *  once a record uses it. */
   sort: z.number().int(),
+  /** Whether staff other than an Admin and the person the
+   *  absence is about may see this classification (Issue #203):
+   *  a school may show 年休 to colleagues while keeping 病休
+   *  back. The default is false — the standing rule
+   *  (DESIGN-AUTH-TENANCY D-5) — and only an Admin of the school
+   *  may change it. The setting never opens the absence's texts:
+   *  those stay with the Admin and the person (canViewAbsenceTexts). */
+  visibleToStaff: z.boolean(),
 });
 export type AbsenceSubdivisionRecord = z.infer<typeof absenceSubdivisionRecordSchema>;
 
@@ -399,6 +424,11 @@ export const absenceSubdivisionInputSchema = z.object({
   key: nonEmptyString,
   label: nonEmptyString,
   sort: z.number().int().min(0).optional(),
+  /** The staff-visibility setting (Issue #203), optional like
+   *  the sort: a create that omits it stores the default
+   *  (hidden), and an update that omits it keeps the stored
+   *  setting — a reorder or a rename never flips it by accident. */
+  visibleToStaff: z.boolean().optional(),
 });
 export type AbsenceSubdivisionInput = z.infer<typeof absenceSubdivisionInputSchema>;
 
@@ -424,17 +454,32 @@ export function isOwnAbsence(
   return teacherId != null && absence.staffId === teacherId;
 }
 
+/** The private standing an absence's own details start from:
+ *  an Admin of the school (either product) and the person the
+ *  absence is about (DESIGN-AUTH-TENANCY 4.5). */
+function canViewAbsencePrivate(absence: { staffId: string }, viewer: AbsenceViewer): boolean {
+  return viewer.isAdmin || isOwnAbsence(absence, viewer.teacherId);
+}
+
 /**
  * Who may see an absence's subdivision (the leave classification):
- * an Admin of the school (either product) and the person the absence
- * is about (DESIGN-AUTH-TENANCY 4.5). Everyone else gets the public
- * shape, in which the field does not exist.
+ * an Admin of the school and the person the absence is about —
+ * and, since Issue #203, any other staff member when the school
+ * set that classification visible to staff (the subdivision's
+ * own `visibleToStaff`, passed in by the caller, who reads the
+ * definitions). A viewer with no staff link is not staff, so the
+ * setting never opens the classification to them. Everyone else
+ * gets a shape in which the field does not exist.
  */
 export function canViewAbsenceSubdivision(
   absence: { staffId: string },
   viewer: AbsenceViewer,
+  subdivisionVisibleToStaff = false,
 ): boolean {
-  return viewer.isAdmin || isOwnAbsence(absence, viewer.teacherId);
+  return (
+    canViewAbsencePrivate(absence, viewer) ||
+    (subdivisionVisibleToStaff && viewer.teacherId != null)
+  );
 }
 
 /**
@@ -442,13 +487,15 @@ export function canViewAbsenceSubdivision(
  * (Issue #177: the location follows the texts' rule). For any kind but leave
  * the texts are ordinary staff information — colleagues covering for
  * the absentee work from them — so every member may see them. For
- * leave, the texts are private under the same judgment as the
- * subdivision (canViewAbsenceSubdivision): an Admin of the school
- * and the person the absence is about, no one else.
+ * leave, the texts are private: an Admin of the school and the
+ * person the absence is about, no one else. The classification's
+ * staff-visibility setting (Issue #203) takes no part here — a
+ * school that shows 年休 to colleagues still keeps the leave's
+ * own words with the Admin and the person.
  */
 export function canViewAbsenceTexts(
   absence: { staffId: string; kind: AbsenceKind },
   viewer: AbsenceViewer,
 ): boolean {
-  return absence.kind !== "leave" || canViewAbsenceSubdivision(absence, viewer);
+  return absence.kind !== "leave" || canViewAbsencePrivate(absence, viewer);
 }

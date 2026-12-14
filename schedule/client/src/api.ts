@@ -280,7 +280,14 @@ export interface ScheduleApi {
   // revision an update or delete sends back.
   getSubdivisions(): Promise<{ items: AbsenceSubdivisionData[] }>;
   createSubdivision(input: {
-    record: { id: string; code: string; key: string; label: string; sort?: number };
+    record: {
+      id: string;
+      code: string;
+      key: string;
+      label: string;
+      sort?: number;
+      visibleToStaff?: boolean;
+    };
   }): Promise<AbsenceSubdivisionData>;
   updateSubdivision(input: {
     id: string;
@@ -291,6 +298,7 @@ export interface ScheduleApi {
       label: string;
       revision: number;
       sort?: number;
+      visibleToStaff?: boolean;
     };
   }): Promise<AbsenceSubdivisionData>;
   deleteSubdivision(input: { id: string; revision: number }): Promise<{ deleted: true }>;

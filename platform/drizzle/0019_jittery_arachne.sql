@@ -1,0 +1,1 @@
+ALTER TABLE "absence_subdivisions" ADD COLUMN "visible_to_staff" boolean DEFAULT false NOT NULL;

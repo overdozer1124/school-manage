@@ -294,6 +294,26 @@ describe("absence privacy shape", () => {
     expect(parsed.staffId).toBe("staff-1");
   });
 
+  it("shows the subdivision to other staff too when the school set it visible (Issue #203)", () => {
+    const other = { teacherId: "staff-2", isAdmin: false };
+    expect(canViewAbsenceSubdivision(absence, other, true)).toBe(true);
+    expect(canViewAbsenceSubdivision(absence, other, false)).toBe(false);
+    expect(canViewAbsenceSubdivision(absence, other)).toBe(false);
+    // A reader with no staff link is not staff: the setting
+    // never opens the classification to them.
+    expect(canViewAbsenceSubdivision(absence, { teacherId: null, isAdmin: false }, true)).toBe(
+      false,
+    );
+  });
+
+  it("keeps a leave's texts private even when its subdivision is staff-visible (Issue #203)", () => {
+    // The texts' judgment takes no part in the visibility
+    // setting: a colleague who may see that the leave is 年休
+    // still may not read its purpose, note or location.
+    expect(canViewAbsenceTexts(absence, { teacherId: "staff-2", isAdmin: false })).toBe(false);
+    expect(canViewAbsenceTexts(absence, { teacherId: null, isAdmin: false })).toBe(false);
+  });
+
   it("shows the texts of a non-leave absence to every member, a leave's only under the subdivision judgment", () => {
     const trip = { ...absence, kind: "business_trip" as const, subdivisionKey: null };
     expect(canViewAbsenceTexts(trip, { teacherId: "staff-2", isAdmin: false })).toBe(true);
