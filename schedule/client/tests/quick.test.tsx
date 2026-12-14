@@ -602,9 +602,11 @@ describe("quick-entry popover (Issue #36)", () => {
     await waitFor(() =>
       expect(calls.updateEvent.some((c) => c.event["locationText"] === "県庁")).toBe(true),
     );
-    expect(within(dialog).getByRole("button", { name: /時間帯/ })).toHaveAttribute(
-      "aria-current",
-      "step",
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: /時間帯/ })).toHaveAttribute(
+        "aria-current",
+        "step",
+      ),
     );
 
     // The time step can simply be confirmed away (it is
@@ -612,7 +614,9 @@ describe("quick-entry popover (Issue #36)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "確定" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // The cell line: name, purpose, and the place in brackets.
-    expect(within(cell(DATE, 1)).getByText("山田太郎 県教委研修（県庁）")).toBeInTheDocument();
+    expect(
+      await within(cell(DATE, 1)).findByText("山田太郎 県教委研修（県庁）"),
+    ).toBeInTheDocument();
   });
 
   it("a provisional trip name closed without a purpose shows the name alone (Issue #200)", async () => {
