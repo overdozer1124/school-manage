@@ -157,6 +157,11 @@ export interface AbsenceSubdivisionData {
    *  the settings screen's 上へ・下へ rewrites these, and the
    *  modal offers the subdivisions in this order. */
   sort: number;
+  /** Whether staff other than an Admin and the person an
+   *  absence is about may see this classification (Issue
+   *  #203): the school's setting on the platform record,
+   *  maintained on this screen. */
+  visibleToStaff: boolean;
   /** The platform record's revision: an update or a delete from
    *  the settings screen carries the revision last read (Issue
    *  #84), as the shared masters' edits do. */

@@ -134,6 +134,13 @@
       "when": 1797249205043,
       "tag": "0018_glorious_morlocks",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797273403404,
+      "tag": "0019_jittery_arachne",
+      "breakpoints": true
     }
   ]
 }

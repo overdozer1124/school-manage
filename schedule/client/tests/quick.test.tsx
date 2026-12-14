@@ -153,8 +153,24 @@ function makeBootstrap(inputOpener: "popover" | "modal" = "popover"): BootstrapD
       { id: "loc-music", name: "音楽室", kind: null, sort: 2, isActive: true },
     ],
     absenceSubdivisions: [
-      { id: "subdiv-annual", code: "leave", key: "annual", label: "年休", sort: 10, revision: 1 },
-      { id: "subdiv-sick", code: "leave", key: "sick", label: "病休", sort: 40, revision: 1 },
+      {
+        id: "subdiv-annual",
+        code: "leave",
+        key: "annual",
+        label: "年休",
+        sort: 10,
+        visibleToStaff: false,
+        revision: 1,
+      },
+      {
+        id: "subdiv-sick",
+        code: "leave",
+        key: "sick",
+        label: "病休",
+        sort: 40,
+        visibleToStaff: false,
+        revision: 1,
+      },
     ],
     leaveSlots: [
       {

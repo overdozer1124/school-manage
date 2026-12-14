@@ -434,6 +434,14 @@ export const absenceSubdivisions = pgTable(
      *  backfills the rows that predate the column with values
      *  that reproduce the old kind-then-key order. */
     sort: integer("sort").notNull().default(0),
+    /** Whether staff other than an Admin and the person an
+     *  absence is about may see this classification (Issue
+     *  #203). Not null with a false default, so the rows that
+     *  predate the column — and every new classification a
+     *  school adds — start hidden, the standing rule
+     *  (DESIGN-AUTH-TENANCY D-5); only an Admin of the school
+     *  may turn it on. */
+    visibleToStaff: boolean("visible_to_staff").notNull().default(false),
     ...masterMeta,
   },
   (t) => [

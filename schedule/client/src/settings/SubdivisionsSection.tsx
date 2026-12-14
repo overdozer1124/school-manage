@@ -42,6 +42,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
     revision: number;
     key: string;
     label: string;
+    visibleToStaff: boolean;
   } | null>(null);
 
   const refresh = async () => {
@@ -80,6 +81,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
                 label: row.label,
                 revision: row.revision,
                 sort,
+                visibleToStaff: row.visibleToStaff,
               },
             });
           }
@@ -124,6 +126,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
       revision: record?.revision ?? 1,
       key: record?.key ?? "",
       label: record?.label ?? "",
+      visibleToStaff: record?.visibleToStaff ?? false,
     });
 
   const activeKind =
@@ -240,6 +243,21 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
             {form.id !== null && (
               <p className="dim">キーは追加のときに決めるもので、あとから変更はできません。</p>
             )}
+            <label>
+              <input
+                type="checkbox"
+                aria-label="ほかの職員にもこの分類を見せる"
+                checked={form.visibleToStaff}
+                onChange={(e) => setForm({ ...form, visibleToStaff: e.target.checked })}
+              />{" "}
+              ほかの職員にもこの分類を見せる
+            </label>
+            <p className="dim">
+              見せても、その休暇の用務・メモ・場所は管理者と本人にしか見えません。
+            </p>
+            {editing && form.visibleToStaff !== editing.visibleToStaff && (
+              <p className="dim">切り替えると、この分類ですでにある休暇の見え方も変わります。</p>
+            )}
             <div className="settings-editor-foot">
               <button
                 type="button"
@@ -255,6 +273,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
                             code: form.code,
                             key: form.key,
                             label: form.label,
+                            visibleToStaff: form.visibleToStaff,
                           },
                         });
                       } else {
@@ -266,6 +285,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
                             key: form.key,
                             label: form.label,
                             revision: form.revision,
+                            visibleToStaff: form.visibleToStaff,
                           },
                         });
                       }

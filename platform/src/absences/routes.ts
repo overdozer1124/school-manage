@@ -4,6 +4,7 @@ import {
   absencePublicSchema,
   absenceRestrictedSchema,
   absenceSchema,
+  absenceSubdivisionPublicSchema,
   absenceSubdivisionInputSchema,
   absenceSubdivisionRecordSchema,
   canViewAbsenceSubdivision,
@@ -55,6 +56,13 @@ import type { Membership, Product } from "../db/schema.js";
  * (the Issue #25 follow-up): for everyone else a leave answers with
  * the restricted shape, which has neither the subdivision nor the
  * texts. Other kinds keep their texts in the public shape.
+ *
+ * Issue #203 adds the school's own say: a classification the
+ * school set visible to staff (visibleToStaff on the definition,
+ * changeable by an Admin alone — see the subdivision writes
+ * below) is named to other staff too, in the shape that carries
+ * the subdivision without the texts. The texts' judgment does
+ * not move with the setting.
  *
  * The write-check endpoint answers the write judgment for one
  * existing absence — the same rule a PUT runs — without writing
@@ -185,18 +193,39 @@ function viewerOf(membership: Membership, flags: RoleFlags): AbsenceViewer {
   return { teacherId: membership.teacherId, isAdmin: flags.isAdmin };
 }
 
+/** The staff-visibility of a school's subdivisions, by kind
+ *  and key (Issue #203): the read shaping asks it for every
+ *  absence that names a classification. */
+type SubdivisionVisibility = ReadonlyMap<string, boolean>;
+
+function visibilityKey(code: string, key: string): string {
+  return `${code}/${key}`;
+}
+
 /**
  * The response body for one absence, shaped for its reader (4.5).
  * Every answer that carries an absence — reads, the pending list,
  * and the answers to a create, an update and a confirm, whose caller
  * need not be the person the absence is about — goes through here,
  * so the shaping cannot be bypassed by writing instead of reading.
+ * A reader who may see the classification but not the texts — a
+ * colleague, for a classification the school set visible to staff
+ * (Issue #203) — gets the shape that carries the subdivision
+ * alone.
  */
-function readResponse(record: Absence, viewer: AbsenceViewer): unknown {
-  if (canViewAbsenceSubdivision(record, viewer)) return absenceSchema.parse(record);
-  return canViewAbsenceTexts(record, viewer)
-    ? absencePublicSchema.parse(record)
-    : absenceRestrictedSchema.parse(record);
+function readResponse(
+  record: Absence,
+  viewer: AbsenceViewer,
+  visibility: SubdivisionVisibility,
+): unknown {
+  const subdivisionVisible =
+    record.subdivisionKey != null &&
+    (visibility.get(visibilityKey(record.kind, record.subdivisionKey)) ?? false);
+  const seesSubdivision = canViewAbsenceSubdivision(record, viewer, subdivisionVisible);
+  const seesTexts = canViewAbsenceTexts(record, viewer);
+  if (seesSubdivision && seesTexts) return absenceSchema.parse(record);
+  if (seesSubdivision) return absenceSubdivisionPublicSchema.parse(record);
+  return seesTexts ? absencePublicSchema.parse(record) : absenceRestrictedSchema.parse(record);
 }
 
 /**
@@ -240,9 +269,16 @@ function canWriteAbsence(existing: Absence, authed: AuthedMember, flags: RoleFla
  * ignored and the stored value is carried over instead; a caller
  * who may see the field replaces it as before.
  */
-function carriedFields(existing: Absence, viewer: AbsenceViewer): Partial<AbsenceInput> {
+function carriedFields(
+  existing: Absence,
+  viewer: AbsenceViewer,
+  visibility: SubdivisionVisibility,
+): Partial<AbsenceInput> {
   const carried: Partial<AbsenceInput> = {};
-  if (!canViewAbsenceSubdivision(existing, viewer)) {
+  const subdivisionVisible =
+    existing.subdivisionKey != null &&
+    (visibility.get(visibilityKey(existing.kind, existing.subdivisionKey)) ?? false);
+  if (!canViewAbsenceSubdivision(existing, viewer, subdivisionVisible)) {
     carried.subdivisionKey = existing.subdivisionKey;
   }
   if (!canViewAbsenceTexts(existing, viewer)) {
@@ -257,6 +293,14 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
   const router = Router();
   const absences = "/calendar/absences";
   const subdivisions = "/calendar/absence-subdivisions";
+
+  /** The school's subdivision visibility map, read per request
+   *  (Issue #203): the definitions are few, and a setting an
+   *  Admin just changed must shape the very next answer. */
+  async function visibilityOf(schoolId: string): Promise<SubdivisionVisibility> {
+    const items = await deps.subdivisionStore.list(schoolId);
+    return new Map(items.map((s) => [visibilityKey(s.code, s.key), s.visibleToStaff]));
+  }
 
   // --- The school's subdivision definitions -------------------------
 
@@ -287,8 +331,17 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
 
   router.post(subdivisions, async (req, res) => {
     try {
-      const { claims } = await requireWriter(deps, req);
+      const authed = await requireWriter(deps, req);
+      const { claims } = authed;
       const input = parseSubdivisionInput(withSchool(bodyObject(req), claims.schoolId));
+      // A classification created already visible to staff is a
+      // change of the visibility setting, which is an Admin's
+      // alone (Issue #203): a writer who is not an Admin may
+      // still add classifications, but they start hidden.
+      if (input.visibleToStaff === true) {
+        const flags = await roleFlags(deps.authStore, authed.membership.id);
+        if (!flags.isAdmin) throw new AuthError(403, "権限がありません");
+      }
       const created = await deps.subdivisionStore.create(input, {
         userId: claims.personId,
         via: "platform",
@@ -301,7 +354,8 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
 
   router.put(`${subdivisions}/:id`, async (req, res) => {
     try {
-      const { claims } = await requireWriter(deps, req);
+      const authed = await requireWriter(deps, req);
+      const { claims } = authed;
       const id = req.params.id as string;
       const body = bodyObject(req);
       if (body.id !== undefined && body.id !== id) {
@@ -309,6 +363,18 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       }
       const revision = parseRevision(body);
       const input = parseSubdivisionInput(withSchool({ ...body, id }, claims.schoolId));
+      // Changing the staff-visibility setting is an Admin's
+      // alone (Issue #203), here as in the create above: the
+      // rest of the definition a writer may still maintain.
+      // An update that does not name the setting, or names it
+      // unchanged, is no change of it.
+      if (input.visibleToStaff !== undefined) {
+        const existing = await deps.subdivisionStore.get(claims.schoolId, id);
+        if (existing && existing.visibleToStaff !== input.visibleToStaff) {
+          const flags = await roleFlags(deps.authStore, authed.membership.id);
+          if (!flags.isAdmin) throw new AuthError(403, "権限がありません");
+        }
+      }
       const updated = await deps.subdivisionStore.update(
         { ...input, revision },
         { userId: claims.personId, via: "platform" },
@@ -343,7 +409,8 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const flags = await roleFlags(deps.authStore, authed.membership.id);
       const viewer = viewerOf(authed.membership, flags);
       const items = await deps.absenceStore.listPending(authed.claims.schoolId);
-      res.json({ items: items.map((item) => readResponse(item, viewer)) });
+      const visibility = await visibilityOf(authed.claims.schoolId);
+      res.json({ items: items.map((item) => readResponse(item, viewer, visibility)) });
     } catch (error) {
       handleError(res, error);
     }
@@ -356,7 +423,8 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const flags = await roleFlags(deps.authStore, authed.membership.id);
       const viewer = viewerOf(authed.membership, flags);
       const items = await deps.absenceStore.listRange(authed.claims.schoolId, range);
-      res.json({ items: items.map((item) => readResponse(item, viewer)) });
+      const visibility = await visibilityOf(authed.claims.schoolId);
+      res.json({ items: items.map((item) => readResponse(item, viewer, visibility)) });
     } catch (error) {
       handleError(res, error);
     }
@@ -369,7 +437,8 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const item = await deps.absenceStore.get(authed.claims.schoolId, id);
       if (!item) throw new AbsenceNotFoundError("absence", id);
       const flags = await roleFlags(deps.authStore, authed.membership.id);
-      res.json(readResponse(item, viewerOf(authed.membership, flags)));
+      const visibility = await visibilityOf(authed.claims.schoolId);
+      res.json(readResponse(item, viewerOf(authed.membership, flags), visibility));
     } catch (error) {
       handleError(res, error);
     }
@@ -407,7 +476,8 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
         { userId: authed.claims.personId, via: "platform" },
         storedCertainty(input, flags),
       );
-      res.status(201).json(readResponse(created, viewerOf(authed.membership, flags)));
+      const visibility = await visibilityOf(authed.claims.schoolId);
+      res.status(201).json(readResponse(created, viewerOf(authed.membership, flags), visibility));
     } catch (error) {
       handleError(res, error);
     }
@@ -428,7 +498,8 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       // Fields this caller may not see keep their stored values —
       // the body's word on them is not taken (see carriedFields).
       const viewer = viewerOf(authed.membership, flags);
-      const carried = carriedFields(existing, viewer);
+      const visibility = await visibilityOf(authed.claims.schoolId);
+      const carried = carriedFields(existing, viewer, visibility);
       const input = parseAbsenceInput(
         withSchool({ ...body, id, ...carried }, authed.claims.schoolId),
       );
@@ -461,7 +532,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
         { userId: authed.claims.personId, via: "platform" },
         storedCertainty(input, flags),
       );
-      res.json(readResponse(updated, viewer));
+      res.json(readResponse(updated, viewer, visibility));
     } catch (error) {
       handleError(res, error);
     }
@@ -478,7 +549,8 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
         { userId: authed.claims.personId, via: "platform" },
       );
       const flags = await roleFlags(deps.authStore, authed.membership.id);
-      res.json(readResponse(confirmed, viewerOf(authed.membership, flags)));
+      const visibility = await visibilityOf(authed.claims.schoolId);
+      res.json(readResponse(confirmed, viewerOf(authed.membership, flags), visibility));
     } catch (error) {
       handleError(res, error);
     }

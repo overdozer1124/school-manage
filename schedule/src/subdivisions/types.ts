@@ -35,6 +35,13 @@ const subdivisionRecordShape = {
   key: nonEmptyString,
   label: nonEmptyString,
   sort: z.number().int().min(0).optional(),
+  /** Whether other staff may see the classification (Issue
+   *  #203); it stays optional here exactly as in the platform's
+   *  input — a create without one starts hidden, an update
+   *  without one keeps the stored setting. The platform refuses
+   *  a change of it from anyone but an Admin, and this relay is
+   *  already gated to school.admin, so the two checks agree. */
+  visibleToStaff: z.boolean().optional(),
 };
 
 export const createSubdivisionInputSchema = z.object({

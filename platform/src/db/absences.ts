@@ -233,6 +233,7 @@ function subdivisionToRecord(row: AbsenceSubdivisionRow): AbsenceSubdivisionReco
     key: row.key,
     label: row.label,
     sort: row.sort,
+    visibleToStaff: row.visibleToStaff,
   };
 }
 
@@ -753,6 +754,9 @@ export function createAbsenceSubdivisionStore(db: Db): AbsenceSubdivisionStore {
                 key: input.key,
                 label: input.label,
                 sort,
+                // A create that names no visibility stores the
+                // default: hidden (Issue #203).
+                visibleToStaff: input.visibleToStaff ?? false,
                 revision: 1,
                 updatedBy: actor.userId,
                 updatedVia: actor.via,
@@ -797,6 +801,10 @@ export function createAbsenceSubdivisionStore(db: Db): AbsenceSubdivisionStore {
                     // An update that names no sort keeps the
                     // stored order (Issue #91).
                     sort: input.sort ?? existing.sort,
+                    // An update that names no visibility keeps
+                    // the stored setting (Issue #203): a rename
+                    // or a reorder never flips it by accident.
+                    visibleToStaff: input.visibleToStaff ?? existing.visibleToStaff,
                   } as never,
                 },
               )) as unknown as AbsenceSubdivisionRow;
