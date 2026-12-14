@@ -107,6 +107,15 @@ export function DetailModal({
     template.subjectKind === "absence"
       ? template
       : null;
+  // A provisional's 件名・場所 belong only to a kind whose
+  // template asks for a purpose — the same condition the quick
+  // input follows (cells.tsx opens the follow-up only then).
+  // A leave provisional stays name-only here, in what it shows,
+  // saves and converts into: what a leave is for is
+  // Admin-and-self information, and leave's input shape and
+  // visibility are #202 / #203's to decide (Issue #200 review).
+  const provisionalAsksPurpose =
+    provisional !== null && provisional.steps.some((s) => s.kind === "purpose");
   const isLeaveAbsence = subjectKind === "absence" && template.displaySource === "person";
 
   // ---- shared form state ---------------------------------------
@@ -402,7 +411,10 @@ export function DetailModal({
       // absence's purpose, its place the absence's location,
       // and its time the absence's time — all as the form now
       // shows them; a named entry with no time becomes all-day,
-      // the shape the inline conversion always made.
+      // the shape the inline conversion always made. That ride
+      // is a purpose-carrying kind's only: a purpose-less kind
+      // (leave) converts with the plain built absence, exactly
+      // as it did before Issue #200.
       const matched = matchStaffByName(text, bootstrap.masters.staff);
       if (matched) {
         if (isViewer && matched.id !== bootstrap.teacherId) {
@@ -423,14 +435,15 @@ export function DetailModal({
                 : null,
             );
             await api.createAbsence({
-              absence: namedEntry
-                ? {
-                    ...built,
-                    purpose: purpose.trim() || null,
-                    location: locationText.trim() || null,
-                    time: calendarTimeOf(time, record["time"] == null) ?? { kind: "all_day" },
-                  }
-                : built,
+              absence:
+                namedEntry && provisionalAsksPurpose
+                  ? {
+                      ...built,
+                      purpose: purpose.trim() || null,
+                      location: locationText.trim() || null,
+                      time: calendarTimeOf(time, record["time"] == null) ?? { kind: "all_day" },
+                    }
+                  : built,
             });
             setAbsenceRegistered(true);
           }
@@ -467,8 +480,15 @@ export function DetailModal({
           : { ...buildTitleOnlyEntry(text, provisional, provisionalDate), id: recordId };
         // A named entry's 件名・場所 ride in the event's own
         // fields (Issue #200), resolved against the location
-        // master the way a plain event's save resolves them; a
-        // title-only entry's shape does not change.
+        // master the way a plain event's save resolves them.
+        // Where they are not this form's to settle — a
+        // title-only entry, a purpose-less kind (leave) — the
+        // save carries the event's stored values exactly as
+        // they stand: the base shape's nulls would read as an
+        // explicit clear on the platform, and a field the form
+        // never showed must not be dropped by a save (the same
+        // preservation the absence save gives a leave's
+        // purpose).
         const provLocation = locationText.trim();
         const provMatchedLocation = provLocation
           ? bootstrap.locations.find((l) => normalizeName(l.name) === normalizeName(provLocation))
@@ -478,13 +498,17 @@ export function DetailModal({
           revision: revisionOf(record) ?? 0,
           event: {
             ...base,
-            ...(namedEntry
+            ...(namedEntry && provisionalAsksPurpose
               ? {
                   purpose: purpose.trim() || null,
                   locationId: provMatchedLocation?.id ?? null,
                   locationText: provMatchedLocation ? null : provLocation || null,
                 }
-              : {}),
+              : {
+                  purpose: stringField(record, "purpose") ?? null,
+                  locationId: stringField(record, "locationId") ?? null,
+                  locationText: stringField(record, "locationText") ?? null,
+                }),
             time: calendarTimeOf(time, record["time"] == null),
             description: description || null,
             visibility,
@@ -714,9 +738,13 @@ export function DetailModal({
               textLabel={freeTextNameOf(record) !== null ? `${template.personLabel}の名前` : "件名"}
               text={provisionalText}
               onTextChange={setProvisionalText}
-              purpose={freeTextNameOf(record) !== null ? purpose : undefined}
+              purpose={
+                freeTextNameOf(record) !== null && provisionalAsksPurpose ? purpose : undefined
+              }
               onPurposeChange={setPurpose}
-              location={freeTextNameOf(record) !== null ? locationText : undefined}
+              location={
+                freeTextNameOf(record) !== null && provisionalAsksPurpose ? locationText : undefined
+              }
               onLocationChange={setLocationText}
               date={provisionalDate}
               onDateChange={setProvisionalDate}

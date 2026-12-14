@@ -10,9 +10,11 @@ import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
  * template's framing and the record's shape: rewriting it here
  * never turns it into an absence — that conversion stays with the
  * cell's inline re-edit, where the roster match is the whole act
- * (PR #75). A named entry also shows its 件名 and 場所 fields
- * (Issue #200), which the conversion carries into the absence.
- * The field state lives in the modal; this is its rendering.
+ * (PR #75). A named entry of a kind whose template asks for a
+ * purpose also shows its 件名 and 場所 fields (Issue #200),
+ * which the conversion carries into the absence; a purpose-less
+ * kind (leave) shows neither. The field state lives in the
+ * modal; this is its rendering.
  */
 export function ProvisionalForm({
   template,
@@ -42,9 +44,11 @@ export function ProvisionalForm({
   text: string;
   onTextChange(value: string): void;
   /** The entry's 件名 and 場所 (Issue #200): given only for a
-   *  named entry, whose purpose and place live in the event's
-   *  own fields. A title-only entry's form is unchanged — its
-   *  title is its 件名 — so both stay undefined there. */
+   *  named entry of a purpose-carrying kind, whose purpose and
+   *  place live in the event's own fields. A title-only entry's
+   *  form is unchanged — its title is its 件名 — and a
+   *  purpose-less kind (leave) shows neither, so both stay
+   *  undefined in those cases. */
   purpose: string | undefined;
   onPurposeChange(value: string): void;
   location: string | undefined;
