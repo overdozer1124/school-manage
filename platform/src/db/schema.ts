@@ -292,6 +292,8 @@ export const events = pgTable(
     time: jsonb("time"),
     locationId: text("location_id"),
     locationText: text("location_text"),
+    /** What the event is for （用務）, or null (Issue #200). */
+    purpose: text("purpose"),
     description: text("description"),
     certainty: text("certainty").notNull(),
     visibility: text("visibility").notNull(),

@@ -797,6 +797,47 @@ describe("provisional entries in absence columns (PR #75 review, 推奨 3)", () 
     expect(within(cell(DATE, 0)).queryByText(/生徒指導担当/)).not.toBeInTheDocument();
   });
 
+  it("converting a detailed placeholder carries its purpose, place and time into the absence (Issue #200)", async () => {
+    const detailed = {
+      ...provisionalName,
+      id: "ev-provisional-detailed",
+      title: "外部講師（出張）",
+      purpose: "県教委研修",
+      locationText: "県庁",
+      time: { kind: "clock", startsAt: "09:00", endsAt: "12:00" },
+      assignees: [{ kind: "free_text", name: "外部講師", role: "出張者" }],
+      revision: 3,
+    };
+    const { calls } = await renderApp("Admin", "staff-9", {
+      withMovement: true,
+      seedEvents: [detailed],
+    });
+    const moveCell = cell(DATE, 3);
+    // The cell line reads the way a roster trip does, with the
+    // time in front of it.
+    await waitFor(() =>
+      expect(within(moveCell).getByText(/外部講師 県教委研修（県庁）/)).toBeInTheDocument(),
+    );
+    fireEvent.click(within(moveCell).getByRole("button", { name: /外部講師 県教委研修/ }));
+    const dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
+    expect(within(dialog).getByLabelText("出張者の名前")).toHaveValue("外部講師");
+    expect(within(dialog).getByLabelText("件名")).toHaveValue("県教委研修");
+    expect(within(dialog).getByLabelText("場所")).toHaveValue("県庁");
+    fireEvent.change(within(dialog).getByLabelText("出張者の名前"), {
+      target: { value: "田中一郎" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
+    expect(calls.createAbsence[0]?.absence).toMatchObject({
+      staffId: "staff-1",
+      kind: "business_trip",
+      purpose: "県教委研修",
+      location: "県庁",
+      time: { kind: "clock", startsAt: "09:00", endsAt: "12:00" },
+    });
+    expect(calls.deleteEvent).toEqual([{ id: "ev-provisional-detailed", revision: 3 }]);
+  });
+
   it("giving a placeholder a roster name in its detail registers it as a real absence", async () => {
     const { calls } = await renderApp("Admin", "staff-9", {
       withMovement: true,

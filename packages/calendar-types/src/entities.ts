@@ -178,6 +178,12 @@ const eventFields = {
   time: calendarTimeSchema.nullable(),
   locationId: nonEmptyString.nullable(),
   locationText: nonEmptyString.nullable(),
+  /** What the event is for （用務）, or null. Added for Issue #200:
+   *  a provisional entry (a placeholder name standing in for an
+   *  absence kind) carries its 件名 here, in the same field shape
+   *  an absence's purpose has; the field is a general event field,
+   *  not provisional-only. Its visibility is the event's own. */
+  purpose: nonEmptyString.nullable(),
   description: z.string().nullable(),
   certainty: certaintySchema,
   visibility: visibilitySchema,
@@ -258,9 +264,20 @@ export const calendarEventRecordSchema = entityMetaSchema
 export type CalendarEventRecord = z.infer<typeof calendarEventRecordSchema>;
 
 /** What a create or update sends: the record without its stamps. The
- *  revision travels alongside on an update, as with the masters. */
+ *  revision travels alongside on an update, as with the masters.
+ *  The purpose is the one field a sender may leave out entirely
+ *  (Issue #200): a caller that does not know the field — an older
+ *  screen, another product — must not lose a stored purpose by
+ *  saving over it, so on an update an omitted purpose keeps the
+ *  stored value, and on a create it reads as null. Sending null
+ *  explicitly still clears it. */
 export const calendarEventInputSchema = z
-  .object({ schoolId: nonEmptyString, id: nonEmptyString, ...eventFields })
+  .object({
+    schoolId: nonEmptyString,
+    id: nonEmptyString,
+    ...eventFields,
+    purpose: nonEmptyString.nullable().optional(),
+  })
   .superRefine(checkEventDates);
 export type CalendarEventInput = z.infer<typeof calendarEventInputSchema>;
 

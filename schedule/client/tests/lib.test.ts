@@ -7,6 +7,7 @@ import {
   formatIssuedAt,
   localToday,
   monthEndOf,
+  provisionalLineText,
   rangeFor,
   stepAnchor,
   undecidedForMonth,
@@ -38,6 +39,51 @@ describe("period ranges", () => {
     expect(stepAnchor(monthView, "2026-11-01", -1)).toBe("2026-10-01");
     expect(stepAnchor(weekView, "2026-11-09", 1)).toBe("2026-11-23");
     expect(stepAnchor(weekView, "2026-11-09", -1)).toBe("2026-10-26");
+  });
+});
+
+describe("provisional lines (Issue #200)", () => {
+  const named = {
+    kind: "other",
+    kindLabel: "出張",
+    title: "山田太郎（出張）",
+    purpose: null as string | null,
+    locationId: null as string | null,
+    locationText: null as string | null,
+    assignees: [{ kind: "free_text", name: "山田太郎", role: "出張者" }],
+  };
+
+  it("a name with nothing else reads as the name alone", () => {
+    expect(provisionalLineText(named, DEV_BOOTSTRAP)).toBe("山田太郎");
+  });
+
+  it("a purpose joins the name, and a place follows in brackets", () => {
+    expect(provisionalLineText({ ...named, purpose: "県教委研修" }, DEV_BOOTSTRAP)).toBe(
+      "山田太郎 県教委研修",
+    );
+    expect(
+      provisionalLineText({ ...named, purpose: "県教委研修", locationText: "県庁" }, DEV_BOOTSTRAP),
+    ).toBe("山田太郎 県教委研修（県庁）");
+    expect(provisionalLineText({ ...named, locationText: "県庁" }, DEV_BOOTSTRAP)).toBe(
+      "山田太郎（県庁）",
+    );
+  });
+
+  it("a master location is read by its name", () => {
+    const gym = DEV_BOOTSTRAP.locations.find((l) => l.name === "体育館");
+    expect(gym).toBeDefined();
+    expect(provisionalLineText({ ...named, locationId: gym?.id ?? null }, DEV_BOOTSTRAP)).toBe(
+      "山田太郎（体育館）",
+    );
+  });
+
+  it("a title-only entry reads as its title, purpose or not", () => {
+    expect(
+      provisionalLineText(
+        { ...named, title: "生徒指導担当者部会", assignees: [], purpose: "県教委研修" },
+        DEV_BOOTSTRAP,
+      ),
+    ).toBe("生徒指導担当者部会");
   });
 });
 

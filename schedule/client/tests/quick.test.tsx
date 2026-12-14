@@ -564,17 +564,109 @@ describe("quick-entry popover (Issue #36)", () => {
     expect(await screen.findByRole("dialog", { name: "行事の詳細" })).toBeInTheDocument();
   });
 
-  it("a provisional entry (a placeholder name) opens no popover", async () => {
+  it("a provisional trip name opens the popover without the person step (Issue #200)", async () => {
     const { calls } = await renderApp();
     const movementCell = cell(DATE, 1);
     fireEvent.click(movementCell);
     const input = within(movementCell).getByLabelText(/職員動静の入力/);
-    fireEvent.change(input, { target: { value: "生徒指導担当" } });
+    fireEvent.change(input, { target: { value: "山田太郎" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createEvent).toHaveLength(1));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.createEvent[0]?.event).toMatchObject({
+      kind: "other",
+      kindLabel: "出張",
+      purpose: null,
+      assignees: [{ kind: "free_text", name: "山田太郎", role: "出張者" }],
+    });
+
+    const dialog = await screen.findByRole("dialog", { name: "山田太郎（出張）のクイック入力" });
+    // The steps are the trip template's without the person: the
+    // purpose, the location, the time band.
+    expect(within(dialog).getByRole("button", { name: /用務/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /場所/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /時間帯/ })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /出張者/ })).not.toBeInTheDocument();
+
+    // The purpose step saves into the event's own purpose field.
+    const purposeInput = await within(dialog).findByLabelText("用務");
+    fireEvent.change(purposeInput, { target: { value: "県教委研修" } });
+    fireEvent.keyDown(purposeInput, { key: "Enter" });
     await waitFor(() =>
-      expect(within(cell(DATE, 1)).getByText("生徒指導担当")).toBeInTheDocument(),
+      expect(calls.updateEvent.some((c) => c.event["purpose"] === "県教委研修")).toBe(true),
+    );
+
+    // The location step: a free text lands in locationText.
+    const locationInput = await within(dialog).findByLabelText("場所");
+    fireEvent.change(locationInput, { target: { value: "県庁" } });
+    fireEvent.keyDown(locationInput, { key: "Enter" });
+    await waitFor(() =>
+      expect(calls.updateEvent.some((c) => c.event["locationText"] === "県庁")).toBe(true),
+    );
+    expect(within(dialog).getByRole("button", { name: /時間帯/ })).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+
+    // The time step can simply be confirmed away (it is
+    // skippable, like the place): the popover closes.
+    fireEvent.click(within(dialog).getByRole("button", { name: "確定" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The cell line: name, purpose, and the place in brackets.
+    expect(within(cell(DATE, 1)).getByText("山田太郎 県教委研修（県庁）")).toBeInTheDocument();
+  });
+
+  it("a provisional trip name closed without a purpose shows the name alone (Issue #200)", async () => {
+    const { calls } = await renderApp();
+    const movementCell = cell(DATE, 1);
+    fireEvent.click(movementCell);
+    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    // A role name behaves the same as any unmatched name.
+    fireEvent.change(input, { target: { value: "生徒指導" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createEvent).toHaveLength(1));
+    const dialog = await screen.findByRole("dialog", { name: "生徒指導（出張）のクイック入力" });
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(within(cell(DATE, 1)).getByText("生徒指導")).toBeInTheDocument());
+  });
+
+  it("a provisional leave name opens no popover (Issue #200)", async () => {
+    const { calls } = await renderApp();
+    const movementCell = cell(DATE, 1);
+    fireEvent.click(movementCell);
+    fireEvent.click(within(movementCell).getByRole("button", { name: "休暇" }));
+    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    fireEvent.change(input, { target: { value: "山田太郎" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createEvent).toHaveLength(1));
+    expect(calls.createEvent[0]?.event).toMatchObject({ kindLabel: "休暇" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(within(cell(DATE, 1)).getByText("山田太郎")).toBeInTheDocument());
+  });
+
+  it("a modal school opens the detail modal for a provisional trip name (Issue #200)", async () => {
+    const { calls } = await renderApp("modal");
+    const movementCell = cell(DATE, 1);
+    fireEvent.click(movementCell);
+    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    fireEvent.change(input, { target: { value: "山田太郎" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createEvent).toHaveLength(1));
+    expect(screen.queryByRole("dialog", { name: /クイック入力/ })).not.toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
+    expect(within(dialog).getByLabelText("出張者の名前")).toHaveValue("山田太郎");
+    // The provisional form carries the purpose and place fields.
+    fireEvent.change(within(dialog).getByLabelText("件名"), {
+      target: { value: "県教委研修" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("場所"), { target: { value: "県庁" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
+    await waitFor(() =>
+      expect(
+        calls.updateEvent.some(
+          (c) => c.event["purpose"] === "県教委研修" && c.event["locationText"] === "県庁",
+        ),
+      ).toBe(true),
     );
   });
 

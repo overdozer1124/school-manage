@@ -376,6 +376,7 @@ function toRecord(row: EventRow, children: Children): CalendarEventRecord {
     time: row.time as CalendarEventRecord["time"],
     locationId: row.locationId,
     locationText: row.locationText,
+    purpose: row.purpose,
     description: row.description,
     certainty: row.certainty as CalendarEventRecord["certainty"],
     visibility: row.visibility as CalendarEventRecord["visibility"],
@@ -557,6 +558,7 @@ export function createEventStore(db: Db): EventStore {
                 time: input.time,
                 locationId: input.locationId,
                 locationText: input.locationText,
+                purpose: input.purpose ?? null,
                 description: input.description,
                 certainty: input.certainty,
                 visibility: input.visibility,
@@ -629,6 +631,12 @@ export function createEventStore(db: Db): EventStore {
                   time: input.time,
                   locationId: input.locationId,
                   locationText: input.locationText,
+                  // An update that does not send a purpose keeps
+                  // the stored one (Issue #200): a caller that
+                  // does not know the field — an older screen,
+                  // another product — must not erase it by saving.
+                  // Sending null explicitly still clears it.
+                  purpose: input.purpose === undefined ? existing[0].purpose : input.purpose,
                   description: input.description,
                   certainty: input.certainty,
                   visibility: input.visibility,

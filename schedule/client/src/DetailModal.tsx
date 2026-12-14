@@ -10,7 +10,6 @@ import {
   freeTextNameOf,
   matchStaffByName,
   normalizeName,
-  provisionalLineText,
   schoolYearOf,
   staffName,
 } from "./lib";
@@ -199,7 +198,13 @@ export function DetailModal({
   );
 
   // ---- provisional form state ----------------------------------
-  const [provisionalText, setProvisionalText] = useState(() => provisionalLineText(target.record));
+  // The provisional form's text field holds the entry's own
+  // text — the placeholder name, or a title-only entry's title —
+  // never the composed cell line (which since Issue #200 carries
+  // the purpose and place as well).
+  const [provisionalText, setProvisionalText] = useState(
+    () => freeTextNameOf(target.record) ?? eventTitle(target.record),
+  );
   const [provisionalDate, setProvisionalDate] = useState(
     () => stringField(target.record, "startsOn") ?? target.date,
   );
@@ -390,9 +395,14 @@ export function DetailModal({
       // that person's real absence and removes the provisional
       // event (Issue #174; the conversion PR #75 put in the
       // cell's inline re-edit, moved here with it). The absence
-      // takes the form's date, with the all-day time shape the
-      // inline conversion always made; a title-only entry keeps
-      // its title as the absence's purpose.
+      // takes the form's date; a title-only entry keeps its
+      // title as the absence's purpose, as before. A named
+      // entry's own texts and time ride along (Issue #200): the
+      // purpose the provisional event carries becomes the
+      // absence's purpose, its place the absence's location,
+      // and its time the absence's time — all as the form now
+      // shows them; a named entry with no time becomes all-day,
+      // the shape the inline conversion always made.
       const matched = matchStaffByName(text, bootstrap.masters.staff);
       if (matched) {
         if (isViewer && matched.id !== bootstrap.teacherId) {
@@ -402,16 +412,25 @@ export function DetailModal({
         setBusy(true);
         try {
           if (!absenceRegistered) {
+            const namedEntry = freeTextNameOf(record) !== null;
+            const built = buildAbsenceRecord(
+              matched.id,
+              provisional,
+              provisionalDate,
+              bootstrap.role,
+              !namedEntry && provisional.displaySource === "person_title"
+                ? eventTitle(record)
+                : null,
+            );
             await api.createAbsence({
-              absence: buildAbsenceRecord(
-                matched.id,
-                provisional,
-                provisionalDate,
-                bootstrap.role,
-                freeTextNameOf(record) === null && provisional.displaySource === "person_title"
-                  ? eventTitle(record)
-                  : null,
-              ),
+              absence: namedEntry
+                ? {
+                    ...built,
+                    purpose: purpose.trim() || null,
+                    location: locationText.trim() || null,
+                    time: calendarTimeOf(time, record["time"] == null) ?? { kind: "all_day" },
+                  }
+                : built,
             });
             setAbsenceRegistered(true);
           }
@@ -442,15 +461,30 @@ export function DetailModal({
       }
       setBusy(true);
       try {
-        const base =
-          freeTextNameOf(record) !== null
-            ? { ...buildFreeTextEntry(text, provisional, provisionalDate), id: recordId }
-            : { ...buildTitleOnlyEntry(text, provisional, provisionalDate), id: recordId };
+        const namedEntry = freeTextNameOf(record) !== null;
+        const base = namedEntry
+          ? { ...buildFreeTextEntry(text, provisional, provisionalDate), id: recordId }
+          : { ...buildTitleOnlyEntry(text, provisional, provisionalDate), id: recordId };
+        // A named entry's 件名・場所 ride in the event's own
+        // fields (Issue #200), resolved against the location
+        // master the way a plain event's save resolves them; a
+        // title-only entry's shape does not change.
+        const provLocation = locationText.trim();
+        const provMatchedLocation = provLocation
+          ? bootstrap.locations.find((l) => normalizeName(l.name) === normalizeName(provLocation))
+          : undefined;
         const result = await api.updateEvent({
           id: recordId,
           revision: revisionOf(record) ?? 0,
           event: {
             ...base,
+            ...(namedEntry
+              ? {
+                  purpose: purpose.trim() || null,
+                  locationId: provMatchedLocation?.id ?? null,
+                  locationText: provMatchedLocation ? null : provLocation || null,
+                }
+              : {}),
             time: calendarTimeOf(time, record["time"] == null),
             description: description || null,
             visibility,
@@ -680,6 +714,10 @@ export function DetailModal({
               textLabel={freeTextNameOf(record) !== null ? `${template.personLabel}の名前` : "件名"}
               text={provisionalText}
               onTextChange={setProvisionalText}
+              purpose={freeTextNameOf(record) !== null ? purpose : undefined}
+              onPurposeChange={setPurpose}
+              location={freeTextNameOf(record) !== null ? locationText : undefined}
+              onLocationChange={setLocationText}
               date={provisionalDate}
               onDateChange={setProvisionalDate}
               time={time}

@@ -10,14 +10,19 @@ import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
  * template's framing and the record's shape: rewriting it here
  * never turns it into an absence — that conversion stays with the
  * cell's inline re-edit, where the roster match is the whole act
- * (PR #75). The field state lives in the modal; this is its
- * rendering.
+ * (PR #75). A named entry also shows its 件名 and 場所 fields
+ * (Issue #200), which the conversion carries into the absence.
+ * The field state lives in the modal; this is its rendering.
  */
 export function ProvisionalForm({
   template,
   textLabel,
   text,
   onTextChange,
+  purpose,
+  onPurposeChange,
+  location,
+  onLocationChange,
   date,
   onDateChange,
   time,
@@ -36,6 +41,14 @@ export function ProvisionalForm({
   textLabel: string;
   text: string;
   onTextChange(value: string): void;
+  /** The entry's 件名 and 場所 (Issue #200): given only for a
+   *  named entry, whose purpose and place live in the event's
+   *  own fields. A title-only entry's form is unchanged — its
+   *  title is its 件名 — so both stay undefined there. */
+  purpose: string | undefined;
+  onPurposeChange(value: string): void;
+  location: string | undefined;
+  onLocationChange(value: string): void;
   date: string;
   onDateChange(value: string): void;
   time: TimeState;
@@ -66,6 +79,32 @@ export function ProvisionalForm({
           onChange={(e) => onTextChange(e.target.value)}
         />
       </div>
+      {purpose !== undefined && (
+        <div>
+          <label className="detail-label" htmlFor="detail-provisional-purpose">
+            件名
+          </label>
+          <input
+            id="detail-provisional-purpose"
+            aria-label="件名"
+            value={purpose}
+            onChange={(e) => onPurposeChange(e.target.value)}
+          />
+        </div>
+      )}
+      {location !== undefined && (
+        <div>
+          <label className="detail-label" htmlFor="detail-provisional-location">
+            場所
+          </label>
+          <input
+            id="detail-provisional-location"
+            aria-label="場所"
+            value={location}
+            onChange={(e) => onLocationChange(e.target.value)}
+          />
+        </div>
+      )}
       <div>
         <label className="detail-label" htmlFor="detail-provisional-date">
           日付

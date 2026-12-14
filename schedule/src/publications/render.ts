@@ -70,6 +70,7 @@ export interface PrintContext {
   kindTemplates: KindTemplateRow[];
   dutyDefinitions: DutyDefinitionWithRule[];
   absenceSubdivisions: Record_[];
+  locations: DefinitionSet["locations"];
   staff: Record_[];
   grades: Record_[];
   dayPatterns: Record_[];
@@ -212,8 +213,19 @@ function freeTextNameOf(event: Record_): string | null {
   return null;
 }
 
-function provisionalLineText(event: Record_): string {
-  return freeTextNameOf(event) ?? eventTitle(event);
+/** The screen's provisionalLineText (lib.ts), kept in step: a
+ *  named entry reads 「名前 件名（場所）」 (Issue #200), a
+ *  title-only entry its title. */
+function provisionalLineText(event: Record_, ctx: PrintContext): string {
+  const name = freeTextNameOf(event);
+  if (name === null) return eventTitle(event);
+  const purpose = stringField(event, "purpose");
+  const locationId = stringField(event, "locationId");
+  const location =
+    (locationId ? ctx.locations.find((l) => l.id === locationId)?.name : undefined) ??
+    stringField(event, "locationText");
+  const head = purpose ? `${name} ${purpose}` : name;
+  return location ? `${head}（${location}）` : head;
 }
 
 /** The absence templates whose provisional entries a sibling
@@ -294,7 +306,7 @@ function entryLines(
       ...events.map((e) => ({
         kind: "event" as const,
         record: e,
-        text: `${eventTimeText(e)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e) : eventTitle(e)}`,
+        text: `${eventTimeText(e)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e, ctx) : eventTitle(e)}`,
       })),
       ...absences.map((a) => ({
         kind: "absence" as const,
@@ -554,7 +566,7 @@ export function calendarDayText(
       kind: "event" as const,
       record: event,
       text: provisionalTemplateOf(event, ctx)
-        ? provisionalLineText(event)
+        ? provisionalLineText(event, ctx)
         : `${eventTimeText(event)}${eventTitle(event)}`,
     })),
     ...day.absences.map((absence) => ({

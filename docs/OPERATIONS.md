@@ -77,6 +77,23 @@ pnpm --filter @school-manage/schedule setup:standard \
 - 実行内容は、共通基盤の `audit_log` に `setup.school_masters`、行事予定の `audit_log` に `standard_setup.apply` として記録されます（自動・画面のボタンからの適用も同じです）。
 - 本番では、ビルド済みの `dist/` を使う `:prod` 版（`setup:school-type:prod` / `setup:school-masters:prod` / `setup:standard:prod`）を使います（意味は開発用のコマンドと同じです）。
 
+### 仮の行の件名を用務の欄へ移す（Issue #200）
+
+行事に「用務」の欄が入る前からある仮の行（名簿にない名前で入れた出張など）は、件名が題名の中にしかありません。次のコマンドで、学校ごとに題名から件名を取り出して用務の欄へ移します。題名は変えません。
+
+```sh
+# まず --dry-run で、移す行と取り出す件名の一覧を確認する
+pnpm --filter @school-manage/schedule setup:provisional-purpose \
+  --school-id <school_id> --dry-run
+# 確認できたら、--dry-run を外して流す
+pnpm --filter @school-manage/schedule setup:provisional-purpose \
+  --school-id <school_id>
+```
+
+- `SCHEDULE_DATABASE_URL` と `PLATFORM_DATABASE_URL` の両方が必要です（ひな形は行事予定の DB、行事は共通基盤の DB にあります）。本番では `:prod` 版（`setup:provisional-purpose:prod`）を使います。
+- 対象は、件名を聞く種別（手順に「用務」がある種別、今は出張）の仮の行のうち、名前のある行だけです。自動の題名「名前（種別）」だけの行は件名なしのまま、件名だけの行と休暇の仮の行は対象外です。
+- 移した件数が出力されます。用務が入っている行は触らないので、2回流しても結果は同じです（2回目は0件）。
+
 hashitatekaisei（義務教育学校）への適用は、デプロイ後に次の順で行います。
 
 ```sh
