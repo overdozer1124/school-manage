@@ -5,6 +5,12 @@
 # The platform_test database belongs to the platform role and is where
 # the platform tests run (they rebuild the schema, so they must not
 # touch the development database).
+# platform_test_purpose_cmd is a second platform-owned test database
+# for the schedule package's operator-command tests (Issue #200):
+# they rebuild platform-shaped tables of their own, so they cannot
+# share platform_test with the platform package's suite, which runs
+# at the same time. The login roles have no CREATEDB, so the
+# database is provisioned here, next to the other test databases.
 # A role for one database gets no CONNECT privilege on the other database,
 # so credentials cannot cross the platform / schedule boundary (8-3-2).
 # Passwords are passed as psql variables, never interpolated into the SQL
@@ -23,12 +29,15 @@ CREATE DATABASE platform OWNER platform_app;
 CREATE DATABASE schedule OWNER schedule_app;
 CREATE DATABASE platform_test OWNER platform_app;
 CREATE DATABASE schedule_test OWNER schedule_app;
+CREATE DATABASE platform_test_purpose_cmd OWNER platform_app;
 REVOKE CONNECT ON DATABASE platform FROM PUBLIC;
 REVOKE CONNECT ON DATABASE schedule FROM PUBLIC;
 REVOKE CONNECT ON DATABASE platform_test FROM PUBLIC;
 REVOKE CONNECT ON DATABASE schedule_test FROM PUBLIC;
+REVOKE CONNECT ON DATABASE platform_test_purpose_cmd FROM PUBLIC;
 GRANT CONNECT ON DATABASE platform TO platform_app;
 GRANT CONNECT ON DATABASE schedule TO schedule_app;
 GRANT CONNECT ON DATABASE platform_test TO platform_app;
 GRANT CONNECT ON DATABASE schedule_test TO schedule_app;
+GRANT CONNECT ON DATABASE platform_test_purpose_cmd TO platform_app;
 SQL
