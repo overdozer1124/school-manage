@@ -289,6 +289,15 @@ export function dutyAbsenceOverlapsSlot(dutySlot: string, time: CalendarTime): b
       }
       return true;
     }
+    case "leave_slots":
+      // The slots' clock times live in the platform's master,
+      // which this layer does not read, so the overlap cannot
+      // be decided exactly here. The schedule server expands a
+      // leave_slots absence into its clock ranges before
+      // derivation (schedule/src/duties/conflicts.ts); a raw
+      // leave_slots time reaching this function answers
+      // "overlaps", like the other undecidable cases above.
+      return true;
   }
 }
 
@@ -416,7 +425,13 @@ export function deriveDutyConflicts(input: DeriveDutyConflictsInput): DutyConfli
     input.absenceKinds === null || input.absenceKinds.includes(kind);
   const inRange = (date: string): boolean => from <= date && date <= to;
 
-  // Absence overlaps.
+  // Absence overlaps. One absence may arrive as several facts
+  // for one date — the schedule server expands a leave_slots
+  // absence into one fact per clock range it occupies (Issue
+  // #202) — and two of its ranges can overlap the same duty
+  // slot; the conflict is still one, so a (assignment, absence,
+  // date) already reported is not reported again.
+  const seenAbsence = new Set<string>();
   for (const a of assignments) {
     if (a.personId === null) continue;
     for (const date of effectiveDates(a)) {
@@ -427,6 +442,9 @@ export function deriveDutyConflicts(input: DeriveDutyConflictsInput): DutyConfli
         if (date < absence.fromDate || date > absence.toDate) continue;
         if (!dutyAbsenceOverlapsSlot(a.slot, absence.time)) continue;
         if (waived.has(`${a.id}:${absence.id}`)) continue;
+        const seenKey = `${a.id}:${absence.id}:${date}`;
+        if (seenAbsence.has(seenKey)) continue;
+        seenAbsence.add(seenKey);
         out.push({
           kind: "absence",
           assignmentId: a.id,

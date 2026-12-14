@@ -46,6 +46,7 @@ function asTableBootstrap(boot: PublicBootstrapData): BootstrapData {
     dutyDefinitions: [],
     locations: [],
     absenceSubdivisions: [],
+    leaveSlots: [],
     inputOpener: "popover",
     masters: { staff: [], grades: boot.grades, dayPatterns: [] },
   };

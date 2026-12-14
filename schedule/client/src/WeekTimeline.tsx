@@ -165,6 +165,11 @@ export function WeekTimeline({
     return typeof value === "string" ? value : null;
   };
 
+  const dayTypeOf = (date: string): string | null => {
+    const value = byDate.get(date)?.day["dayType"];
+    return typeof value === "string" ? value : null;
+  };
+
   /** Whether an entry may open its detail modal, under the same
    *  rule as the calendar grid and the entry cells: a settled
    *  record the caller may change. */
@@ -194,6 +199,7 @@ export function WeekTimeline({
       record: entry.record,
       date: day.date,
       dayScheduleId: dayScheduleIdOf(day.date),
+      dayType: dayTypeOf(day.date),
     });
   };
 
@@ -215,7 +221,12 @@ export function WeekTimeline({
       });
       editor.onSaved();
       if (bootstrap.inputOpener === "popover") {
-        setPopover({ subjectKind: "event", template: eventTemplate, record: result.record });
+        setPopover({
+          subjectKind: "event",
+          template: eventTemplate,
+          record: result.record,
+          dayType: dayTypeOf(date),
+        });
       } else {
         setDetail({
           subjectKind: "event",
@@ -262,8 +273,8 @@ export function WeekTimeline({
    *  what has no placement on the axis stands in the band. */
   const bandEntriesOf = (day: RangeDayData, bands: DayPeriodBand[]): TlEntry[] =>
     dayEntries(day, bootstrap).filter((entry) => {
-      if (axis === "period") return entryPeriod(entry.record, bands) === null;
-      const span = entryClockSpan(entry.record, bands);
+      if (axis === "period") return entryPeriod(entry.record, bands, bootstrap.leaveSlots) === null;
+      const span = entryClockSpan(entry.record, bands, bootstrap.leaveSlots);
       // No clock placement, or a span lying wholly outside the
       // axis's range: the entry stands in the band, with its
       // time in its line, rather than vanishing off the axis.
@@ -370,6 +381,7 @@ export function WeekTimeline({
                 record,
                 date,
                 dayScheduleId: dayScheduleIdOf(date),
+                dayType: dayTypeOf(date),
               });
               setPopover(null);
             }}
@@ -452,7 +464,10 @@ export function WeekTimeline({
           {range.days.map((day) => {
             const bands = dayPeriodBands(bootstrap, day);
             const timed = dayEntries(day, bootstrap)
-              .map((entry) => ({ entry, span: entryClockSpan(entry.record, bands) }))
+              .map((entry) => ({
+                entry,
+                span: entryClockSpan(entry.record, bands, bootstrap.leaveSlots),
+              }))
               .filter(
                 (
                   x,
@@ -588,7 +603,7 @@ export function WeekTimeline({
                 const bands = dayPeriodBands(bootstrap, day);
                 const dayBand = bands.find((b) => b.period === row.period) ?? row;
                 const placed = dayEntries(day, bootstrap).filter(
-                  (entry) => entryPeriod(entry.record, bands) === row.period,
+                  (entry) => entryPeriod(entry.record, bands, bootstrap.leaveSlots) === row.period,
                 );
                 const selection: SlotSelection = {
                   date: day.date,

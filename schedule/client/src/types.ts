@@ -163,6 +163,26 @@ export interface AbsenceSubdivisionData {
   revision: number;
 }
 
+/** One of the school's leave slots （区分， Issue #202), as the
+ *  platform master keeps it: a named division of a leave day,
+ *  with the short mark the table display appends to the
+ *  classification's name, the clock span it covers, the day
+ *  types and the subdivision keys it may be taken under. Every
+ *  staff reader may read the marks and times; the name is shown
+ *  only where the classification itself may be seen. */
+export interface LeaveSlotData {
+  id: string;
+  name: string;
+  mark: string;
+  startsAt: string;
+  endsAt: string;
+  dayTypes: string[];
+  subdivisionKeys: string[];
+  sortOrder: number;
+  active: boolean;
+  revision: number;
+}
+
 /** One additional item value of a platform record (Issue #29), in
  *  the row shape getEventValues returns: the typed value columns
  *  mirror the daily values'. */
@@ -209,6 +229,9 @@ export interface BootstrapData {
   /** The quick-entry popover's raw materials (Issue #36). */
   locations: LocationData[];
   absenceSubdivisions: AbsenceSubdivisionData[];
+  /** The school's leave slots (Issue #202): the choices of the
+   *  leave input's 区分 step and the marks of its display. */
+  leaveSlots: LeaveSlotData[];
   /** The school's default input behaviour (DESIGN schedule 6.5):
    *  after Enter, open the quick-entry popover, or — for schools
    *  that prefer it — the detail modal (Issue #37). */
@@ -366,6 +389,7 @@ export interface MastersData {
   class: MasterEntry[];
   special_needs_class: MasterEntry[];
   day_pattern: MasterEntry[];
+  leave_slot: MasterEntry[];
 }
 
 /** The master kinds the settings screen edits, in list order. */

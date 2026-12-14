@@ -221,6 +221,12 @@ const dutySource: DutyPlatformSource = {
   async listTerms() {
     return [];
   },
+  async listDayPatterns() {
+    return [];
+  },
+  async listLeaveSlots() {
+    return [];
+  },
 };
 
 function auth(schoolId: string, role: Role, teacherId: string | null = null): AuthContext {

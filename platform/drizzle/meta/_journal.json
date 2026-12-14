@@ -127,6 +127,13 @@
       "when": 1797232551233,
       "tag": "0017_dusty_guardsmen",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797249205043,
+      "tag": "0018_glorious_morlocks",
+      "breakpoints": true
     }
   ]
 }

@@ -26,6 +26,9 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
         <p className="dim">
           標準の構成を適用すると、校種に合わせた項目・表・当番などが、足りないものだけ追加されます（すでにあるものはそのまま残ります）。
         </p>
+        <p className="dim">
+          休暇の区分（年休①など）は自治体ごとに違うため、標準の構成には含まれません。左の目次の「年休の区分」から、お住まいの自治体の区分を登録してください。
+        </p>
         <div className="settings-row">
           <button
             className="btn btn-small"

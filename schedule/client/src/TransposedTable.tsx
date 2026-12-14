@@ -141,6 +141,7 @@ export function TransposedTable({
       record: event,
       date: day.date,
       dayScheduleId: typeof scheduleId === "string" ? scheduleId : null,
+      dayType: typeof day.day["dayType"] === "string" ? (day.day["dayType"] as string) : null,
     });
   };
 

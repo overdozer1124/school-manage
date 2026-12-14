@@ -4,10 +4,15 @@ import {
   datesInRange,
   formatGroupedValues,
   isValidTimeString,
+  leaveSlotsClockRanges,
+  leaveSlotsDaySpan,
+  leaveSlotsDisplayText,
   timeToMinutes,
   weekStartOf as firstDayOfWeek,
   weekdayOf,
   type CalendarTime,
+  type LeaveSlotLike,
+  type LeaveSlotsTime,
   type Weekday,
 } from "@school-manage/calendar-types";
 import type {
@@ -903,6 +908,20 @@ function recordTime(record: Record<string, unknown>): CalendarTime | null {
   if (t["kind"] === "periods" && typeof t["from"] === "number" && typeof t["to"] === "number") {
     return { kind: "periods", from: t["from"], to: t["to"] };
   }
+  if (t["kind"] === "leave_slots" && Array.isArray(t["slotIds"])) {
+    const hours = (v: unknown): number | null =>
+      typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null;
+    const start = (v: unknown): string | null =>
+      typeof v === "string" && isValidTimeString(v) ? v : null;
+    return {
+      kind: "leave_slots",
+      slotIds: (t["slotIds"] as unknown[]).filter((id): id is string => typeof id === "string"),
+      hoursBefore: hours(t["hoursBefore"]),
+      hoursAfter: hours(t["hoursAfter"]),
+      startsBefore: start(t["startsBefore"]),
+      startsAfter: start(t["startsAfter"]),
+    };
+  }
   return null;
 }
 
@@ -992,9 +1011,18 @@ export function weekPeriodRows(bootstrap: BootstrapData, days: RangeDayData[]): 
 export function entryClockSpan(
   record: Record<string, unknown>,
   bands: DayPeriodBand[],
+  leaveSlots?: readonly LeaveSlotLike[],
 ): { start: number; end: number } | null {
   const time = recordTime(record);
   if (!time) return null;
+  if (time.kind === "leave_slots") {
+    const ranges = leaveSlotsRangesOf(time, bands, leaveSlots);
+    if (!ranges || ranges.length === 0) return null;
+    return {
+      start: timeToMinutes(ranges[0]!.startsAt),
+      end: timeToMinutes(ranges[ranges.length - 1]!.endsAt),
+    };
+  }
   if (time.kind === "clock") {
     if (!isValidTimeString(time.startsAt)) return null;
     const start = timeToMinutes(time.startsAt);
@@ -1025,6 +1053,7 @@ export function entryClockSpan(
 export function entryPeriod(
   record: Record<string, unknown>,
   bands: DayPeriodBand[],
+  leaveSlots?: readonly LeaveSlotLike[],
 ): number | null {
   const time = recordTime(record);
   if (!time || time.kind === "all_day") return null;
@@ -1036,8 +1065,40 @@ export function entryPeriod(
       Boolean(b.startsAt && b.endsAt),
     )
     .map((b) => ({ period: b.period, startsAt: b.startsAt, endsAt: b.endsAt }));
+  if (time.kind === "leave_slots") {
+    const ranges = leaveSlotsRangesOf(time, bands, leaveSlots);
+    const first = ranges?.[0];
+    if (!first) return null;
+    const covered = calendarTimeToPeriods(
+      { kind: "clock", startsAt: first.startsAt, endsAt: first.endsAt },
+      periodTimes,
+    );
+    return covered[0] ?? null;
+  }
   const covered = calendarTimeToPeriods(time, periodTimes);
   return covered[0] ?? null;
+}
+
+/**
+ * The clock ranges a leave_slots entry covers on its day
+ * (Issue #202): the slots' own ranges plus the added hours,
+ * widened over the day's span — the bands' earliest start and
+ * latest end — when no start was recorded for them. Null when
+ * the slots master was not handed over (a caller that does not
+ * read it), so the entry simply takes no timeline placement.
+ */
+function leaveSlotsRangesOf(
+  time: LeaveSlotsTime,
+  bands: DayPeriodBand[],
+  leaveSlots: readonly LeaveSlotLike[] | undefined,
+): { startsAt: string; endsAt: string }[] | null {
+  if (!leaveSlots) return null;
+  const timed = bands
+    .filter((b): b is DayPeriodBand & { startsAt: string; endsAt: string } =>
+      Boolean(b.startsAt && b.endsAt),
+    )
+    .map((b) => ({ period: b.period, startsAt: b.startsAt, endsAt: b.endsAt }));
+  return leaveSlotsClockRanges(time, leaveSlots, leaveSlotsDaySpan(timed));
 }
 
 /**
@@ -1255,6 +1316,20 @@ export function absenceLineText(
   const purpose = stringField(absence, "purpose");
   if (template?.displaySource === "person") {
     const subdivision = stringField(absence, "subdivisionKey");
+    // A leave taken by slots (Issue #202) reads as the name and
+    // the composed slots text, without brackets: 「山田 1h＋年休
+    // ②③」. A record in the restricted shape holds no
+    // subdivisionKey; the classification's name is then replaced
+    // by the generic word, the marks and the added hours
+    // unchanged — 「山田 1h＋休暇②③」 (Issue #203 論点6).
+    const time = recordTime(absence);
+    if (time?.kind === "leave_slots") {
+      const label = subdivision
+        ? (bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)
+            ?.label ?? subdivision)
+        : "休暇";
+      return `${name} ${leaveSlotsDisplayText(time, bootstrap.leaveSlots, label)}`;
+    }
     if (!subdivision) return name;
     // The bracket shows the school's word for the classification,
     // not the stored key (Issue #36): the platform's subdivision

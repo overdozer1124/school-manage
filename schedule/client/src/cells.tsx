@@ -598,7 +598,14 @@ export function EntryCell({
           templates.find((t) => t.subjectKind === "absence") ??
           null);
     if (!resolved) return;
-    setDetail({ subjectKind, template: resolved, record, date: day.date, dayScheduleId });
+    setDetail({
+      subjectKind,
+      template: resolved,
+      record,
+      date: day.date,
+      dayScheduleId,
+      dayType: stringField(day.day, "dayType"),
+    });
   };
 
   // Only the arriving seed matters; the draft is the person's own
@@ -705,7 +712,12 @@ export function EntryCell({
       setDraft("");
       editor.onSaved();
       if (created && bootstrap.inputOpener === "popover") {
-        setPopover({ subjectKind: created.subjectKind, template, record: created.record });
+        setPopover({
+          subjectKind: created.subjectKind,
+          template,
+          record: created.record,
+          dayType: stringField(day.day, "dayType"),
+        });
       } else if (created && bootstrap.inputOpener === "modal") {
         // A school whose default input behaviour is the modal
         // (DESIGN schedule 6.5): the Enter lands on the detail
@@ -716,6 +728,7 @@ export function EntryCell({
           record: created.record,
           date: day.date,
           dayScheduleId,
+          dayType: stringField(day.day, "dayType"),
         });
       } else {
         // Nothing follows the Enter — a title-only entry, or a
@@ -895,6 +908,7 @@ export function EntryCell({
               record,
               date: day.date,
               dayScheduleId,
+              dayType: popover.dayType ?? stringField(day.day, "dayType"),
             });
             setPopover(null);
           }}

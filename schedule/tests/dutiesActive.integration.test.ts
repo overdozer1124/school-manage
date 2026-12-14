@@ -55,6 +55,12 @@ const fakePlatform: DutyPlatformSource = {
   async listTerms() {
     return [];
   },
+  async listDayPatterns() {
+    return [];
+  },
+  async listLeaveSlots() {
+    return [];
+  },
   async listAbsences(schoolId, range) {
     return (absencesBySchool[schoolId] ?? []).filter(
       (a) => a.fromDate <= range.to && a.toDate >= range.from,

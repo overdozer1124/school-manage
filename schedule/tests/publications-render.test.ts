@@ -58,6 +58,7 @@ function input(layout: string, days: RangeDay[]): RenderPublicationInput {
       kindTemplates: [],
       dutyDefinitions: [],
       absenceSubdivisions: [],
+      leaveSlots: [],
       locations: [],
       staff: [],
       grades: [],
@@ -119,6 +120,72 @@ describe("calendarDayText: a provisional entry's line (Issue #200)", () => {
     bare.events = [{ ...provisional, purpose: null, locationText: null } as never];
     expect(calendarDayText(bare, [], ctx)).toContain("山田太郎");
     expect(calendarDayText(bare, [], ctx)).not.toContain("県教委研修");
+  });
+});
+
+describe("calendarDayText: a leave taken by slots (Issue #202)", () => {
+  const ctx = {
+    itemDefinitions: [],
+    targetGroups: [],
+    kindTemplates: [
+      {
+        id: "tpl-leave",
+        key: "leave",
+        name: "休暇",
+        subjectKind: "absence",
+        kindCode: "leave",
+        personLabel: "取得者",
+        displaySource: "person",
+        steps: [{ kind: "person" }, { kind: "subdivision" }, { kind: "time" }],
+        itemDefinitionIds: [],
+        sort: 1,
+      },
+    ],
+    dutyDefinitions: [],
+    absenceSubdivisions: [{ code: "leave", key: "annual", label: "年休" }],
+    leaveSlots: [
+      { id: "s2", name: "年休②", mark: "②", startsAt: "13:25", endsAt: "16:00", sortOrder: 20 },
+      { id: "s3", name: "年休③", mark: "③", startsAt: "16:15", endsAt: "16:40", sortOrder: 30 },
+    ],
+    locations: [],
+    staff: [{ id: "staff-1", name: "山田太郎" }],
+    grades: [],
+    dayPatterns: [],
+  } as unknown as PrintContext;
+
+  const leaveBySlots = {
+    id: "abs-1",
+    staffId: "staff-1",
+    kind: "leave",
+    subdivisionKey: "annual",
+    purpose: null,
+    time: {
+      kind: "leave_slots",
+      slotIds: ["s2", "s3"],
+      hoursBefore: 1,
+      hoursAfter: null,
+      startsBefore: null,
+      startsAfter: null,
+    },
+  };
+
+  it("reads the name and the composed slots text, without brackets", () => {
+    const d = day("2026-11-16");
+    d.absences = [leaveBySlots as never];
+    expect(calendarDayText(d, [], ctx)).toContain("山田太郎 1h＋年休②③");
+  });
+
+  it("a reader who may not see the classification gets the generic word, marks unchanged", () => {
+    const d = day("2026-11-16");
+    const restricted = {
+      id: leaveBySlots.id,
+      staffId: leaveBySlots.staffId,
+      kind: leaveBySlots.kind,
+      purpose: leaveBySlots.purpose,
+      time: leaveBySlots.time,
+    };
+    d.absences = [restricted as never];
+    expect(calendarDayText(d, [], ctx)).toContain("山田太郎 1h＋休暇②③");
   });
 });
 

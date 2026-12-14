@@ -139,6 +139,11 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
       <p className="dim">
         並びは種類ごとに付けた順番で決まり、モーダルの選択肢もこの順に出ます。行をつまんで動かすか、「上へ」「下へ」で順番を変えられます。キーは追加のときに決めるもので、あとから変更はできません（名前は変更できます）。
       </p>
+      {tab === "leave" && (
+        <p className="dim">
+          休暇を時間帯で分ける区分（年休①など）は、左の目次の「年休の区分」で登録します。区分ごとに、使える分類をここで登録した分類から選べます。
+        </p>
+      )}
       <div className="settings-tabs" role="tablist" aria-label="不在の種類">
         {ABSENCE_KINDS.map((kind) => (
           <button

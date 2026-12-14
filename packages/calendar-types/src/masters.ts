@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dayScheduleKindSchema, nonEmptyString, productSchema } from "./codes.js";
+import { dayScheduleKindSchema, dayTypeSchema, nonEmptyString, productSchema } from "./codes.js";
 import { timeStringSchema, timeToMinutes } from "./time.js";
 
 /** Shared masters (2.4). App-specific leftovers (a timetable's subjects,
@@ -132,3 +132,59 @@ export const dayPatternRecordSchema = z
   .object({ ...dayPatternRecordFields, ...masterRecordMeta })
   .refine(hasUniquePeriodNumbers, uniquePeriodNumbers);
 export type DayPatternRecord = z.infer<typeof dayPatternRecordSchema>;
+
+/**
+ * One of a school's leave slots （区分， Issue #202): a named
+ * division of the leave day — 年休① 8:10〜12:55 and its kin —
+ * whose set differs by municipality, so the school keeps its
+ * own as a shared master, next to the leave subdivisions it
+ * refines. A slot carries the short mark the table display
+ * appends to the classification's name (「年休②③」), the clock
+ * range it covers, the day types it may be taken on （授業日 /
+ * 長期休業 …) and the subdivisions it may be taken under —
+ * chosen per slot, with 年休 (the key "annual") the only one a
+ * new slot starts from, which the input screen pre-selects;
+ * the schema itself takes the list as sent. No defaults are
+ * shipped (Araki's decision): a school defines its own slots
+ * from nothing. active=false retires a slot without deleting
+ * it: absences that name it keep reading, and it leaves the
+ * choices for new ones. The slot's mark and clock range are
+ * staff information (the table line is built from them); the
+ * name names a classification, so the detail screens show it
+ * only to a reader who may see the classification (Issue #202
+ * 直す内容4).
+ */
+const leaveSlotFields = {
+  ...masterBase,
+  name: nonEmptyString,
+  mark: nonEmptyString,
+  startsAt: timeStringSchema,
+  endsAt: timeStringSchema,
+  dayTypes: z.array(dayTypeSchema).min(1),
+  subdivisionKeys: z.array(nonEmptyString).min(1),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+};
+
+const leaveSlotEndsAfterItStarts = {
+  message: "a leave slot must end after it starts",
+  path: ["endsAt"],
+};
+function hasLeaveSlotEndAfterStart(v: { startsAt: string; endsAt: string }): boolean {
+  return timeToMinutes(v.endsAt) > timeToMinutes(v.startsAt);
+}
+
+// The fields are held apart from the schemas (the dayPatternFields
+// pattern above) because the record schema cannot be built by
+// extending the refined input schema: zod 3's .refine wraps the
+// object in ZodEffects, which has no .extend. Both schemas take
+// the same fields and the same end-after-start rule.
+export const leaveSlotSchema = z
+  .object(leaveSlotFields)
+  .refine(hasLeaveSlotEndAfterStart, leaveSlotEndsAfterItStarts);
+export type LeaveSlot = z.infer<typeof leaveSlotSchema>;
+
+export const leaveSlotRecordSchema = z
+  .object({ ...leaveSlotFields, ...masterRecordMeta })
+  .refine(hasLeaveSlotEndAfterStart, leaveSlotEndsAfterItStarts);
+export type LeaveSlotRecord = z.infer<typeof leaveSlotRecordSchema>;

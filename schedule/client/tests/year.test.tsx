@@ -147,6 +147,7 @@ function makeBootstrap(): BootstrapData {
     ],
     locations: [],
     absenceSubdivisions: [],
+    leaveSlots: [],
     inputOpener: "popover",
     masters: { staff: STAFF, grades: GRADES, dayPatterns: [] },
   };

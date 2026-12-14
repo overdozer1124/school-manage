@@ -1,13 +1,16 @@
 import { and, asc, eq, gte, lte } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import {
+  defaultDayType,
   defaultLeaveSubdivisions,
+  validateLeaveSlotsTime,
   type Absence,
   type AbsenceInput,
   type AbsenceSubdivisionInput,
   type AbsenceSubdivisionRecord,
   type Certainty,
   type ChangeEvent,
+  type LeaveSlot,
 } from "@school-manage/calendar-types";
 import {
   RevisionConflictError,
@@ -21,9 +24,13 @@ import type { Db } from "./client.js";
 import {
   absenceSubdivisions,
   absences,
+  dayRecords,
+  holidays,
+  leaveSlots,
   staffMembers,
   type AbsenceRow,
   type AbsenceSubdivisionRow,
+  type LeaveSlotRow,
 } from "./schema.js";
 
 /**
@@ -305,6 +312,90 @@ async function assertSubdivision(
   }
 }
 
+/** Every date in [from, to], ascending. */
+function eachDate(from: string, to: string): string[] {
+  const dates: string[] = [];
+  const cursor = new Date(`${from}T00:00:00Z`);
+  const last = new Date(`${to}T00:00:00Z`);
+  while (cursor <= last) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return dates;
+}
+
+/**
+ * The platform's own check of a leave_slots time (Issue #202):
+ * the same rules the client offers by (calendar-types
+ * validateLeaveSlotsTime), judged here so a write that bypasses
+ * the client cannot store a slot the school has not defined, a
+ * slot retired out of the choices, a slot the subdivision does
+ * not allow, a pair of slots whose times overlap, or a slot that
+ * does not fit one of the days the absence spans. A day's type
+ * follows the one rule the products share: the recorded type, a
+ * closed day for a date on the holiday list, the weekday default
+ * otherwise.
+ */
+async function assertLeaveSlotsTime(source: LooseSource, input: AbsenceInput): Promise<void> {
+  if (input.time.kind !== "leave_slots") return;
+  if (input.kind !== "leave" || input.subdivisionKey === null) {
+    throw new AbsenceReferenceError("a leave_slots time needs a leave with a subdivision");
+  }
+  const slotRows = (await source
+    .select()
+    .from(leaveSlots as unknown as PgTable)
+    .where(eq(leaveSlots.schoolId, input.schoolId))) as unknown as LeaveSlotRow[];
+  const slots: LeaveSlot[] = slotRows.map((r) => ({
+    schoolId: r.schoolId,
+    id: r.id,
+    name: r.name,
+    mark: r.mark,
+    startsAt: r.startsAt as LeaveSlot["startsAt"],
+    endsAt: r.endsAt as LeaveSlot["endsAt"],
+    dayTypes: r.dayTypes as LeaveSlot["dayTypes"],
+    subdivisionKeys: r.subdivisionKeys,
+    sortOrder: r.sortOrder,
+    active: r.active,
+  }));
+  const dayRows = (await source
+    .select()
+    .from(dayRecords as unknown as PgTable)
+    .where(
+      and(
+        eq(dayRecords.schoolId, input.schoolId),
+        gte(dayRecords.date, input.fromDate),
+        lte(dayRecords.date, input.toDate),
+      ),
+    )) as unknown as { date: string; dayType: string }[];
+  const holidayRows = (await source
+    .select()
+    .from(holidays as unknown as PgTable)
+    .where(
+      and(
+        eq(holidays.schoolId, input.schoolId),
+        gte(holidays.date, input.fromDate),
+        lte(holidays.date, input.toDate),
+      ),
+    )) as unknown as { date: string }[];
+  const recordedType = new Map(dayRows.map((r) => [r.date, r.dayType]));
+  const onHolidayList = new Set(holidayRows.map((r) => r.date));
+  for (const date of eachDate(input.fromDate, input.toDate)) {
+    const dayType =
+      recordedType.get(date) ?? (onHolidayList.has(date) ? "closed_day" : defaultDayType(date));
+    const problems = validateLeaveSlotsTime(input.time, slots, {
+      dayType: dayType as LeaveSlot["dayTypes"][number],
+      subdivisionKey: input.subdivisionKey,
+    });
+    if (problems.length > 0) {
+      throw new AbsenceReferenceError(
+        `leave_slots does not hold on ${date}: ${problems
+          .map((p) => (p.slotId ? `${p.code} (${p.slotId})` : p.code))
+          .join("; ")}`,
+      );
+    }
+  }
+}
+
 export function createAbsenceStore(db: Db): AbsenceStore {
   async function loadRecord(
     source: Db | Transaction,
@@ -364,6 +455,7 @@ export function createAbsenceStore(db: Db): AbsenceStore {
             const source = tx as unknown as LooseSource;
             await assertStaff(source, input.schoolId, input.staffId);
             await assertSubdivision(source, input.schoolId, input.kind, input.subdivisionKey);
+            await assertLeaveSlotsTime(source, input);
             const confirmed = certainty === "confirmed";
             const inserted = await source
               .insert(absences as unknown as PgTable)
@@ -415,6 +507,7 @@ export function createAbsenceStore(db: Db): AbsenceStore {
             const source = tx as unknown as LooseSource;
             await assertStaff(source, input.schoolId, input.staffId);
             await assertSubdivision(source, input.schoolId, input.kind, input.subdivisionKey);
+            await assertLeaveSlotsTime(source, input);
             // The confirmation stamps follow the stored certainty:
             // tentative clears them, staying confirmed keeps the
             // original confirmer, becoming confirmed stamps the actor.

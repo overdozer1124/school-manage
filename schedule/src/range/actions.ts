@@ -439,6 +439,7 @@ export function createRangeActions(
         staff,
         grades,
         dayPatterns,
+        leaveSlots,
         subdivisions,
         views,
         definitionSet,
@@ -449,6 +450,12 @@ export function createRangeActions(
         platformItems(platformClient, `${MASTERS_PATH}/staff`, input.cookie),
         platformItems(platformClient, `${MASTERS_PATH}/grades`, input.cookie),
         platformItems(platformClient, `${MASTERS_PATH}/day-patterns`, input.cookie),
+        // The school's leave slots (Issue #202): the platform
+        // master the leave input's 区分 step offers by, read like
+        // the other masters. Every staff reader may read the
+        // marks and times; the client shows the names only where
+        // the classification itself may be seen.
+        platformItems(platformClient, `${MASTERS_PATH}/leave-slots`, input.cookie),
         // The school's absence subdivisions (the leave step of the
         // quick-entry popover, DESIGN schedule 6.5): the platform
         // owns them (Issue #25), so they are read like the masters.
@@ -534,6 +541,7 @@ export function createRangeActions(
         // schema's default, the popover).
         locations: definitionSet.locations,
         absenceSubdivisions: subdivisions,
+        leaveSlots,
         inputOpener: definitionSet.settings?.inputOpener ?? "popover",
         masters: { staff, grades, dayPatterns },
       };

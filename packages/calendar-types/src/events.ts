@@ -8,6 +8,7 @@ export const changeEntityKindSchema = z.enum([
   "event",
   "absence",
   "absence_subdivision",
+  "leave_slot",
   "staff",
   "grade",
   "class",

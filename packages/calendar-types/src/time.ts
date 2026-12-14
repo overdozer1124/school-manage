@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { weekdaySchema, type Weekday } from "./codes.js";
+import { nonEmptyString, weekdaySchema, type Weekday } from "./codes.js";
 
 /** Validation helpers carried over from the prototype (school-schedule
  *  server/src/logic.ts), as suggested by the issue. */
@@ -58,6 +58,32 @@ export const calendarTimeSchema = z
       from: z.number().int().min(1),
       to: z.number().int().min(1),
     }),
+    /**
+     * A leave taken as one or more of the school's leave slots
+     * （区分， Issue #202): the slots themselves are a platform
+     * master (leaveSlotSchema in masters.ts) named here by id, in
+     * the slots' display order. Whole hours may be added before
+     * the first slot and after the last one — Araki's 「1h＋年休
+     * ②③」 and 「年休②＋1h」 — each optionally with the clock
+     * time it starts at, for duty-conflict derivation (the hours
+     * alone do not say when they fall). The hours step is one
+     * hour exactly (Araki's decision, 2026-12-14): a positive
+     * integer or null. Which slots may combine — they exist, are
+     * in force, fit the day's type and the absence's
+     * subdivision, and do not overlap in time — is validated
+     * against the master by validateLeaveSlotsTime
+     * (leaveSlots.ts), not here: this schema has no master to
+     * read, as with the periods range check it keeps only the
+     * shape's own rules.
+     */
+    z.object({
+      kind: z.literal("leave_slots"),
+      slotIds: z.array(nonEmptyString).min(1),
+      hoursBefore: z.number().int().min(1).nullable(),
+      hoursAfter: z.number().int().min(1).nullable(),
+      startsBefore: timeStringSchema.nullable(),
+      startsAfter: timeStringSchema.nullable(),
+    }),
   ])
   .superRefine((v, ctx) => {
     if (v.kind === "periods" && v.to < v.from) {
@@ -66,6 +92,29 @@ export const calendarTimeSchema = z
         message: "periods.to must be >= periods.from",
         path: ["to"],
       });
+    }
+    if (v.kind === "leave_slots") {
+      if (new Set(v.slotIds).size !== v.slotIds.length) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "leave_slots.slotIds must not repeat a slot",
+          path: ["slotIds"],
+        });
+      }
+      if (v.startsBefore !== null && v.hoursBefore === null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "leave_slots.startsBefore needs hoursBefore",
+          path: ["startsBefore"],
+        });
+      }
+      if (v.startsAfter !== null && v.hoursAfter === null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "leave_slots.startsAfter needs hoursAfter",
+          path: ["startsAfter"],
+        });
+      }
     }
   });
 export type CalendarTime = z.infer<typeof calendarTimeSchema>;
@@ -102,9 +151,17 @@ function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): b
  *   break between periods (or outside the day's periods) yields an
  *   empty array: no period contains that moment.
  * - periods: the range itself, clipped to periods the day actually has.
+ * - leave_slots: no periods can be derived here — the slots'
+ *   clock times live in the platform's leave-slot master, which
+ *   this function does not read. Callers that hold the master
+ *   derive the ranges with leaveSlotsClockRanges (leaveSlots.ts)
+ *   and run this function over each range's clock time instead.
  */
 export function calendarTimeToPeriods(time: CalendarTime, dayPeriods: PeriodTime[]): number[] {
   const periods = [...dayPeriods].sort((a, b) => a.period - b.period);
+  if (time.kind === "leave_slots") {
+    return [];
+  }
   if (time.kind === "periods") {
     return periods.map((p) => p.period).filter((n) => n >= time.from && n <= time.to);
   }

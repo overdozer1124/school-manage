@@ -241,6 +241,7 @@ export function CalendarGrid({
       record: entry.record,
       date: day.date,
       dayScheduleId,
+      dayType: typeof day.day["dayType"] === "string" ? (day.day["dayType"] as string) : null,
     });
   };
 

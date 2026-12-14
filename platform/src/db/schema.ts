@@ -447,6 +447,55 @@ export const absenceSubdivisions = pgTable(
 );
 
 /**
+ * A school's leave slots （区分， Issue #202): the divisions of a
+ * leave day the municipality defines — 年休① 8:10〜12:55 on
+ * class days and its kin — kept as a shared master beside the
+ * absence subdivisions, because the set differs by municipality
+ * and both products read it. The day types and the subdivision
+ * keys a slot may be taken under are small lists the master
+ * carries whole, so they are jsonb columns, not subordinate
+ * rows; the wire shape (calendar-types leaveSlotSchema) is the
+ * validation. Absences name slots by id inside their time's
+ * jsonb, so no foreign key can guard the reference: the store
+ * refuses to delete a slot an absence still names (the check
+ * lives in db/masters.ts, where the subdivision store's foreign
+ * key does the same work for subdivisions).
+ */
+export const leaveSlots = pgTable(
+  "leave_slots",
+  {
+    schoolId: text("school_id")
+      .notNull()
+      .references(() => schools.schoolId),
+    id: text("id").notNull(),
+    /** The slot's name （年休①), shown on the settings screen
+     *  and, to a reader who may see the classification, in the
+     *  detail screens. */
+    name: text("name").notNull(),
+    /** The short mark the table display appends to the
+     *  classification's name （① in 年休②③). */
+    mark: text("mark").notNull(),
+    startsAt: text("starts_at").notNull(),
+    endsAt: text("ends_at").notNull(),
+    /** The DayType codes the slot may be taken on, as a JSON
+     *  array of codes (calendar-types leaveSlotSchema). */
+    dayTypes: jsonb("day_types").$type<string[]>().notNull(),
+    /** The subdivision keys (under "leave") the slot may be
+     *  taken under, as a JSON array of keys. */
+    subdivisionKeys: jsonb("subdivision_keys").$type<string[]>().notNull(),
+    sortOrder: integer("sort_order").notNull(),
+    /** In force: a retired slot keeps its row (and the
+     *  absences naming it keep reading) but leaves the choices. */
+    active: boolean("active").notNull().default(true),
+    ...masterMeta,
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.id] }),
+    check("leave_slots_time_order", sql`${t.endsAt} > ${t.startsAt}`),
+  ],
+);
+
+/**
  * A staff absence (Issue #25, DESIGN-INTEGRATION 2.3): a staff member
  * of the shared master is away over a date range, with the time kept
  * exactly as entered (a CalendarTime in jsonb, 8-1-2). The kind is a
@@ -751,6 +800,7 @@ export const changeKindEnum = pgEnum("change_entity_kind", [
   "event",
   "absence",
   "absence_subdivision",
+  "leave_slot",
   "staff",
   "grade",
   "class",
@@ -827,6 +877,7 @@ export type DayRecordRow = typeof dayRecords.$inferSelect;
 export type HolidayRow = typeof holidays.$inferSelect;
 export type AbsenceRow = typeof absences.$inferSelect;
 export type AbsenceSubdivisionRow = typeof absenceSubdivisions.$inferSelect;
+export type LeaveSlotRow = typeof leaveSlots.$inferSelect;
 export type EventRow = typeof events.$inferSelect;
 export type EventImpactRow = typeof eventImpacts.$inferSelect;
 export type EventTargetRow = typeof eventTargets.$inferSelect;

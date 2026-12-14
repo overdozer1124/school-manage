@@ -247,6 +247,44 @@ describe("the detail modal (Issue #37)", () => {
     });
   }, 20000);
 
+  it("a leave's time can be given as slots in the modal (Issue #202)", async () => {
+    const base = createDevApi();
+    const saved: Record<string, unknown>[] = [];
+    const api: ScheduleApi = {
+      ...base,
+      updateAbsence: async (input) => {
+        saved.push(input.absence);
+        return base.updateAbsence(input);
+      },
+    };
+    await renderApp(api);
+
+    fireEvent.click(
+      within(cellFor("2026-11-13", 7)).getByRole("button", { name: "佐藤先生（年休）" }),
+    );
+    const leave = await screen.findByRole("dialog", { name: "休暇の詳細" });
+    // The leave's modes: 終日・区分・時刻指定 (no 午前・午後・
+    // 時限指定 offered for a leave's input).
+    fireEvent.click(within(leave).getByRole("button", { name: "区分" }));
+    expect(within(leave).queryByRole("button", { name: "午前" })).not.toBeInTheDocument();
+    expect(within(leave).queryByRole("button", { name: "時限指定" })).not.toBeInTheDocument();
+    fireEvent.click(within(leave).getByRole("checkbox", { name: /②/ }));
+    fireEvent.click(within(leave).getByRole("checkbox", { name: /③/ }));
+    expect(within(leave).getByText("年休②③")).toBeInTheDocument();
+    fireEvent.click(within(leave).getByRole("button", { name: "保存する" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.["time"]).toEqual({
+      kind: "leave_slots",
+      slotIds: ["slot-2", "slot-3"],
+      hoursBefore: null,
+      hoursAfter: null,
+      startsBefore: null,
+      startsAfter: null,
+    });
+    await within(cellFor("2026-11-13", 7)).findByRole("button", { name: "佐藤先生 年休②③" });
+  }, 20000);
+
   it("the clock dial and direct text entry save the same time", async () => {
     const api = createDevApi();
     await renderApp(api);

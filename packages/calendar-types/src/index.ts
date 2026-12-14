@@ -3,6 +3,7 @@ export * from "./audience.js";
 export * from "./view.js";
 export * from "./duty.js";
 export * from "./time.js";
+export * from "./leaveSlots.js";
 export * from "./targets.js";
 export * from "./entities.js";
 export * from "./summary.js";

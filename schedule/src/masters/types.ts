@@ -3,8 +3,9 @@ import { z } from "zod";
 /**
  * Payload shapes for the shared-master relay (Issue #39). The
  * masters themselves live in the platform (DESIGN-INTEGRATION
- * 2.4): staff, grades, classes, special-needs classes and day
- * patterns, each with its own platform schema. The relay names
+ * 2.4): staff, grades, classes, special-needs classes, day
+ * patterns and the leave slots (Issue #202), each with its own
+ * platform schema. The relay names
  * only what it needs to route — the kind, and for an update or
  * delete the record id — and passes the record through as an
  * opaque body, exactly as the event relay passes event payloads
@@ -20,6 +21,7 @@ export const masterKindSchema = z.enum([
   "class",
   "special_needs_class",
   "day_pattern",
+  "leave_slot",
 ]);
 export type MasterKind = z.infer<typeof masterKindSchema>;
 
@@ -30,6 +32,7 @@ export const MASTER_SEGMENTS: Record<MasterKind, string> = {
   class: "classes",
   special_needs_class: "special-needs-classes",
   day_pattern: "day-patterns",
+  leave_slot: "leave-slots",
 };
 
 const revisionSchema = z.number().int().min(1);

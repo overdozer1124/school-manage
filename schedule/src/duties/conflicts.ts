@@ -19,6 +19,7 @@ import * as store from "../db/duties.js";
 import * as changeStore from "../db/dutyChanges.js";
 import type { DutyAssignmentRow } from "../db/schema.js";
 import { tenantDb } from "../db/tenant.js";
+import { expandLeaveSlotsAbsences } from "./leaveSlotsExpansion.js";
 import type { DutyPlatformSource } from "./platformSource.js";
 
 /** The database handle type, taken from tenantDb so this module
@@ -87,7 +88,7 @@ export async function deriveDutyConflictsForRange(
   if (!platform) {
     throw new Error("conflict derivation needs the platform source, which is not configured");
   }
-  const [definitions, assignments, absences, waivers, absenceKinds] = await Promise.all([
+  const [definitions, assignments, rawAbsences, waivers, absenceKinds] = await Promise.all([
     store.getDutyDefinitions(db, schoolId),
     // A week assignment opening before the range still covers
     // its first days, so the read window opens a week early;
@@ -97,6 +98,9 @@ export async function deriveDutyConflictsForRange(
     changeStore.listWaivers(db, schoolId),
     changeStore.getConflictAbsenceKinds(db, schoolId),
   ]);
+  // A leave taken by slots (Issue #202) derives from the
+  // clock ranges its slots and added hours cover.
+  const absences = await expandLeaveSlotsAbsences(platform, schoolId, rawAbsences, range);
   const expectedCells: DutyExpectedCell[] = [];
   for (const definition of definitions) {
     // A stopped duty (Issue #86) is not in force: it demands no

@@ -1,15 +1,31 @@
 import { ClockPicker } from "../ClockPicker";
 import type { BootstrapData } from "../types";
+import {
+  LeaveSlotsEditor,
+  emptyLeaveSlotsDraft,
+  leaveSlotsDraftOf,
+  leaveSlotsTimeOf,
+  leaveSlotsTimeOfRecord,
+  type LeaveSlotsDraft,
+} from "./LeaveSlotsEditor";
 
 /**
  * The detail modal's time editor (Issue #37): one state standing
  * for the record's CalendarTime — 終日 / 午前 / 午後 / 時刻指定
  * (the clock dial and direct text entry of ClockPicker) /
- * 時限指定 (the lesson periods of the day's pattern). The three
- * forms of the modal share it; only the label differs.
+ * 時限指定 (the lesson periods of the day's pattern) — and, for
+ * a leave, 区分 (Issue #202): the school's leave slots with the
+ * hours that may be added around them. The three forms of the
+ * modal share it; only the label differs.
+ *
+ * A leave's editor is handed a slots context, and its modes are
+ * the leave's own: 終日・区分・時刻指定. The half-day and period
+ * forms are not offered for a leave's input (Issue #202 判断2);
+ * a leave already stored in one of those forms still shows its
+ * own chip, so the value reads as what it is until it is changed.
  */
 
-export type TimeMode = "all_day" | "am" | "pm" | "clock" | "periods";
+export type TimeMode = "all_day" | "am" | "pm" | "clock" | "periods" | "slots";
 
 export interface TimeState {
   mode: TimeMode;
@@ -17,10 +33,18 @@ export interface TimeState {
   end: string;
   periodFrom: string;
   periodTo: string;
+  slots: LeaveSlotsDraft;
 }
 
 export function timeStateOf(record: Record<string, unknown>): TimeState {
-  const base: TimeState = { mode: "all_day", start: "", end: "", periodFrom: "", periodTo: "" };
+  const base: TimeState = {
+    mode: "all_day",
+    start: "",
+    end: "",
+    periodFrom: "",
+    periodTo: "",
+    slots: emptyLeaveSlotsDraft(),
+  };
   const time = record["time"];
   if (typeof time !== "object" || time === null) return base;
   const t = time as Record<string, unknown>;
@@ -41,14 +65,22 @@ export function timeStateOf(record: Record<string, unknown>): TimeState {
       periodTo: typeof t["to"] === "number" ? String(t["to"]) : "",
     };
   }
+  const slotsTime = leaveSlotsTimeOfRecord(record);
+  if (slotsTime) return { ...base, mode: "slots", slots: leaveSlotsDraftOf(slotsTime) };
   return base;
 }
 
 /** The CalendarTime a time state stands for. An event that
  *  carried no time at all keeps carrying none while the mode
  *  stays 終日 — opening the modal must not rewrite a record the
- *  person did not touch. */
-export function calendarTimeOf(state: TimeState, wasNull: boolean): Record<string, unknown> | null {
+ *  person did not touch. A slots state with no slot chosen
+ *  stands for no time (null): the modal's save refuses it
+ *  before it gets here. */
+export function calendarTimeOf(
+  state: TimeState,
+  wasNull: boolean,
+  bootstrap?: BootstrapData,
+): Record<string, unknown> | null {
   switch (state.mode) {
     case "all_day":
       return wasNull ? null : { kind: "all_day" };
@@ -59,6 +91,10 @@ export function calendarTimeOf(state: TimeState, wasNull: boolean): Record<strin
       return { kind: "clock", startsAt: state.start, endsAt: state.end || null };
     case "periods":
       return { kind: "periods", from: Number(state.periodFrom), to: Number(state.periodTo) };
+    case "slots": {
+      const time = leaveSlotsTimeOf(state.slots, bootstrap?.leaveSlots ?? []);
+      return time ? { ...time } : null;
+    }
   }
 }
 
@@ -92,23 +128,39 @@ export function periodChoicesOf(
   return out.sort((a, b) => a.period - b.period);
 }
 
+/** What the 区分 mode of a leave's editor needs: the day and
+ *  classification the choices are filtered by, and whether the
+ *  slot names may be shown to this reader. */
+export interface LeaveSlotsContext {
+  bootstrap: BootstrapData;
+  subdivisionKey: string | null;
+  subdivisionLabel: string;
+  dayType: string | null;
+  canSeeNames: boolean;
+}
+
 export function TimeEditor({
   label,
   state,
   periods,
   onChange,
+  leaveSlots,
 }: {
   label: string;
   state: TimeState;
   periods: PeriodChoice[];
   onChange(state: TimeState): void;
+  leaveSlots?: LeaveSlotsContext;
 }) {
   const modes: { mode: TimeMode; text: string }[] = [
     { mode: "all_day", text: "終日" },
-    { mode: "am", text: "午前" },
-    { mode: "pm", text: "午後" },
+    ...(!leaveSlots || state.mode === "am" ? [{ mode: "am" as TimeMode, text: "午前" }] : []),
+    ...(!leaveSlots || state.mode === "pm" ? [{ mode: "pm" as TimeMode, text: "午後" }] : []),
+    ...(leaveSlots ? [{ mode: "slots" as TimeMode, text: "区分" }] : []),
     { mode: "clock", text: "時刻指定" },
-    ...(periods.length > 0 || state.mode === "periods"
+    // A leave is not offered 時限指定 for new input (Issue #202);
+    // a leave already stored by periods keeps its chip.
+    ...((periods.length > 0 && !leaveSlots) || state.mode === "periods"
       ? [{ mode: "periods" as TimeMode, text: "時限指定" }]
       : []),
   ];
@@ -141,6 +193,17 @@ export function TimeEditor({
             onChange={(v) => onChange({ ...state, end: v })}
           />
         </div>
+      )}
+      {state.mode === "slots" && leaveSlots && (
+        <LeaveSlotsEditor
+          bootstrap={leaveSlots.bootstrap}
+          subdivisionKey={leaveSlots.subdivisionKey}
+          subdivisionLabel={leaveSlots.subdivisionLabel}
+          dayType={leaveSlots.dayType}
+          draft={state.slots}
+          onChange={(slots) => onChange({ ...state, slots })}
+          canSeeNames={leaveSlots.canSeeNames}
+        />
       )}
       {state.mode === "periods" && (
         <div className="detail-grid">

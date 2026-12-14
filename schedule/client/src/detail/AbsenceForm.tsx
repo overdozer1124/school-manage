@@ -30,6 +30,8 @@ export function AbsenceForm({
   time,
   periods,
   onTimeChange,
+  dayType,
+  canSeeNames,
   itemFields,
   note,
   onNoteChange,
@@ -54,6 +56,10 @@ export function AbsenceForm({
   time: TimeState;
   periods: PeriodChoice[];
   onTimeChange(state: TimeState): void;
+  /** The day's type and the reader's standing, for a leave's
+   *  区分 choices (Issue #202). */
+  dayType?: string | null;
+  canSeeNames?: boolean;
   itemFields: ReactNode;
   note: string;
   onNoteChange(value: string): void;
@@ -148,7 +154,24 @@ export function AbsenceForm({
           />
         </label>
       </div>
-      <TimeEditor label="時間帯" state={time} periods={periods} onChange={onTimeChange} />
+      <TimeEditor
+        label="時間帯"
+        state={time}
+        periods={periods}
+        onChange={onTimeChange}
+        {...(isLeaveAbsence
+          ? {
+              leaveSlots: {
+                bootstrap,
+                subdivisionKey: subdivisionKey || null,
+                subdivisionLabel:
+                  subdivisionOptions.find((o) => o.key === subdivisionKey)?.label ?? "休暇",
+                dayType: dayType ?? null,
+                canSeeNames: canSeeNames ?? true,
+              },
+            }
+          : {})}
+      />
       {itemFields}
       <div>
         <label className="detail-label" htmlFor="detail-note">

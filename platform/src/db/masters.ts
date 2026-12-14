@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type {
   ChangeEntityKind,
@@ -8,6 +8,8 @@ import type {
   DayPatternRecord,
   Grade,
   GradeRecord,
+  LeaveSlot,
+  LeaveSlotRecord,
   SchoolClass,
   SchoolClassRecord,
   SpecialNeedsClass,
@@ -30,12 +32,14 @@ import {
   dayPatternPeriods,
   dayPatterns,
   grades,
+  leaveSlots,
   specialNeedsClasses,
   staffMembers,
   type ClassRow,
   type DayPatternPeriodRow,
   type DayPatternRow,
   type GradeRow,
+  type LeaveSlotRow,
   type SpecialNeedsClassRow,
   type StaffRow,
 } from "./schema.js";
@@ -119,6 +123,7 @@ export interface MasterStore {
   classes: MasterCrud<SchoolClass, SchoolClassRecord>;
   specialNeedsClasses: MasterCrud<SpecialNeedsClass, SpecialNeedsClassRecord>;
   dayPatterns: MasterCrud<DayPattern, DayPatternRecord>;
+  leaveSlots: MasterCrud<LeaveSlot, LeaveSlotRecord>;
 }
 
 /**
@@ -611,12 +616,85 @@ export function createMasterStore(db: Db): MasterStore {
     },
   };
 
+  const leaveSlotsSimple = makeSimpleCrud<LeaveSlot, LeaveSlotRecord>(db, {
+    kind: "leave_slot",
+    table: leaveSlots as unknown as RevisionedTable,
+    sortKey: bySortOrder,
+    insertValues: (input, actor) => ({
+      schoolId: input.schoolId,
+      id: input.id,
+      name: input.name,
+      mark: input.mark,
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      dayTypes: input.dayTypes,
+      subdivisionKeys: input.subdivisionKeys,
+      sortOrder: input.sortOrder,
+      active: input.active,
+      revision: 1,
+      updatedBy: actor.userId,
+      updatedVia: actor.via,
+    }),
+    updateSet: (input) => ({
+      name: input.name,
+      mark: input.mark,
+      startsAt: input.startsAt,
+      endsAt: input.endsAt,
+      dayTypes: input.dayTypes,
+      subdivisionKeys: input.subdivisionKeys,
+      sortOrder: input.sortOrder,
+      active: input.active,
+    }),
+    toRecord: (row) => {
+      const r = row as unknown as LeaveSlotRow;
+      return {
+        schoolId: r.schoolId,
+        id: r.id,
+        name: r.name,
+        mark: r.mark,
+        startsAt: r.startsAt as LeaveSlotRecord["startsAt"],
+        endsAt: r.endsAt as LeaveSlotRecord["endsAt"],
+        dayTypes: r.dayTypes as LeaveSlotRecord["dayTypes"],
+        subdivisionKeys: r.subdivisionKeys,
+        sortOrder: r.sortOrder,
+        active: r.active,
+        ...metaOf(row),
+      };
+    },
+  });
+
+  /**
+   * The leave slots' delete carries one guard the simple crud
+   * cannot express (Issue #202): absences name slots by id
+   * inside their time's jsonb, so no foreign key refuses the
+   * delete of a slot in use the way the subdivisions' key is
+   * guarded. The store makes the same refusal itself — a slot
+   * an absence still names is a conflict, and retiring it
+   * (active=false) is the way to take it out of the choices.
+   */
+  const leaveSlotsCrud: MasterCrud<LeaveSlot, LeaveSlotRecord> = {
+    ...leaveSlotsSimple,
+    async remove(schoolId, id, expectedRevision, actor) {
+      const used = await db.execute(sql`
+        select 1 as hit from absences
+        where school_id = ${schoolId}
+          and time -> 'slotIds' @> ${JSON.stringify([id])}::jsonb
+        limit 1
+      `);
+      if ((used as unknown as readonly unknown[]).length > 0) {
+        throw new MasterConflictError("this leave_slot is still named by an absence");
+      }
+      return leaveSlotsSimple.remove(schoolId, id, expectedRevision, actor);
+    },
+  };
+
   return {
     staff,
     grades: gradesCrud,
     classes: classesCrud,
     specialNeedsClasses: specialCrud,
     dayPatterns: dayPatternsCrud,
+    leaveSlots: leaveSlotsCrud,
   };
 }
 

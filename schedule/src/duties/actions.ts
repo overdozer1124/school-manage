@@ -11,6 +11,7 @@ import * as store from "../db/duties.js";
 import * as changeStore from "../db/dutyChanges.js";
 import { targetGroups, targets } from "../db/schema.js";
 import { deriveDutyConflictsForRange, factsFor, toAssignmentFact } from "./conflicts.js";
+import { expandLeaveSlotsAbsences } from "./leaveSlotsExpansion.js";
 import { assertOwned, tenantDb } from "../db/tenant.js";
 import { scheduleAction } from "../permissions.js";
 import type { DutyPlatformSource } from "./platformSource.js";
@@ -302,13 +303,22 @@ export function createDutyActions(db: Db, platform?: DutyPlatformSource) {
           ? definition.rotation.personIds
           : (await platform.listStaff(auth.schoolId)).filter((s) => s.active).map((s) => s.id);
       const dates = a.slot === "week" ? datesInRange(a.date, addDays(a.date, 6)) : [a.date];
-      const [absences, assignments] = await Promise.all([
-        platform.listAbsences(auth.schoolId, { from: a.date, to: addDays(a.date, 6) }),
+      const candidateRange = { from: a.date, to: addDays(a.date, 6) };
+      const [rawAbsences, assignments] = await Promise.all([
+        platform.listAbsences(auth.schoolId, candidateRange),
         store.getAssignments(db, auth.schoolId, {
           from: addDays(a.date, -7),
           to: addDays(a.date, 6),
         }),
       ]);
+      // Candidates are ranked against the same expanded
+      // absences the conflicts derive from (Issue #202).
+      const absences = await expandLeaveSlotsAbsences(
+        platform,
+        auth.schoolId,
+        rawAbsences,
+        candidateRange,
+      );
       return rankDutyCandidates({
         roster,
         currentPersonId: a.personId,

@@ -329,6 +329,73 @@ export const DEV_BOOTSTRAP: BootstrapData = {
     sort: sort as number,
     revision: 1,
   })),
+  // The leave slots (Issue #202): a development fixture in the
+  // shape of one municipality's divisions — ①②③ on class days,
+  // ④⑤ on long vacations, all under 年休 — so the 区分 input
+  // and the settings screen have something to show. A real
+  // school starts with none and registers its own.
+  leaveSlots: [
+    {
+      id: "slot-1",
+      name: "年休①",
+      mark: "①",
+      startsAt: "08:10",
+      endsAt: "12:55",
+      dayTypes: ["class_day"],
+      subdivisionKeys: ["annual"],
+      sortOrder: 10,
+      active: true,
+      revision: 1,
+    },
+    {
+      id: "slot-2",
+      name: "年休②",
+      mark: "②",
+      startsAt: "13:25",
+      endsAt: "16:00",
+      dayTypes: ["class_day"],
+      subdivisionKeys: ["annual"],
+      sortOrder: 20,
+      active: true,
+      revision: 1,
+    },
+    {
+      id: "slot-3",
+      name: "年休③",
+      mark: "③",
+      startsAt: "16:15",
+      endsAt: "16:40",
+      dayTypes: ["class_day"],
+      subdivisionKeys: ["annual"],
+      sortOrder: 30,
+      active: true,
+      revision: 1,
+    },
+    {
+      id: "slot-4",
+      name: "年休④",
+      mark: "④",
+      startsAt: "08:10",
+      endsAt: "12:10",
+      dayTypes: ["long_vacation"],
+      subdivisionKeys: ["annual"],
+      sortOrder: 40,
+      active: true,
+      revision: 1,
+    },
+    {
+      id: "slot-5",
+      name: "年休⑤",
+      mark: "⑤",
+      startsAt: "12:55",
+      endsAt: "16:40",
+      dayTypes: ["long_vacation"],
+      subdivisionKeys: ["annual"],
+      sortOrder: 50,
+      active: true,
+      revision: 1,
+    },
+  ],
   inputOpener: "popover",
   masters: {
     staff: STAFF,
@@ -1329,6 +1396,7 @@ export function createDevApi(): ScheduleApi {
         revision: 1,
       },
     ],
+    leave_slot: boot.leaveSlots.map((slot) => ({ ...slot })),
   };
 
   // The platform's subdivision order (Issue #91): by kind,
@@ -1343,6 +1411,18 @@ export function createDevApi(): ScheduleApi {
   const bootstrapNow = (): BootstrapData =>
     structuredClone({
       ...boot,
+      leaveSlots: mastersState.leave_slot.map((slot) => ({
+        id: String(slot["id"]),
+        name: String(slot["name"] ?? ""),
+        mark: String(slot["mark"] ?? ""),
+        startsAt: String(slot["startsAt"] ?? ""),
+        endsAt: String(slot["endsAt"] ?? ""),
+        dayTypes: (slot["dayTypes"] as string[] | undefined) ?? [],
+        subdivisionKeys: (slot["subdivisionKeys"] as string[] | undefined) ?? [],
+        sortOrder: typeof slot["sortOrder"] === "number" ? slot["sortOrder"] : 0,
+        active: slot["active"] !== false,
+        revision: typeof slot["revision"] === "number" ? slot["revision"] : 1,
+      })),
       absenceSubdivisions: subdivisionsInOrder(),
       masters: {
         staff: mastersState.staff.map((s) => ({ id: String(s["id"]), name: String(s["name"]) })),
@@ -2599,7 +2679,23 @@ export function createDevApi(): ScheduleApi {
     async deleteMaster(input) {
       const list = mastersState[input.kind] as Record<string, unknown>[];
       const index = list.findIndex((r) => r["id"] === input.id);
-      if (index >= 0) list.splice(index, 1);
+      if (index < 0) return { deleted: true as const };
+      // A leave slot an absence still names cannot be deleted
+      // (Issue #202) — the platform refuses it the same way.
+      if (input.kind === "leave_slot") {
+        const inUse = state.absences.some((a) => {
+          const time = a["time"] as Record<string, unknown> | null;
+          return (
+            time?.["kind"] === "leave_slots" &&
+            Array.isArray(time["slotIds"]) &&
+            (time["slotIds"] as unknown[]).includes(input.id)
+          );
+        });
+        if (inUse) {
+          throw new Error("この区分は不在で使われているため削除できません");
+        }
+      }
+      list.splice(index, 1);
       return { deleted: true as const };
     },
 

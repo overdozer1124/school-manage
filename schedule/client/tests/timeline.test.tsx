@@ -180,6 +180,32 @@ function makeBootstrap(views: ViewDefinitionData[] = [timelineView]): BootstrapD
     absenceSubdivisions: [
       { id: "subdiv-annual", code: "leave", key: "annual", label: "年休", sort: 10, revision: 1 },
     ],
+    leaveSlots: [
+      {
+        id: "slot-2",
+        name: "年休②",
+        mark: "②",
+        startsAt: "13:25",
+        endsAt: "16:00",
+        dayTypes: ["class_day"],
+        subdivisionKeys: ["annual"],
+        sortOrder: 20,
+        active: true,
+        revision: 1,
+      },
+      {
+        id: "slot-3",
+        name: "年休③",
+        mark: "③",
+        startsAt: "16:15",
+        endsAt: "16:40",
+        dayTypes: ["class_day"],
+        subdivisionKeys: ["annual"],
+        sortOrder: 30,
+        active: true,
+        revision: 1,
+      },
+    ],
     inputOpener: "popover",
     masters: { staff: STAFF, grades: GRADES, dayPatterns: [PATTERN_A, PATTERN_B] },
   };

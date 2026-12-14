@@ -32,6 +32,11 @@ import {
   type DetailTarget,
 } from "./detail/shared";
 import { calendarTimeOf, periodChoicesOf, timeStateOf, type TimeState } from "./detail/TimeEditor";
+import {
+  leaveSlotsDraftProblems,
+  leaveSlotsProblemText,
+  leaveSlotsTimeOf,
+} from "./detail/LeaveSlotsEditor";
 
 /**
  * The detail modal (Issue #37; DESIGN schedule 6.3 / 6.3.1): an
@@ -325,6 +330,24 @@ export function DetailModal({
         return false;
       }
     }
+    if (time.mode === "slots") {
+      // The 区分 form (Issue #202): at least one slot, and a
+      // combination the basic rule allows for the day the
+      // entry was opened from — the platform judges every date
+      // of the span again on the save.
+      if (!leaveSlotsTimeOf(time.slots, bootstrap.leaveSlots)) {
+        setNotice("区分を1つ以上選んでください");
+        return false;
+      }
+      const problems = leaveSlotsDraftProblems(time.slots, bootstrap.leaveSlots, {
+        dayType: target.dayType ?? null,
+        subdivisionKey: subdivisionKey || null,
+      });
+      if (problems.length > 0) {
+        setNotice(leaveSlotsProblemText(problems[0]!));
+        return false;
+      }
+    }
     if (time.mode === "periods") {
       if (time.periodFrom === "" || time.periodTo === "") {
         setNotice("時限を選んでください");
@@ -363,7 +386,7 @@ export function DetailModal({
             staffId,
             fromDate,
             toDate,
-            time: calendarTimeOf(time, false),
+            time: calendarTimeOf(time, false, bootstrap),
             kind: stringField(record, "kind") ?? template.kindCode,
             certainty: finalCertainty,
             purpose: isLeaveAbsence ? (record["purpose"] ?? null) : purpose.trim() || null,
@@ -441,7 +464,9 @@ export function DetailModal({
                       ...built,
                       purpose: purpose.trim() || null,
                       location: locationText.trim() || null,
-                      time: calendarTimeOf(time, record["time"] == null) ?? { kind: "all_day" },
+                      time: calendarTimeOf(time, record["time"] == null, bootstrap) ?? {
+                        kind: "all_day",
+                      },
                     }
                   : built,
             });
@@ -509,7 +534,7 @@ export function DetailModal({
                   locationId: stringField(record, "locationId") ?? null,
                   locationText: stringField(record, "locationText") ?? null,
                 }),
-            time: calendarTimeOf(time, record["time"] == null),
+            time: calendarTimeOf(time, record["time"] == null, bootstrap),
             description: description || null,
             visibility,
             certainty: finalCertainty,
@@ -592,7 +617,7 @@ export function DetailModal({
           datePrecision: precision,
           startsOn: nextStartsOn,
           endsOn: nextEndsOn,
-          time: calendarTimeOf(time, record["time"] == null),
+          time: calendarTimeOf(time, record["time"] == null, bootstrap),
           locationId: matchedLocation?.id ?? null,
           locationText: matchedLocation ? null : location || null,
           description: description || null,
@@ -727,6 +752,8 @@ export function DetailModal({
               time={time}
               periods={periods}
               onTimeChange={setTime}
+              dayType={target.dayType ?? null}
+              canSeeNames={"subdivisionKey" in record}
               itemFields={itemFields}
               note={note}
               onNoteChange={setNote}
