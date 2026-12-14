@@ -154,23 +154,37 @@ export type DayPatternRecord = z.infer<typeof dayPatternRecordSchema>;
  * only to a reader who may see the classification (Issue #202
  * 直す内容4).
  */
+const leaveSlotFields = {
+  ...masterBase,
+  name: nonEmptyString,
+  mark: nonEmptyString,
+  startsAt: timeStringSchema,
+  endsAt: timeStringSchema,
+  dayTypes: z.array(dayTypeSchema).min(1),
+  subdivisionKeys: z.array(nonEmptyString).min(1),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+};
+
+const leaveSlotEndsAfterItStarts = {
+  message: "a leave slot must end after it starts",
+  path: ["endsAt"],
+};
+function hasLeaveSlotEndAfterStart(v: { startsAt: string; endsAt: string }): boolean {
+  return timeToMinutes(v.endsAt) > timeToMinutes(v.startsAt);
+}
+
+// The fields are held apart from the schemas (the dayPatternFields
+// pattern above) because the record schema cannot be built by
+// extending the refined input schema: zod 3's .refine wraps the
+// object in ZodEffects, which has no .extend. Both schemas take
+// the same fields and the same end-after-start rule.
 export const leaveSlotSchema = z
-  .object({
-    ...masterBase,
-    name: nonEmptyString,
-    mark: nonEmptyString,
-    startsAt: timeStringSchema,
-    endsAt: timeStringSchema,
-    dayTypes: z.array(dayTypeSchema).min(1),
-    subdivisionKeys: z.array(nonEmptyString).min(1),
-    sortOrder: z.number().int(),
-    active: z.boolean(),
-  })
-  .refine((v) => timeToMinutes(v.endsAt) > timeToMinutes(v.startsAt), {
-    message: "a leave slot must end after it starts",
-    path: ["endsAt"],
-  });
+  .object(leaveSlotFields)
+  .refine(hasLeaveSlotEndAfterStart, leaveSlotEndsAfterItStarts);
 export type LeaveSlot = z.infer<typeof leaveSlotSchema>;
 
-export const leaveSlotRecordSchema = leaveSlotSchema.extend(masterRecordMeta);
+export const leaveSlotRecordSchema = z
+  .object({ ...leaveSlotFields, ...masterRecordMeta })
+  .refine(hasLeaveSlotEndAfterStart, leaveSlotEndsAfterItStarts);
 export type LeaveSlotRecord = z.infer<typeof leaveSlotRecordSchema>;
