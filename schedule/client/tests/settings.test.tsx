@@ -5,6 +5,7 @@ import { App } from "../src/App";
 import type { ScheduleApi } from "../src/api";
 import { createDevApi } from "../src/devAdapter";
 import { formatIssuedAt } from "../src/lib";
+import { nextPeriodDraft } from "../src/settings/MastersSection";
 import type { BootstrapData, ItemDefinitionData, ViewDefinitionData } from "../src/types";
 
 function withRole(api: ScheduleApi, role: string, permissions: string[]): ScheduleApi {
@@ -469,10 +470,9 @@ describe("settings page", () => {
     const inPage = await openSettings();
     goTo(inPage, "当番と順番");
 
-    // The duties screen stands in its present form (Issue #168
-    // rebuilds it); its operations are unchanged — stopping a
-    // duty is the edit form's 使用中 checkbox.
-    const dutyRow = () => inPage.getByText("日番").closest("li") as HTMLElement;
+    // Stopping a duty is the editor's 使用中 checkbox, as
+    // before the screen's rebuild (Issue #168).
+    const dutyRow = () => inPage.getByText("日番").closest("tr") as HTMLElement;
     fireEvent.click(within(dutyRow()).getByRole("button", { name: "編集" }));
     const activeBox = inPage.getByLabelText("使用中") as HTMLInputElement;
     expect(activeBox.checked).toBe(true);
@@ -560,7 +560,7 @@ describe("settings page", () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
     const inPage = await openSettings();
-    goTo(inPage, "教職員・学年・クラス・日課");
+    goTo(inPage, "教職員");
 
     fireEvent.click(inPage.getByRole("button", { name: "教職員を追加" }));
     fireEvent.change(inPage.getByLabelText("マスタの名前"), { target: { value: "高橋先生" } });
@@ -573,10 +573,9 @@ describe("settings page", () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
     const inPage = await openSettings();
-    goTo(inPage, "教職員・学年・クラス・日課");
+    goTo(inPage, "日課と時限");
 
-    fireEvent.click(inPage.getByRole("tab", { name: "日課・時限" }));
-    const row = inPage.getByText(/A日課/).closest("li") as HTMLElement;
+    const row = inPage.getByText(/A日課/).closest("tr") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "編集" }));
     const editor = document.querySelector(".settings-form") as HTMLElement;
     if (!editor) throw new Error("the masters editor did not open");
@@ -593,7 +592,7 @@ describe("settings page", () => {
 
     // Reopening the pattern shows the picked time persisted.
     await waitFor(() => expect(document.querySelector(".settings-form")).toBeNull());
-    const rowAgain = inPage.getByText(/A日課/).closest("li") as HTMLElement;
+    const rowAgain = inPage.getByText(/A日課/).closest("tr") as HTMLElement;
     fireEvent.click(within(rowAgain).getByRole("button", { name: "編集" }));
     const editorAgain = document.querySelector(".settings-form") as HTMLElement;
     const firstPeriodAgain = editorAgain.querySelector(
@@ -666,6 +665,186 @@ describe("settings page", () => {
     expect(alert.textContent).not.toContain("保存できませんでした");
     expect(inPage.getByText("読み込み中…")).toBeInTheDocument();
   }, 20000);
+
+  it("adding a period pre-fills the continuation of the last period's time (Issue #168)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "日課と時限");
+
+    const row = inPage.getByText(/A日課/).closest("tr") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "編集" }));
+    const editor = document.querySelector(".settings-form") as HTMLElement;
+    const periodRows = () => [
+      ...editor.querySelectorAll<HTMLElement>(".settings-checks .settings-row"),
+    ];
+    // A日課's last period runs 14:30–15:20: the added period
+    // starts where it ends and lasts the same 50 minutes.
+    expect(periodRows()).toHaveLength(6);
+    fireEvent.click(within(editor).getByRole("button", { name: "時限を足す" }));
+    expect(periodRows()).toHaveLength(7);
+    const added = within(periodRows()[6] as HTMLElement);
+    expect(added.getByLabelText("開始（直接入力）")).toHaveValue("15:20");
+    expect(added.getByLabelText("終了（直接入力）")).toHaveValue("16:10");
+    expect(added.getByLabelText("時限の表示")).toHaveValue("7限");
+  }, 20000);
+
+  it("classes stand under their grade on the grades screen (Issue #168)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "学年・クラス");
+
+    const firstCells = () =>
+      [...document.querySelectorAll(".settings-table tbody tr")].map(
+        (tr) => tr.querySelector("td")?.textContent,
+      );
+    const cells = firstCells();
+    const gradeAt = cells.indexOf("1年");
+    expect(gradeAt).toBeGreaterThanOrEqual(0);
+    // 1組 and 2組 stand directly under 1年, before 2年.
+    expect(cells[gradeAt + 1]).toContain("1組");
+    expect(cells[gradeAt + 2]).toContain("2組");
+    expect(cells[gradeAt + 3]).toBe("2年");
+    // The special-needs classes stand on the same screen.
+    expect(inPage.getByText("ひまわり")).toBeInTheDocument();
+    expect(inPage.getByRole("heading", { name: "特別支援学級" })).toBeInTheDocument();
+  }, 20000);
+
+  it("duties reorder by the keyboard-operable up and down buttons (Issue #168)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "当番と順番");
+
+    const rowNames = () =>
+      [...document.querySelectorAll(".settings-table tbody tr")].map(
+        (tr) => tr.querySelector("td")?.textContent,
+      );
+    // The fixture school has one duty; add a second so there
+    // is an order to change.
+    fireEvent.click(inPage.getByRole("button", { name: "当番を追加" }));
+    fireEvent.change(inPage.getByLabelText("当番の名前"), { target: { value: "掃除当番" } });
+    fireEvent.click(inPage.getByRole("button", { name: "当番を保存" }));
+    await waitFor(() => expect(rowNames()).toHaveLength(2));
+    const before = rowNames();
+    const first = before[0] as string;
+    fireEvent.click(inPage.getByRole("button", { name: `${first}を下へ` }));
+    await waitFor(() => expect(rowNames()[1]).toBe(first));
+    fireEvent.click(inPage.getByRole("button", { name: `${first}を上へ` }));
+    await waitFor(() => expect(rowNames()[0]).toBe(first));
+  }, 20000);
+
+  it("staff who have left are hidden until asked for (Issue #168)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "教職員");
+
+    // Stop 田中先生 (mark as no longer enrolled), then the
+    // row leaves the table until the show-everyone box is on.
+    const row = inPage.getByText("田中先生").closest("tr") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "編集" }));
+    const activeBox = inPage.getByLabelText("在籍中") as HTMLInputElement;
+    expect(activeBox.checked).toBe(true);
+    fireEvent.click(activeBox);
+    fireEvent.click(inPage.getByRole("button", { name: "教職員を保存" }));
+    await waitFor(() => expect(inPage.queryByText("田中先生")).not.toBeInTheDocument());
+
+    fireEvent.click(inPage.getByLabelText("在籍していない人も表示"));
+    await waitFor(() => expect(inPage.getByText("田中先生")).toBeInTheDocument());
+    const backRow = inPage.getByText("田中先生").closest("tr") as HTMLElement;
+    expect(within(backRow).getByText("在籍していない")).toBeInTheDocument();
+  }, 20000);
+
+  it("a class moves within its grade in one press even when another grade's class sits between in the stored order (Issue #168 review)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "学年・クラス");
+
+    const firstCells = () =>
+      [...document.querySelectorAll(".settings-table tbody tr")].map(
+        (tr) => tr.querySelector("td")?.textContent,
+      );
+    const addClass = async (name: string, gradeId: string) => {
+      fireEvent.click(inPage.getByRole("button", { name: "クラスを追加" }));
+      fireEvent.change(inPage.getByLabelText("マスタの名前"), { target: { value: name } });
+      fireEvent.change(inPage.getByLabelText("クラスが属する学年"), {
+        target: { value: gradeId },
+      });
+      fireEvent.click(inPage.getByRole("button", { name: "クラスを保存" }));
+      await waitFor(() => expect(document.querySelector(".settings-form")).toBeNull());
+    };
+
+    // A class for 2年 first, then one for 1年: each new class
+    // takes the largest stored number + 1, so the 1年 class is
+    // stored after the 2年 one and the stored order differs
+    // from the order standing under 1年.
+    await addClass("4組", "grade-2");
+    await addClass("3組", "grade-1");
+    let cells = firstCells();
+    const gradeAt = cells.indexOf("1年");
+    expect(cells[gradeAt + 1]).toContain("1組");
+    expect(cells[gradeAt + 2]).toContain("2組");
+    expect(cells[gradeAt + 3]).toContain("3組");
+
+    // One press of 上へ moves 3組 one place within 1年 — the
+    // press must not be spent swapping with the 2年 class
+    // that sits between them in the stored order.
+    fireEvent.click(inPage.getByRole("button", { name: "3組を上へ" }));
+    await waitFor(() => {
+      cells = firstCells();
+      expect(cells[cells.indexOf("1年") + 2]).toContain("3組");
+    });
+    expect(cells[cells.indexOf("1年") + 3]).toContain("2組");
+  }, 20000);
+
+  it("a staff member moves among the people on screen in one press even when someone hidden sits between in the stored order (Issue #168 review)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "教職員");
+
+    const rowNames = () =>
+      [...document.querySelectorAll(".settings-table tbody tr")].map(
+        (tr) => tr.querySelector("td")?.textContent,
+      );
+    // 佐藤先生 stops being enrolled: hidden by default, but
+    // still stored between 田中先生 and 鈴木先生.
+    const row = inPage.getByText("佐藤先生").closest("tr") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "編集" }));
+    fireEvent.click(inPage.getByLabelText("在籍中"));
+    fireEvent.click(inPage.getByRole("button", { name: "教職員を保存" }));
+    await waitFor(() => expect(inPage.queryByText("佐藤先生")).not.toBeInTheDocument());
+    expect(rowNames()).toEqual(["田中先生", "鈴木先生"]);
+
+    // One press of 上へ moves 鈴木先生 above 田中先生 on
+    // screen — the press must not be spent swapping with the
+    // hidden 佐藤先生 in the stored order.
+    fireEvent.click(inPage.getByRole("button", { name: "鈴木先生を上へ" }));
+    await waitFor(() => expect(rowNames()[0]).toBe("鈴木先生"));
+    expect(rowNames()[1]).toBe("田中先生");
+  }, 20000);
+
+  it("an added period takes the number after the largest in use, not the count (Issue #168 review)", () => {
+    const draft = nextPeriodDraft([
+      { period: "1", label: "1限", startsAt: "08:45", endsAt: "09:35" },
+      { period: "3", label: "3限", startsAt: "10:45", endsAt: "11:35" },
+    ]);
+    expect(draft.period).toBe("4");
+    expect(draft.label).toBe("4限");
+    expect(draft.startsAt).toBe("11:35");
+    expect(draft.endsAt).toBe("12:25");
+  });
+
+  it("an added period's end is held at 23:59 instead of wrapping past midnight (Issue #168 review)", () => {
+    const draft = nextPeriodDraft([
+      { period: "1", label: "1限", startsAt: "23:30", endsAt: "23:50" },
+    ]);
+    expect(draft.startsAt).toBe("23:50");
+    expect(draft.endsAt).toBe("23:59");
+  });
 
   it("a Viewer sees neither the settings nor the confirmation queue", async () => {
     const api = withRole(createDevApi(), "Viewer", ["view.read", "duty.write"]);

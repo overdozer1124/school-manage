@@ -13,7 +13,7 @@ import { DutiesSection } from "./settings/DutiesSection";
 import { HomeScreen, type SettingsScreenId } from "./settings/HomeScreen";
 import { ItemsSection } from "./settings/ItemDefinitionsSection";
 import { LocationsSection } from "./settings/LocationsSection";
-import { MastersSection } from "./settings/MastersSection";
+import { DayPatternsSection, GradesClassesSection, StaffSection } from "./settings/MastersSection";
 import { InputSettingsSection, StandardSetupSection } from "./settings/PresetSection";
 import { SubdivisionsSection } from "./settings/SubdivisionsSection";
 import { TargetsSection } from "./settings/TargetsSection";
@@ -22,13 +22,13 @@ import { ViewsSection } from "./settings/ViewsSection";
 import type { RunFn, SectionCtx } from "./settings/shared";
 
 /**
- * The settings page (Issue #166, first stage): settings leaves
- * the overlay panel for a page of its own, reached from the
- * table screen and left by 「表に戻る」. The index on the left
- * names every screen — this stage's rebuilt ones （はじめ /
- * 表 / 項目） and Issue #168's, which stand here in their
- * present form so no operation is lost in between — and one
- * screen stands on the right.
+ * The settings page (Issue #166, first stage; Issue #168,
+ * second stage): settings leaves the overlay panel for a page
+ * of its own, reached from the table screen and left by
+ * 「表に戻る」. The index on the left names every screen —
+ * the first stage's （はじめ / 表 / 項目） and the second
+ * stage's, all in the rebuilt form — and one screen stands
+ * on the right.
  *
  * The state and the run / delete helpers are the old panel's,
  * unchanged: the loaded definition set and masters, the
@@ -63,7 +63,9 @@ const INDEX: { group: string | null; items: { id: SettingsScreenId; label: strin
   {
     group: "学校の情報",
     items: [
-      { id: "masters", label: "教職員・学年・クラス・日課" },
+      { id: "staff", label: "教職員" },
+      { id: "grades", label: "学年・クラス" },
+      { id: "patterns", label: "日課と時限" },
       { id: "locations", label: "場所" },
       { id: "targets", label: "対象のまとまり" },
       { id: "subdivisions", label: "休暇の分類" },
@@ -76,18 +78,6 @@ const INDEX: { group: string | null; items: { id: SettingsScreenId; label: strin
       { id: "standard", label: "標準の構成" },
     ],
   },
-];
-
-/** The screens Issue #168 rebuilds: they stand on this page in
- *  their present form, under a wrapper that keeps the control
- *  styling they were drawn with. */
-const LEGACY_SCREENS: SettingsScreenId[] = [
-  "templates",
-  "duties",
-  "masters",
-  "locations",
-  "targets",
-  "subdivisions",
 ];
 
 export function SettingsPage({
@@ -245,8 +235,12 @@ export function SettingsPage({
         return <TemplatesSection ctx={ctx} />;
       case "duties":
         return <DutiesSection ctx={ctx} />;
-      case "masters":
-        return <MastersSection ctx={ctx} />;
+      case "staff":
+        return <StaffSection ctx={ctx} />;
+      case "grades":
+        return <GradesClassesSection ctx={ctx} />;
+      case "patterns":
+        return <DayPatternsSection ctx={ctx} />;
       case "locations":
         return <LocationsSection ctx={ctx} />;
       case "targets":
@@ -309,13 +303,7 @@ export function SettingsPage({
               </div>
             ))}
           </nav>
-          <div className="settings-screen">
-            {LEGACY_SCREENS.includes(screen) ? (
-              <div className="settings-legacy">{screenBody()}</div>
-            ) : (
-              screenBody()
-            )}
-          </div>
+          <div className="settings-screen">{screenBody()}</div>
         </div>
       )}
     </main>

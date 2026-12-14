@@ -17,7 +17,9 @@ export type SettingsScreenId =
   | "items"
   | "templates"
   | "duties"
-  | "masters"
+  | "staff"
+  | "grades"
+  | "patterns"
   | "locations"
   | "targets"
   | "subdivisions"
@@ -93,7 +95,7 @@ export function settingsHints(input: {
         .map((s) => (typeof s["name"] === "string" ? s["name"] : ""))
         .filter(Boolean)
         .join("、")}）。直さなくても使えます。`,
-      screen: "masters",
+      screen: "staff",
       actionLabel: "学校の情報で見る",
     });
   }
@@ -105,8 +107,8 @@ const COMMON_FIXES: { label: string; screen: SettingsScreenId }[] = [
   { label: "表に列を足す", screen: "views" },
   { label: "見せる相手を変える", screen: "items" },
   { label: "当番の順番を直す", screen: "duties" },
-  { label: "教職員の異動", screen: "masters" },
-  { label: "日課の時刻を直す", screen: "masters" },
+  { label: "教職員の異動", screen: "staff" },
+  { label: "日課の時刻を直す", screen: "patterns" },
   { label: "公開URLを出す", screen: "views" },
 ];
 

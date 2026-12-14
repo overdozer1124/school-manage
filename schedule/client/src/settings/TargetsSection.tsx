@@ -1,24 +1,28 @@
 import { useState } from "react";
 import type { TargetData, TargetGroupData } from "../types";
-import { newRowId, Section, type SectionCtx } from "./shared";
+import { OrderButtons, newRowId, type SectionCtx } from "./shared";
 
-/** The app's own target axes and their targets (grades and
- *  clubs that are not the platform's masters live here). */
+/** The target groups screen (rebuilt in Issue #168): the
+ *  app's own groupings — grades and clubs that are not the
+ *  platform's masters live here — in two columns: the groups
+ *  on the left, the chosen group's members on the right, each
+ *  with its editing in a panel beside its list. Order within
+ *  a group is by the up / down buttons; no number is typed. */
 export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
   const { defs, api, run, busy, deleteButton, setDefs } = ctx;
   const groups = defs?.targetGroups ?? [];
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const selected = groups.find((g) => g.id === selectedGroupId) ?? groups[0] ?? null;
   const [groupForm, setGroupForm] = useState<{
     id: string | null;
     name: string;
     key: string;
-    sort: string;
   } | null>(null);
   const [targetForm, setTargetForm] = useState<{
     groupId: string;
     id: string | null;
     name: string;
     code: string;
-    sort: string;
     parentTargetId: string;
   } | null>(null);
 
@@ -34,272 +38,384 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
         : current,
     );
 
+  const replaceTargets = (groupId: string, targets: TargetData[]) =>
+    setDefs((current) =>
+      current
+        ? {
+            ...current,
+            targetGroups: current.targetGroups.map((g) =>
+              g.id === groupId ? { ...g, targets } : g,
+            ),
+          }
+        : current,
+    );
+
+  const moveTarget = (group: TargetGroupData, target: TargetData, dir: -1 | 1) => {
+    const rows = group.targets;
+    const index = rows.findIndex((t) => t.id === target.id);
+    const neighbour = rows[index + dir];
+    if (index < 0 || !neighbour) return;
+    const reordered = [...rows];
+    const [moved] = reordered.splice(index, 1);
+    if (!moved) return;
+    reordered.splice(index + dir, 0, moved);
+    void run(
+      async () => {
+        const savedById = new Map<string, TargetData>();
+        for (const [i, row] of reordered.entries()) {
+          const sort = i + 1;
+          if (row.sort === sort) continue;
+          savedById.set(
+            row.id,
+            (await api.upsertTarget({
+              id: row.id,
+              targetGroupId: group.id,
+              code: row.code ?? null,
+              name: row.name,
+              sort,
+              parentTargetId: null,
+            })) as TargetData,
+          );
+        }
+        replaceTargets(
+          group.id,
+          reordered.map((row, i) => savedById.get(row.id) ?? { ...row, sort: i + 1 }),
+        );
+      },
+      undefined,
+      "save",
+      { reloadOnFailure: true },
+    );
+  };
+
   return (
-    <Section title="対象軸と対象">
-      {groups.map((group) => (
-        <div key={group.id} className="settings-group">
-          <p>
-            <strong>{group.name}</strong>
-            <span className="dim">（{group.key}）</span>{" "}
-            <button
-              className="btn btn-small"
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                setGroupForm({
-                  id: group.id,
-                  name: group.name,
-                  key: group.key,
-                  sort: String(group.sort),
-                })
-              }
-            >
-              軸を編集
-            </button>{" "}
-            {deleteButton(`group:${group.id}`, "軸を削除", async () => {
-              await api.deleteTargetGroup({ id: group.id });
-              setDefs((current) =>
-                current
-                  ? {
-                      ...current,
-                      targetGroups: current.targetGroups.filter((g) => g.id !== group.id),
-                    }
-                  : current,
-              );
-            })}
-          </p>
-          <ul className="settings-list">
-            {group.targets.map((target) => (
-              <li key={target.id}>
-                <span>
-                  {target.name}
-                  {target.code && <span className="dim">（{target.code}）</span>}
-                </span>{" "}
+    <div>
+      <h2>対象のまとまり</h2>
+      <div className="settings-two-columns">
+        <div className="settings-table-wrap">
+          <table className="settings-table" aria-label="対象のまとまりの一覧">
+            <thead>
+              <tr>
+                <th>まとまり</th>
+                <th aria-label="操作" />
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((group) => (
+                <tr
+                  key={group.id}
+                  aria-selected={selected?.id === group.id}
+                  onClick={() => setSelectedGroupId(group.id)}
+                >
+                  <td>{group.name}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={busy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedGroupId(group.id);
+                        setGroupForm({ id: group.id, name: group.name, key: group.key });
+                      }}
+                    >
+                      編集
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!groupForm && (
+            <p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() => setGroupForm({ id: null, name: "", key: "" })}
+              >
+                対象のまとまりを追加
+              </button>
+            </p>
+          )}
+          {groupForm && (
+            <div className="settings-form" aria-label="まとまりの編集">
+              <label>
+                まとまりの名前{" "}
+                <input
+                  aria-label="軸の名前"
+                  value={groupForm.name}
+                  onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
+                />
+              </label>
+              <label>
+                まとまりのキー{" "}
+                <input
+                  aria-label="軸のキー"
+                  value={groupForm.key}
+                  disabled={groupForm.id !== null}
+                  onChange={(e) => setGroupForm({ ...groupForm, key: e.target.value })}
+                />
+              </label>
+              {groupForm.id !== null && (
+                <p className="dim">キーは作るときだけ決められます。あとからは変えません。</p>
+              )}
+              <div className="settings-row">
                 <button
-                  className="btn btn-small"
                   type="button"
+                  className="btn btn-primary"
                   disabled={busy}
                   onClick={() =>
-                    setTargetForm({
-                      groupId: group.id,
-                      id: target.id,
-                      name: target.name,
-                      code: target.code ?? "",
-                      sort: String(target.sort),
-                      parentTargetId: "",
-                    })
+                    void run(
+                      async () => {
+                        const existing = groups.find((g) => g.id === groupForm.id);
+                        const saved = (await api.upsertTargetGroup({
+                          id: groupForm.id ?? newRowId("tg"),
+                          key: groupForm.key,
+                          name: groupForm.name,
+                          sort: existing
+                            ? existing.sort
+                            : groups.reduce((max, g) => Math.max(max, g.sort), 0) + 1,
+                        })) as TargetGroupData;
+                        replaceGroup({
+                          ...saved,
+                          targets: groups.find((g) => g.id === saved.id)?.targets ?? [],
+                        });
+                        setSelectedGroupId(saved.id);
+                      },
+                      () => setGroupForm(null),
+                    )
                   }
                 >
-                  編集
-                </button>{" "}
-                {deleteButton(`target:${target.id}`, "削除", async () => {
-                  await api.deleteTarget({ id: target.id });
-                  setDefs((current) =>
-                    current
-                      ? {
-                          ...current,
-                          targetGroups: current.targetGroups.map((g) =>
-                            g.id === group.id
-                              ? { ...g, targets: g.targets.filter((t) => t.id !== target.id) }
-                              : g,
-                          ),
-                        }
-                      : current,
-                  );
-                })}
-              </li>
-            ))}
-          </ul>
-          <button
-            className="btn btn-small"
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              setTargetForm({
-                groupId: group.id,
-                id: null,
-                name: "",
-                code: "",
-                sort: String(group.targets.length + 1),
-                parentTargetId: "",
-              })
-            }
-          >
-            {group.name}に対象を追加
-          </button>
-        </div>
-      ))}
-      {groupForm === null && (
-        <button
-          className="btn btn-small"
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            setGroupForm({ id: null, name: "", key: "", sort: String(groups.length + 1) })
-          }
-        >
-          対象軸を追加
-        </button>
-      )}
-      {groupForm && (
-        <div className="settings-form">
-          <label>
-            軸の名前{" "}
-            <input
-              aria-label="軸の名前"
-              value={groupForm.name}
-              onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
-            />
-          </label>
-          <label>
-            軸のキー{" "}
-            <input
-              aria-label="軸のキー"
-              value={groupForm.key}
-              onChange={(e) => setGroupForm({ ...groupForm, key: e.target.value })}
-            />
-          </label>
-          <label>
-            並び順{" "}
-            <input
-              aria-label="軸の並び順"
-              type="number"
-              value={groupForm.sort}
-              onChange={(e) => setGroupForm({ ...groupForm, sort: e.target.value })}
-            />
-          </label>
-          <div className="settings-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy}
-              onClick={() =>
-                void run(
-                  async () => {
-                    const saved = (await api.upsertTargetGroup({
-                      id: groupForm.id ?? newRowId("tg"),
-                      key: groupForm.key,
-                      name: groupForm.name,
-                      sort: Number(groupForm.sort) || 0,
-                    })) as TargetGroupData;
-                    replaceGroup({
-                      ...saved,
-                      targets: groups.find((g) => g.id === saved.id)?.targets ?? [],
-                    });
-                  },
-                  () => setGroupForm(null),
-                )
-              }
-            >
-              軸を保存
-            </button>
-            <button
-              className="btn"
-              type="button"
-              disabled={busy}
-              onClick={() => setGroupForm(null)}
-            >
-              やめる
-            </button>
-          </div>
-        </div>
-      )}
-      {targetForm && (
-        <div className="settings-form">
-          <label>
-            対象の名前{" "}
-            <input
-              aria-label="対象の名前"
-              value={targetForm.name}
-              onChange={(e) => setTargetForm({ ...targetForm, name: e.target.value })}
-            />
-          </label>
-          <label>
-            コード{" "}
-            <input
-              aria-label="対象のコード"
-              value={targetForm.code}
-              onChange={(e) => setTargetForm({ ...targetForm, code: e.target.value })}
-            />
-          </label>
-          <label>
-            並び順{" "}
-            <input
-              aria-label="対象の並び順"
-              type="number"
-              value={targetForm.sort}
-              onChange={(e) => setTargetForm({ ...targetForm, sort: e.target.value })}
-            />
-          </label>
-          <label>
-            上位の対象{" "}
-            <select
-              aria-label="上位の対象"
-              value={targetForm.parentTargetId}
-              onChange={(e) => setTargetForm({ ...targetForm, parentTargetId: e.target.value })}
-            >
-              <option value="">なし</option>
-              {(groups.find((g) => g.id === targetForm.groupId)?.targets ?? [])
-                .filter((t) => t.id !== targetForm.id)
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <div className="settings-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy}
-              onClick={() =>
-                void run(
-                  async () => {
-                    const saved = (await api.upsertTarget({
-                      id: targetForm.id ?? newRowId("tgt"),
-                      targetGroupId: targetForm.groupId,
-                      code: targetForm.code || null,
-                      name: targetForm.name,
-                      sort: Number(targetForm.sort) || 0,
-                      parentTargetId: targetForm.parentTargetId || null,
-                    })) as TargetData;
+                  まとまりを保存
+                </button>
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setGroupForm(null)}
+                >
+                  やめる
+                </button>
+                {groupForm.id &&
+                  deleteButton(`group:${groupForm.id}`, "まとまりを削除", async () => {
+                    await api.deleteTargetGroup({ id: groupForm.id as string });
                     setDefs((current) =>
                       current
                         ? {
                             ...current,
-                            targetGroups: current.targetGroups.map((g) =>
-                              g.id === targetForm.groupId
-                                ? {
-                                    ...g,
-                                    targets: [
-                                      ...g.targets.filter((t) => t.id !== saved.id),
-                                      saved,
-                                    ].sort((a, b) => a.sort - b.sort),
-                                  }
-                                : g,
-                            ),
+                            targetGroups: current.targetGroups.filter((g) => g.id !== groupForm.id),
                           }
                         : current,
                     );
-                  },
-                  () => setTargetForm(null),
-                )
-              }
-            >
-              対象を保存
-            </button>
-            <button
-              className="btn"
-              type="button"
-              disabled={busy}
-              onClick={() => setTargetForm(null)}
-            >
-              やめる
-            </button>
-          </div>
+                    setGroupForm(null);
+                  })}
+              </div>
+            </div>
+          )}
         </div>
-      )}
-    </Section>
+        <div className="settings-table-wrap">
+          {selected ? (
+            <>
+              <h3>{selected.name}の中身</h3>
+              <table className="settings-table" aria-label="対象の一覧">
+                <thead>
+                  <tr>
+                    <th>名前</th>
+                    <th>コード</th>
+                    <th>並び</th>
+                    <th aria-label="操作" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {selected.targets.map((target, index) => (
+                    <tr
+                      key={target.id}
+                      aria-selected={targetForm?.id === target.id}
+                      onClick={() =>
+                        setTargetForm({
+                          groupId: selected.id,
+                          id: target.id,
+                          name: target.name,
+                          code: target.code ?? "",
+                          parentTargetId: "",
+                        })
+                      }
+                    >
+                      <td>{target.name}</td>
+                      <td>{target.code ?? ""}</td>
+                      <td>
+                        <OrderButtons
+                          name={target.name}
+                          index={index}
+                          count={selected.targets.length}
+                          disabled={busy}
+                          onStep={(dir) => moveTarget(selected, target, dir)}
+                        />
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          disabled={busy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTargetForm({
+                              groupId: selected.id,
+                              id: target.id,
+                              name: target.name,
+                              code: target.code ?? "",
+                              parentTargetId: "",
+                            });
+                          }}
+                        >
+                          編集
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!targetForm && (
+                <p>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy}
+                    onClick={() =>
+                      setTargetForm({
+                        groupId: selected.id,
+                        id: null,
+                        name: "",
+                        code: "",
+                        parentTargetId: "",
+                      })
+                    }
+                  >
+                    {selected.name}に対象を追加
+                  </button>
+                </p>
+              )}
+              {targetForm && (
+                <div className="settings-form" aria-label="対象の編集">
+                  <label>
+                    対象の名前{" "}
+                    <input
+                      aria-label="対象の名前"
+                      value={targetForm.name}
+                      onChange={(e) => setTargetForm({ ...targetForm, name: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    コード{" "}
+                    <input
+                      aria-label="対象のコード"
+                      value={targetForm.code}
+                      onChange={(e) => setTargetForm({ ...targetForm, code: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    上位の対象{" "}
+                    <select
+                      aria-label="上位の対象"
+                      value={targetForm.parentTargetId}
+                      onChange={(e) =>
+                        setTargetForm({ ...targetForm, parentTargetId: e.target.value })
+                      }
+                    >
+                      <option value="">なし</option>
+                      {(groups.find((g) => g.id === targetForm.groupId)?.targets ?? [])
+                        .filter((t) => t.id !== targetForm.id)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <div className="settings-row">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          async () => {
+                            const group = groups.find((g) => g.id === targetForm.groupId);
+                            const existing = group?.targets.find((t) => t.id === targetForm.id);
+                            const saved = (await api.upsertTarget({
+                              id: targetForm.id ?? newRowId("tgt"),
+                              targetGroupId: targetForm.groupId,
+                              code: targetForm.code || null,
+                              name: targetForm.name,
+                              sort: existing
+                                ? existing.sort
+                                : (group?.targets.reduce((max, t) => Math.max(max, t.sort), 0) ??
+                                    0) + 1,
+                              parentTargetId: targetForm.parentTargetId || null,
+                            })) as TargetData;
+                            setDefs((current) =>
+                              current
+                                ? {
+                                    ...current,
+                                    targetGroups: current.targetGroups.map((g) =>
+                                      g.id === targetForm.groupId
+                                        ? {
+                                            ...g,
+                                            targets: [
+                                              ...g.targets.filter((t) => t.id !== saved.id),
+                                              saved,
+                                            ].sort((a, b) => a.sort - b.sort),
+                                          }
+                                        : g,
+                                    ),
+                                  }
+                                : current,
+                            );
+                          },
+                          () => setTargetForm(null),
+                        )
+                      }
+                    >
+                      対象を保存
+                    </button>
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setTargetForm(null)}
+                    >
+                      やめる
+                    </button>
+                    {targetForm.id &&
+                      deleteButton(`target:${targetForm.id}`, "削除", async () => {
+                        await api.deleteTarget({ id: targetForm.id as string });
+                        setDefs((current) =>
+                          current
+                            ? {
+                                ...current,
+                                targetGroups: current.targetGroups.map((g) =>
+                                  g.id === targetForm.groupId
+                                    ? {
+                                        ...g,
+                                        targets: g.targets.filter((t) => t.id !== targetForm.id),
+                                      }
+                                    : g,
+                                ),
+                              }
+                            : current,
+                        );
+                        setTargetForm(null);
+                      })}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="dim">まとまりがまだありません。</p>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -46,9 +46,30 @@ async function openSettings(api: ScheduleApi = createDevApi()) {
 }
 
 function rowOf(inDialog: ReturnType<typeof within>, text: string): HTMLElement {
-  const row = inDialog.getByText(text).closest("li");
+  const row = inDialog.getByText(text).closest("tr");
   if (!row) throw new Error(`no settings row for ${text}`);
   return row as HTMLElement;
+}
+
+/** The delete stands in the row's editor now (Issue #168):
+ *  open the editor, arm the delete there, and confirm it
+ *  there. The note that spells out the refusal stands in the
+ *  editor, next to the armed button. */
+function editorOf(): HTMLElement {
+  const editor = document.querySelector(".settings-editor");
+  if (!editor) throw new Error("the subdivisions editor did not open");
+  return editor as HTMLElement;
+}
+
+async function deleteViaEditor(
+  inDialog: ReturnType<typeof within>,
+  text: string,
+): Promise<HTMLElement> {
+  fireEvent.click(within(rowOf(inDialog, text)).getByRole("button", { name: "編集" }));
+  const editor = editorOf();
+  const inEditor = within(editor);
+  fireEvent.click(inEditor.getByRole("button", { name: "削除" }));
+  return editor;
 }
 
 describe("absence subdivisions in the settings (Issue #84)", () => {
@@ -97,23 +118,21 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     const { inDialog } = await openSettings();
 
     // 病休 is named by no absence in the fixture: it deletes.
-    const sickRow = rowOf(inDialog, "病休（キー：sick）");
-    fireEvent.click(within(sickRow).getByRole("button", { name: "削除" }));
-    fireEvent.click(within(sickRow).getByRole("button", { name: "本当に削除" }));
+    const sickEditor = await deleteViaEditor(inDialog, "病休（キー：sick）");
+    fireEvent.click(within(sickEditor).getByRole("button", { name: "本当に削除" }));
     await waitFor(
       () => expect(inDialog.queryByText("病休（キー：sick）")).not.toBeInTheDocument(),
       { timeout: 5000 },
     );
 
     // 年休 is the leave on 11/13's classification: arming the
-    // delete says so, and confirming is refused with the reason
-    // in the panel's error line — the row stays.
-    const annualRow = rowOf(inDialog, "年休（キー：annual）");
-    fireEvent.click(within(annualRow).getByRole("button", { name: "削除" }));
+    // delete in its editor says so, and confirming is refused
+    // with the reason in the page's error line — the row stays.
+    const annualEditor = await deleteViaEditor(inDialog, "年休（キー：annual）");
     expect(
-      within(annualRow).getByText("使っている不在がある分類は削除できません。"),
+      within(annualEditor).getByText("使っている不在がある分類は削除できません。"),
     ).toBeInTheDocument();
-    fireEvent.click(within(annualRow).getByRole("button", { name: "本当に削除" }));
+    fireEvent.click(within(annualEditor).getByRole("button", { name: "本当に削除" }));
     await waitFor(
       () =>
         expect(
@@ -167,9 +186,9 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     const { inDialog } = await openSettings();
 
     const rowLabels = () =>
-      [
-        ...inDialog.getByText("休暇", { selector: "h4" }).closest("div")!.querySelectorAll("li"),
-      ].map((li) => li.querySelector("span")?.textContent);
+      [...document.querySelectorAll(".settings-table tbody tr")].map(
+        (tr) => tr.querySelector("td")?.textContent,
+      );
     // The shipped order is the school's reading order, not the
     // key's: その他 is last.
     expect(rowLabels()).toEqual([
@@ -186,8 +205,8 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     // The first row cannot move up; moving 年休 down swaps it
     // with 特休.
     const annualRow = rowOf(inDialog, "年休（キー：annual）");
-    expect(within(annualRow).getByRole("button", { name: "上へ" })).toBeDisabled();
-    fireEvent.click(within(annualRow).getByRole("button", { name: "下へ" }));
+    expect(within(annualRow).getByRole("button", { name: "年休を上へ" })).toBeDisabled();
+    fireEvent.click(within(annualRow).getByRole("button", { name: "年休を下へ" }));
     await waitFor(() => expect(rowLabels()[0]).toBe("特休（キー：special）"), { timeout: 5000 });
     expect(rowLabels()[1]).toBe("年休（キー：annual）");
 
@@ -233,9 +252,8 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
   it("applying the defaults brings back a deleted default classification", async () => {
     const { inDialog } = await openSettings();
 
-    const compensatoryRow = rowOf(inDialog, "振休（キー：compensatory）");
-    fireEvent.click(within(compensatoryRow).getByRole("button", { name: "削除" }));
-    fireEvent.click(within(compensatoryRow).getByRole("button", { name: "本当に削除" }));
+    const compensatoryEditor = await deleteViaEditor(inDialog, "振休（キー：compensatory）");
+    fireEvent.click(within(compensatoryEditor).getByRole("button", { name: "本当に削除" }));
     await waitFor(
       () => expect(inDialog.queryByText("振休（キー：compensatory）")).not.toBeInTheDocument(),
       { timeout: 5000 },
@@ -315,9 +333,10 @@ function apiWithFailingSaveAndRead(): ScheduleApi {
 
 describe("a reorder save that fails part-way (Issue #98)", () => {
   function leaveRowLabels(inDialog: ReturnType<typeof within>): (string | undefined)[] {
-    return [
-      ...inDialog.getByText("休暇", { selector: "h4" }).closest("div")!.querySelectorAll("li"),
-    ].map((li) => li.querySelector("span")?.textContent);
+    void inDialog;
+    return [...document.querySelectorAll(".settings-table tbody tr")].map(
+      (tr) => tr.querySelector("td")?.textContent,
+    );
   }
 
   it("a move whose second save fails leaves the list showing the saved state, with the error", async () => {
@@ -327,7 +346,7 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
     // 病休 down: 看護 is saved first with its new number 40,
     // then 病休's save is refused — its revision has moved on.
     fireEvent.click(
-      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "下へ" }),
+      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "病休を下へ" }),
     );
     await waitFor(
       () => expect(inDialog.queryByText(/ほかの人が先に変更しました/)).toBeInTheDocument(),
@@ -362,7 +381,7 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
     const { inDialog } = await openSettings(api);
 
     fireEvent.click(
-      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "下へ" }),
+      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "病休を下へ" }),
     );
     await waitFor(
       () => expect(inDialog.queryByText(/ほかの人が先に変更しました/)).toBeInTheDocument(),
@@ -377,7 +396,7 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
     // on the stale revision the section held before the
     // re-read, it would be refused the same way again.
     fireEvent.click(
-      within(rowOf(inDialog, "看護（キー：nursing）")).getByRole("button", { name: "下へ" }),
+      within(rowOf(inDialog, "看護（キー：nursing）")).getByRole("button", { name: "看護を下へ" }),
     );
     await waitFor(() => expect(leaveRowLabels(inDialog)[3]).toBe("病休（キー：sick）"), {
       timeout: 5000,
@@ -391,7 +410,7 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
     const { inDialog } = await openSettings(api);
 
     fireEvent.click(
-      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "下へ" }),
+      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "病休を下へ" }),
     );
     await waitFor(
       () =>
@@ -419,7 +438,7 @@ describe("a reorder save that fails part-way, behind the panel (Issue #108)", ()
     // 病休 down: 看護's save lands with its new number, then
     // 病休's is refused — the same failure as Issue #98's.
     fireEvent.click(
-      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "下へ" }),
+      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "病休を下へ" }),
     );
     await waitFor(
       () =>

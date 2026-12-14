@@ -183,6 +183,66 @@ export interface SectionCtx {
   setNotice: (text: string | null) => void;
 }
 
+/** The up / down pair every reorderable list carries (Issue
+ *  #166: order is changed by dragging or by these buttons,
+ *  never by typing a number). The buttons name their row, so
+ *  a keyboard and a screen reader meet the same move a drag
+ *  makes. */
+export function OrderButtons({
+  name,
+  index,
+  count,
+  onStep,
+  disabled,
+}: {
+  name: string;
+  index: number;
+  count: number;
+  onStep: (dir: -1 | 1) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-small"
+        aria-label={`${name}を上へ`}
+        disabled={disabled || index === 0}
+        onClick={(e) => {
+          e.stopPropagation();
+          onStep(-1);
+        }}
+      >
+        上へ
+      </button>{" "}
+      <button
+        type="button"
+        className="btn btn-small"
+        aria-label={`${name}を下へ`}
+        disabled={disabled || index === count - 1}
+        onClick={(e) => {
+          e.stopPropagation();
+          onStep(1);
+        }}
+      >
+        下へ
+      </button>
+    </>
+  );
+}
+
+/** The one line the school-information screens carry at
+ *  their head (Issue #168): those masters belong to the
+ *  platform, so what is changed here is shared with the
+ *  school's other apps. */
+export function SharedMasterNote() {
+  return (
+    <p className="dim">
+      この画面の内容は学校の情報で、ほかのアプリと共有しています。ここでの変更は、ほかのアプリにも届きます。
+    </p>
+  );
+}
+
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="settings-section">
