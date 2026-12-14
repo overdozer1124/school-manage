@@ -60,10 +60,15 @@ function minutesOf(time: string): number | null {
 /** The next period's first guess (Issue #168): it starts
  *  where the last period ends, and lasts as long as the last
  *  period lasted (50 minutes when there is nothing to learn
- *  the length from). Exported for the screen's tests. */
+ *  the length from). Its number is one past the largest
+ *  number in use, so a period added after one in the middle
+ *  was taken out does not reuse a number, and its end is
+ *  held at 23:59 rather than wrapping past midnight to a
+ *  time before it starts (Issue #168 review). Exported for
+ *  the screen's tests. */
 export function nextPeriodDraft(periods: PeriodDraft[]): PeriodDraft {
   const last = periods[periods.length - 1];
-  const number = periods.length + 1;
+  const number = periods.reduce((max, p) => Math.max(max, Number(p.period) || 0), 0) + 1;
   if (!last) {
     return { period: "1", label: "1限", startsAt: "08:45", endsAt: "09:35" };
   }
@@ -71,11 +76,16 @@ export function nextPeriodDraft(periods: PeriodDraft[]): PeriodDraft {
   const start = minutesOf(last.startsAt);
   const end = minutesOf(last.endsAt);
   const length = start !== null && end !== null && end > start ? end - start : 50;
+  const startMinute = minutesOf(startsAt);
+  const endsAt =
+    startMinute !== null && startMinute + length > 23 * 60 + 59
+      ? "23:59"
+      : addMinutes(startsAt, length);
   return {
     period: String(number),
     label: `${number}限`,
     startsAt,
-    endsAt: addMinutes(startsAt, length),
+    endsAt,
   };
 }
 
@@ -208,20 +218,40 @@ function useMasterForm(ctx: SectionCtx) {
     );
   };
 
-  /** Move a row one step: the kind's rows are renumbered from
-   *  1 in their new order and every changed row is saved
-   *  through the relay with its revision (no number to type,
-   *  Issue #166). Day patterns carry no order of their own
-   *  and are not moved. */
-  const moveRecord = (kind: MasterKindData, record: MasterRecord, dir: -1 | 1) => {
+  /** Move a row one step among the rows the screen is
+   *  showing (visibleRows; the kind's whole list when the
+   *  screen shows it all): classes move within their grade,
+   *  and staff move among the people on screen, since those
+   *  who have left are hidden until asked for. The rows not
+   *  showing keep the places they hold in the whole list and
+   *  the showing rows take the remaining places in their new
+   *  order; the whole list is then renumbered from 1 and
+   *  every changed row is saved through the relay with its
+   *  revision (no number to type, Issue #166). Moving on the
+   *  whole list instead would spend a press swapping with a
+   *  row the reader cannot see, so the screen would stand
+   *  still (Issue #168 review). Day patterns carry no order
+   *  of their own and are not moved. */
+  const moveRecord = (
+    kind: MasterKindData,
+    record: MasterRecord,
+    dir: -1 | 1,
+    visibleRows?: MasterRecord[],
+  ) => {
     const rows = listOf(kind);
-    const index = rows.findIndex((r) => r["id"] === record["id"]);
-    const neighbour = rows[index + dir];
-    if (index < 0 || !neighbour) return;
-    const reordered = [...rows];
-    const [moved] = reordered.splice(index, 1);
+    const visible = visibleRows ?? rows;
+    const vIndex = visible.findIndex((r) => r["id"] === record["id"]);
+    const vNeighbour = visible[vIndex + dir];
+    if (vIndex < 0 || !vNeighbour) return;
+    const newVisible = [...visible];
+    const [moved] = newVisible.splice(vIndex, 1);
     if (!moved) return;
-    reordered.splice(index + dir, 0, moved);
+    newVisible.splice(vIndex + dir, 0, moved);
+    const visibleIds = new Set(visible.map((r) => String(r["id"])));
+    let nextVisible = 0;
+    const reordered = rows.map((row) =>
+      visibleIds.has(String(row["id"])) ? (newVisible[nextVisible++] as MasterRecord) : row,
+    );
     void run(
       async () => {
         for (const [i, row] of reordered.entries()) {
@@ -531,8 +561,7 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map((record) => {
-                const index = all.findIndex((r) => r["id"] === record["id"]);
+              {rows.map((record, index) => {
                 return (
                   <tr
                     key={String(record["id"])}
@@ -547,9 +576,9 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
                       <OrderButtons
                         name={masterText(record, "name")}
                         index={index}
-                        count={all.length}
+                        count={rows.length}
                         disabled={busy}
-                        onStep={(dir) => masters.moveRecord("staff", record, dir)}
+                        onStep={(dir) => masters.moveRecord("staff", record, dir, rows)}
                       />
                     </td>
                     <td>
@@ -665,17 +694,12 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                           index={classIndex}
                           count={gradeClasses.length}
                           disabled={busy}
-                          onStep={(dir) => {
-                            const siblings = gradeClasses;
-                            const neighbour = siblings[classIndex + dir];
-                            if (!neighbour) return;
+                          onStep={(dir) =>
                             // Classes move within their grade:
-                            // swap the two rows' stored order
-                            // by way of the shared mover on the
-                            // whole class list.
-                            void neighbour;
-                            masters.moveRecord("class", record, dir);
-                          }}
+                            // the mover is given the grade's own
+                            // classes as the rows on screen.
+                            masters.moveRecord("class", record, dir, gradeClasses)
+                          }
                         />
                       </td>
                       <td>
