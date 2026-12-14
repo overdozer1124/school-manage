@@ -1657,6 +1657,99 @@ span.timeline-block {
   color: var(--dim);
 }
 
+/* The leave slots form (Issue #202), shared by the quick-entry
+   popover and the detail modal: one row per slot — its checkbox,
+   mark, name and span — then the hours that may be added before
+   and after, each with its optional start. */
+.leave-slots-editor {
+  margin-top: 8px;
+}
+
+.leave-slots-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.leave-slots-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.leave-slots-choice > * {
+  flex-shrink: 0;
+}
+
+.leave-slots-name {
+  white-space: nowrap;
+}
+
+.leave-slots-span {
+  white-space: nowrap;
+}
+
+.leave-slots-choice:hover {
+  background: var(--tint);
+}
+
+.leave-slots-mark {
+  font-weight: 600;
+}
+
+.leave-slots-span {
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.leave-slots-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.leave-slots-hours {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+
+.leave-slots-hours input[type="number"] {
+  width: 52px;
+  margin: 0 4px;
+}
+
+.leave-slots-hours input[type="time"] {
+  width: 112px;
+  margin-left: 4px;
+}
+
+.leave-slots-preview {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.leave-slots-empty {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.leave-slots-problem {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--danger, #b3261e);
+}
+
 .quick-popover-foot {
   display: flex;
   align-items: center;

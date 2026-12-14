@@ -4,6 +4,7 @@ import type {
   Certainty,
   DayType,
   DutyTermRange,
+  LeaveSlot,
 } from "@school-manage/calendar-types";
 import type { PlatformApiClient } from "../platformClient.js";
 
@@ -38,6 +39,17 @@ export interface DutyStaffEntry {
 export interface DutyCalendarDay {
   date: string;
   dayType: DayType;
+  /** The day pattern in force that day, when the record names
+   *  one (Issue #202: the span a leave_slots absence's added
+   *  hours widen over is read from it). */
+  dayScheduleId: string | null;
+}
+
+/** One day pattern, as the leave-slots expansion reads it: its
+ *  periods' clock times, from which the day's span comes. */
+export interface DutyDayPattern {
+  id: string;
+  periods: { period: number; startsAt: string; endsAt: string }[];
 }
 
 /**
@@ -76,6 +88,13 @@ export interface DutyPlatformSource {
     schoolId: string,
     range: { from: string; to: string },
   ): Promise<readonly DutyAbsenceEntry[]>;
+  /** The school's day patterns (Issue #202: the leave-slots
+   *  expansion reads a day's span from its pattern). */
+  listDayPatterns(schoolId: string): Promise<readonly DutyDayPattern[]>;
+  /** The school's leave slots (Issue #202), retired ones
+   *  included: an absence written before a slot was retired
+   *  still derives its conflicts from the slot's times. */
+  listLeaveSlots(schoolId: string): Promise<readonly LeaveSlot[]>;
 }
 
 interface StaffListBody {
@@ -83,7 +102,18 @@ interface StaffListBody {
 }
 
 interface DayListBody {
-  items?: { date?: unknown; dayType?: unknown }[];
+  items?: { date?: unknown; dayType?: unknown; dayScheduleId?: unknown }[];
+}
+
+interface DayPatternListBody {
+  items?: {
+    id?: unknown;
+    periods?: { period?: unknown; startsAt?: unknown; endsAt?: unknown }[];
+  }[];
+}
+
+interface LeaveSlotListBody {
+  items?: Record<string, unknown>[];
 }
 
 interface AbsenceListBody {
@@ -101,13 +131,24 @@ interface AbsenceListBody {
 const ABSENCE_KINDS: readonly string[] = ["business_trip", "training", "leave", "other"];
 
 /** A CalendarTime as JSON, checked only as far as derivation
- *  relies on: an object naming one of the four kinds. The platform
- *  validates the value when the absence is written; a malformed
- *  one here is dropped rather than guessed at. */
+ *  relies on: an object naming one of the known kinds (the
+ *  leave_slots shape of Issue #202 included, its slotIds an
+ *  array). The platform validates the value when the absence is
+ *  written; a malformed one here is dropped rather than guessed
+ *  at. */
 function asCalendarTime(value: unknown): CalendarTime | null {
   if (typeof value !== "object" || value === null) return null;
   const kind = (value as { kind?: unknown }).kind;
-  if (kind !== "all_day" && kind !== "half_day" && kind !== "clock" && kind !== "periods") {
+  if (
+    kind !== "all_day" &&
+    kind !== "half_day" &&
+    kind !== "clock" &&
+    kind !== "periods" &&
+    kind !== "leave_slots"
+  ) {
+    return null;
+  }
+  if (kind === "leave_slots" && !Array.isArray((value as { slotIds?: unknown }).slotIds)) {
     return null;
   }
   return value as CalendarTime;
@@ -151,7 +192,50 @@ export function createHttpDutyPlatformSource(
       );
       return items
         .filter((i) => typeof i.date === "string" && typeof i.dayType === "string")
-        .map((i) => ({ date: i.date as string, dayType: i.dayType as DayType }));
+        .map((i) => ({
+          date: i.date as string,
+          dayType: i.dayType as DayType,
+          dayScheduleId: typeof i.dayScheduleId === "string" ? i.dayScheduleId : null,
+        }));
+    },
+    async listDayPatterns() {
+      const items = await getItems<NonNullable<DayPatternListBody["items"]>[number]>(
+        "/platform/api/v1/masters/day-patterns",
+      );
+      const patterns: DutyDayPattern[] = [];
+      for (const item of items) {
+        if (typeof item.id !== "string" || !Array.isArray(item.periods)) continue;
+        const periods: DutyDayPattern["periods"] = [];
+        for (const p of item.periods) {
+          if (
+            typeof p?.period === "number" &&
+            typeof p.startsAt === "string" &&
+            typeof p.endsAt === "string"
+          ) {
+            periods.push({ period: p.period, startsAt: p.startsAt, endsAt: p.endsAt });
+          }
+        }
+        patterns.push({ id: item.id, periods });
+      }
+      return patterns;
+    },
+    async listLeaveSlots() {
+      const items = await getItems<NonNullable<LeaveSlotListBody["items"]>[number]>(
+        "/platform/api/v1/masters/leave-slots",
+      );
+      const slots: LeaveSlot[] = [];
+      for (const item of items) {
+        if (
+          typeof item["id"] === "string" &&
+          typeof item["startsAt"] === "string" &&
+          typeof item["endsAt"] === "string" &&
+          Array.isArray(item["dayTypes"]) &&
+          Array.isArray(item["subdivisionKeys"])
+        ) {
+          slots.push(item as unknown as LeaveSlot);
+        }
+      }
+      return slots;
     },
     async listAbsences(_schoolId, range) {
       const items = await getItems<NonNullable<AbsenceListBody["items"]>[number]>(

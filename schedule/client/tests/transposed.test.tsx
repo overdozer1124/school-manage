@@ -197,6 +197,7 @@ function makeBootstrap(views: ViewDefinitionData[] = [clubView]): BootstrapData 
     dutyDefinitions: [],
     locations: [],
     absenceSubdivisions: [],
+    leaveSlots: [],
     inputOpener: "popover",
     masters: { staff: STAFF, grades: GRADES, dayPatterns: [] },
   };

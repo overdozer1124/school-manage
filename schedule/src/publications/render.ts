@@ -2,8 +2,11 @@ import {
   addDays,
   applyEntryOrder,
   formatGroupedValues,
+  leaveSlotsDisplayText,
   weekStartOf,
   weekdayOf,
+  type LeaveSlot,
+  type LeaveSlotsTime,
   type Weekday,
 } from "@school-manage/calendar-types";
 import type { DefinitionSet } from "../db/definitions.js";
@@ -70,6 +73,9 @@ export interface PrintContext {
   kindTemplates: KindTemplateRow[];
   dutyDefinitions: DutyDefinitionWithRule[];
   absenceSubdivisions: Record_[];
+  /** The school's leave slots (Issue #202), for the marks a
+   *  leave_slots absence's line carries. */
+  leaveSlots: Record_[];
   locations: DefinitionSet["locations"];
   staff: Record_[];
   grades: Record_[];
@@ -267,6 +273,26 @@ function absenceLineText(absence: Record_, ctx: PrintContext): string {
   const purpose = stringField(absence, "purpose");
   if (template?.displaySource === "person") {
     const subdivision = stringField(absence, "subdivisionKey");
+    // A leave taken by slots (Issue #202) reads as the name and
+    // the composed slots text, without brackets — exactly as the
+    // screen's absenceLineText composes it. A reader the
+    // classification is hidden from holds no subdivisionKey, and
+    // the generic word stands in its place, the marks and the
+    // added hours unchanged (Issue #203 論点6).
+    const time = absence["time"];
+    if (
+      typeof time === "object" &&
+      time !== null &&
+      (time as Record<string, unknown>)["kind"] === "leave_slots"
+    ) {
+      const label = subdivision
+        ? ((ctx.absenceSubdivisions.find((s) => s["code"] === kind && s["key"] === subdivision)?.[
+            "label"
+          ] as string | undefined) ?? subdivision)
+        : "休暇";
+      const slots = ctx.leaveSlots as unknown as LeaveSlot[];
+      return `${name} ${leaveSlotsDisplayText(time as LeaveSlotsTime, slots, label)}`;
+    }
     if (!subdivision) return name;
     const found = ctx.absenceSubdivisions.find(
       (s) => s["code"] === kind && s["key"] === subdivision,

@@ -139,6 +139,7 @@ function makeBootstrap(views: ViewDefinitionData[] = [calendarView]): BootstrapD
     dutyDefinitions: [],
     locations: [],
     absenceSubdivisions: [],
+    leaveSlots: [],
     inputOpener: "popover",
     masters: { staff: STAFF, grades: GRADES, dayPatterns: [] },
   };

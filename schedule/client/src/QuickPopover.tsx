@@ -4,6 +4,16 @@ import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { isCommitEnter } from "./cells";
 import { useDialogFocus } from "./useDialogFocus";
 import { ClockPicker } from "./ClockPicker";
+import {
+  LeaveSlotsEditor,
+  emptyLeaveSlotsDraft,
+  leaveSlotsDraftOf,
+  leaveSlotsDraftProblems,
+  leaveSlotsProblemText,
+  leaveSlotsTimeOf,
+  leaveSlotsTimeOfRecord,
+  type LeaveSlotsDraft,
+} from "./detail/LeaveSlotsEditor";
 import { absenceLineText, eventTitle, matchStaffByName, normalizeName } from "./lib";
 import type {
   BootstrapData,
@@ -51,6 +61,10 @@ export interface QuickPopoverTarget {
   subjectKind: "event" | "absence";
   template: KindTemplateData;
   record: Record<string, unknown>;
+  /** The type of the day the entry stands on (Issue #202: the
+   *  区分 step offers only the slots that fit it; null when the
+   *  day's type is not decided, which offers them all). */
+  dayType?: string | null;
 }
 
 interface PopStep {
@@ -104,7 +118,7 @@ function assigneesOf(record: Record<string, unknown>): Assignee[] {
   return out;
 }
 
-type TimeMode = "all_day" | "am" | "pm" | "clock";
+type TimeMode = "all_day" | "am" | "pm" | "clock" | "slots";
 
 function timeModeOf(record: Record<string, unknown>): TimeMode {
   const time = record["time"];
@@ -112,6 +126,7 @@ function timeModeOf(record: Record<string, unknown>): TimeMode {
   const t = time as Record<string, unknown>;
   if (t["kind"] === "half_day") return t["half"] === "pm" ? "pm" : "am";
   if (t["kind"] === "clock") return "clock";
+  if (t["kind"] === "leave_slots") return "slots";
   return "all_day";
 }
 
@@ -244,6 +259,10 @@ export function QuickPopover({
   const [timeMode, setTimeMode] = useState<TimeMode>(() => timeModeOf(target.record));
   const [timeStart, setTimeStart] = useState(() => clockPart(target.record, "startsAt"));
   const [timeEnd, setTimeEnd] = useState(() => clockPart(target.record, "endsAt"));
+  const [slotsDraft, setSlotsDraft] = useState<LeaveSlotsDraft>(() => {
+    const time = leaveSlotsTimeOfRecord(target.record);
+    return time ? leaveSlotsDraftOf(time) : emptyLeaveSlotsDraft();
+  });
 
   // Placement: beside the cell, flipping at the screen's edges.
   // The popover lives inside the cell, so the table's own scroll
@@ -370,6 +389,12 @@ export function QuickPopover({
       case "item":
         return itemValues !== null && itemText !== itemStepInitial(s);
       case "time":
+        if (timeMode === "slots") {
+          return (
+            JSON.stringify(leaveSlotsTimeOf(slotsDraft, bootstrap.leaveSlots)) !==
+            JSON.stringify(leaveSlotsTimeOfRecord(record))
+          );
+        }
         return (
           timeMode !== timeModeOf(record) ||
           (timeMode === "clock" &&
@@ -443,6 +468,25 @@ export function QuickPopover({
           return true;
         }
         case "time": {
+          if (timeMode === "slots") {
+            // The 区分 form (Issue #202): at least one slot, and
+            // a combination the basic rule allows — the same
+            // judgment the platform makes on the save.
+            const slotsTime = leaveSlotsTimeOf(slotsDraft, bootstrap.leaveSlots);
+            if (!slotsTime) {
+              setNotice("区分を1つ以上選んでください");
+              return false;
+            }
+            const problems = leaveSlotsDraftProblems(slotsDraft, bootstrap.leaveSlots, {
+              dayType: target.dayType ?? null,
+              subdivisionKey: subdivision,
+            });
+            if (problems.length > 0) {
+              setNotice(leaveSlotsProblemText(problems[0]!));
+              return false;
+            }
+            return await saveRecord({ time: slotsTime });
+          }
           const start = override?.timeStart ?? timeStart;
           const end = override?.timeEnd ?? timeEnd;
           if (timeMode === "clock") {
@@ -615,10 +659,19 @@ export function QuickPopover({
   // ---- time step pieces ----------------------------------------
   // A provisional entry takes the absence's modes: it stands in
   // for an absence, and its time lands in the absence unchanged
-  // when the entry is converted (Issue #200).
+  // when the entry is converted (Issue #200). A leave's modes
+  // are 終日・区分・時刻指定 (Issue #202): the half-day modes
+  // are not offered for a leave's input — a stored half-day
+  // leave still reads, and choosing another mode here replaces
+  // it, as any edit does.
+  const isLeave =
+    subjectKind === "absence" &&
+    (stringField(record, "kind") ?? target.template.kindCode) === "leave";
   const timeModes: TimeMode[] =
     subjectKind === "absence" || isProvisionalTarget(target)
-      ? ["all_day", "am", "pm", "clock"]
+      ? isLeave
+        ? ["all_day", "slots", "clock"]
+        : ["all_day", "am", "pm", "clock"]
       : ["all_day", "clock"];
 
   /** The kind chips are the time step's own control (6.5): the
@@ -906,10 +959,28 @@ export function QuickPopover({
                       ? "午前"
                       : mode === "pm"
                         ? "午後"
-                        : "時刻指定"}
+                        : mode === "slots"
+                          ? "区分"
+                          : "時刻指定"}
                 </button>
               ))}
             </div>
+            {timeMode === "slots" && (
+              <LeaveSlotsEditor
+                bootstrap={bootstrap}
+                subdivisionKey={subdivision}
+                subdivisionLabel={
+                  subdivision
+                    ? (bootstrap.absenceSubdivisions.find((s) => s.key === subdivision)?.label ??
+                      subdivision)
+                    : "休暇"
+                }
+                dayType={target.dayType ?? null}
+                draft={slotsDraft}
+                onChange={setSlotsDraft}
+                canSeeNames={"subdivisionKey" in record}
+              />
+            )}
             {timeMode === "clock" && (
               <>
                 {/* No autoFocus on the pickers: the step's focus

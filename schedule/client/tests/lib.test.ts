@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { DEV_BOOTSTRAP, createDevApi } from "../src/devAdapter";
 import { periodChoicesOf } from "../src/detail/TimeEditor";
 import {
+  absenceLineText,
   dailyCellText,
   dayMark,
+  dayPeriodBands,
+  entryClockSpan,
+  entryPeriod,
   formatIssuedAt,
   localToday,
   monthEndOf,
@@ -278,5 +282,66 @@ describe("today on this device", () => {
   it("is the local calendar date, zero-padded", () => {
     expect(localToday(new Date(2026, 0, 5, 0, 0))).toBe("2026-01-05");
     expect(localToday(new Date(2026, 11, 31, 23, 59))).toBe("2026-12-31");
+  });
+});
+
+describe("leave slots lines (Issue #202)", () => {
+  const leaveBySlots = {
+    staffId: "teacher-1",
+    kind: "leave",
+    subdivisionKey: "annual",
+    purpose: null,
+    time: {
+      kind: "leave_slots",
+      slotIds: ["slot-3", "slot-2"],
+      hoursBefore: 1,
+      hoursAfter: null,
+      startsBefore: null,
+      startsAfter: null,
+    },
+  };
+
+  it("reads the name and the composed slots text, without brackets", () => {
+    expect(absenceLineText(leaveBySlots, DEV_BOOTSTRAP)).toBe("田中先生 1h＋年休②③");
+  });
+
+  it("a restricted record (no subdivisionKey) names the generic word, marks unchanged", () => {
+    const restricted = {
+      staffId: leaveBySlots.staffId,
+      kind: leaveBySlots.kind,
+      purpose: leaveBySlots.purpose,
+      time: leaveBySlots.time,
+    };
+    expect(absenceLineText(restricted, DEV_BOOTSTRAP)).toBe("田中先生 1h＋休暇②③");
+  });
+
+  it("a plain leave still reads with its classification in brackets", () => {
+    expect(absenceLineText({ ...leaveBySlots, time: { kind: "all_day" } }, DEV_BOOTSTRAP)).toBe(
+      "田中先生（年休）",
+    );
+  });
+
+  it("places the entry on the timeline by its slots' span", () => {
+    const day = {
+      date: "2026-11-10",
+      day: { dayScheduleId: "pattern-a" },
+      holidays: [],
+      events: [],
+      absences: [],
+      entryOrder: [],
+      dailyValues: [],
+      dutyAssignments: [],
+    } as RangeDayData;
+    const bands = dayPeriodBands(DEV_BOOTSTRAP, day);
+    // ②③ with an hour before widening to the pattern's start:
+    // the block runs 08:50 (the fixture pattern's first band)
+    // to 16:40 (③'s end).
+    expect(entryClockSpan(leaveBySlots, bands, DEV_BOOTSTRAP.leaveSlots)).toEqual({
+      start: 8 * 60 + 50,
+      end: 16 * 60 + 40,
+    });
+    expect(entryPeriod(leaveBySlots, bands, DEV_BOOTSTRAP.leaveSlots)).toBe(1);
+    // Without the slots master handed over, there is no placement.
+    expect(entryClockSpan(leaveBySlots, bands)).toBeNull();
   });
 });

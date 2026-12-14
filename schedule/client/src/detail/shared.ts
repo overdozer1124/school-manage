@@ -15,6 +15,10 @@ export interface DetailTarget {
    *  periods are the 時限指定 choices. */
   date: string;
   dayScheduleId: string | null;
+  /** The day's type, when the caller knows it (Issue #202: the
+   *  区分 choices of a leave are filtered by it; absent or null
+   *  offers every slot of the classification). */
+  dayType?: string | null;
 }
 
 export function stringField(record: Record<string, unknown>, key: string): string | null {

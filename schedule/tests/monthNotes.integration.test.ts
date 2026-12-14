@@ -170,6 +170,12 @@ const dutySource: DutyPlatformSource = {
   async listTerms() {
     return [];
   },
+  async listDayPatterns() {
+    return [];
+  },
+  async listLeaveSlots() {
+    return [];
+  },
 };
 
 function auth(role: Role): AuthContext {

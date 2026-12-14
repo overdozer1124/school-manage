@@ -62,7 +62,7 @@ const fakePlatform: DutyPlatformSource = {
     if (schoolId !== A) return [];
     const days: DutyCalendarDay[] = [];
     for (let d = "2026-07-21"; d <= "2026-08-31" && d <= range.to; d = nextDay(d)) {
-      if (d >= range.from) days.push({ date: d, dayType: "long_vacation" });
+      if (d >= range.from) days.push({ date: d, dayType: "long_vacation", dayScheduleId: null });
     }
     return days;
   },
@@ -75,6 +75,12 @@ const fakePlatform: DutyPlatformSource = {
       { startsOn: "2026-04-01", endsOn: "2026-07-20" },
       { startsOn: "2026-09-01", endsOn: "2026-12-25" },
     ];
+  },
+  async listDayPatterns() {
+    return [];
+  },
+  async listLeaveSlots() {
+    return [];
   },
 };
 

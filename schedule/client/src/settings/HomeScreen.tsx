@@ -23,6 +23,7 @@ export type SettingsScreenId =
   | "locations"
   | "targets"
   | "subdivisions"
+  | "leave-slots"
   | "input"
   | "standard";
 

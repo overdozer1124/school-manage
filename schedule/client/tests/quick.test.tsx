@@ -156,6 +156,32 @@ function makeBootstrap(inputOpener: "popover" | "modal" = "popover"): BootstrapD
       { id: "subdiv-annual", code: "leave", key: "annual", label: "年休", sort: 10, revision: 1 },
       { id: "subdiv-sick", code: "leave", key: "sick", label: "病休", sort: 40, revision: 1 },
     ],
+    leaveSlots: [
+      {
+        id: "slot-2",
+        name: "年休②",
+        mark: "②",
+        startsAt: "13:25",
+        endsAt: "16:00",
+        dayTypes: ["class_day"],
+        subdivisionKeys: ["annual"],
+        sortOrder: 20,
+        active: true,
+        revision: 1,
+      },
+      {
+        id: "slot-3",
+        name: "年休③",
+        mark: "③",
+        startsAt: "16:15",
+        endsAt: "16:40",
+        dayTypes: ["class_day"],
+        subdivisionKeys: ["annual"],
+        sortOrder: 30,
+        active: true,
+        revision: 1,
+      },
+    ],
     inputOpener,
     masters: { staff: STAFF, grades: [], dayPatterns: [] },
   };
@@ -470,6 +496,61 @@ describe("quick-entry popover (Issue #36)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // The cell line shows the school's word for the classification.
     expect(within(cell(DATE, 1)).getByText("佐藤花（年休）")).toBeInTheDocument();
+  });
+
+  it("a leave's time step offers the slots form, and saves 1h＋年休②③ (Issue #202)", async () => {
+    const { calls } = await renderApp();
+    const movementCell = cell(DATE, 1);
+    fireEvent.click(movementCell);
+    fireEvent.click(within(movementCell).getByRole("button", { name: "休暇" }));
+    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    fireEvent.change(input, { target: { value: "佐藤花" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
+
+    const dialog = await screen.findByRole("dialog", { name: "佐藤花のクイック入力" });
+    fireEvent.click(within(dialog).getByRole("button", { name: /休暇分類/ }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "年休" }));
+    await waitFor(() =>
+      expect(calls.updateAbsence.some((c) => c.absence["subdivisionKey"] === "annual")).toBe(true),
+    );
+
+    // The time step of a leave: 終日・区分・時刻指定 — the
+    // half-day forms are not offered for a leave's input.
+    expect(within(dialog).getByRole("button", { name: "区分" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "午前" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "午後" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "区分" }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /②/ }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /③/ }));
+    fireEvent.change(within(dialog).getByLabelText("前に足すの時間数"), {
+      target: { value: "1" },
+    });
+    // The composed line stands in the step as it will in the table.
+    expect(within(dialog).getByText("1h＋年休②③")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "確定" }));
+    await waitFor(() =>
+      expect(
+        calls.updateAbsence.some(
+          (c) => (c.absence["time"] as Record<string, unknown>)?.["kind"] === "leave_slots",
+        ),
+      ).toBe(true),
+    );
+    const saved = calls.updateAbsence.find(
+      (c) => (c.absence["time"] as Record<string, unknown>)?.["kind"] === "leave_slots",
+    );
+    expect(saved?.absence["time"]).toEqual({
+      kind: "leave_slots",
+      slotIds: ["slot-2", "slot-3"],
+      hoursBefore: 1,
+      hoursAfter: null,
+      startsBefore: null,
+      startsAfter: null,
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(cell(DATE, 1)).getByText("佐藤花 1h＋年休②③")).toBeInTheDocument();
   });
 
   it("a business trip asks for its purpose and location after the person (Issue #177)", async () => {

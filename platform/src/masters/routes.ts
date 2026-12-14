@@ -4,6 +4,8 @@ import {
   dayPatternSchema,
   gradeRecordSchema,
   gradeSchema,
+  leaveSlotRecordSchema,
+  leaveSlotSchema,
   schoolClassRecordSchema,
   schoolClassSchema,
   specialNeedsClassRecordSchema,
@@ -103,7 +105,7 @@ function handleError(res: Response, error: unknown): void {
  */
 interface KindConfig {
   segment: string;
-  kind: "staff" | "grade" | "class" | "special_needs_class" | "day_pattern";
+  kind: "staff" | "grade" | "class" | "special_needs_class" | "day_pattern" | "leave_slot";
   crud(deps: MastersRouterDeps): MasterCrud<never, never>;
   baseSchema: SchemaLike;
   recordSchema: SchemaLike;
@@ -144,6 +146,13 @@ const KINDS: KindConfig[] = [
     crud: (deps) => deps.masterStore.dayPatterns as MasterCrud<never, never>,
     baseSchema: dayPatternSchema,
     recordSchema: dayPatternRecordSchema,
+  },
+  {
+    segment: "leave-slots",
+    kind: "leave_slot",
+    crud: (deps) => deps.masterStore.leaveSlots as MasterCrud<never, never>,
+    baseSchema: leaveSlotSchema,
+    recordSchema: leaveSlotRecordSchema,
   },
 ];
 
