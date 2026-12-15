@@ -13,6 +13,7 @@ import {
   type EntryRef,
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
+import { EntryText, SegmentedText } from "./cellText";
 import { ClockDial } from "./ClockPicker";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
@@ -692,7 +693,7 @@ export function EntryCell({
     }
   }, [active, template?.key, inputMode]);
 
-  if (!plan) return <>{dailyCellText(day, column, bootstrap)}</>;
+  if (!plan) return <SegmentedText text={dailyCellText(day, column, bootstrap)} />;
 
   const fail = (cause: unknown) => {
     if (cause instanceof UnauthorizedError) {
@@ -963,10 +964,12 @@ export function EntryCell({
               openDetail(subjectKind, record);
             }}
           >
-            {text}
+            <EntryText text={text} />
           </button>
         ) : (
-          <span className="entry-text">{text}</span>
+          <span className="entry-text">
+            <EntryText text={text} />
+          </span>
         )}
       </li>
     );
@@ -1328,7 +1331,7 @@ export function DailyCell({
       if (activeLeaveGuard === combined) activeLeaveGuard = null;
     };
   }, [editorShown]);
-  if (!item) return <>{dailyCellText(day, column, bootstrap)}</>;
+  if (!item) return <SegmentedText text={dailyCellText(day, column, bootstrap)} />;
   // The transposed table's slice (Issue #45): this cell is one
   // row — one target — of the item, so it reads and writes only
   // that target's value; the data underneath is the same
@@ -1347,7 +1350,7 @@ export function DailyCell({
       const value = singleValue();
       return <>{value ? dailyValueText(value, item) : ""}</>;
     }
-    return <>{dailyCellText(day, column, bootstrap)}</>;
+    return <SegmentedText text={dailyCellText(day, column, bootstrap)} />;
   }
 
   /** Runs one write; true when it landed. A failure leaves the
