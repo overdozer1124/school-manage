@@ -1495,6 +1495,12 @@ span.timeline-block {
 
 .entry-time {
   flex: none;
+  /* One fixed width for every timed line (Issue #191): wide
+     enough for a full "00:00〜00:00", so a start-only time and
+     a half day stand in the same column and every title starts
+     at the same place. The width makes the column — the text
+     itself carries no padding characters. */
+  width: 11ch;
   font-size: 12px;
   color: var(--dim);
   white-space: nowrap;

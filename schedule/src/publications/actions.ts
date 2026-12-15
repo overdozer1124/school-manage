@@ -210,6 +210,9 @@ export function createPublicationActions(
         staff,
         grades,
         dayPatterns,
+        // The view's own choice (Issue #191): a view that hides
+        // event times issues its document without them too.
+        showEventTime: view.layoutParams?.["showEventTime"] !== false,
       };
       const printSettings = resolvePrintSettings(
         view.printSettings,

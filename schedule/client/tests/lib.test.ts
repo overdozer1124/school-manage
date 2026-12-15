@@ -9,6 +9,8 @@ import {
   dayPeriodBands,
   entryClockSpan,
   entryPeriod,
+  eventCellLines,
+  eventTimeText,
   formatIssuedAt,
   localToday,
   matchRoleByName,
@@ -17,6 +19,7 @@ import {
   provisionalLineText,
   rangeFor,
   roleHoldersOn,
+  showEventTimeOf,
   stepAnchor,
   undecidedForMonth,
   weekSpanOf,
@@ -432,5 +435,50 @@ describe("roles (Issue #204)", () => {
     expect(provisionalLineText({ ...event, purpose: null, locationText: null }, boot)).toBe(
       "教務主任",
     );
+  });
+});
+
+describe("event time text (Issue #191)", () => {
+  const range = { time: { kind: "clock", startsAt: "09:00", endsAt: "10:00" } };
+  const startOnly = { time: { kind: "clock", startsAt: "16:00" } };
+  const am = { time: { kind: "half_day", half: "am" } };
+  const pm = { time: { kind: "half_day", half: "pm" } };
+  const allDay = { time: { kind: "all_day" } };
+  const noTime = { time: null };
+
+  it("writes a start-only clock time with the wave dash, like a range", () => {
+    expect(eventTimeText(startOnly)).toBe("16:00〜 ");
+    expect(eventTimeText(range)).toBe("09:00〜10:00 ");
+  });
+
+  it("writes a half day as its word, and an all-day or timeless event as nothing", () => {
+    expect(eventTimeText(am)).toBe("午前 ");
+    expect(eventTimeText(pm)).toBe("午後 ");
+    expect(eventTimeText(allDay)).toBe("");
+    expect(eventTimeText(noTime)).toBe("");
+    expect(eventTimeText({})).toBe("");
+  });
+
+  it("drops the prefix entirely when the view hides event times", () => {
+    for (const event of [range, startOnly, am, pm]) {
+      expect(eventTimeText(event, false)).toBe("");
+    }
+    const d = day({
+      date: "2026-11-18",
+      events: [
+        { title: "保護者来校", ...range },
+        { title: "職員会議", ...startOnly },
+      ] as RangeDayData["events"],
+    });
+    expect(eventCellLines(d)).toEqual(["09:00〜10:00 保護者来校", "16:00〜 職員会議"]);
+    expect(eventCellLines(d, false)).toEqual(["保護者来校", "職員会議"]);
+  });
+
+  it("reads showEventTime from the view's layout params, defaulting to shown", () => {
+    expect(showEventTimeOf(monthView)).toBe(true);
+    expect(showEventTimeOf({ ...monthView, layoutParams: null })).toBe(true);
+    expect(showEventTimeOf({ ...monthView, layoutParams: {} })).toBe(true);
+    expect(showEventTimeOf({ ...monthView, layoutParams: { showEventTime: true } })).toBe(true);
+    expect(showEventTimeOf({ ...monthView, layoutParams: { showEventTime: false } })).toBe(false);
   });
 });

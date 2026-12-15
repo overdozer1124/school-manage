@@ -15,6 +15,7 @@ import {
   eventTitle,
   provisionalLineText,
   provisionalTemplateOf,
+  showEventTimeOf,
   templateForKind,
   weekdayLabel,
 } from "./lib";
@@ -78,6 +79,10 @@ function revisionOf(record: Record<string, unknown>): number | null {
  *  entry stands in each of its days' lists, and the bars are
  *  built from the records themselves, once each. */
 function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
+  // The grid is not a time-column layout (Issue #191, decision
+  // 1), but the view's showEventTime still governs whether its
+  // lines carry times at all.
+  const showTime = showEventTimeOf(range.view);
   const byId = new Map<string, GridEntry>();
   const add = (entry: GridEntry) => {
     const id = stringField(entry.record, "id") ?? `${entry.start}|${entry.text}`;
@@ -92,7 +97,7 @@ function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
         record: event,
         text: provisionalTemplateOf(event, bootstrap)
           ? provisionalLineText(event, bootstrap)
-          : `${eventTimeText(event)}${eventTitle(event)}`,
+          : `${eventTimeText(event, showTime)}${eventTitle(event)}`,
         start: span.start,
         end: span.end,
         multi: span.end > span.start,
@@ -158,7 +163,7 @@ function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
 /** One day's single-day entries, in the rows table's order —
  *  the day's events as the bundle lists them, then its
  *  absences. The spanning entries are the bars, not lines. */
-function dayLines(day: RangeDayData, bootstrap: BootstrapData): GridEntry[] {
+function dayLines(day: RangeDayData, bootstrap: BootstrapData, showTime = true): GridEntry[] {
   const lines: GridEntry[] = [];
   for (const event of day.events) {
     const span = eventSpan(event);
@@ -168,7 +173,7 @@ function dayLines(day: RangeDayData, bootstrap: BootstrapData): GridEntry[] {
       record: event,
       text: provisionalTemplateOf(event, bootstrap)
         ? provisionalLineText(event, bootstrap)
-        : `${eventTimeText(event)}${eventTitle(event)}`,
+        : `${eventTimeText(event, showTime)}${eventTitle(event)}`,
       start: span.start,
       end: span.end,
       multi: false,
@@ -398,7 +403,7 @@ export function CalendarGrid({
                   const day = byDate.get(date);
                   if (!day) return <div key={date} className="grid-cell empty" data-date={date} />;
                   const mark = dayMark(day, bootstrap.masters.dayPatterns);
-                  const lines = dayLines(day, bootstrap);
+                  const lines = dayLines(day, bootstrap, showEventTimeOf(range.view));
                   const shown = lines.slice(0, MAX_CELL_ENTRIES);
                   const hidden = lines.length - shown.length;
                   const holidayNames = day.holidays

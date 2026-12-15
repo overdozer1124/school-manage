@@ -30,6 +30,7 @@ import {
   eventTimeText,
   eventTitle,
   monthEndOf,
+  showEventTimeOf,
   provisionalLineText,
   provisionalTemplateOf,
   publicationPeriodOf,
@@ -38,6 +39,7 @@ import {
   weekdayLabel,
   weekStartOf,
 } from "./lib";
+import { splitEntryTime } from "./cellText";
 import type {
   AbsenceSubdivisionData,
   BootstrapData,
@@ -622,6 +624,7 @@ const TIMED_EVENTS: { date: string; title: string; time: unknown }[] = [
     title: "学年会議",
     time: { kind: "clock", startsAt: "10:00", endsAt: "11:00" },
   },
+
   {
     date: "2026-11-11",
     title: "クラブ活動",
@@ -875,6 +878,17 @@ function fixtureProvisionals(): Record<string, unknown>[] {
   ];
 }
 
+/** One entry line as dev-document HTML: the server renderer's
+ *  entryLineHtml (publications/render.ts) mirrored — a leading
+ *  time stands in the fixed time column, so the dev document's
+ *  titles line up the way the issued document's do (Issue
+ *  #191). The line's text is unchanged. */
+function devEntryLineHtml(line: string): string {
+  const split = splitEntryTime(line);
+  if (!split) return escHtml(line);
+  return `<span class="entry-timed"><span class="entry-time">${escHtml(split.time)}</span> <span class="entry-title">${escHtml(split.title)}</span></span>`;
+}
+
 function escHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -915,17 +929,18 @@ function devCellLines(input: {
   bootstrap: BootstrapData;
   staffView: boolean;
   hasMovement: boolean;
+  showEventTime: boolean;
   conflicts: RangeData["conflicts"];
   day: RangeDayData;
   column: ViewDefinitionData["columns"][number];
 }): string[] {
-  const { bootstrap, staffView, hasMovement, day, column } = input;
+  const { bootstrap, staffView, hasMovement, showEventTime, day, column } = input;
   if (column.sourceKind === "event_category") {
     return [
       ...day.events
         .filter((e) => staffView || e["visibility"] !== "staff_only")
         .filter((e) => !(hasMovement && provisionalTemplateOf(e, bootstrap)))
-        .map((e) => `${eventTimeText(e)}${eventTitle(e)}`),
+        .map((e) => `${eventTimeText(e, showEventTime)}${eventTitle(e)}`),
       ...(staffView
         ? absenceDisplayEntries(day.absences, bootstrap, day.date).map((e) => e.text)
         : []),
@@ -963,7 +978,7 @@ function devCellLines(input: {
       const kindCode = bound?.kindCode ?? "event";
       return day.events
         .filter((e) => e["kind"] === kindCode)
-        .map((e) => `${eventTimeText(e)}${eventTitle(e)}`);
+        .map((e) => `${eventTimeText(e, showEventTime)}${eventTitle(e)}`);
     }
     const text = dailyCellText(day, column, bootstrap);
     return text === "" ? [] : [text];
@@ -1000,14 +1015,15 @@ function devCalendarLines(input: {
   bootstrap: BootstrapData;
   day: RangeDayData;
   columns: ViewDefinitionData["columns"];
+  showEventTime: boolean;
 }): string[] {
-  const { bootstrap, day, columns } = input;
+  const { bootstrap, day, columns, showEventTime } = input;
   const lines: string[] = [];
   for (const event of day.events) {
     lines.push(
       provisionalTemplateOf(event, bootstrap)
         ? provisionalLineText(event, bootstrap)
-        : `${eventTimeText(event)}${eventTitle(event)}`,
+        : `${eventTimeText(event, showEventTime)}${eventTitle(event)}`,
     );
   }
   for (const entry of absenceDisplayEntries(day.absences, bootstrap, day.date)) {
@@ -1069,10 +1085,22 @@ function buildDevDocument(input: {
       bootstrap,
       staffView,
       hasMovement,
+      showEventTime: showEventTimeOf(view),
       conflicts: range.conflicts,
       day,
       column,
     });
+  // Entry columns print their lines with the time column, as
+  // the server's cellHtml does; every other line prints plain.
+  const isEntryColumn = (column: (typeof columns)[number]): boolean =>
+    column.sourceKind === "event_category" ||
+    (column.sourceKind === "daily_item" &&
+      bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId)?.valueType ===
+        "event_list");
+  const cellHtml = (day: RangeDayData, column: (typeof columns)[number]): string =>
+    cellLines(day, column)
+      .map((line) => `<div>${isEntryColumn(column) ? devEntryLineHtml(line) : escHtml(line)}</div>`)
+      .join("");
   const monthText = `${input.targetMonth.slice(0, 4)}年${Number(input.targetMonth.slice(5, 7))}月`;
   // The period the header names (Issue #49): a week table its
   // span, a year table its school year, the month-shaped
@@ -1089,14 +1117,7 @@ function buildDevDocument(input: {
     .join("");
   const rowFor = (day: RangeDayData): string => {
     const mark = dayMark(day, bootstrap.masters.dayPatterns);
-    const cells = columns
-      .map(
-        (column) =>
-          `<td>${cellLines(day, column)
-            .map((line) => `<div>${escHtml(line)}</div>`)
-            .join("")}</td>`,
-      )
-      .join("");
+    const cells = columns.map((column) => `<td>${cellHtml(day, column)}</td>`).join("");
     return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
   };
   const tableFor = (days: RangeDayData[]): string => `<table>
@@ -1138,17 +1159,7 @@ ${days.map(rowFor).join("\n")}
           }
           const mark = dayMark(day, bootstrap.masters.dayPatterns);
           const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>`;
-          return (
-            dateCell +
-            columns
-              .map(
-                (column) =>
-                  `<td>${cellLines(day, column)
-                    .map((line) => `<div>${escHtml(line)}</div>`)
-                    .join("")}</td>`,
-              )
-              .join("")
-          );
+          return dateCell + columns.map((column) => `<td>${cellHtml(day, column)}</td>`).join("");
         })
         .join("");
       return `<tr>${cells}</tr>`;
@@ -1178,7 +1189,12 @@ ${days.map(rowFor).join("\n")}
               return `<td class="cal-cell outside"><div class="cal-date">${Number(date.slice(8, 10))}</div></td>`;
             }
             const mark = dayMark(day, bootstrap.masters.dayPatterns);
-            const lines = devCalendarLines({ bootstrap, day, columns });
+            const lines = devCalendarLines({
+              bootstrap,
+              day,
+              columns,
+              showEventTime: showEventTimeOf(view),
+            });
             return `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${escHtml(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${escHtml(line)}</div>`).join("")}</td>`;
           })
           .join("");
@@ -1235,6 +1251,9 @@ tr.closed { background: #f3f4f6; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
+.entry-timed { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
+.entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.entry-title { flex: 1 1 0; min-width: 3em; }
 section.undecided { margin-top: 10px; }
 section.undecided h2 { font-size: 1.1em; margin: 0 0 4px; }
 section.undecided ul { margin: 0; padding-left: 18px; }
@@ -1299,7 +1318,15 @@ function buildDevSnapshot(input: {
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const hasMovement = viewHasMovement(bootstrap, columns);
   const linesFor = (day: RangeDayData, column: (typeof columns)[number]): string[] =>
-    devCellLines({ bootstrap, staffView, hasMovement, conflicts: range.conflicts, day, column });
+    devCellLines({
+      bootstrap,
+      staffView,
+      hasMovement,
+      showEventTime: showEventTimeOf(view),
+      conflicts: range.conflicts,
+      day,
+      column,
+    });
   return {
     version: 1,
     days: range.days.map((day) => ({
@@ -1315,7 +1342,12 @@ function buildDevSnapshot(input: {
               {
                 columnId: "calendar",
                 label: "予定",
-                text: devCalendarLines({ bootstrap, day, columns }).join("\n"),
+                text: devCalendarLines({
+                  bootstrap,
+                  day,
+                  columns,
+                  showEventTime: showEventTimeOf(view),
+                }).join("\n"),
               },
             ]
           : columns.map((column) => ({

@@ -16,6 +16,7 @@ import {
   minutesToTimeText,
   provisionalLineText,
   provisionalTemplateOf,
+  showEventTimeOf,
   templateForKind,
   timeLanes,
   timelineConfig,
@@ -88,8 +89,11 @@ function revisionOf(record: Record<string, unknown>): number | null {
 }
 
 /** One day's entries, in the rows table's order — the day's
- *  events as the bundle lists them, then its absences. */
-function dayEntries(day: RangeDayData, bootstrap: BootstrapData): TlEntry[] {
+ *  events as the bundle lists them, then its absences. The
+ *  timeline's times are positions, so it grows no time column
+ *  (Issue #191); the view's showEventTime still governs the
+ *  band lines' prefixes, as on every layout that shows times. */
+function dayEntries(day: RangeDayData, bootstrap: BootstrapData, showTime = true): TlEntry[] {
   const entries: TlEntry[] = [];
   for (const event of day.events) {
     const plain = provisionalTemplateOf(event, bootstrap)
@@ -99,7 +103,7 @@ function dayEntries(day: RangeDayData, bootstrap: BootstrapData): TlEntry[] {
       subjectKind: "event",
       record: event,
       id: stringField(event, "id") ?? `event|${day.date}|${plain}`,
-      text: `${eventTimeText(event)}${plain}`,
+      text: `${eventTimeText(event, showTime)}${plain}`,
       plainText: plain,
     });
   }
@@ -279,7 +283,7 @@ export function WeekTimeline({
   /** The all-day band's entries of one day, under this axis:
    *  what has no placement on the axis stands in the band. */
   const bandEntriesOf = (day: RangeDayData, bands: DayPeriodBand[]): TlEntry[] =>
-    dayEntries(day, bootstrap).filter((entry) => {
+    dayEntries(day, bootstrap, showEventTimeOf(range.view)).filter((entry) => {
       if (axis === "period") return entryPeriod(entry.record, bands, bootstrap.leaveSlots) === null;
       const span = entryClockSpan(entry.record, bands, bootstrap.leaveSlots);
       // No clock placement, or a span lying wholly outside the
@@ -470,7 +474,7 @@ export function WeekTimeline({
           </div>
           {range.days.map((day) => {
             const bands = dayPeriodBands(bootstrap, day);
-            const timed = dayEntries(day, bootstrap)
+            const timed = dayEntries(day, bootstrap, showEventTimeOf(range.view))
               .map((entry) => ({
                 entry,
                 span: entryClockSpan(entry.record, bands, bootstrap.leaveSlots),
@@ -609,7 +613,7 @@ export function WeekTimeline({
               {range.days.map((day) => {
                 const bands = dayPeriodBands(bootstrap, day);
                 const dayBand = bands.find((b) => b.period === row.period) ?? row;
-                const placed = dayEntries(day, bootstrap).filter(
+                const placed = dayEntries(day, bootstrap, showEventTimeOf(range.view)).filter(
                   (entry) => entryPeriod(entry.record, bands, bootstrap.leaveSlots) === row.period,
                 );
                 const selection: SlotSelection = {

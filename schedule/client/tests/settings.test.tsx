@@ -854,3 +854,43 @@ describe("settings page", () => {
     expect(screen.queryByRole("button", { name: "確認待ち" })).not.toBeInTheDocument();
   });
 });
+
+describe("the view's event-time toggle (Issue #191)", () => {
+  it("saves showEventTime in the view's layout params, and only that view's", async () => {
+    const base = createDevApi();
+    const savedInputs: Record<string, unknown>[] = [];
+    const api: ScheduleApi = {
+      ...base,
+      upsertViewDefinition: async (input) => {
+        savedInputs.push(input as Record<string, unknown>);
+        return base.upsertViewDefinition(input);
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    const toggle = inPage.getByRole("checkbox", {
+      name: "行事の時刻を出す",
+    }) as HTMLInputElement;
+    // A view that never said reads as shown.
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(() => expect(savedInputs).toHaveLength(1));
+    expect(savedInputs[0]?.["layoutParams"]).toMatchObject({ showEventTime: false });
+  }, 20000);
+
+  it("offers no toggle on a timeline view, whose times are positions", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    fireEvent.click(inPage.getByRole("button", { name: "職員用タイムライン" }));
+    expect(inPage.queryByRole("checkbox", { name: "行事の時刻を出す" })).not.toBeInTheDocument();
+  }, 20000);
+});

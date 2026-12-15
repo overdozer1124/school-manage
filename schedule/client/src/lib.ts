@@ -416,18 +416,38 @@ export function eventTitle(event: Record<string, unknown>): string {
   return stringField(event, "title") ?? stringField(event, "kindLabel") ?? "（無題）";
 }
 
-/** A short time prefix for an event ("9:00 " etc.), when it has one. */
-export function eventTimeText(event: Record<string, unknown>): string {
+/**
+ * A short time prefix for an event ("9:00〜 " etc.), when it has
+ * one. A start-only clock time carries the wave dash with no end
+ * after it (Issue #191), so its line reads the way a range's does
+ * and the title column the stylesheet draws from the prefix (the
+ * .entry-time box) is the same width on every timed line.
+ * `showTime` is the view's showEventTime (below): a view that
+ * hides event times gets no prefix at all, and the entry reads
+ * by its title alone.
+ */
+export function eventTimeText(event: Record<string, unknown>, showTime = true): string {
+  if (!showTime) return "";
   const time = event["time"];
   if (typeof time !== "object" || time === null) return "";
   const t = time as Record<string, unknown>;
   if (t["kind"] === "clock" && typeof t["startsAt"] === "string") {
     return typeof t["endsAt"] === "string"
       ? `${t["startsAt"]}〜${t["endsAt"]} `
-      : `${t["startsAt"]} `;
+      : `${t["startsAt"]}〜 `;
   }
   if (t["kind"] === "half_day") return t["half"] === "pm" ? "午後 " : "午前 ";
   return "";
+}
+
+/**
+ * Whether a view shows events' times (Issue #191): the view's
+ * layout_params.showEventTime, a per-view choice made on the
+ * settings 表 screen. A view that never said — every view made
+ * before the setting existed — shows them, as it always has.
+ */
+export function showEventTimeOf(view: ViewDefinitionData): boolean {
+  return view.layoutParams?.["showEventTime"] !== false;
 }
 
 /** The text one daily value shows, before any target grouping. */
@@ -734,8 +754,8 @@ export function dutyCellLines(
  *  implementation are the platform's event kinds, so a category
  *  column without a narrower key shows the day's events; absence
  *  records are not events and are not mixed in here. */
-export function eventCellLines(day: RangeDayData): string[] {
-  return day.events.map((e) => `${eventTimeText(e)}${eventTitle(e)}`);
+export function eventCellLines(day: RangeDayData, showTime = true): string[] {
+  return day.events.map((e) => `${eventTimeText(e, showTime)}${eventTitle(e)}`);
 }
 
 /** The span of one event record, from its startsOn / endsOn.

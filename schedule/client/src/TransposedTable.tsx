@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { EntryText } from "./cellText";
 import {
   DailyCell,
   hasActiveLeaveGuard,
@@ -17,6 +18,7 @@ import {
   eventTitle,
   plainDailyValue,
   provisionalTemplateOf,
+  showEventTimeOf,
   templateForKind,
   transposedModel,
   weekdayLabel,
@@ -265,7 +267,11 @@ export function TransposedTable({
                       cellShell(day, column, row.targetId, item),
                     )}
                     {targetEvents.map((event) => {
-                      const text = `${eventTimeText(event)}${eventTitle(event)}`;
+                      // The event lines carry their times the
+                      // rows tables' way (Issue #191): the same
+                      // EntryText split, in the same fixed time
+                      // column, and the view's showEventTime.
+                      const text = `${eventTimeText(event, showEventTimeOf(range.view))}${eventTitle(event)}`;
                       const id = stringField(event, "id") ?? text;
                       return editor && typeof event["revision"] === "number" ? (
                         <button
@@ -274,11 +280,11 @@ export function TransposedTable({
                           className="transposed-event"
                           onClick={() => openEventDetail(event, day)}
                         >
-                          {text}
+                          <EntryText text={text} />
                         </button>
                       ) : (
                         <span key={id} className="transposed-event">
-                          {text}
+                          <EntryText text={text} />
                         </span>
                       );
                     })}

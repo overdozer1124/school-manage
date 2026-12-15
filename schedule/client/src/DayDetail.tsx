@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import type { CellEditorContext } from "./cells";
 import type { EventDragContext } from "./drag";
-import { columnLabel, dayLabel, dayMark, weekdayLabel } from "./lib";
+import { columnLabel, dayLabel, dayMark, showEventTimeOf, weekdayLabel } from "./lib";
 import { TableBodyCell, useCellActivation } from "./RowsTable";
 import { useDialogFocus } from "./useDialogFocus";
 import type { BootstrapData, RangeData, RangeDayData } from "./types";
@@ -120,6 +120,7 @@ export function DayDetail({
                     conflicts={range.conflicts}
                     editor={editor}
                     drag={drag}
+                    showEventTime={showEventTimeOf(range.view)}
                     {...activation.cellProps(day, column)}
                   />
                 ))}

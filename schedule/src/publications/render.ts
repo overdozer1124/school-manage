@@ -86,6 +86,14 @@ export interface PrintContext {
   staff: Record_[];
   grades: Record_[];
   dayPatterns: Record_[];
+  /** The view's showEventTime (Issue #191): false prints the
+   *  entry lines by title alone, the way the view's own screen
+   *  reads. Undefined — a caller that does not speak for a
+   *  view — prints the times, as every view that never said
+   *  does. Set by the publish action from the view's layout
+   *  params, so the snapshot built from the same context
+   *  carries the same lines. */
+  showEventTime?: boolean;
 }
 
 export interface RenderPublicationInput {
@@ -180,10 +188,34 @@ function eventTimeText(event: Record_): string {
   if (t["kind"] === "clock" && typeof t["startsAt"] === "string") {
     return typeof t["endsAt"] === "string"
       ? `${t["startsAt"]}〜${t["endsAt"]} `
-      : `${t["startsAt"]} `;
+      : `${t["startsAt"]}〜 `;
   }
   if (t["kind"] === "half_day") return t["half"] === "pm" ? "午後 " : "午前 ";
   return "";
+}
+
+/** The time prefix as this document prints it: nothing at all
+ *  when the view hides event times (Issue #191). */
+function printedEventTimeText(event: Record_, ctx: PrintContext): string {
+  return ctx.showEventTime === false ? "" : eventTimeText(event);
+}
+
+/** A leading time on an entry line, as the screens split it
+ *  (client/src/cellText.tsx): a clock time or range — a
+ *  start-only time ends in the wave dash alone — or a half
+ *  day, before the title. */
+const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後) (?=\S)/;
+
+/** One entry line as document HTML: a leading time stands in
+ *  the fixed time column (the .entry-time of the document's
+ *  stylesheet, the screens' width), so the printed titles line
+ *  up the way the screen's do. A line without a leading time
+ *  prints as it is. The line's text is unchanged — the column
+ *  is the stylesheet's width, never padding characters. */
+function entryLineHtml(line: string): string {
+  const match = TIME_PREFIX.exec(line);
+  if (!match) return esc(line);
+  return `<span class="entry-timed"><span class="entry-time">${esc(match[1] as string)}</span> <span class="entry-title">${esc(line.slice(match[0].length))}</span></span>`;
 }
 
 function staffName(ctx: PrintContext, personId: string | null): string {
@@ -442,7 +474,7 @@ function entryLines(
       ...events.map((e) => ({
         kind: "event" as const,
         record: e,
-        text: `${eventTimeText(e)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e, ctx) : eventTitle(e)}`,
+        text: `${printedEventTimeText(e, ctx)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e, ctx) : eventTitle(e)}`,
       })),
       ...absenceLineEntries(absences, ctx, day.date).map((a) => ({
         kind: "absence" as const,
@@ -623,14 +655,14 @@ function cellHtml(
 ): string {
   if (column.sourceKind === "event_category") {
     return entryLines(day, column, columns, ctx)
-      .map((line) => `<div>${esc(line)}</div>`)
+      .map((line) => `<div>${entryLineHtml(line)}</div>`)
       .join("");
   }
   if (column.sourceKind === "daily_item") {
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
       return entryLines(day, column, columns, ctx)
-        .map((line) => `<div>${esc(line)}</div>`)
+        .map((line) => `<div>${entryLineHtml(line)}</div>`)
         .join("");
     }
     return esc(dailyCellText(day, column, ctx));
@@ -703,7 +735,7 @@ export function calendarDayText(
       record: event,
       text: provisionalTemplateOf(event, ctx)
         ? provisionalLineText(event, ctx)
-        : `${eventTimeText(event)}${eventTitle(event)}`,
+        : `${printedEventTimeText(event, ctx)}${eventTitle(event)}`,
     })),
     ...absenceLineEntries(day.absences, ctx, day.date).map((entry) => ({
       kind: "absence" as const,
@@ -994,6 +1026,9 @@ tr.closed { background: #f3f4f6; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
+.entry-timed { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
+.entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.entry-title { flex: 1 1 0; min-width: 3em; }
 th.year-month-head { text-align: center; font-size: 1.15em; }
 .date-cell.closed { background: #f3f4f6; }
 th.no-date, td.no-date { background: #fafafa; }

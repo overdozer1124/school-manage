@@ -200,3 +200,93 @@ describe("the rows table's look for a long month", () => {
     expect(badge?.textContent).toMatch(/^（警告\d+件）$/);
   });
 });
+
+describe("the time column (Issue #191)", () => {
+  const extraEvents = [
+    {
+      id: "ev-191-range",
+      kind: "event",
+      title: "保護者来校",
+      time: { kind: "clock", startsAt: "09:00", endsAt: "10:00" },
+      startsOn: "2026-11-18",
+      endsOn: "2026-11-18",
+      certainty: "confirmed",
+      visibility: "family",
+      revision: 1,
+    },
+    {
+      id: "ev-191-start",
+      kind: "event",
+      title: "臨時会議",
+      time: { kind: "clock", startsAt: "16:00" },
+      startsOn: "2026-11-18",
+      endsOn: "2026-11-18",
+      certainty: "confirmed",
+      visibility: "family",
+      revision: 1,
+    },
+    {
+      id: "ev-191-half",
+      kind: "event",
+      title: "午前参観",
+      time: { kind: "half_day", half: "am" },
+      startsOn: "2026-11-18",
+      endsOn: "2026-11-18",
+      certainty: "confirmed",
+      visibility: "family",
+      revision: 1,
+    },
+  ];
+
+  const apiWith = (showEventTime: boolean | null) => {
+    const base = createDevApi();
+    const api: ScheduleApi = {
+      ...base,
+      getRange: async (input) => {
+        const range = await base.getRange(input);
+        return {
+          ...range,
+          view:
+            showEventTime === null
+              ? range.view
+              : { ...range.view, layoutParams: { ...range.view.layoutParams, showEventTime } },
+          days: range.days.map((d) =>
+            d.date === "2026-11-18"
+              ? { ...d, events: [...d.events, ...(extraEvents as never)] }
+              : d,
+          ),
+        };
+      },
+    };
+    return api;
+  };
+
+  it("puts a start-only line's time in the same column as a range's", async () => {
+    await renderNovember(apiWith(null));
+    const row = document.querySelector('tr[data-date="2026-11-18"]');
+    expect(row).not.toBeNull();
+    const timed = [...(row?.querySelectorAll(".entry-timed") ?? [])];
+    const byTime = new Map(timed.map((el) => [el.querySelector(".entry-time")?.textContent, el]));
+    // The start-only time reads with the wave dash, and every
+    // timed line's text is the plain line — the column is made
+    // by the stylesheet's width, never by padding characters.
+    expect(byTime.get("09:00〜10:00")?.textContent).toBe("09:00〜10:00 保護者来校");
+    expect(byTime.get("16:00〜")?.textContent).toBe("16:00〜 臨時会議");
+    expect(byTime.get("午前")?.textContent).toBe("午前 午前参観");
+    for (const el of timed) {
+      expect(el.querySelector(".entry-time")).not.toBeNull();
+      expect(el.querySelector(".entry-title")).not.toBeNull();
+    }
+  });
+
+  it("hides the times, column and all, when the view says so", async () => {
+    await renderNovember(apiWith(false));
+    const row = document.querySelector('tr[data-date="2026-11-18"]');
+    expect(row).not.toBeNull();
+    expect(row?.querySelector(".entry-time")).toBeNull();
+    expect(row?.textContent).toContain("保護者来校");
+    expect(row?.textContent).toContain("臨時会議");
+    expect(row?.textContent).not.toContain("09:00");
+    expect(row?.textContent).not.toContain("16:00");
+  });
+});
