@@ -27,7 +27,15 @@ describe("schedule screen with the development adapter", () => {
     // Preset columns and sample content.
     expect(screen.getByText("スクールバス")).toBeInTheDocument();
     expect(screen.getByText("授業参観")).toBeInTheDocument();
-    expect(screen.getAllByText("1～3年 14:30／4～6年 15:20").length).toBeGreaterThan(0);
+    // A value of several parts is drawn part by part (cellText.tsx),
+    // so the whole value is the text of its wrapper.
+    expect(
+      screen.getAllByText(
+        (_, el) =>
+          el?.classList.contains("seg-text") === true &&
+          el.textContent === "1～3年 14:30／4～6年 15:20",
+      ).length,
+    ).toBeGreaterThan(0);
     // The holiday is named in text, not only coloured.
     expect(screen.getByText(/文化の日/)).toBeInTheDocument();
     // The undecided section shows this month's and the year's.
