@@ -1,17 +1,23 @@
 import { useEffect, useId, useState } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
-import { buildAbsenceRecord, buildFreeTextEntry, buildTitleOnlyEntry } from "./cells";
+import { buildAbsenceRecord, buildFreeTextEntry, buildTitleOnlyEntry, newEntryId } from "./cells";
 import { useDialogFocus } from "./useDialogFocus";
 import { eventValueInputOf } from "./QuickPopover";
 import {
   eventTitle,
   formatIssuedAt,
   freeTextNameOf,
+  isRoleHolderOn,
   matchStaffByName,
   normalizeName,
+  participantCandidates,
+  roleAssigneeIdOf,
+  roleHoldersOn,
+  roleNameOf,
   schoolYearOf,
   staffName,
+  staffNameOf,
 } from "./lib";
 import type { BootstrapData, EventValueData, TargetRefData } from "./types";
 import { AbsenceForm } from "./detail/AbsenceForm";
@@ -211,13 +217,43 @@ export function DetailModal({
     (s) => s.code === (stringField(target.record, "kind") ?? template.kindCode),
   );
 
+  // ---- role state (Issue #204) ---------------------------------
+  // An absence entered under a role names the role it came
+  // from; an undecided entry is an event naming the role as an
+  // assignee. Both read from the record as opened.
+  const absenceRoleId = subjectKind === "absence" ? stringField(target.record, "roleId") : null;
+  const eventRoleId = subjectKind === "event" ? roleAssigneeIdOf(target.record) : null;
+  const groupMembers = target.groupMembers ?? [];
+  // The group-sync question (Issue #204): a shared edit of
+  // 件名・場所・時間 asks before it spreads to the group's
+  // other members; while it stands, the save waits on the
+  // answer (the buttons under the form).
+  const [groupSyncAsk, setGroupSyncAsk] = useState(false);
+  // The participants chosen for settling an undecided role
+  // entry, started from the candidates' pre-check (decision E).
+  const [convertPicks, setConvertPicks] = useState<string[]>(() =>
+    eventRoleId
+      ? participantCandidates(
+          bootstrap,
+          eventRoleId,
+          stringField(target.record, "startsOn") ?? target.date,
+        )
+          .filter((c) => c.checked)
+          .map((c) => c.staffId)
+      : [],
+  );
+
   // ---- provisional form state ----------------------------------
   // The provisional form's text field holds the entry's own
   // text — the placeholder name, or a title-only entry's title —
   // never the composed cell line (which since Issue #200 carries
-  // the purpose and place as well).
+  // the purpose and place as well). An undecided role entry's
+  // text field holds its 件名 (its purpose): the entry's title
+  // is the role's name standing in, and the form's save keeps it.
   const [provisionalText, setProvisionalText] = useState(
-    () => freeTextNameOf(target.record) ?? eventTitle(target.record),
+    () =>
+      freeTextNameOf(target.record) ??
+      (eventRoleId ? (stringField(target.record, "purpose") ?? "") : eventTitle(target.record)),
   );
   const [provisionalDate, setProvisionalDate] = useState(
     () => stringField(target.record, "startsOn") ?? target.date,
@@ -361,6 +397,85 @@ export function DetailModal({
     return true;
   };
 
+  /** Whether this absence save changes the fields a group
+   *  shares — 件名・場所・時間 (Issue #204). A leave's texts are
+   *  the person's own (the form does not edit them), so for a
+   *  leave only the time can spread. */
+  const sharedFieldsChanged = (): boolean => {
+    const nextTime = JSON.stringify(calendarTimeOf(time, false, bootstrap));
+    if (nextTime !== JSON.stringify(record["time"] ?? null)) return true;
+    if (isLeaveAbsence) return false;
+    return (
+      (purpose.trim() || null) !== (stringField(record, "purpose") ?? null) ||
+      (absenceLocation.trim() || null) !== (stringField(record, "location") ?? null)
+    );
+  };
+
+  /** Saves the absence; with syncGroup, the shared fields
+   *  （件名・場所・時間） are written to the group's other
+   *  members too, each as its own update keeping its own
+   *  person, dates and private texts (Issue #204). */
+  const saveAbsence = async (syncGroup: boolean, finalCertainty: string) => {
+    setBusy(true);
+    try {
+      const nextTime = calendarTimeOf(time, false, bootstrap);
+      const result = await api.updateAbsence({
+        id: recordId,
+        revision: revisionOf(record) ?? 0,
+        absence: {
+          id: recordId,
+          staffId,
+          fromDate,
+          toDate,
+          time: nextTime,
+          kind: stringField(record, "kind") ?? template.kindCode,
+          certainty: finalCertainty,
+          purpose: isLeaveAbsence ? (record["purpose"] ?? null) : purpose.trim() || null,
+          location: isLeaveAbsence ? (record["location"] ?? null) : absenceLocation.trim() || null,
+          note: note || null,
+          subdivisionKey: subdivisionKey || null,
+        },
+      });
+      setRecord(result.record);
+      if (syncGroup) {
+        for (const member of groupMembers) {
+          const memberId = stringField(member, "id");
+          if (!memberId) continue;
+          const memberIsLeave = stringField(member, "kind") === "leave";
+          await api.updateAbsence({
+            id: memberId,
+            revision: revisionOf(member) ?? 0,
+            absence: {
+              id: memberId,
+              staffId: stringField(member, "staffId") ?? "",
+              fromDate: stringField(member, "fromDate") ?? fromDate,
+              toDate: stringField(member, "toDate") ?? toDate,
+              time: nextTime,
+              kind: stringField(member, "kind") ?? template.kindCode,
+              certainty: stringField(member, "certainty") ?? "confirmed",
+              purpose: memberIsLeave ? (member["purpose"] ?? null) : purpose.trim() || null,
+              location: memberIsLeave
+                ? (member["location"] ?? null)
+                : absenceLocation.trim() || null,
+              note: (member["note"] as string | null) ?? null,
+              subdivisionKey: stringField(member, "subdivisionKey") ?? null,
+            },
+          });
+        }
+      }
+      if (await saveValues()) {
+        onSaved();
+        onClose();
+      } else {
+        onSaved();
+      }
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const save = async (certaintyOverride?: string) => {
     if (busy) return;
     const finalCertainty = certaintyOverride ?? certainty;
@@ -376,45 +491,21 @@ export function DetailModal({
         return;
       }
       if (!validateTime(fromDate === toDate)) return;
-      setBusy(true);
-      try {
-        const result = await api.updateAbsence({
-          id: recordId,
-          revision: revisionOf(record) ?? 0,
-          absence: {
-            id: recordId,
-            staffId,
-            fromDate,
-            toDate,
-            time: calendarTimeOf(time, false, bootstrap),
-            kind: stringField(record, "kind") ?? template.kindCode,
-            certainty: finalCertainty,
-            purpose: isLeaveAbsence ? (record["purpose"] ?? null) : purpose.trim() || null,
-            location: isLeaveAbsence
-              ? (record["location"] ?? null)
-              : absenceLocation.trim() || null,
-            note: note || null,
-            subdivisionKey: subdivisionKey || null,
-          },
-        });
-        setRecord(result.record);
-        if (await saveValues()) {
-          onSaved();
-          onClose();
-        } else {
-          onSaved();
-        }
-      } catch (cause) {
-        fail(cause);
-      } finally {
-        setBusy(false);
+      // A group member's shared edit asks first (Issue #204):
+      // the question stands under the form, and its buttons run
+      // this save with the answer. The default answer — the one
+      // the question leads with — is to spread to everyone.
+      if (groupMembers.length > 0 && sharedFieldsChanged()) {
+        setGroupSyncAsk(true);
+        return;
       }
+      await saveAbsence(false, finalCertainty);
       return;
     }
 
     if (provisional) {
       const text = provisionalText.trim();
-      if (!text) {
+      if (!text && !eventRoleId) {
         setNotice("名前または件名を入力してください");
         return;
       }
@@ -423,6 +514,49 @@ export function DetailModal({
         return;
       }
       if (!validateTime(true)) return;
+      if (eventRoleId) {
+        // An undecided role entry (Issue #204) saves as the
+        // event it is: the role assignee rides along untouched,
+        // the form's text is its 件名 (the purpose), and its
+        // place and time follow the form. Settling who goes is
+        // the separate act below the form （参加者を決めて不在
+        // にする), never a side effect of this save.
+        setBusy(true);
+        try {
+          const roleLocation = locationText.trim();
+          const roleMatchedLocation = roleLocation
+            ? bootstrap.locations.find((l) => normalizeName(l.name) === normalizeName(roleLocation))
+            : undefined;
+          const result = await api.updateEvent({
+            id: recordId,
+            revision: revisionOf(record) ?? 0,
+            event: {
+              ...record,
+              startsOn: provisionalDate,
+              endsOn: provisionalDate,
+              purpose: text || null,
+              locationId: roleMatchedLocation?.id ?? null,
+              locationText: roleMatchedLocation ? null : roleLocation || null,
+              time: calendarTimeOf(time, record["time"] == null, bootstrap),
+              description: description || null,
+              visibility,
+              certainty: finalCertainty,
+            },
+          });
+          setRecord(result.record);
+          if (await saveValues()) {
+            onSaved();
+            onClose();
+          } else {
+            onSaved();
+          }
+        } catch (cause) {
+          fail(cause);
+        } finally {
+          setBusy(false);
+        }
+        return;
+      }
       // A name that matches the roster registers the entry as
       // that person's real absence and removes the provisional
       // event (Issue #174; the conversion PR #75 put in the
@@ -658,6 +792,51 @@ export function DetailModal({
     }
   };
 
+  /**
+   * Settles an undecided role entry (Issue #204): one absence
+   * per chosen participant, each naming the role and sharing
+   * one group, inheriting the entry's 件名・場所・時間 — then
+   * the undecided event goes away. The absences count for duty
+   * conflicts from here on, as any absence does; the event
+   * never did.
+   */
+  const convertWithParticipants = async () => {
+    if (busy || !provisional || !eventRoleId || convertPicks.length === 0) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const groupId = newEntryId();
+      for (const participantId of convertPicks) {
+        const built = buildAbsenceRecord(
+          participantId,
+          provisional,
+          provisionalDate,
+          bootstrap.role,
+          null,
+        );
+        await api.createAbsence({
+          absence: {
+            ...built,
+            purpose: provisionalText.trim() || null,
+            location: locationText.trim() || null,
+            time: calendarTimeOf(time, record["time"] == null, bootstrap) ?? {
+              kind: "all_day",
+            },
+            roleId: eventRoleId,
+            groupId,
+          },
+        });
+      }
+      await api.deleteEvent({ id: recordId, revision: revisionOf(record) ?? 0 });
+      onSaved();
+      onClose();
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Who confirmed the record and when, when the platform has the
   // stamps (Issue #85 for events; absences carry them since
   // Issue #25): read from the record as last saved, so a record
@@ -731,6 +910,36 @@ export function DetailModal({
         </div>
 
         <div className="detail-form">
+          {subjectKind === "absence" && absenceRoleId && (
+            <div>
+              <span className="detail-label">役職</span>
+              <p className="detail-static">
+                {roleNameOf(bootstrap, absenceRoleId)}
+                {stringField(record, "staffId") &&
+                !isRoleHolderOn(
+                  bootstrap,
+                  absenceRoleId,
+                  stringField(record, "staffId") as string,
+                  stringField(record, "fromDate") ?? target.date,
+                )
+                  ? "（代理）"
+                  : ""}
+              </p>
+              {groupMembers.length > 0 && (
+                <>
+                  <span className="detail-label">一緒に参加</span>
+                  <p className="detail-static">
+                    {groupMembers
+                      .map((m) => {
+                        const memberId = stringField(m, "staffId");
+                        return memberId ? staffNameOf(bootstrap, memberId) : "（不明）";
+                      })
+                      .join("・")}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
           {subjectKind === "absence" ? (
             <AbsenceForm
               template={template}
@@ -762,6 +971,11 @@ export function DetailModal({
           ) : provisional ? (
             <ProvisionalForm
               template={provisional}
+              note={
+                eventRoleId
+                  ? `役職「${roleNameOf(bootstrap, eventRoleId)}」の予定です。参加する人が決まったら、下の「参加する人」で選んで不在にできます。`
+                  : undefined
+              }
               textLabel={freeTextNameOf(record) !== null ? `${template.personLabel}の名前` : "件名"}
               text={provisionalText}
               onTextChange={setProvisionalText}
@@ -770,7 +984,9 @@ export function DetailModal({
               }
               onPurposeChange={setPurpose}
               location={
-                freeTextNameOf(record) !== null && provisionalAsksPurpose ? locationText : undefined
+                (freeTextNameOf(record) !== null || eventRoleId !== null) && provisionalAsksPurpose
+                  ? locationText
+                  : undefined
               }
               onLocationChange={setLocationText}
               date={provisionalDate}
@@ -826,7 +1042,81 @@ export function DetailModal({
               certaintyField={certaintyField}
             />
           )}
+          {provisional && eventRoleId && (
+            <div>
+              <span className="detail-label">参加する人</span>
+              <p className="detail-static">
+                その日の担当：
+                {roleHoldersOn(bootstrap, eventRoleId, provisionalDate)
+                  .map((id) => staffNameOf(bootstrap, id))
+                  .join("・") || "なし"}
+              </p>
+              <div className="detail-people">
+                {participantCandidates(bootstrap, eventRoleId, provisionalDate).map((c) => (
+                  <label key={c.staffId} className="detail-person-check">
+                    <input
+                      type="checkbox"
+                      checked={convertPicks.includes(c.staffId)}
+                      onChange={(e) =>
+                        setConvertPicks((current) =>
+                          e.target.checked
+                            ? [...current, c.staffId]
+                            : current.filter((id) => id !== c.staffId),
+                        )
+                      }
+                    />
+                    {c.name}
+                    {c.isHolder ? "（担当）" : ""}
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy || convertPicks.length === 0}
+                onClick={() => void convertWithParticipants()}
+              >
+                参加者を決めて不在にする
+              </button>
+            </div>
+          )}
         </div>
+
+        {groupSyncAsk && (
+          <div className="detail-group-sync" role="group" aria-label="まとまりへの反映の確認">
+            <p>
+              この予定は、ほかの参加者と一緒に登録されています。件名・場所・時間の変更を、ほかの参加者（
+              {groupMembers.length}人）にも合わせますか？
+            </p>
+            <div className="detail-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() => {
+                  setGroupSyncAsk(false);
+                  void saveAbsence(true, certainty);
+                }}
+              >
+                全員に合わせる
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => {
+                  setGroupSyncAsk(false);
+                  void saveAbsence(false, certainty);
+                }}
+              >
+                この人だけにする
+              </button>
+              <button type="button" className="btn" onClick={() => setGroupSyncAsk(false)}>
+                やめる
+              </button>
+            </div>
+          </div>
+        )}
 
         {notice && (
           <p className="cell-notice" role="alert">

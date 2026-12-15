@@ -440,6 +440,8 @@ export function createRangeActions(
         grades,
         dayPatterns,
         leaveSlots,
+        roles,
+        roleAssignments,
         subdivisions,
         views,
         definitionSet,
@@ -456,6 +458,11 @@ export function createRangeActions(
         // marks and times; the client shows the names only where
         // the classification itself may be seen.
         platformItems(platformClient, `${MASTERS_PATH}/leave-slots`, input.cookie),
+        // The school's roles and their assignments (Issue #204):
+        // the platform masters the staff-movement input offers
+        // beside the staff names, read like the other masters.
+        platformItems(platformClient, `${MASTERS_PATH}/roles`, input.cookie),
+        platformItems(platformClient, `${MASTERS_PATH}/role-assignments`, input.cookie),
         // The school's absence subdivisions (the leave step of the
         // quick-entry popover, DESIGN schedule 6.5): the platform
         // owns them (Issue #25), so they are read like the masters.
@@ -542,6 +549,8 @@ export function createRangeActions(
         locations: definitionSet.locations,
         absenceSubdivisions: subdivisions,
         leaveSlots,
+        roles,
+        roleAssignments,
         inputOpener: definitionSet.settings?.inputOpener ?? "popover",
         masters: { staff, grades, dayPatterns },
       };

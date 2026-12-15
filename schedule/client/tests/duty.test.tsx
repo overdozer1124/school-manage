@@ -59,6 +59,12 @@ const unusedWrites = {
   applyDefaultSubdivisions: async (): Promise<never> => {
     throw new Error("not used");
   },
+  getRoleReassignments: async (): Promise<never> => {
+    throw new Error("not used");
+  },
+  applyRoleReassignments: async (): Promise<never> => {
+    throw new Error("not used");
+  },
   createEvent: async (): Promise<never> => {
     throw new Error("not used");
   },

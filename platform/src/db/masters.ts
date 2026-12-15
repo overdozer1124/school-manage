@@ -10,6 +10,10 @@ import type {
   GradeRecord,
   LeaveSlot,
   LeaveSlotRecord,
+  Role,
+  RoleAssignment,
+  RoleAssignmentRecord,
+  RoleRecord,
   SchoolClass,
   SchoolClassRecord,
   SpecialNeedsClass,
@@ -33,6 +37,8 @@ import {
   dayPatterns,
   grades,
   leaveSlots,
+  roleAssignments,
+  roles,
   specialNeedsClasses,
   staffMembers,
   type ClassRow,
@@ -40,6 +46,8 @@ import {
   type DayPatternRow,
   type GradeRow,
   type LeaveSlotRow,
+  type RoleAssignmentRow,
+  type RoleMasterRow,
   type SpecialNeedsClassRow,
   type StaffRow,
 } from "./schema.js";
@@ -124,6 +132,8 @@ export interface MasterStore {
   specialNeedsClasses: MasterCrud<SpecialNeedsClass, SpecialNeedsClassRecord>;
   dayPatterns: MasterCrud<DayPattern, DayPatternRecord>;
   leaveSlots: MasterCrud<LeaveSlot, LeaveSlotRecord>;
+  roles: MasterCrud<Role, RoleRecord>;
+  roleAssignments: MasterCrud<RoleAssignment, RoleAssignmentRecord>;
 }
 
 /**
@@ -688,6 +698,90 @@ export function createMasterStore(db: Db): MasterStore {
     },
   };
 
+  /**
+   * The roles （役職） and their assignments (Issue #204) ride the
+   * simple crud as the leave slots do. Deleting a role that an
+   * assignment, an absence or an event still names is refused by
+   * the composite foreign keys, which mapWriteError turns into the
+   * same conflict the leave slots' own check makes: retiring the
+   * role (active=false) is the way to take it out of the choices.
+   * An assignment naming another school's role or staff member is
+   * refused the same way, as a reference error.
+   */
+  const rolesCrud = makeSimpleCrud<Role, RoleRecord>(db, {
+    kind: "role",
+    table: roles as unknown as RevisionedTable,
+    sortKey: bySortOrder,
+    insertValues: (input, actor) => ({
+      schoolId: input.schoolId,
+      id: input.id,
+      name: input.name,
+      shortName: input.shortName,
+      sortOrder: input.sortOrder,
+      active: input.active,
+      revision: 1,
+      updatedBy: actor.userId,
+      updatedVia: actor.via,
+    }),
+    updateSet: (input) => ({
+      name: input.name,
+      shortName: input.shortName,
+      sortOrder: input.sortOrder,
+      active: input.active,
+    }),
+    toRecord: (row) => {
+      const r = row as unknown as RoleMasterRow;
+      return {
+        schoolId: r.schoolId,
+        id: r.id,
+        name: r.name,
+        shortName: r.shortName,
+        sortOrder: r.sortOrder,
+        active: r.active,
+        ...metaOf(row),
+      };
+    },
+  });
+
+  const roleAssignmentsCrud = makeSimpleCrud<RoleAssignment, RoleAssignmentRecord>(db, {
+    kind: "role_assignment",
+    table: roleAssignments as unknown as RevisionedTable,
+    // A role's holders read in the order their periods begin.
+    sortKey: (row) => [
+      Number(String(row.fromDate).replaceAll("-", "")),
+      `${row.roleId as string}:${row.staffId as string}:${row.id as string}`,
+    ],
+    insertValues: (input, actor) => ({
+      schoolId: input.schoolId,
+      id: input.id,
+      roleId: input.roleId,
+      staffId: input.staffId,
+      fromDate: input.fromDate,
+      toDate: input.toDate,
+      revision: 1,
+      updatedBy: actor.userId,
+      updatedVia: actor.via,
+    }),
+    updateSet: (input) => ({
+      roleId: input.roleId,
+      staffId: input.staffId,
+      fromDate: input.fromDate,
+      toDate: input.toDate,
+    }),
+    toRecord: (row) => {
+      const r = row as unknown as RoleAssignmentRow;
+      return {
+        schoolId: r.schoolId,
+        id: r.id,
+        roleId: r.roleId,
+        staffId: r.staffId,
+        fromDate: r.fromDate as RoleAssignmentRecord["fromDate"],
+        toDate: r.toDate as RoleAssignmentRecord["toDate"],
+        ...metaOf(row),
+      };
+    },
+  });
+
   return {
     staff,
     grades: gradesCrud,
@@ -695,6 +789,8 @@ export function createMasterStore(db: Db): MasterStore {
     specialNeedsClasses: specialCrud,
     dayPatterns: dayPatternsCrud,
     leaveSlots: leaveSlotsCrud,
+    roles: rolesCrud,
+    roleAssignments: roleAssignmentsCrud,
   };
 }
 

@@ -20,7 +20,7 @@ import {
   type ScheduleApi,
 } from "./api";
 import {
-  absenceLineText,
+  absenceDisplayEntries,
   calendarWeeks,
   columnLabel,
   dailyCellText,
@@ -396,6 +396,41 @@ export const DEV_BOOTSTRAP: BootstrapData = {
       subdivisionKeys: ["annual"],
       sortOrder: 50,
       active: true,
+      revision: 1,
+    },
+  ],
+  // The roles and their assignments (Issue #204): a development
+  // fixture so the role input, the gathered group line and the
+  // settings screen have something to show — 教務主任 held by
+  // 田中先生， 学年主任 held by 佐藤先生 and 鈴木先生 (two
+  // holders, so the participant choice starts unchecked).
+  roles: [
+    { id: "role-1", name: "教務主任", shortName: "教務", sortOrder: 10, active: true, revision: 1 },
+    { id: "role-2", name: "学年主任", shortName: "学年", sortOrder: 20, active: true, revision: 1 },
+  ],
+  roleAssignments: [
+    {
+      id: "ra-1",
+      roleId: "role-1",
+      staffId: "teacher-1",
+      fromDate: "2026-04-01",
+      toDate: null,
+      revision: 1,
+    },
+    {
+      id: "ra-2",
+      roleId: "role-2",
+      staffId: "teacher-2",
+      fromDate: "2026-04-01",
+      toDate: null,
+      revision: 1,
+    },
+    {
+      id: "ra-3",
+      roleId: "role-2",
+      staffId: "teacher-3",
+      fromDate: "2026-04-01",
+      toDate: null,
       revision: 1,
     },
   ],
@@ -891,7 +926,9 @@ function devCellLines(input: {
         .filter((e) => staffView || e["visibility"] !== "staff_only")
         .filter((e) => !(hasMovement && provisionalTemplateOf(e, bootstrap)))
         .map((e) => `${eventTimeText(e)}${eventTitle(e)}`),
-      ...(staffView ? day.absences.map((a) => absenceLineText(a, bootstrap)) : []),
+      ...(staffView
+        ? absenceDisplayEntries(day.absences, bootstrap, day.date).map((e) => e.text)
+        : []),
     ];
   }
   if (column.sourceKind === "daily_item") {
@@ -902,7 +939,9 @@ function devCellLines(input: {
           ...day.events
             .filter((e) => provisionalTemplateOf(e, bootstrap) !== null)
             .map((e) => provisionalLineText(e, bootstrap)),
-          ...(staffView ? day.absences.map((a) => absenceLineText(a, bootstrap)) : []),
+          ...(staffView
+            ? absenceDisplayEntries(day.absences, bootstrap, day.date).map((e) => e.text)
+            : []),
         ];
       }
       const bound =
@@ -913,9 +952,11 @@ function devCellLines(input: {
             .filter((e) => provisionalTemplateOf(e, bootstrap)?.key === bound.key)
             .map((e) => provisionalLineText(e, bootstrap)),
           ...(staffView
-            ? day.absences
-                .filter((a) => a["kind"] === bound.kindCode)
-                .map((a) => absenceLineText(a, bootstrap))
+            ? absenceDisplayEntries(
+                day.absences.filter((a) => a["kind"] === bound.kindCode),
+                bootstrap,
+                day.date,
+              ).map((e) => e.text)
             : []),
         ];
       }
@@ -969,8 +1010,8 @@ function devCalendarLines(input: {
         : `${eventTimeText(event)}${eventTitle(event)}`,
     );
   }
-  for (const absence of day.absences) {
-    lines.push(absenceLineText(absence, bootstrap));
+  for (const entry of absenceDisplayEntries(day.absences, bootstrap, day.date)) {
+    lines.push(entry.text);
   }
   for (const column of columns) {
     if (column.sourceKind !== "daily_item") continue;
@@ -1400,6 +1441,8 @@ export function createDevApi(): ScheduleApi {
       },
     ],
     leave_slot: boot.leaveSlots.map((slot) => ({ ...slot })),
+    role: (boot.roles ?? []).map((role) => ({ ...role })),
+    role_assignment: (boot.roleAssignments ?? []).map((assignment) => ({ ...assignment })),
   };
 
   // The platform's subdivision order (Issue #91): by kind,
@@ -1427,6 +1470,22 @@ export function createDevApi(): ScheduleApi {
         revision: typeof slot["revision"] === "number" ? slot["revision"] : 1,
       })),
       absenceSubdivisions: subdivisionsInOrder(),
+      roles: mastersState.role.map((role) => ({
+        id: String(role["id"]),
+        name: String(role["name"] ?? ""),
+        shortName: String(role["shortName"] ?? ""),
+        sortOrder: typeof role["sortOrder"] === "number" ? role["sortOrder"] : 0,
+        active: role["active"] !== false,
+        revision: typeof role["revision"] === "number" ? role["revision"] : 1,
+      })),
+      roleAssignments: mastersState.role_assignment.map((assignment) => ({
+        id: String(assignment["id"]),
+        roleId: String(assignment["roleId"] ?? ""),
+        staffId: String(assignment["staffId"] ?? ""),
+        fromDate: String(assignment["fromDate"] ?? ""),
+        toDate: (assignment["toDate"] as string | null) ?? null,
+        revision: typeof assignment["revision"] === "number" ? assignment["revision"] : 1,
+      })),
       masters: {
         staff: mastersState.staff.map((s) => ({ id: String(s["id"]), name: String(s["name"]) })),
         grades: mastersState.grade.map((g) => ({ id: String(g["id"]), name: String(g["name"]) })),
@@ -2124,7 +2183,22 @@ export function createDevApi(): ScheduleApi {
     async updateAbsence(input): Promise<RelaySaveResult> {
       const index = state.absences.findIndex((a) => a["id"] === input.id);
       if (index < 0) throw new Error(`absence not found: ${input.id}`);
-      const record = { ...input.absence, id: input.id, revision: input.revision + 1 };
+      const existing = state.absences[index] as Record<string, unknown>;
+      // An omitted roleId / groupId keeps the stored value, as
+      // on the platform (Issue #204); an explicit null clears.
+      const record = {
+        ...input.absence,
+        id: input.id,
+        revision: input.revision + 1,
+        roleId:
+          input.absence["roleId"] === undefined
+            ? (existing["roleId"] ?? null)
+            : input.absence["roleId"],
+        groupId:
+          input.absence["groupId"] === undefined
+            ? (existing["groupId"] ?? null)
+            : input.absence["groupId"],
+      };
       state.absences[index] = record;
       return { record, values: null };
     },
@@ -2814,6 +2888,68 @@ export function createDevApi(): ScheduleApi {
         created.push(record);
       }
       return { items: structuredClone(created) };
+    },
+
+    // The role re-assignment confirmation (Issue #204): the
+    // mirror of the server's judgment over this adapter's own
+    // state — from tomorrow onward, an absence entered under a
+    // role whose named person no longer holds it that day, with
+    // someone holding it to take over.
+    async getRoleReassignments() {
+      const now = new Date();
+      const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      const horizon = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+      const assignments = mastersState.role_assignment;
+      const covers = (a: Record<string, unknown>, date: string) =>
+        String(a["fromDate"]) <= date && (a["toDate"] === null || date <= String(a["toDate"]));
+      const candidates = [];
+      for (const absence of state.absences) {
+        const roleId = typeof absence["roleId"] === "string" ? absence["roleId"] : null;
+        if (roleId === null) continue;
+        const fromDate = String(absence["fromDate"] ?? "");
+        if (fromDate < horizon) continue;
+        const holders = assignments
+          .filter((a) => a["roleId"] === roleId && covers(a, fromDate))
+          .map((a) => String(a["staffId"]));
+        if (holders.includes(String(absence["staffId"]))) continue;
+        const candidateStaffIds = [...new Set(holders)].filter(
+          (id) => id !== String(absence["staffId"]),
+        );
+        if (candidateStaffIds.length === 0) continue;
+        candidates.push({
+          absenceId: String(absence["id"]),
+          revision: typeof absence["revision"] === "number" ? absence["revision"] : 1,
+          roleId,
+          groupId: typeof absence["groupId"] === "string" ? absence["groupId"] : null,
+          fromStaffId: String(absence["staffId"]),
+          fromDate,
+          toDate: String(absence["toDate"] ?? fromDate),
+          kind: String(absence["kind"] ?? ""),
+          purpose: typeof absence["purpose"] === "string" ? absence["purpose"] : null,
+          candidateStaffIds,
+        });
+      }
+      return { horizon, candidates };
+    },
+
+    async applyRoleReassignments(input) {
+      const applied: string[] = [];
+      const failed: { absenceId: string; message: string }[] = [];
+      for (const change of input.changes) {
+        const absence = state.absences.find((a) => a["id"] === change.absenceId);
+        if (!absence) {
+          failed.push({ absenceId: change.absenceId, message: "見つかりません" });
+          continue;
+        }
+        if (absence["revision"] !== change.revision) {
+          failed.push({ absenceId: change.absenceId, message: "ほかの人が先に変更しました" });
+          continue;
+        }
+        absence["staffId"] = change.toStaffId;
+        absence["revision"] = change.revision + 1;
+        applied.push(change.absenceId);
+      }
+      return { applied, failed };
     },
 
     async getPendingAbsences() {

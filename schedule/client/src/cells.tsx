@@ -18,6 +18,7 @@ import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
 import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
+  absenceDisplayEntries,
   absenceLineText,
   axisEntries,
   columnLabel,
@@ -26,7 +27,9 @@ import {
   dailyValueText,
   eventTimeText,
   eventTitle,
+  matchRoleByName,
   matchStaffByName,
+  participantCandidates,
   plainDailyValue,
   provisionalLineText,
   provisionalTemplateOf,
@@ -39,6 +42,7 @@ import type {
   ItemDefinitionData,
   KindTemplateData,
   RangeDayData,
+  RoleData,
   TargetRefData,
   ViewColumnData,
 } from "./types";
@@ -219,7 +223,7 @@ function revisionOf(record: Record<string, unknown>): number | null {
 let fallbackSeq = 0;
 /** New platform records carry a client-made id (the platform's
  *  input schemas require one). */
-function newEntryId(): string {
+export function newEntryId(): string {
   const cryptoObj = globalThis.crypto as Crypto | undefined;
   if (cryptoObj && typeof cryptoObj.randomUUID === "function") return cryptoObj.randomUUID();
   fallbackSeq += 1;
@@ -464,6 +468,29 @@ export function buildTitleOnlyEntry(
   };
 }
 
+/**
+ * An entry typed by role whose participants are not decided
+ * yet (Issue #204): the same provisional shape as a title-only
+ * entry, but the event's assignees name the role, so the line
+ * reads by the role's name and the detail screen can settle
+ * who goes. The event's title is the role's name standing in —
+ * the 件名 is the purpose the follow-up steps ask for. A role
+ * entry never counts as a duty conflict: it is an event, and
+ * events do not take part in the derivation.
+ */
+export function buildRoleEntry(
+  role: RoleData,
+  template: KindTemplateData,
+  date: string,
+): Record<string, unknown> {
+  return {
+    ...buildEventRecord(role.name, { ...template, kindCode: "other" }, date),
+    kindLabel: template.name,
+    certainty: "tentative",
+    assignees: [{ kind: "role", roleId: role.id, role: template.personLabel }],
+  };
+}
+
 export function EntryCell({
   day,
   column,
@@ -483,6 +510,11 @@ export function EntryCell({
     kind: "event" | "absence";
     record: Record<string, unknown>;
     text: string;
+    /** For an absence line: the records the line stands for —
+     *  one, or a group entered together under one role, which
+     *  the table gathers into this one line (Issue #204,
+     *  decision F). The record is the group's first member. */
+    members?: Record<string, unknown>[];
   };
   const cellEntries: CellEntry[] =
     plan === null
@@ -498,11 +530,14 @@ export function EntryCell({
                   : eventTitle(event)
               }`,
             })),
-            ...plan.absences.map((absence): CellEntry => ({
-              kind: "absence",
-              record: absence,
-              text: absenceLineText(absence, bootstrap),
-            })),
+            ...absenceDisplayEntries(plan.absences, bootstrap, day.date).map(
+              (entry): CellEntry => ({
+                kind: "absence",
+                record: entry.record,
+                text: entry.text,
+                members: entry.members,
+              }),
+            ),
           ],
           (entry) => ({
             kind: entry.kind,
@@ -579,6 +614,14 @@ export function EntryCell({
   // The reorder panel's working copy of this cell's lines
   // (Issue #178), null while the panel is closed.
   const [reorderList, setReorderList] = useState<CellEntry[] | null>(null);
+  // The participant choice a typed role name opens (Issue
+  // #204): the role, and the participants checked so far —
+  // started from the candidates' pre-check (decision E).
+  const [rolePick, setRolePick] = useState<{ role: RoleData; picks: string[] } | null>(null);
+  // The group line whose participant list is open (Issue #204,
+  // decision F): the gathered line opens the list first, and a
+  // member in it opens that member's own detail.
+  const [groupPick, setGroupPick] = useState<CellEntry | null>(null);
   const [reorderDragIndex, setReorderDragIndex] = useState<number | null>(null);
 
   const dayScheduleId =
@@ -598,6 +641,15 @@ export function EntryCell({
           templates.find((t) => t.subjectKind === "absence") ??
           null);
     if (!resolved) return;
+    // The record's group (Issue #204): the absences entered
+    // together with it under one role, as this day holds them —
+    // the detail form names them and asks before a shared edit
+    // spreads to them.
+    const groupId = subjectKind === "absence" ? stringField(record, "groupId") : null;
+    const groupMembers =
+      groupId !== null
+        ? day.absences.filter((a) => a !== record && stringField(a, "groupId") === groupId)
+        : undefined;
     setDetail({
       subjectKind,
       template: resolved,
@@ -605,6 +657,7 @@ export function EntryCell({
       date: day.date,
       dayScheduleId,
       dayType: stringField(day.day, "dayType"),
+      groupMembers,
     });
   };
 
@@ -649,9 +702,114 @@ export function EntryCell({
     setNotice(saveFailureNotice(cause));
   };
 
+  /**
+   * The follow-up a settled entry gets (shared by submitNew
+   * and the role input below): the quick-entry popover, or the
+   * detail modal in a school whose default is the modal, or —
+   * with nothing to follow — the end of the cell's turn.
+   */
+  const followUp = (
+    created: { subjectKind: "event" | "absence"; record: Record<string, unknown> } | null,
+    groupMembers?: Record<string, unknown>[],
+  ) => {
+    if (created && bootstrap.inputOpener === "popover") {
+      setPopover({
+        subjectKind: created.subjectKind,
+        template: template as KindTemplateData,
+        record: created.record,
+        dayType: stringField(day.day, "dayType"),
+        groupMembers,
+      });
+    } else if (created && bootstrap.inputOpener === "modal") {
+      setDetail({
+        subjectKind: created.subjectKind,
+        template: template as KindTemplateData,
+        record: created.record,
+        date: day.date,
+        dayScheduleId,
+        dayType: stringField(day.day, "dayType"),
+        groupMembers,
+      });
+    } else {
+      onDeactivate();
+    }
+  };
+
+  /**
+   * Settles the participant choice a typed role name opened
+   * (Issue #204). With participants: one absence per person,
+   * each naming the role and sharing one group, and the
+   * follow-up opens on the first with the rest as its group.
+   * Undecided （まだ決めない): the entry is saved as an event
+   * naming the role, and the follow-up walks its 件名・場所・
+   * 時間 like a provisional's.
+   */
+  const confirmRolePick = async (decide: boolean) => {
+    if (!rolePick || !template || busy) return;
+    if (decide && rolePick.picks.length === 0) return;
+    const { role, picks } = rolePick;
+    setBusy(true);
+    setNotice(null);
+    try {
+      let created: { subjectKind: "event" | "absence"; record: Record<string, unknown> } | null =
+        null;
+      let groupMembers: Record<string, unknown>[] | undefined;
+      if (!decide) {
+        const result = await editor.api.createEvent({
+          event: buildRoleEntry(role, template, day.date),
+        });
+        created = { subjectKind: "event", record: result.record };
+      } else {
+        const groupId = newEntryId();
+        const records: Record<string, unknown>[] = [];
+        for (const staffId of picks) {
+          const result = await editor.api.createAbsence({
+            absence: {
+              ...buildAbsenceRecord(staffId, template, day.date, bootstrap.role),
+              roleId: role.id,
+              groupId,
+            },
+          });
+          records.push(result.record);
+        }
+        created = { subjectKind: "absence", record: records[0] as Record<string, unknown> };
+        groupMembers = records.slice(1);
+      }
+      setRolePick(null);
+      setDraft("");
+      editor.onSaved();
+      followUp(created, groupMembers);
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submitNew = async () => {
     const text = draft.trim();
     if (!text || !template || busy) return;
+    // A typed name that matches a role (Issue #204) opens the
+    // participant choice first — for the absence kinds other
+    // than leave (decision C), and only when no staff member
+    // carries the name: a person's own name keeps its meaning.
+    if (
+      !isViewer &&
+      template.subjectKind === "absence" &&
+      inputMode === "person" &&
+      template.kindCode !== "leave"
+    ) {
+      const role = matchRoleByName(text, bootstrap);
+      if (role && !matchStaffByName(text, bootstrap.masters.staff)) {
+        setRolePick({
+          role,
+          picks: participantCandidates(bootstrap, role.id, day.date)
+            .filter((c) => c.checked)
+            .map((c) => c.staffId),
+        });
+        return;
+      }
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -756,7 +914,12 @@ export function EntryCell({
     subjectKind: "event" | "absence",
     record: Record<string, unknown>,
     text: string,
+    entry?: CellEntry,
   ) => {
+    // A gathered group line (Issue #204, decision F) opens the
+    // participant list first; a member in it opens their own
+    // detail, so every person stays reachable one by one.
+    const isGroup = (entry?.members?.length ?? 0) > 1;
     const id = stringField(record, "id") ?? text;
     const changeable = canChange(subjectKind, record);
     // An entry opens its detail modal only when this caller may
@@ -793,6 +956,10 @@ export function EntryCell({
             onClick={(e) => {
               e.stopPropagation();
               if (drag?.shouldSuppressClick()) return;
+              if (isGroup && entry) {
+                setGroupPick(entry);
+                return;
+              }
               openDetail(subjectKind, record);
             }}
           >
@@ -808,7 +975,7 @@ export function EntryCell({
   return (
     <div className="entry-cell">
       <ul className="entry-list">
-        {cellEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text))}
+        {cellEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text, entry))}
       </ul>
       {active && template && (
         <div className="entry-editor" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
@@ -872,6 +1039,59 @@ export function EntryCell({
           />
         </div>
       )}
+      {active && rolePick && (
+        <div className="role-pick" role="group" aria-label="参加する人の選択">
+          <p className="role-pick-head">
+            役職「{rolePick.role.name}」で登録します。参加する人を選んでください。
+          </p>
+          <div className="role-pick-list">
+            {participantCandidates(bootstrap, rolePick.role.id, day.date).map((c) => (
+              <label key={c.staffId} className="role-pick-person">
+                <input
+                  type="checkbox"
+                  checked={rolePick.picks.includes(c.staffId)}
+                  onChange={(e) =>
+                    setRolePick({
+                      role: rolePick.role,
+                      picks: e.target.checked
+                        ? [...rolePick.picks, c.staffId]
+                        : rolePick.picks.filter((id) => id !== c.staffId),
+                    })
+                  }
+                />
+                {c.name}
+                {c.isHolder ? "（担当）" : ""}
+              </label>
+            ))}
+          </div>
+          <div className="role-pick-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              disabled={busy || rolePick.picks.length === 0}
+              onClick={() => void confirmRolePick(true)}
+            >
+              参加者で登録する
+            </button>
+            <button
+              type="button"
+              className="btn btn-small"
+              disabled={busy}
+              onClick={() => void confirmRolePick(false)}
+            >
+              まだ決めない
+            </button>
+            <button
+              type="button"
+              className="btn btn-small"
+              disabled={busy}
+              onClick={() => setRolePick(null)}
+            >
+              やめる
+            </button>
+          </div>
+        </div>
+      )}
       {active && !isViewer && cellEntries.length >= 2 && (
         <div className="entry-order-open">
           <button
@@ -909,10 +1129,44 @@ export function EntryCell({
               date: day.date,
               dayScheduleId,
               dayType: popover.dayType ?? stringField(day.day, "dayType"),
+              groupMembers: popover.groupMembers,
             });
             setPopover(null);
           }}
         />
+      )}
+      {groupPick && (
+        <div
+          className="duty-panel-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setGroupPick(null);
+          }}
+        >
+          <section className="duty-panel entry-order-panel" role="dialog" aria-label="参加者一覧">
+            <div className="duty-panel-head">
+              <h2>参加者</h2>
+              <button type="button" className="btn btn-quiet" onClick={() => setGroupPick(null)}>
+                閉じる
+              </button>
+            </div>
+            <ul className="entry-list">
+              {(groupPick.members ?? []).map((member) => (
+                <li key={stringField(member, "id") ?? ""} className="entry-line">
+                  <button
+                    type="button"
+                    className="entry-text entry-open"
+                    onClick={() => {
+                      setGroupPick(null);
+                      openDetail("absence", member);
+                    }}
+                  >
+                    {absenceLineText(member, bootstrap)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
       )}
       {reorderList && (
         <div

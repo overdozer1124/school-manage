@@ -4,6 +4,7 @@ import { DayDetail } from "./DayDetail";
 import type { EventDragContext } from "./drag";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import {
+  absenceDisplayEntries,
   absenceLineText,
   absenceSpan,
   barLanes,
@@ -110,7 +111,48 @@ function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
       });
     }
   }
-  return [...byId.values()];
+  // A group entered together under one role (Issue #204,
+  // decision F) is one bar, not one per member: members sharing
+  // the group's key and span collapse into the first member's
+  // entry, its line joining their names. Bars of one member
+  // keep standing as they are.
+  const entries = [...byId.values()];
+  const absenceEntries = entries.filter((e) => e.subjectKind === "absence");
+  const seenGroups = new Set<string>();
+  const out: GridEntry[] = [];
+  for (const entry of entries) {
+    if (entry.subjectKind !== "absence") {
+      out.push(entry);
+      continue;
+    }
+    const groupId = stringField(entry.record, "groupId");
+    if (groupId === null) {
+      out.push(entry);
+      continue;
+    }
+    const key = `${groupId}|${entry.start}|${entry.end}`;
+    if (seenGroups.has(key)) continue;
+    const members = absenceEntries.filter(
+      (e) =>
+        stringField(e.record, "groupId") === groupId &&
+        e.start === entry.start &&
+        e.end === entry.end,
+    );
+    if (members.length < 2) {
+      out.push(entry);
+      continue;
+    }
+    seenGroups.add(key);
+    const display = absenceDisplayEntries(
+      members.map((m) => m.record),
+      bootstrap,
+      entry.start,
+    );
+    for (const d of display) {
+      out.push({ ...entry, record: d.record, text: d.text });
+    }
+  }
+  return out;
 }
 
 /** One day's single-day entries, in the rows table's order —
@@ -132,13 +174,17 @@ function dayLines(day: RangeDayData, bootstrap: BootstrapData): GridEntry[] {
       multi: false,
     });
   }
-  for (const absence of day.absences) {
+  const singleDayAbsences = day.absences.filter((absence) => {
     const span = absenceSpan(absence);
-    if (!span || span.end > span.start) continue;
+    return span !== null && span.end <= span.start;
+  });
+  for (const entry of absenceDisplayEntries(singleDayAbsences, bootstrap, day.date)) {
+    const span = absenceSpan(entry.record);
+    if (!span) continue;
     lines.push({
       subjectKind: "absence",
-      record: absence,
-      text: absenceLineText(absence, bootstrap),
+      record: entry.record,
+      text: entry.text,
       start: span.start,
       end: span.end,
       multi: false,
@@ -235,6 +281,8 @@ export function CalendarGrid({
     if (!resolved) return;
     const dayScheduleId =
       typeof day.day["dayScheduleId"] === "string" ? (day.day["dayScheduleId"] as string) : null;
+    // The record's group (Issue #204), as in the entry cells.
+    const groupId = entry.subjectKind === "absence" ? stringField(entry.record, "groupId") : null;
     setDetail({
       subjectKind: entry.subjectKind,
       template: resolved,
@@ -242,6 +290,10 @@ export function CalendarGrid({
       date: day.date,
       dayScheduleId,
       dayType: typeof day.day["dayType"] === "string" ? (day.day["dayType"] as string) : null,
+      groupMembers:
+        groupId !== null
+          ? day.absences.filter((a) => a !== entry.record && stringField(a, "groupId") === groupId)
+          : undefined,
     });
   };
 

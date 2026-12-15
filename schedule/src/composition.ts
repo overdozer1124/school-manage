@@ -9,6 +9,7 @@ import { createPublicationActions } from "./publications/actions.js";
 import { createPublicActions, createPublicTokenAdminActions } from "./publicViews/actions.js";
 import type { PublicPlatformClient } from "./publicViews/publicPlatform.js";
 import { createRangeActions } from "./range/actions.js";
+import { createRoleAssignmentActions } from "./roles/actions.js";
 import { createStandardSetupActions } from "./standardSetup.js";
 import { createSummaryActions } from "./summary/actions.js";
 import { createSubdivisionRelayActions } from "./subdivisions/actions.js";
@@ -72,6 +73,10 @@ export function createScheduleActions(db: Db, platformClient: PlatformApiClient,
     // the definitions live in the platform, the settings screen
     // maintains them through here.
     ...createSubdivisionRelayActions(platformClient),
+    // Issue #204: the role re-assignment confirmation — the
+    // candidates a holder change leaves behind, and the chosen
+    // re-pointings, each an ordinary absence update.
+    ...createRoleAssignmentActions(platformClient),
   };
 }
 

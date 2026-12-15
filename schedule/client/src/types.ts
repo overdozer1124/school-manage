@@ -237,6 +237,13 @@ export interface BootstrapData {
   /** The school's leave slots (Issue #202): the choices of the
    *  leave input's 区分 step and the marks of its display. */
   leaveSlots: LeaveSlotData[];
+  /** The school's roles （役職） and their assignments (Issue
+   *  #204): the choices the staff-movement input offers beside
+   *  the staff names, and who holds each post on a given day.
+   *  Optional because older fixtures omit them; the server
+   *  always sends them. */
+  roles?: RoleData[];
+  roleAssignments?: RoleAssignmentData[];
   /** The school's default input behaviour (DESIGN schedule 6.5):
    *  after Enter, open the quick-entry popover, or — for schools
    *  that prefer it — the detail modal (Issue #37). */
@@ -395,6 +402,48 @@ export interface MastersData {
   special_needs_class: MasterEntry[];
   day_pattern: MasterEntry[];
   leave_slot: MasterEntry[];
+  role: MasterEntry[];
+  role_assignment: MasterEntry[];
+}
+
+/** One of the school's roles （役職， Issue #204), as the
+ *  platform's master record carries it. */
+export interface RoleData {
+  id: string;
+  name: string;
+  shortName: string;
+  sortOrder: number;
+  active: boolean;
+  revision: number;
+  [key: string]: unknown;
+}
+
+/** One role assignment (Issue #204): who holds a role, over a
+ *  period (toDate null while it runs). */
+export interface RoleAssignmentData {
+  id: string;
+  roleId: string;
+  staffId: string;
+  fromDate: string;
+  toDate: string | null;
+  revision: number;
+  [key: string]: unknown;
+}
+
+/** One absence the role re-assignment confirmation offers
+ *  (Issue #204), as the server computes it from the platform's
+ *  records. */
+export interface RoleReassignmentCandidateData {
+  absenceId: string;
+  revision: number;
+  roleId: string;
+  groupId: string | null;
+  fromStaffId: string;
+  fromDate: string;
+  toDate: string;
+  kind: string;
+  purpose: string | null;
+  candidateStaffIds: string[];
 }
 
 /** The master kinds the settings screen edits, in list order. */

@@ -18,6 +18,7 @@ import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
  */
 export function ProvisionalForm({
   template,
+  note,
   textLabel,
   text,
   onTextChange,
@@ -38,6 +39,10 @@ export function ProvisionalForm({
   certaintyField,
 }: {
   template: KindTemplateData;
+  /** The opening note, when the entry's shape needs its own
+   *  words (an undecided role entry, Issue #204). Absent, the
+   *  provisional note below stands. */
+  note?: string | undefined;
   /** 「〜の名前」 when the entry carries a placeholder name,
    *  「件名」 when it is a title-only entry. */
   textLabel: string;
@@ -68,8 +73,8 @@ export function ProvisionalForm({
   return (
     <>
       <p className="detail-note">
-        仮の予定です。{template.personLabel}
-        が決まったら、ここで名簿の名前に書き換えて保存すると不在として登録されます。
+        {note ??
+          `仮の予定です。${template.personLabel}が決まったら、ここで名簿の名前に書き換えて保存すると不在として登録されます。`}
       </p>
       <div>
         <label className="detail-label" htmlFor="detail-provisional-text">

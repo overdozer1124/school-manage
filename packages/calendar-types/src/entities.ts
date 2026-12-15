@@ -159,6 +159,18 @@ export const eventAssigneeSchema = z.discriminatedUnion("kind", [
     name: nonEmptyString,
     role: nonEmptyString.nullable(),
   }),
+  /** A role （役職） of the shared master, named while the person
+   *  who will go is not decided yet (Issue #204): the event
+   *  carries the post, not a person, so it never counts as a
+   *  duty conflict. A reader that does not know this kind must
+   *  be able to skip it without failing the whole event — the
+   *  platform's public shapes drop assignees entirely, and the
+   *  schedule relay passes records through opaquely. */
+  z.object({
+    kind: z.literal("role"),
+    roleId: nonEmptyString,
+    role: nonEmptyString.nullable(),
+  }),
 ]);
 export type EventAssignee = z.infer<typeof eventAssigneeSchema>;
 
@@ -289,6 +301,18 @@ const absenceBase = {
   time: calendarTimeSchema,
   kind: absenceKindSchema,
   certainty: certaintySchema,
+  /** The role （役職） this absence was entered under, when it
+   *  was (Issue #204): entering by role saves one absence per
+   *  participant, each naming the role it came from, so the
+   *  detail screen can say 「役職：○○」 and a later change of
+   *  holders can offer to re-point the row. Null for an absence
+   *  entered by name, as before. */
+  roleId: nonEmptyString.nullable(),
+  /** The group the absences entered together under one role
+   *  share (Issue #204): the table gathers a group into one
+   *  line, and a shared edit of 件名・場所・時間 asks before it
+   *  spreads to the others. Null for a lone absence. */
+  groupId: nonEmptyString.nullable(),
 };
 
 /** The absence's own texts. For a leave absence these are private in
@@ -330,12 +354,20 @@ export type Absence = z.infer<typeof absenceSchema>;
 /** What a create or update of an absence sends: the record without
  *  its stamps. The certainty in here is the sender's wish — the
  *  server decides what is stored (a non-Editor's save is always
- *  tentative, DESIGN-AUTH-TENANCY 4.6). */
+ *  tentative, DESIGN-AUTH-TENANCY 4.6). roleId and groupId are the
+ *  fields a sender may leave out entirely (Issue #204, the Issue
+ *  #200 purpose arrangement): a caller that does not know them —
+ *  an older screen, another product — must not strip them from a
+ *  stored absence by saving over it, so on an update an omitted
+ *  value keeps the stored one, and on a create it reads as null.
+ *  Sending null explicitly still clears it. */
 export const absenceInputSchema = z
   .object({
     schoolId: nonEmptyString,
     id: nonEmptyString,
     ...absenceBase,
+    roleId: nonEmptyString.nullable().optional(),
+    groupId: nonEmptyString.nullable().optional(),
     ...absenceTexts,
     subdivisionKey: nonEmptyString.nullable(),
   })

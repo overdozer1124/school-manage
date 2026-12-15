@@ -37,6 +37,7 @@ function makeBootstrap(
   teacherId: string | null,
   withMovement = false,
   withRange = false,
+  withRoles = false,
 ): BootstrapData {
   const item = (
     id: string,
@@ -202,6 +203,31 @@ function makeBootstrap(
     leaveSlots: [],
     inputOpener: "popover",
     masters: { staff: STAFF, grades: GRADES, dayPatterns: [] },
+    // Roles (Issue #204): one post, held by 田中一郎 all year.
+    ...(withRoles
+      ? {
+          roles: [
+            {
+              id: "role-1",
+              name: "教務主任",
+              shortName: "教務",
+              sortOrder: 1,
+              active: true,
+              revision: 1,
+            },
+          ],
+          roleAssignments: [
+            {
+              id: "ra-1",
+              roleId: "role-1",
+              staffId: "staff-1",
+              fromDate: "2026-04-01",
+              toDate: null,
+              revision: 1,
+            },
+          ],
+        }
+      : {}),
   };
 }
 
@@ -596,6 +622,8 @@ function makeFakeApi(
     deleteSubdivision: async (): Promise<never> => {
       throw new Error("not used");
     },
+    getRoleReassignments: async () => ({ horizon: "2026-11-17", candidates: [] }),
+    applyRoleReassignments: async () => ({ applied: [], failed: [] }),
     applyDefaultSubdivisions: async (): Promise<never> => {
       throw new Error("not used");
     },
@@ -619,6 +647,7 @@ async function renderApp(
     seedAbsences?: Record<string, unknown>[];
     withMovement?: boolean;
     withRange?: boolean;
+    withRoles?: boolean;
   } = {},
 ) {
   const bootstrap = makeBootstrap(
@@ -626,6 +655,7 @@ async function renderApp(
     teacherId,
     options.withMovement ?? false,
     options.withRange ?? false,
+    options.withRoles ?? false,
   );
   const fake = makeFakeApi(bootstrap, options.seedEvents ?? [], options.seedAbsences ?? []);
   render(<App api={fake.api} initialAnchor={DATE} />);
@@ -1666,5 +1696,90 @@ describe("closing the cell editor (Issue #173)", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(within(eventsCell).queryByLabelText(/行事の入力/)).not.toBeInTheDocument();
+  });
+});
+
+describe("role entry in a cell (Issue #204)", () => {
+  async function typeRoleName() {
+    const fake = await renderApp("Admin", "staff-9", { withMovement: true, withRoles: true });
+    const moveCell = cell(DATE, 3);
+    fireEvent.click(moveCell);
+    const input = within(moveCell).getByLabelText(/職員動静の入力/);
+    fireEvent.change(input, { target: { value: "教務主任" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const panel = await waitFor(() => {
+      const el = document.querySelector(".role-pick");
+      if (!el) throw new Error("the role picker did not open");
+      return el as HTMLElement;
+    });
+    return { fake, panel: within(panel) };
+  }
+
+  it("offers the day's holder first, pre-checked, and saves the absence under the role", async () => {
+    const { fake, panel } = await typeRoleName();
+    // The single holder is marked 担当 and starts checked
+    // (decision E); the other roster member is offered too.
+    const holder = panel.getByLabelText(/田中一郎/);
+    expect(holder).toBeChecked();
+    expect(holder.closest("label")?.textContent).toContain("（担当）");
+    expect(panel.getByLabelText(/佐藤花/)).not.toBeChecked();
+    fireEvent.click(panel.getByRole("button", { name: "参加者で登録する" }));
+    await waitFor(() => expect(fake.calls.createAbsence).toHaveLength(1));
+    const absence = fake.calls.createAbsence[0]?.absence as Record<string, unknown>;
+    expect(absence).toMatchObject({
+      staffId: "staff-1",
+      kind: "business_trip",
+      roleId: "role-1",
+      fromDate: DATE,
+      toDate: DATE,
+    });
+    expect(typeof absence["groupId"]).toBe("string");
+    expect(fake.calls.createEvent).toHaveLength(0);
+  });
+
+  it("saving several participants writes one absence each under one group", async () => {
+    const { fake, panel } = await typeRoleName();
+    fireEvent.click(panel.getByLabelText(/佐藤花/));
+    fireEvent.click(panel.getByRole("button", { name: "参加者で登録する" }));
+    await waitFor(() => expect(fake.calls.createAbsence).toHaveLength(2));
+    const groups = fake.calls.createAbsence.map(
+      (c) => (c.absence as Record<string, unknown>)["groupId"],
+    );
+    expect(groups[0]).toBe(groups[1]);
+    expect(fake.calls.createAbsence.map((c) => c.absence["staffId"])).toEqual([
+      "staff-1",
+      "staff-2",
+    ]);
+  });
+
+  it("「まだ決めない」 saves an event whose assignee is the role itself", async () => {
+    const { fake, panel } = await typeRoleName();
+    fireEvent.click(panel.getByRole("button", { name: "まだ決めない" }));
+    await waitFor(() => expect(fake.calls.createEvent).toHaveLength(1));
+    expect(fake.calls.createEvent[0]?.event).toMatchObject({
+      title: "教務主任",
+      assignees: [{ kind: "role", roleId: "role-1", role: "出張者" }],
+    });
+    expect(fake.calls.createAbsence).toHaveLength(0);
+    // The cell reads the entry by the role's name.
+    await waitFor(() => expect(within(cell(DATE, 3)).getByText("教務主任")).toBeInTheDocument());
+  });
+
+  it("a leave entry never offers roles (decision C)", async () => {
+    const { calls } = await renderApp("Admin", "staff-9", {
+      withMovement: true,
+      withRoles: true,
+    });
+    const moveCell = cell(DATE, 3);
+    fireEvent.click(moveCell);
+    fireEvent.click(within(moveCell).getByRole("button", { name: "休暇" }));
+    const input = within(moveCell).getByLabelText(/職員動静の入力/);
+    fireEvent.change(input, { target: { value: "教務主任" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createEvent).toHaveLength(1));
+    expect(document.querySelector(".role-pick")).not.toBeInTheDocument();
+    expect(calls.createEvent[0]?.event).toMatchObject({
+      assignees: [{ kind: "free_text", name: "教務主任", role: "取得者" }],
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { matchStaffByName, normalizeName } from "../lib";
+import { matchStaffByName, normalizeName, roleNameOf } from "../lib";
 import type { BootstrapData, KindTemplateData } from "../types";
 import { VISIBILITY_OPTIONS, type Assignee } from "./shared";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
@@ -246,21 +246,29 @@ export function EventForm({
       <div>
         <span className="detail-label">{personLabel}（複数選択可・直接入力可）</span>
         <div className="detail-people">
-          {assignees.map((a, i) => (
-            <span key={i} className="detail-person">
-              {a.kind === "staff"
+          {assignees.map((a, i) => {
+            // A role assignee (Issue #204) reads by the role's
+            // name: the person is not decided, the post is.
+            const label =
+              a.kind === "staff"
                 ? (bootstrap.masters.staff.find((s) => s.id === a.staffId)?.name ?? a.staffId)
-                : a.name}
-              <button
-                type="button"
-                className="btn btn-quiet btn-small"
-                aria-label={`${a.kind === "staff" ? a.staffId : a.name}を外す`}
-                onClick={() => setAssignees(assignees.filter((_, j) => j !== i))}
-              >
-                ×
-              </button>
-            </span>
-          ))}
+                : a.kind === "role"
+                  ? `役職：${roleNameOf(bootstrap, a.roleId)}`
+                  : a.name;
+            return (
+              <span key={i} className="detail-person">
+                {label}
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-small"
+                  aria-label={`${label}を外す`}
+                  onClick={() => setAssignees(assignees.filter((_, j) => j !== i))}
+                >
+                  ×
+                </button>
+              </span>
+            );
+          })}
           {assignees.length === 0 && <span className="detail-note">未設定</span>}
         </div>
         <div className="detail-add-person">

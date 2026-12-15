@@ -24,6 +24,7 @@ export type SettingsScreenId =
   | "targets"
   | "subdivisions"
   | "leave-slots"
+  | "roles"
   | "input"
   | "standard";
 

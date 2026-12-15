@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { dayScheduleKindSchema, dayTypeSchema, nonEmptyString, productSchema } from "./codes.js";
-import { timeStringSchema, timeToMinutes } from "./time.js";
+import { dateStringSchema, timeStringSchema, timeToMinutes } from "./time.js";
 
 /** Shared masters (2.4). App-specific leftovers (a timetable's subjects,
  *  a schedule's duty roster) stay in each app; these are the shared core. */
@@ -188,3 +188,78 @@ export const leaveSlotRecordSchema = z
   .object({ ...leaveSlotFields, ...masterRecordMeta })
   .refine(hasLeaveSlotEndAfterStart, leaveSlotEndsAfterItStarts);
 export type LeaveSlotRecord = z.infer<typeof leaveSlotRecordSchema>;
+
+/**
+ * One of a school's roles （役職， Issue #204): a named post —
+ * 教務主任， 学年主任 and their kin — kept as a shared master so
+ * the staff-movement input can offer the post beside the staff
+ * names. A role carries the name, the short form （略称） the
+ * table and the choices show where space is short, the school's
+ * display order, and whether it is in force: active=false
+ * retires a role without deleting it, so the absences and the
+ * assignments that name it keep reading while it leaves the
+ * choices for new ones. No defaults are shipped: a school
+ * defines its own posts here.
+ */
+const roleFields = {
+  ...masterBase,
+  name: nonEmptyString,
+  shortName: nonEmptyString,
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+};
+
+export const roleSchema = z.object(roleFields);
+export type Role = z.infer<typeof roleSchema>;
+
+export const roleRecordSchema = z.object({ ...roleFields, ...masterRecordMeta });
+export type RoleRecord = z.infer<typeof roleRecordSchema>;
+
+/**
+ * The link between a role and the staff member who holds it
+ * （役職⇔人の結び付き, Issue #204): one row per holder, so a
+ * role may have several holders and one person may hold several
+ * roles （兼任）. The link carries a period — fromDate, and
+ * toDate or null while it runs — so a personnel change keeps
+ * the past readable: who held the post on a given day is the
+ * link whose period covers that day. Whether a day's holder is
+ * the one an absence names is judged from these rows, never
+ * from the role alone.
+ */
+const roleAssignmentFields = {
+  ...masterBase,
+  roleId: nonEmptyString,
+  staffId: nonEmptyString,
+  fromDate: dateStringSchema,
+  toDate: dateStringSchema.nullable(),
+};
+
+const roleAssignmentEndsAfterItStarts = {
+  message: "a role assignment must not end before it starts",
+  path: ["toDate"],
+};
+function hasRoleAssignmentPeriodInOrder(v: { fromDate: string; toDate: string | null }): boolean {
+  return v.toDate === null || v.toDate >= v.fromDate;
+}
+
+export const roleAssignmentSchema = z
+  .object(roleAssignmentFields)
+  .refine(hasRoleAssignmentPeriodInOrder, roleAssignmentEndsAfterItStarts);
+export type RoleAssignment = z.infer<typeof roleAssignmentSchema>;
+
+export const roleAssignmentRecordSchema = z
+  .object({ ...roleAssignmentFields, ...masterRecordMeta })
+  .refine(hasRoleAssignmentPeriodInOrder, roleAssignmentEndsAfterItStarts);
+export type RoleAssignmentRecord = z.infer<typeof roleAssignmentRecordSchema>;
+
+/** The assignment in force for a role on a day: the link whose
+ *  period covers the day. Pure, so every reader (the input's
+ *  candidate order, the detail screen's holder list, the
+ *  re-assignment candidates) judges "who holds this post on
+ *  that day" the same way. */
+export function roleAssignmentCovers(
+  assignment: Pick<RoleAssignment, "fromDate" | "toDate">,
+  date: string,
+): boolean {
+  return assignment.fromDate <= date && (assignment.toDate === null || date <= assignment.toDate);
+}

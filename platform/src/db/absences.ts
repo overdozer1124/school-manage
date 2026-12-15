@@ -27,6 +27,7 @@ import {
   dayRecords,
   holidays,
   leaveSlots,
+  roles,
   staffMembers,
   type AbsenceRow,
   type AbsenceSubdivisionRow,
@@ -215,6 +216,8 @@ function absenceToRecord(row: AbsenceRow): Absence {
     purpose: row.purpose,
     note: row.note,
     location: row.location,
+    roleId: row.roleId,
+    groupId: row.groupId,
     createdBy: row.createdBy,
     confirmedBy: row.confirmedBy,
     confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
@@ -285,6 +288,22 @@ async function assertStaff(source: LooseSource, schoolId: string, staffId: strin
     .where(and(eq(staffMembers.schoolId, schoolId), eq(staffMembers.id, staffId)));
   if (rows.length === 0) {
     throw new AbsenceReferenceError(`staff member not in this school: ${staffId}`);
+  }
+}
+
+/** A named role must be this school's (Issue #204). */
+async function assertRole(
+  source: LooseSource,
+  schoolId: string,
+  roleId: string | null | undefined,
+): Promise<void> {
+  if (roleId === null || roleId === undefined) return;
+  const rows = await source
+    .select()
+    .from(roles as unknown as PgTable)
+    .where(and(eq(roles.schoolId, schoolId), eq(roles.id, roleId)));
+  if (rows.length === 0) {
+    throw new AbsenceReferenceError(`role not in this school: ${roleId}`);
   }
 }
 
@@ -456,6 +475,7 @@ export function createAbsenceStore(db: Db): AbsenceStore {
             const source = tx as unknown as LooseSource;
             await assertStaff(source, input.schoolId, input.staffId);
             await assertSubdivision(source, input.schoolId, input.kind, input.subdivisionKey);
+            await assertRole(source, input.schoolId, input.roleId);
             await assertLeaveSlotsTime(source, input);
             const confirmed = certainty === "confirmed";
             const inserted = await source
@@ -472,6 +492,8 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                 purpose: input.purpose,
                 note: input.note,
                 location: input.location,
+                roleId: input.roleId ?? null,
+                groupId: input.groupId ?? null,
                 certainty,
                 createdBy: actor.userId,
                 confirmedBy: confirmed ? actor.userId : null,
@@ -508,6 +530,7 @@ export function createAbsenceStore(db: Db): AbsenceStore {
             const source = tx as unknown as LooseSource;
             await assertStaff(source, input.schoolId, input.staffId);
             await assertSubdivision(source, input.schoolId, input.kind, input.subdivisionKey);
+            await assertRole(source, input.schoolId, input.roleId);
             await assertLeaveSlotsTime(source, input);
             // The confirmation stamps follow the stored certainty:
             // tentative clears them, staying confirmed keeps the
@@ -539,6 +562,11 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                   purpose: input.purpose,
                   note: input.note,
                   location: input.location,
+                  // An omitted roleId / groupId keeps the stored
+                  // value (Issue #204, the purpose arrangement of
+                  // Issue #200); an explicit null clears it.
+                  roleId: input.roleId === undefined ? existing.roleId : input.roleId,
+                  groupId: input.groupId === undefined ? existing.groupId : input.groupId,
                   certainty,
                   ...stamps,
                 } as never,

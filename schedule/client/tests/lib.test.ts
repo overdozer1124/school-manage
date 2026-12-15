@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEV_BOOTSTRAP, createDevApi } from "../src/devAdapter";
 import { periodChoicesOf } from "../src/detail/TimeEditor";
 import {
+  absenceDisplayEntries,
   absenceLineText,
   dailyCellText,
   dayMark,
@@ -10,9 +11,12 @@ import {
   entryPeriod,
   formatIssuedAt,
   localToday,
+  matchRoleByName,
   monthEndOf,
+  participantCandidates,
   provisionalLineText,
   rangeFor,
+  roleHoldersOn,
   stepAnchor,
   undecidedForMonth,
   weekSpanOf,
@@ -343,5 +347,90 @@ describe("leave slots lines (Issue #202)", () => {
     expect(entryPeriod(leaveBySlots, bands, DEV_BOOTSTRAP.leaveSlots)).toBe(1);
     // Without the slots master handed over, there is no placement.
     expect(entryClockSpan(leaveBySlots, bands)).toBeNull();
+  });
+});
+
+describe("roles (Issue #204)", () => {
+  const boot = DEV_BOOTSTRAP;
+
+  it("matches a role by its name or its short form", () => {
+    expect(matchRoleByName("教務主任", boot)?.id).toBe("role-1");
+    expect(matchRoleByName("教務", boot)?.id).toBe("role-1");
+    expect(matchRoleByName("校長", boot)).toBeNull();
+    expect(matchRoleByName("", boot)).toBeNull();
+  });
+
+  it("reads the day's holders from the assignments' periods", () => {
+    expect(roleHoldersOn(boot, "role-1", "2026-11-16")).toEqual(["teacher-1"]);
+    expect(roleHoldersOn(boot, "role-2", "2026-11-16")).toEqual(["teacher-2", "teacher-3"]);
+    expect(roleHoldersOn(boot, "role-1", "2026-03-31")).toEqual([]);
+  });
+
+  it("orders the participant candidates holders-first, pre-checking a single holder only (decision E)", () => {
+    const one = participantCandidates(boot, "role-1", "2026-11-16");
+    expect(one.map((c) => c.staffId)).toEqual(["teacher-1", "teacher-2", "teacher-3"]);
+    expect(one[0]).toMatchObject({ isHolder: true, checked: true });
+    expect(one[1]).toMatchObject({ isHolder: false, checked: false });
+
+    const two = participantCandidates(boot, "role-2", "2026-11-16");
+    expect(two.map((c) => c.staffId)).toEqual(["teacher-2", "teacher-3", "teacher-1"]);
+    expect(two.every((c) => !c.checked)).toBe(true);
+    expect(two[0]?.isHolder).toBe(true);
+  });
+
+  const trip = (over: Record<string, unknown> = {}) => ({
+    id: "abs-x",
+    staffId: "teacher-1",
+    fromDate: "2026-11-16",
+    toDate: "2026-11-16",
+    time: { kind: "all_day" },
+    kind: "business_trip",
+    subdivisionKey: null,
+    purpose: "県教研大会",
+    location: "県庁",
+    note: null,
+    roleId: "role-1",
+    groupId: "grp-1",
+    ...over,
+  });
+
+  it("gathers a group entered together into one line, names joined (decision F)", () => {
+    const entries = absenceDisplayEntries(
+      [trip(), trip({ id: "abs-y", staffId: "teacher-2" })],
+      boot,
+      "2026-11-16",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.text).toBe("田中先生・佐藤先生 県教研大会（県庁）");
+    expect(entries[0]?.members).toHaveLength(2);
+  });
+
+  it("a member edited apart leaves the group line and stands alone", () => {
+    const entries = absenceDisplayEntries(
+      [trip(), trip({ id: "abs-y", staffId: "teacher-2", purpose: "別の用務" })],
+      boot,
+      "2026-11-16",
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries.map((e) => e.text)).toEqual([
+      "田中先生 県教研大会（県庁）",
+      "佐藤先生 別の用務（県庁）",
+    ]);
+  });
+
+  it("an undecided role entry reads by the role's name", () => {
+    const event = {
+      kind: "other",
+      kindLabel: "出張",
+      title: "教務主任",
+      purpose: "県教研大会",
+      locationId: null,
+      locationText: "県庁",
+      assignees: [{ kind: "role", roleId: "role-1", role: "出張者" }],
+    };
+    expect(provisionalLineText(event, boot)).toBe("教務主任 県教研大会（県庁）");
+    expect(provisionalLineText({ ...event, purpose: null, locationText: null }, boot)).toBe(
+      "教務主任",
+    );
   });
 });

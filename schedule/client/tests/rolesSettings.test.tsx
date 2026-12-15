@@ -1,0 +1,148 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../src/App";
+import type { ScheduleApi } from "../src/api";
+import { createDevApi } from "../src/devAdapter";
+
+afterEach(cleanup);
+
+// The roles' settings screen (Issue #204): an Admin maintains
+// the school's posts and who holds them, with the periods, and
+// the screen also carries the re-assignment confirmation for
+// the future absences a holder change leaves behind. The
+// development adapter stands in for the two servers; its
+// fixture carries 教務主任 (held by 田中先生) and 学年主任
+// (held by 佐藤先生 and 鈴木先生).
+type MasterCall = { kind: string; id?: string; record: Record<string, unknown> };
+
+function spiedApi() {
+  const base = createDevApi();
+  const calls: MasterCall[] = [];
+  const api: ScheduleApi = {
+    ...base,
+    createMaster: async (input) => {
+      calls.push({ kind: input.kind, record: input.record });
+      return base.createMaster(input);
+    },
+    updateMaster: async (input) => {
+      calls.push({ kind: input.kind, id: input.id, record: input.record });
+      return base.updateMaster(input);
+    },
+  };
+  return { api, calls };
+}
+
+async function openRoles(api: ScheduleApi) {
+  render(<App api={api} initialAnchor="2026-11-15" />);
+  await screen.findByText("開発用小学校");
+  fireEvent.click(screen.getByRole("button", { name: "設定" }));
+  const page = (await screen.findByRole("heading", { name: "設定" })).closest(
+    ".settings-page",
+  ) as HTMLElement;
+  const inPage = within(page);
+  fireEvent.click(inPage.getByRole("button", { name: "役職" }));
+  await waitFor(() => expect(inPage.queryByText("教務主任")).toBeInTheDocument(), {
+    timeout: 5000,
+  });
+  return { page, inPage };
+}
+
+function editorOf(): HTMLElement {
+  const editor = document.querySelector(".settings-editor");
+  if (!editor) throw new Error("the roles editor did not open");
+  return editor as HTMLElement;
+}
+
+describe("roles in the settings (Issue #204)", () => {
+  it("lists the posts with their holders, and the editor shows the periods", async () => {
+    const { api } = spiedApi();
+    const { inPage } = await openRoles(api);
+    expect(inPage.getByText("教務主任")).toBeInTheDocument();
+    expect(inPage.getByText("学年主任")).toBeInTheDocument();
+    const row = inPage.getByText("教務主任").closest("tr") as HTMLElement;
+    expect(within(row).getByText("田中先生")).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "編集" }));
+    const editor = editorOf();
+    expect(editor.textContent).toContain("田中先生（2026-04-01〜未定）");
+  });
+
+  it("adds a post through the relay", async () => {
+    const { api, calls } = spiedApi();
+    const { inPage } = await openRoles(api);
+    fireEvent.click(inPage.getByRole("button", { name: "役職を追加" }));
+    const editor = within(editorOf());
+    fireEvent.change(editor.getByLabelText("役職の名前"), { target: { value: "校長" } });
+    fireEvent.change(editor.getByLabelText("略称"), { target: { value: "校長" } });
+    fireEvent.click(editor.getByRole("button", { name: "役職を保存" }));
+    await waitFor(() => expect(calls.some((c) => c.kind === "role")).toBe(true));
+    expect(calls.find((c) => c.kind === "role")?.record).toMatchObject({
+      name: "校長",
+      active: true,
+    });
+    await waitFor(() => expect(inPage.queryAllByText("校長").length).toBeGreaterThan(0));
+  });
+
+  it("adds a holder with a period to a post", async () => {
+    const { api, calls } = spiedApi();
+    const { inPage } = await openRoles(api);
+    const row = inPage.getByText("教務主任").closest("tr") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "編集" }));
+    const editor = within(editorOf());
+    fireEvent.click(editor.getByRole("button", { name: "担当者を足す" }));
+    fireEvent.change(editor.getByLabelText("担当する人"), { target: { value: "teacher-2" } });
+    fireEvent.change(editor.getByLabelText("開始日"), { target: { value: "2027-04-01" } });
+    fireEvent.change(editor.getByLabelText("終了日"), { target: { value: "2028-03-31" } });
+    fireEvent.click(editor.getByRole("button", { name: "担当者を保存" }));
+    await waitFor(() => expect(calls.some((c) => c.kind === "role_assignment")).toBe(true));
+    expect(calls.find((c) => c.kind === "role_assignment")?.record).toMatchObject({
+      roleId: "role-1",
+      staffId: "teacher-2",
+      fromDate: "2027-04-01",
+      toDate: "2028-03-31",
+    });
+  });
+
+  it("offers the re-assignment of a future absence and applies the chosen row", async () => {
+    const base = createDevApi();
+    // An absence entered under 教務主任 for 田中先生 — but the
+    // post's holder is about to change; first enter it while
+    // 佐藤先生 (not a holder) is the named person, which the
+    // judgment already counts as a candidate.
+    await base.createAbsence({
+      absence: {
+        id: "abs-future-role",
+        staffId: "teacher-2",
+        fromDate: "2027-01-15",
+        toDate: "2027-01-15",
+        time: { kind: "all_day" },
+        kind: "business_trip",
+        subdivisionKey: null,
+        purpose: "県教研大会",
+        location: null,
+        note: null,
+        roleId: "role-1",
+        groupId: "grp-future",
+      },
+    });
+    const { inPage } = await openRoles(base);
+    await waitFor(() => expect(inPage.queryByText("付け替えの確認")).toBeInTheDocument(), {
+      timeout: 5000,
+    });
+    const section = within(document.querySelector('[aria-label="付け替えの確認"]') as HTMLElement);
+    expect(section.getByText("2027-01-15")).toBeInTheDocument();
+    expect(section.getByText("県教研大会")).toBeInTheDocument();
+    expect(section.getByText("佐藤先生")).toBeInTheDocument();
+    fireEvent.click(inPage.getByRole("button", { name: "選んだ行を付け替える" }));
+    await waitFor(() => expect(inPage.queryByText(/1件を付け替えました/)).toBeInTheDocument());
+    const range = await base.getRange({
+      viewId: "view-month",
+      from: "2027-01-01",
+      to: "2027-01-31",
+    });
+    const day = range.days.find((d) => d.date === "2027-01-15");
+    expect(day?.absences[0]?.staffId).toBe("teacher-1");
+    // The entry stays an entry under the role.
+    expect(day?.absences[0]?.roleId).toBe("role-1");
+  });
+});

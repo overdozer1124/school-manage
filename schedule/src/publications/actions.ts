@@ -181,6 +181,8 @@ export function createPublicationActions(
         dayPatterns,
         subdivisions,
         leaveSlots,
+        roles,
+        roleAssignments,
       ] = await Promise.all([
         definitionsStore.getDefinitionSet(db, auth.schoolId),
         templatesStore.getKindTemplates(db, auth.schoolId),
@@ -191,6 +193,8 @@ export function createPublicationActions(
         platformItems(`${MASTERS_PATH}/day-patterns`, input.cookie),
         platformItems(SUBDIVISIONS_PATH, input.cookie),
         platformItems(`${MASTERS_PATH}/leave-slots`, input.cookie),
+        platformItems(`${MASTERS_PATH}/roles`, input.cookie),
+        platformItems(`${MASTERS_PATH}/role-assignments`, input.cookie),
       ]);
       const school = (me as { school?: { name?: unknown } } | null)?.school;
       const context: PrintContext = {
@@ -200,6 +204,8 @@ export function createPublicationActions(
         dutyDefinitions,
         absenceSubdivisions: subdivisions,
         leaveSlots,
+        roles,
+        roleAssignments,
         locations: definitionSet.locations,
         staff,
         grades,

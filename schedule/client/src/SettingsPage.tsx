@@ -13,6 +13,7 @@ import { DutiesSection } from "./settings/DutiesSection";
 import { HomeScreen, type SettingsScreenId } from "./settings/HomeScreen";
 import { ItemsSection } from "./settings/ItemDefinitionsSection";
 import { LeaveSlotsSection } from "./settings/LeaveSlotsSection";
+import { RolesSection } from "./settings/RolesSection";
 import { LocationsSection } from "./settings/LocationsSection";
 import { DayPatternsSection, GradesClassesSection, StaffSection } from "./settings/MastersSection";
 import { InputSettingsSection, StandardSetupSection } from "./settings/PresetSection";
@@ -71,6 +72,7 @@ const INDEX: { group: string | null; items: { id: SettingsScreenId; label: strin
       { id: "targets", label: "対象のまとまり" },
       { id: "subdivisions", label: "休暇の分類" },
       { id: "leave-slots", label: "年休の区分" },
+      { id: "roles", label: "役職" },
     ],
   },
   {
@@ -251,6 +253,8 @@ export function SettingsPage({
         return <SubdivisionsSection ctx={ctx} />;
       case "leave-slots":
         return <LeaveSlotsSection ctx={ctx} />;
+      case "roles":
+        return <RolesSection ctx={ctx} />;
       case "input":
         return (
           <div>

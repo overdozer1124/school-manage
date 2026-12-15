@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { isCommitEnter } from "./cells";
@@ -65,6 +65,13 @@ export interface QuickPopoverTarget {
    *  区分 step offers only the slots that fit it; null when the
    *  day's type is not decided, which offers them all). */
   dayType?: string | null;
+  /** The other members of the record's group (Issue #204): the
+   *  absences just created together with this one under one
+   *  role. The steps' shared fields （件名・場所・時間・分類）
+   *  are written to them as they are saved here, so the group
+   *  the input just made stays one entry in substance, not only
+   *  in display. */
+  groupMembers?: Record<string, unknown>[] | undefined;
 }
 
 interface PopStep {
@@ -236,6 +243,16 @@ export function QuickPopover({
   const subjectKind = target.subjectKind;
   const recordId = stringField(record, "id") ?? "";
 
+  // The group members' latest records (Issue #204): each
+  // member save below rebuilds the member's record from the
+  // snapshot it is handed, so the snapshot is replaced with
+  // every returned record — a later step's save must not wipe
+  // an earlier step's field back to the creation-time value.
+  const groupMembersRef = useRef<Record<string, unknown>[] | undefined>(target.groupMembers);
+  useEffect(() => {
+    groupMembersRef.current = target.groupMembers;
+  }, [target.groupMembers]);
+
   // ---- step-local drafts (initialised from the record) --------
   const [people, setPeople] = useState<Assignee[]>(() => assigneesOf(target.record));
   const [personText, setPersonText] = useState("");
@@ -356,6 +373,43 @@ export function QuickPopover({
           },
         });
         setRecord(result.record);
+        // A group entered together (Issue #204): the shared
+        // fields this step settled — 件名・場所・時間・分類 —
+        // go to the other members as the same patch, each
+        // keeping its own person and dates. The person step
+        // never spreads: it is this member's own.
+        const sharedPatch: Record<string, unknown> = {};
+        for (const key of ["purpose", "location", "time", "subdivisionKey"] as const) {
+          if (key in patch) sharedPatch[key] = patch[key];
+        }
+        if (Object.keys(sharedPatch).length > 0 && groupMembersRef.current) {
+          const members = [...groupMembersRef.current];
+          for (let i = 0; i < members.length; i++) {
+            const member = members[i] as Record<string, unknown>;
+            const memberId = stringField(member, "id");
+            if (!memberId || memberId === recordId) continue;
+            const memberResult = await api.updateAbsence({
+              id: memberId,
+              revision: revisionOf(member) ?? 0,
+              absence: {
+                id: memberId,
+                staffId: stringField(member, "staffId") ?? "",
+                fromDate: stringField(member, "fromDate") ?? "",
+                toDate: stringField(member, "toDate") ?? "",
+                time: member["time"] ?? { kind: "all_day" },
+                kind: stringField(member, "kind") ?? "",
+                certainty: stringField(member, "certainty") ?? "confirmed",
+                purpose: member["purpose"] ?? null,
+                note: member["note"] ?? null,
+                location: member["location"] ?? null,
+                subdivisionKey: stringField(member, "subdivisionKey"),
+                ...sharedPatch,
+              },
+            });
+            members[i] = memberResult.record;
+          }
+          groupMembersRef.current = members;
+        }
       }
       onSaved();
       return true;
