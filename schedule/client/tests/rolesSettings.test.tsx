@@ -105,10 +105,20 @@ describe("roles in the settings (Issue #204)", () => {
 
   it("offers the re-assignment of a future absence and applies the chosen row", async () => {
     const base = createDevApi();
-    // An absence entered under 教務主任 for 田中先生 — but the
-    // post's holder is about to change; first enter it while
-    // 佐藤先生 (not a holder) is the named person, which the
-    // judgment already counts as a candidate.
+    // 佐藤先生 held 教務主任 until the end of 2026; 田中先生
+    // holds it now. An absence entered under the post for the
+    // former holder, on a day the link no longer covers, is
+    // what the re-assignment confirmation offers.
+    await base.createMaster({
+      kind: "role_assignment",
+      record: {
+        id: "ra-former-kyomu",
+        roleId: "role-1",
+        staffId: "teacher-2",
+        fromDate: "2026-04-01",
+        toDate: "2026-12-31",
+      },
+    });
     await base.createAbsence({
       absence: {
         id: "abs-future-role",

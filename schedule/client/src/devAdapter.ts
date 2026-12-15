@@ -2893,8 +2893,10 @@ export function createDevApi(): ScheduleApi {
     // The role re-assignment confirmation (Issue #204): the
     // mirror of the server's judgment over this adapter's own
     // state — from tomorrow onward, an absence entered under a
-    // role whose named person no longer holds it that day, with
-    // someone holding it to take over.
+    // role whose named person held it once but no longer holds
+    // it that day (a substitute, who never held it, is not
+    // offered), with someone holding it to take over who is
+    // not already in the same group.
     async getRoleReassignments() {
       const now = new Date();
       const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
@@ -2908,12 +2910,30 @@ export function createDevApi(): ScheduleApi {
         if (roleId === null) continue;
         const fromDate = String(absence["fromDate"] ?? "");
         if (fromDate < horizon) continue;
+        const ownLinks = assignments.filter(
+          (a) => a["roleId"] === roleId && String(a["staffId"]) === String(absence["staffId"]),
+        );
+        if (ownLinks.length === 0) continue;
+        if (ownLinks.some((a) => covers(a, fromDate))) continue;
         const holders = assignments
           .filter((a) => a["roleId"] === roleId && covers(a, fromDate))
           .map((a) => String(a["staffId"]));
-        if (holders.includes(String(absence["staffId"]))) continue;
+        const groupId = typeof absence["groupId"] === "string" ? absence["groupId"] : null;
+        const toDate = String(absence["toDate"] ?? fromDate);
+        const alreadyInGroup = new Set(
+          state.absences
+            .filter(
+              (other) =>
+                other !== absence &&
+                groupId !== null &&
+                other["groupId"] === groupId &&
+                String(other["fromDate"] ?? "") <= toDate &&
+                fromDate <= String(other["toDate"] ?? other["fromDate"] ?? ""),
+            )
+            .map((other) => String(other["staffId"])),
+        );
         const candidateStaffIds = [...new Set(holders)].filter(
-          (id) => id !== String(absence["staffId"]),
+          (id) => id !== String(absence["staffId"]) && !alreadyInGroup.has(id),
         );
         if (candidateStaffIds.length === 0) continue;
         candidates.push({

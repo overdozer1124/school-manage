@@ -35,7 +35,8 @@ export type ApplyRoleReassignmentsInput = z.infer<typeof applyRoleReassignmentsI
 
 /** One absence the re-assignment confirmation offers: entered
  *  under a role, starting on or after the horizon, whose named
- *  person no longer holds that role on its first day. */
+ *  person held that role once but no longer holds it on the
+ *  absence's first day. */
 export interface RoleReassignmentCandidate {
   absenceId: string;
   revision: number;
@@ -89,10 +90,17 @@ function covers(assignment: AssignmentLike, date: string): boolean {
  * - it starts on or after the horizon (Araki's decision G: the
  *   future is tomorrow onward, in the school's — Japan — time;
  *   the caller passes the horizon date);
- * - its named person does not hold the role on its first day
- *   (a multi-day absence is judged by its first day: the period
- *   it was entered for starts there);
- * - someone does hold the role on that day to take it over.
+ * - its named person held the role once — a link between the
+ *   person and the role exists — but no link of theirs covers
+ *   the absence's first day (a multi-day absence is judged by
+ *   its first day: the period it was entered for starts
+ *   there). A substitute, picked to join for the day without
+ *   ever holding the role, has no link at all: their row is
+ *   never offered, because re-pointing it at the holder would
+ *   give the holder two absences in the same group;
+ * - someone does hold the role on that day to take it over —
+ *   and is not already in the same group over the same days,
+ *   for the same reason.
  */
 export function roleReassignmentCandidates(
   absences: readonly AbsenceLike[],
@@ -104,17 +112,36 @@ export function roleReassignmentCandidates(
     const roleId = typeof absence.roleId === "string" ? absence.roleId : null;
     if (roleId === null) continue;
     if (absence.fromDate < horizon) continue;
+    const ownLinks = assignments.filter(
+      (a) => a.roleId === roleId && a.staffId === absence.staffId,
+    );
+    if (ownLinks.length === 0) continue;
+    if (ownLinks.some((a) => covers(a, absence.fromDate))) continue;
     const holders = assignments
       .filter((a) => a.roleId === roleId && covers(a, absence.fromDate))
       .map((a) => a.staffId);
-    if (holders.includes(absence.staffId)) continue;
-    const candidateStaffIds = [...new Set(holders)].filter((id) => id !== absence.staffId);
+    const groupId = typeof absence.groupId === "string" ? absence.groupId : null;
+    const alreadyInGroup = new Set(
+      absences
+        .filter(
+          (other) =>
+            other.id !== absence.id &&
+            groupId !== null &&
+            other.groupId === groupId &&
+            other.fromDate <= absence.toDate &&
+            absence.fromDate <= other.toDate,
+        )
+        .map((other) => other.staffId),
+    );
+    const candidateStaffIds = [...new Set(holders)].filter(
+      (id) => id !== absence.staffId && !alreadyInGroup.has(id),
+    );
     if (candidateStaffIds.length === 0) continue;
     candidates.push({
       absenceId: absence.id,
       revision: absence.revision,
       roleId,
-      groupId: typeof absence.groupId === "string" ? absence.groupId : null,
+      groupId,
       fromStaffId: absence.staffId,
       fromDate: absence.fromDate,
       toDate: absence.toDate,

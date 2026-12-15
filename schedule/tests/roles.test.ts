@@ -4,10 +4,13 @@ import { addDays, roleReassignmentCandidates, todayInJapan } from "../src/roles/
 /**
  * The role re-assignment judgment (Issue #204, decisions B and
  * G): the candidates are the future absences entered under a
- * role whose named person no longer holds the role on the
- * absence's first day — the past is never offered, an absence
- * entered by name is never offered, and a row nobody can take
- * over is not offered either.
+ * role whose named person held the role once but no longer
+ * holds it on the absence's first day — the past is never
+ * offered, an absence entered by name is never offered, a
+ * substitute's row (a participant who never held the role) is
+ * never offered, and a row nobody can take over — or whose
+ * only takers already sit in the same group — is not offered
+ * either.
  */
 const absence = (over: Record<string, unknown> = {}) => ({
   id: "abs-1",
@@ -32,13 +35,64 @@ const assignment = (over: Record<string, unknown> = {}) => ({
 
 describe("roleReassignmentCandidates", () => {
   it("offers a future absence whose person no longer holds the role", () => {
-    const candidates = roleReassignmentCandidates([absence()], [assignment()], "2026-12-16");
+    const candidates = roleReassignmentCandidates(
+      [absence()],
+      [assignment(), assignment({ staffId: "staff-1", toDate: "2026-11-30" })],
+      "2026-12-16",
+    );
     expect(candidates).toHaveLength(1);
     expect(candidates[0]).toMatchObject({
       absenceId: "abs-1",
       fromStaffId: "staff-1",
       candidateStaffIds: ["staff-2"],
     });
+  });
+
+  it("never offers a substitute's row — a participant who never held the role", () => {
+    // The holder (staff-2) and a substitute (staff-3) joined
+    // the same group on the same day. The substitute was never
+    // given the role, so their row is not a candidate even
+    // though the holder's links never changed: offering it
+    // would re-point it at the holder and put the holder
+    // twice in the same group.
+    const candidates = roleReassignmentCandidates(
+      [
+        absence({ id: "abs-holder", staffId: "staff-2" }),
+        absence({ id: "abs-sub", staffId: "staff-3" }),
+      ],
+      [assignment()],
+      "2026-12-16",
+    );
+    expect(candidates).toEqual([]);
+  });
+
+  it("keeps a holder who already sits in the same group out of the targets", () => {
+    // staff-1 held the role until November; staff-2 and
+    // staff-3 hold it on the day. staff-2 already has a row in
+    // the same group, so only staff-3 can take staff-1's row.
+    const candidates = roleReassignmentCandidates(
+      [absence(), absence({ id: "abs-2", staffId: "staff-2" })],
+      [
+        assignment({ staffId: "staff-1", toDate: "2026-11-30" }),
+        assignment(),
+        assignment({ staffId: "staff-3" }),
+      ],
+      "2026-12-16",
+    );
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      absenceId: "abs-1",
+      candidateStaffIds: ["staff-3"],
+    });
+  });
+
+  it("does not offer a row whose only taker already sits in the same group", () => {
+    const candidates = roleReassignmentCandidates(
+      [absence(), absence({ id: "abs-2", staffId: "staff-2" })],
+      [assignment({ staffId: "staff-1", toDate: "2026-11-30" }), assignment()],
+      "2026-12-16",
+    );
+    expect(candidates).toEqual([]);
   });
 
   it("does not offer an absence whose person still holds the role that day", () => {
@@ -66,26 +120,15 @@ describe("roleReassignmentCandidates", () => {
   });
 
   it("never offers the past, nor today (the horizon is tomorrow)", () => {
+    const links = [assignment(), assignment({ staffId: "staff-1", toDate: "2026-11-30" })];
     expect(
-      roleReassignmentCandidates(
-        [absence({ fromDate: "2026-12-15" })],
-        [assignment()],
-        "2026-12-16",
-      ),
+      roleReassignmentCandidates([absence({ fromDate: "2026-12-15" })], links, "2026-12-16"),
     ).toEqual([]);
     expect(
-      roleReassignmentCandidates(
-        [absence({ fromDate: "2026-12-16" })],
-        [assignment()],
-        "2026-12-17",
-      ),
+      roleReassignmentCandidates([absence({ fromDate: "2026-12-16" })], links, "2026-12-17"),
     ).toEqual([]);
     expect(
-      roleReassignmentCandidates(
-        [absence({ fromDate: "2026-12-17" })],
-        [assignment()],
-        "2026-12-17",
-      ),
+      roleReassignmentCandidates([absence({ fromDate: "2026-12-17" })], links, "2026-12-17"),
     ).toHaveLength(1);
   });
 
@@ -113,7 +156,12 @@ describe("roleReassignmentCandidates", () => {
         absence({ id: "abs-a", fromDate: "2026-12-20" }),
         absence({ id: "abs-c", fromDate: "2026-12-20", roleId: "role-0" }),
       ],
-      [assignment(), assignment({ roleId: "role-0" })],
+      [
+        assignment(),
+        assignment({ roleId: "role-0" }),
+        assignment({ staffId: "staff-1", toDate: "2026-11-30" }),
+        assignment({ roleId: "role-0", staffId: "staff-1", toDate: "2026-11-30" }),
+      ],
       "2026-12-16",
     );
     expect(candidates.map((c) => c.absenceId)).toEqual(["abs-c", "abs-a", "abs-b"]);
