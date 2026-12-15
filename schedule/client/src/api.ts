@@ -22,6 +22,7 @@ import type {
   PublicTokenCreatedData,
   PublicViewTokenData,
   RangeData,
+  RoleReassignmentCandidateData,
   RotationPlanCellData,
   StandardSetupSummaryData,
   SummaryData,
@@ -303,6 +304,17 @@ export interface ScheduleApi {
   }): Promise<AbsenceSubdivisionData>;
   deleteSubdivision(input: { id: string; revision: number }): Promise<{ deleted: true }>;
   applyDefaultSubdivisions(): Promise<{ items: AbsenceSubdivisionData[] }>;
+  // Issue #204: the role re-assignment confirmation (school.admin's;
+  // the server is the judge). The candidates are computed on the
+  // server from the platform's records; applying re-points each
+  // chosen absence and reports which rows moved and which failed.
+  getRoleReassignments(): Promise<{
+    horizon: string;
+    candidates: RoleReassignmentCandidateData[];
+  }>;
+  applyRoleReassignments(input: {
+    changes: { absenceId: string; revision: number; toStaffId: string }[];
+  }): Promise<{ applied: string[]; failed: { absenceId: string; message: string }[] }>;
 }
 
 export interface ScheduleApiOptions {
@@ -450,6 +462,16 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     deleteSubdivision: (input) => call<{ deleted: true }>("deleteSubdivision", input),
     applyDefaultSubdivisions: () =>
       call<{ items: AbsenceSubdivisionData[] }>("applyDefaultSubdivisions", {}),
+    getRoleReassignments: () =>
+      call<{ horizon: string; candidates: RoleReassignmentCandidateData[] }>(
+        "getRoleReassignments",
+        {},
+      ),
+    applyRoleReassignments: (input) =>
+      call<{ applied: string[]; failed: { absenceId: string; message: string }[] }>(
+        "applyRoleReassignments",
+        input,
+      ),
   };
 }
 

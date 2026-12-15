@@ -31,6 +31,7 @@ import {
   eventTargets,
   events,
   grades,
+  roles,
   specialNeedsClasses,
   staffMembers,
   type EventAssigneeRow,
@@ -303,6 +304,16 @@ async function assertReferences(
       "assignees (staff)",
     );
   }
+  const roleIds = input.assignees.flatMap((a) => (a.kind === "role" ? [a.roleId] : []));
+  if (roleIds.length > 0) {
+    await assertOwnedIds(
+      source,
+      roles as unknown as MasterTableLike,
+      schoolId,
+      roleIds,
+      "assignees (role)",
+    );
+  }
 }
 
 interface Children {
@@ -336,6 +347,7 @@ function childrenOf(input: CalendarEventInput): Children {
       position,
       staffId: assignee.kind === "staff" ? assignee.staffId : null,
       freeTextName: assignee.kind === "free_text" ? assignee.name : null,
+      roleId: assignee.kind === "role" ? assignee.roleId : null,
       role: assignee.role,
     })),
   };
@@ -356,7 +368,9 @@ function toRecord(row: EventRow, children: Children): CalendarEventRecord {
     .map((c): EventAssignee =>
       c.staffId !== null
         ? { kind: "staff", staffId: c.staffId, role: c.role }
-        : { kind: "free_text", name: c.freeTextName as string, role: c.role },
+        : c.roleId !== null && c.roleId !== undefined
+          ? { kind: "role", roleId: c.roleId, role: c.role }
+          : { kind: "free_text", name: c.freeTextName as string, role: c.role },
     );
   return {
     schoolId: row.schoolId,
@@ -488,6 +502,7 @@ export function createEventStore(db: Db): EventStore {
           position,
           staffId: assignee.kind === "staff" ? assignee.staffId : null,
           freeTextName: assignee.kind === "free_text" ? assignee.name : null,
+          roleId: assignee.kind === "role" ? assignee.roleId : null,
           role: assignee.role,
         })),
       );

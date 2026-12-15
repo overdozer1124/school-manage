@@ -24,6 +24,13 @@ import {
   effectiveWeekday,
   holidayInputSchema,
   holidaySchema,
+  absenceInputSchema,
+  eventAssigneeSchema,
+  roleAssignmentCovers,
+  roleAssignmentRecordSchema,
+  roleAssignmentSchema,
+  roleRecordSchema,
+  roleSchema,
   timeStringSchema,
   type PeriodTime,
 } from "../src/index.js";
@@ -165,6 +172,8 @@ describe("calendarTime validation", () => {
       kind: "leave",
       subdivisionKey: "annual",
       certainty: "confirmed",
+      roleId: null,
+      groupId: null,
       purpose: null,
       note: null,
       createdBy: "person-1",
@@ -251,6 +260,8 @@ describe("absence privacy shape", () => {
     kind: "leave",
     subdivisionKey: "annual",
     certainty: "confirmed",
+    roleId: null,
+    groupId: null,
     purpose: null,
     note: null,
     location: "市民病院",
@@ -435,6 +446,95 @@ describe("dayPattern and changeEvent", () => {
     } as const;
     expect(changeEventSchema.parse(event).seq).toBe(42);
     expect(changeEventSchema.safeParse({ ...event, op: "update" }).success).toBe(false);
+  });
+});
+
+describe("roles (Issue #204)", () => {
+  const role = {
+    ...meta,
+    name: "教務主任",
+    shortName: "教務",
+    sortOrder: 10,
+    active: true,
+  } as const;
+
+  it("accepts a role and its record form", () => {
+    expect(roleSchema.parse(role).name).toBe("教務主任");
+    expect(roleRecordSchema.parse(role).revision).toBe(1);
+    expect(roleSchema.safeParse({ ...role, name: "" }).success).toBe(false);
+  });
+
+  it("accepts an open-ended assignment and rejects one ending before it starts", () => {
+    const assignment = {
+      ...meta,
+      roleId: "role-1",
+      staffId: "staff-1",
+      fromDate: "2026-04-01",
+      toDate: null,
+    } as const;
+    expect(roleAssignmentSchema.parse(assignment).toDate).toBeNull();
+    expect(roleAssignmentRecordSchema.parse(assignment).staffId).toBe("staff-1");
+    expect(roleAssignmentSchema.safeParse({ ...assignment, toDate: "2026-03-31" }).success).toBe(
+      false,
+    );
+    expect(roleAssignmentSchema.safeParse({ ...assignment, toDate: "2026-04-01" }).success).toBe(
+      true,
+    );
+  });
+
+  it("judges coverage by the period's both ends", () => {
+    const assignment = { fromDate: "2026-04-01", toDate: "2027-03-31" };
+    expect(roleAssignmentCovers(assignment, "2026-03-31")).toBe(false);
+    expect(roleAssignmentCovers(assignment, "2026-04-01")).toBe(true);
+    expect(roleAssignmentCovers(assignment, "2027-03-31")).toBe(true);
+    expect(roleAssignmentCovers(assignment, "2027-04-01")).toBe(false);
+    expect(roleAssignmentCovers({ fromDate: "2026-04-01", toDate: null }, "2030-01-01")).toBe(true);
+  });
+
+  it("names role and role_assignment as change entity kinds", () => {
+    expect(changeEntityKindSchema.safeParse("role").success).toBe(true);
+    expect(changeEntityKindSchema.safeParse("role_assignment").success).toBe(true);
+  });
+
+  it("accepts a role as an event assignee beside staff and free text", () => {
+    expect(eventAssigneeSchema.parse({ kind: "role", roleId: "role-1", role: null }).kind).toBe(
+      "role",
+    );
+    expect(eventAssigneeSchema.safeParse({ kind: "role", role: null }).success).toBe(false);
+  });
+
+  it("lets an absence input omit roleId and groupId, and keeps them on the record", () => {
+    const input = {
+      schoolId: "school-1",
+      id: "absence-1",
+      staffId: "staff-1",
+      fromDate: "2026-11-10",
+      toDate: "2026-11-10",
+      time: { kind: "all_day" },
+      kind: "training",
+      certainty: "confirmed",
+      purpose: null,
+      note: null,
+      location: null,
+      subdivisionKey: null,
+    } as const;
+    const parsed = absenceInputSchema.parse(input);
+    expect(parsed.roleId).toBeUndefined();
+    expect(parsed.groupId).toBeUndefined();
+    const withRole = absenceInputSchema.parse({ ...input, roleId: "role-1", groupId: "grp-1" });
+    expect(withRole.roleId).toBe("role-1");
+    expect(withRole.groupId).toBe("grp-1");
+    const record = absenceSchema.parse({
+      ...meta,
+      ...input,
+      roleId: "role-1",
+      groupId: "grp-1",
+      createdBy: "person-1",
+      confirmedBy: null,
+      confirmedAt: null,
+    });
+    expect(record.roleId).toBe("role-1");
+    expect(record.groupId).toBe("grp-1");
   });
 });
 

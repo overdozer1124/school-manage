@@ -393,6 +393,8 @@ describe("401 / 403 handling", () => {
       updateSubdivision: fail,
       deleteSubdivision: fail,
       applyDefaultSubdivisions: fail,
+      getRoleReassignments: fail,
+      applyRoleReassignments: fail,
     };
   };
 

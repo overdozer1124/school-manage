@@ -76,6 +76,12 @@ export interface PrintContext {
   /** The school's leave slots (Issue #202), for the marks a
    *  leave_slots absence's line carries. */
   leaveSlots: Record_[];
+  /** The school's roles and their assignments (Issue #204):
+   *  an undecided entry reads by its role's name, and a group
+   *  entered under one role gathers into one line, as on
+   *  screen. */
+  roles: Record_[];
+  roleAssignments: Record_[];
   locations: DefinitionSet["locations"];
   staff: Record_[];
   grades: Record_[];
@@ -219,11 +225,33 @@ function freeTextNameOf(event: Record_): string | null {
   return null;
 }
 
+/** The role id an event names as an assignee, if it names one
+ *  (Issue #204's undecided shape), and the role's name. */
+function roleAssigneeIdOf(event: Record_): string | null {
+  const assignees = event["assignees"];
+  if (!Array.isArray(assignees)) return null;
+  for (const assignee of assignees) {
+    if (typeof assignee !== "object" || assignee === null) continue;
+    const record = assignee as Record_;
+    if (record["kind"] === "role" && typeof record["roleId"] === "string") {
+      return record["roleId"];
+    }
+  }
+  return null;
+}
+
+function roleName(ctx: PrintContext, roleId: string): string {
+  const found = ctx.roles.find((r) => r["id"] === roleId);
+  return (found && stringField(found, "name")) ?? roleId;
+}
+
 /** The screen's provisionalLineText (lib.ts), kept in step: a
  *  named entry reads 「名前 件名（場所）」 (Issue #200), a
- *  title-only entry its title. */
+ *  title-only entry its title, and an undecided role entry its
+ *  role's name (Issue #204). */
 function provisionalLineText(event: Record_, ctx: PrintContext): string {
-  const name = freeTextNameOf(event);
+  const roleId = roleAssigneeIdOf(event);
+  const name = freeTextNameOf(event) ?? (roleId === null ? null : roleName(ctx, roleId));
   if (name === null) return eventTitle(event);
   const purpose = stringField(event, "purpose");
   const locationId = stringField(event, "locationId");
@@ -268,6 +296,13 @@ function claimedProvisionalLabels(
 function absenceLineText(absence: Record_, ctx: PrintContext): string {
   const staffId = stringField(absence, "staffId");
   const name = staffId ? staffName(ctx, staffId) : "（不明）";
+  return absenceLineTextWithName(absence, ctx, name);
+}
+
+/** One absence's line under a supplied name: a group entered
+ *  together under one role prints with the participants' names
+ *  joined (Issue #204, decision F), exactly as on screen. */
+function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: string): string {
   const kind = stringField(absence, "kind") ?? "";
   const template = templateForKind(ctx, "absence", kind);
   const purpose = stringField(absence, "purpose");
@@ -310,6 +345,81 @@ function absenceLineText(absence: Record_, ctx: PrintContext): string {
   return purpose ?? name;
 }
 
+/** The group key of an absence entered together with others
+ *  under one role (Issue #204, decision F), exactly as the
+ *  screen's lib computes it. */
+function absenceGroupKey(absence: Record_): string | null {
+  const groupId = stringField(absence, "groupId");
+  if (groupId === null) return null;
+  return [
+    groupId,
+    stringField(absence, "kind") ?? "",
+    stringField(absence, "subdivisionKey") ?? "",
+    stringField(absence, "purpose") ?? "",
+    stringField(absence, "location") ?? "",
+    JSON.stringify(absence["time"] ?? null),
+  ].join("\n");
+}
+
+function roleHoldersOn(ctx: PrintContext, roleId: string, date: string): Set<string> {
+  const holders = new Set<string>();
+  for (const assignment of ctx.roleAssignments) {
+    if (assignment["roleId"] !== roleId) continue;
+    const from = stringField(assignment, "fromDate");
+    const to = stringField(assignment, "toDate");
+    if (from === null || from > date) continue;
+    if (to !== null && date > to) continue;
+    const staffId = stringField(assignment, "staffId");
+    if (staffId) holders.add(staffId);
+  }
+  return holders;
+}
+
+/** A day's absences as line entries, groups gathered into one
+ *  line as on screen (decision F): the entry stands at its
+ *  first member's place and orders by that member in the day's
+ *  saved entry order. */
+function absenceLineEntries(
+  absences: Record_[],
+  ctx: PrintContext,
+  date: string,
+): { record: Record_; text: string }[] {
+  const staffOrder = new Map(ctx.staff.map((s, i) => [s["id"] as string, i]));
+  const memberOrder = (absence: Record_): number => {
+    const roleId = stringField(absence, "roleId");
+    const staffId = stringField(absence, "staffId");
+    if (roleId !== null && staffId !== null && roleHoldersOn(ctx, roleId, date).has(staffId)) {
+      return -1000 + (staffOrder.get(staffId) ?? 0);
+    }
+    return staffOrder.get(staffId ?? "") ?? 9999;
+  };
+  const groups = new Map<string, Record_[]>();
+  for (const absence of absences) {
+    const key = absenceGroupKey(absence);
+    if (key === null) continue;
+    const members = groups.get(key) ?? [];
+    members.push(absence);
+    groups.set(key, members);
+  }
+  const entries: { record: Record_; text: string }[] = [];
+  const emitted = new Set<string>();
+  for (const absence of absences) {
+    const key = absenceGroupKey(absence);
+    const members = key === null ? undefined : groups.get(key);
+    if (!members || members.length < 2) {
+      entries.push({ record: absence, text: absenceLineText(absence, ctx) });
+      continue;
+    }
+    if (emitted.has(key as string)) continue;
+    emitted.add(key as string);
+    const ordered = [...members].sort((a, b) => memberOrder(a) - memberOrder(b));
+    const first = ordered[0] as Record_;
+    const names = ordered.map((m) => staffName(ctx, stringField(m, "staffId"))).join("・");
+    entries.push({ record: first, text: absenceLineTextWithName(first, ctx, names) });
+  }
+  return entries;
+}
+
 /**
  * The lines of one entry column (an event_category column, or a
  * daily_item column whose item is an event list): which records
@@ -334,10 +444,10 @@ function entryLines(
         record: e,
         text: `${eventTimeText(e)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e, ctx) : eventTitle(e)}`,
       })),
-      ...absences.map((a) => ({
+      ...absenceLineEntries(absences, ctx, day.date).map((a) => ({
         kind: "absence" as const,
-        record: a,
-        text: absenceLineText(a, ctx),
+        record: a.record,
+        text: a.text,
       })),
     ];
     return applyEntryOrder(
@@ -595,10 +705,10 @@ export function calendarDayText(
         ? provisionalLineText(event, ctx)
         : `${eventTimeText(event)}${eventTitle(event)}`,
     })),
-    ...day.absences.map((absence) => ({
+    ...absenceLineEntries(day.absences, ctx, day.date).map((entry) => ({
       kind: "absence" as const,
-      record: absence,
-      text: absenceLineText(absence, ctx),
+      record: entry.record,
+      text: entry.text,
     })),
   ];
   const lines: string[] = applyEntryOrder(

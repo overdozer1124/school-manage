@@ -22,6 +22,8 @@ export const masterKindSchema = z.enum([
   "special_needs_class",
   "day_pattern",
   "leave_slot",
+  "role",
+  "role_assignment",
 ]);
 export type MasterKind = z.infer<typeof masterKindSchema>;
 
@@ -33,6 +35,8 @@ export const MASTER_SEGMENTS: Record<MasterKind, string> = {
   special_needs_class: "special-needs-classes",
   day_pattern: "day-patterns",
   leave_slot: "leave-slots",
+  role: "roles",
+  role_assignment: "role-assignments",
 };
 
 const revisionSchema = z.number().int().min(1);

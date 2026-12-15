@@ -59,6 +59,8 @@ function input(layout: string, days: RangeDay[]): RenderPublicationInput {
       dutyDefinitions: [],
       absenceSubdivisions: [],
       leaveSlots: [],
+      roles: [],
+      roleAssignments: [],
       locations: [],
       staff: [],
       grades: [],

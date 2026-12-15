@@ -19,6 +19,13 @@ export interface DetailTarget {
    *  区分 choices of a leave are filtered by it; absent or null
    *  offers every slot of the classification). */
   dayType?: string | null;
+  /** The other members of the record's group (Issue #204): the
+   *  absences entered together with this one under one role, as
+   *  the day they were opened from holds them. The detail form
+   *  names them （一緒に参加） and asks before a shared edit of
+   *  件名・場所・時間 spreads to them. Absent when the caller
+   *  did not open the record from a day's entries. */
+  groupMembers?: Record<string, unknown>[] | undefined;
 }
 
 export function stringField(record: Record<string, unknown>, key: string): string | null {
@@ -33,7 +40,8 @@ export function revisionOf(record: Record<string, unknown>): number | null {
 
 export type Assignee =
   | { kind: "staff"; staffId: string; role: string | null }
-  | { kind: "free_text"; name: string; role: string | null };
+  | { kind: "free_text"; name: string; role: string | null }
+  | { kind: "role"; roleId: string; role: string | null };
 
 export function assigneesOf(record: Record<string, unknown>): Assignee[] {
   const list = record["assignees"];
@@ -47,6 +55,8 @@ export function assigneesOf(record: Record<string, unknown>): Assignee[] {
       out.push({ kind: "staff", staffId: a["staffId"] as string, role });
     } else if (a["kind"] === "free_text" && typeof a["name"] === "string") {
       out.push({ kind: "free_text", name: a["name"] as string, role });
+    } else if (a["kind"] === "role" && typeof a["roleId"] === "string") {
+      out.push({ kind: "role", roleId: a["roleId"] as string, role });
     }
   }
   return out;

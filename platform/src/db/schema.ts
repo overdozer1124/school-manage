@@ -504,6 +504,78 @@ export const leaveSlots = pgTable(
 );
 
 /**
+ * A role （役職） of the school (Issue #204): a named post kept as a
+ * shared master beside the leave slots, because the staff-movement
+ * input offers the post beside the staff names and both products
+ * read it. active=false retires a role without deleting it: the
+ * assignments and absences naming it keep reading, and it leaves
+ * the choices for new ones. Deleting a role an assignment or an
+ * absence still names is refused by the foreign keys below (and
+ * the store's own check, which words the refusal for the screen).
+ */
+export const roles = pgTable(
+  "roles",
+  {
+    schoolId: text("school_id")
+      .notNull()
+      .references(() => schools.schoolId),
+    id: text("id").notNull(),
+    /** The post's name （教務主任）, shown in the settings screen,
+     *  the input's choices and the detail screens. */
+    name: text("name").notNull(),
+    /** The short form （略称） shown where space is short. */
+    shortName: text("short_name").notNull(),
+    sortOrder: integer("sort_order").notNull(),
+    /** In force: a retired role keeps its row (and the rows
+     *  naming it keep reading) but leaves the choices. */
+    active: boolean("active").notNull().default(true),
+    ...masterMeta,
+  },
+  (t) => [primaryKey({ columns: [t.schoolId, t.id] })],
+);
+
+/**
+ * The link between a role and the staff member who holds it
+ * (Issue #204): one row per holder — a role may have several
+ * holders and one person may hold several roles — with the
+ * period the link runs over (to_date null while it runs), so a
+ * personnel change keeps the past readable. The composite
+ * foreign keys make the database itself refuse a role or a
+ * staff member of another school.
+ */
+export const roleAssignments = pgTable(
+  "role_assignments",
+  {
+    schoolId: text("school_id")
+      .notNull()
+      .references(() => schools.schoolId),
+    id: text("id").notNull(),
+    roleId: text("role_id").notNull(),
+    staffId: text("staff_id").notNull(),
+    fromDate: date("from_date").notNull(),
+    toDate: date("to_date"),
+    ...masterMeta,
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.id] }),
+    check(
+      "role_assignments_period_order",
+      sql`${t.toDate} is null or ${t.toDate} >= ${t.fromDate}`,
+    ),
+    foreignKey({
+      columns: [t.schoolId, t.roleId],
+      foreignColumns: [roles.schoolId, roles.id],
+      name: "role_assignments_role_fk",
+    }),
+    foreignKey({
+      columns: [t.schoolId, t.staffId],
+      foreignColumns: [staffMembers.schoolId, staffMembers.id],
+      name: "role_assignments_staff_fk",
+    }),
+  ],
+);
+
+/**
  * A staff absence (Issue #25, DESIGN-INTEGRATION 2.3): a staff member
  * of the shared master is away over a date range, with the time kept
  * exactly as entered (a CalendarTime in jsonb, 8-1-2). The kind is a
@@ -536,6 +608,15 @@ export const absences = pgTable(
     note: text("note"),
     /** Where the absence takes the person (Issue #177), or null. */
     location: text("location"),
+    /** The role the absence was entered under (Issue #204), or
+     *  null when it was entered by name. Guarded by the composite
+     *  foreign key below; a null skips the check, as foreign keys
+     *  do. */
+    roleId: text("role_id"),
+    /** The group the absences entered together under one role
+     *  share (Issue #204): a bare id the readers gather by, not a
+     *  reference — the group has no row of its own. */
+    groupId: text("group_id"),
     /** 確定度：仮／確定 (calendar-types certaintySchema). */
     certainty: text("certainty").notNull(),
     createdBy: text("created_by").notNull(),
@@ -566,6 +647,11 @@ export const absences = pgTable(
         absenceSubdivisions.key,
       ],
       name: "absences_subdivision_fk",
+    }),
+    foreignKey({
+      columns: [t.schoolId, t.roleId],
+      foreignColumns: [roles.schoolId, roles.id],
+      name: "absences_role_fk",
     }),
   ],
 );
@@ -622,11 +708,13 @@ export const eventTargets = pgTable(
 );
 
 /**
- * An assignee is a staff member of the same school or a free-text
- * name — exactly one of the two (schedule DESIGN 4.5). The composite
- * foreign key on (school_id, staff_id) makes the database itself
- * refuse another school's staff member; a null staff_id (a free-text
- * assignee) skips the check, as foreign keys do.
+ * An assignee is a staff member of the same school, a free-text
+ * name, or a role of the school named while its holder is not
+ * decided yet (Issue #204) — exactly one of the three (schedule
+ * DESIGN 4.5). The composite foreign keys on (school_id, staff_id)
+ * and (school_id, role_id) make the database itself refuse another
+ * school's staff member or role; a null column skips its check, as
+ * foreign keys do.
  */
 export const eventAssignees = pgTable(
   "event_assignees",
@@ -634,6 +722,7 @@ export const eventAssignees = pgTable(
     ...eventChild,
     staffId: text("staff_id"),
     freeTextName: text("free_text_name"),
+    roleId: text("role_id"),
     role: text("role"),
   },
   (t) => [
@@ -641,7 +730,7 @@ export const eventAssignees = pgTable(
     unique("event_assignees_event_position_unique").on(t.schoolId, t.eventId, t.position),
     check(
       "event_assignees_one_name_check",
-      sql`(${t.staffId} is null) <> (${t.freeTextName} is null)`,
+      sql`((${t.staffId} is not null)::int + (${t.freeTextName} is not null)::int + (${t.roleId} is not null)::int) = 1`,
     ),
     foreignKey({
       columns: [t.schoolId, t.eventId],
@@ -652,6 +741,11 @@ export const eventAssignees = pgTable(
       columns: [t.schoolId, t.staffId],
       foreignColumns: [staffMembers.schoolId, staffMembers.id],
       name: "event_assignees_staff_fk",
+    }),
+    foreignKey({
+      columns: [t.schoolId, t.roleId],
+      foreignColumns: [roles.schoolId, roles.id],
+      name: "event_assignees_role_fk",
     }),
   ],
 );
@@ -809,6 +903,8 @@ export const changeKindEnum = pgEnum("change_entity_kind", [
   "absence",
   "absence_subdivision",
   "leave_slot",
+  "role",
+  "role_assignment",
   "staff",
   "grade",
   "class",
@@ -886,6 +982,8 @@ export type HolidayRow = typeof holidays.$inferSelect;
 export type AbsenceRow = typeof absences.$inferSelect;
 export type AbsenceSubdivisionRow = typeof absenceSubdivisions.$inferSelect;
 export type LeaveSlotRow = typeof leaveSlots.$inferSelect;
+export type RoleMasterRow = typeof roles.$inferSelect;
+export type RoleAssignmentRow = typeof roleAssignments.$inferSelect;
 export type EventRow = typeof events.$inferSelect;
 export type EventImpactRow = typeof eventImpacts.$inferSelect;
 export type EventTargetRow = typeof eventTargets.$inferSelect;

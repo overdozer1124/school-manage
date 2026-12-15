@@ -5,7 +5,7 @@ import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
 import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
-  absenceLineText,
+  absenceDisplayEntries,
   dayLabel,
   dayMark,
   dayPeriodBands,
@@ -103,14 +103,16 @@ function dayEntries(day: RangeDayData, bootstrap: BootstrapData): TlEntry[] {
       plainText: plain,
     });
   }
-  for (const absence of day.absences) {
-    const plain = absenceLineText(absence, bootstrap);
+  // A group entered together under one role gathers into one
+  // line here too (Issue #204, decision F), as in the rows
+  // table; the entry opens the first member's detail.
+  for (const display of absenceDisplayEntries(day.absences, bootstrap, day.date)) {
     entries.push({
       subjectKind: "absence",
-      record: absence,
-      id: stringField(absence, "id") ?? `absence|${day.date}|${plain}`,
-      text: plain,
-      plainText: plain,
+      record: display.record,
+      id: stringField(display.record, "id") ?? `absence|${day.date}|${display.text}`,
+      text: display.text,
+      plainText: display.text,
     });
   }
   return entries;
@@ -193,6 +195,7 @@ export function WeekTimeline({
           bootstrap.kindTemplates.find((t) => t.subjectKind === "absence") ??
           null);
     if (!resolved) return;
+    const groupId = entry.subjectKind === "absence" ? stringField(entry.record, "groupId") : null;
     setDetail({
       subjectKind: entry.subjectKind,
       template: resolved,
@@ -200,6 +203,10 @@ export function WeekTimeline({
       date: day.date,
       dayScheduleId: dayScheduleIdOf(day.date),
       dayType: dayTypeOf(day.date),
+      groupMembers:
+        groupId !== null
+          ? day.absences.filter((a) => a !== entry.record && stringField(a, "groupId") === groupId)
+          : undefined,
     });
   };
 

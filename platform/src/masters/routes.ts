@@ -6,6 +6,10 @@ import {
   gradeSchema,
   leaveSlotRecordSchema,
   leaveSlotSchema,
+  roleAssignmentRecordSchema,
+  roleAssignmentSchema,
+  roleRecordSchema,
+  roleSchema,
   schoolClassRecordSchema,
   schoolClassSchema,
   specialNeedsClassRecordSchema,
@@ -105,7 +109,15 @@ function handleError(res: Response, error: unknown): void {
  */
 interface KindConfig {
   segment: string;
-  kind: "staff" | "grade" | "class" | "special_needs_class" | "day_pattern" | "leave_slot";
+  kind:
+    | "staff"
+    | "grade"
+    | "class"
+    | "special_needs_class"
+    | "day_pattern"
+    | "leave_slot"
+    | "role"
+    | "role_assignment";
   crud(deps: MastersRouterDeps): MasterCrud<never, never>;
   baseSchema: SchemaLike;
   recordSchema: SchemaLike;
@@ -153,6 +165,20 @@ const KINDS: KindConfig[] = [
     crud: (deps) => deps.masterStore.leaveSlots as MasterCrud<never, never>,
     baseSchema: leaveSlotSchema,
     recordSchema: leaveSlotRecordSchema,
+  },
+  {
+    segment: "roles",
+    kind: "role",
+    crud: (deps) => deps.masterStore.roles as MasterCrud<never, never>,
+    baseSchema: roleSchema,
+    recordSchema: roleRecordSchema,
+  },
+  {
+    segment: "role-assignments",
+    kind: "role_assignment",
+    crud: (deps) => deps.masterStore.roleAssignments as MasterCrud<never, never>,
+    baseSchema: roleAssignmentSchema,
+    recordSchema: roleAssignmentRecordSchema,
   },
 ];
 

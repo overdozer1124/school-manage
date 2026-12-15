@@ -10,6 +10,8 @@ const MASTER_KIND_LABELS: Record<MasterKindData, string> = {
   special_needs_class: "特別支援学級",
   day_pattern: "日課・時限",
   leave_slot: "年休の区分",
+  role: "役職",
+  role_assignment: "役職の担当者",
 };
 const DAY_PATTERN_KIND_LABELS: Record<string, string> = {
   normal: "通常",

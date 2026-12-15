@@ -24,6 +24,8 @@ import type {
   MasterEntry,
   RangeData,
   RangeDayData,
+  RoleAssignmentData,
+  RoleData,
   TargetGroupData,
   TargetRefData,
   ViewColumnData,
@@ -1286,7 +1288,12 @@ export function provisionalLineText(
   event: Record<string, unknown>,
   bootstrap?: BootstrapData,
 ): string {
-  const name = freeTextNameOf(event);
+  // An undecided role entry (Issue #204) reads by its role's
+  // name, the way a named entry reads by its person's: the
+  // person is not decided, so the post stands in for them until
+  // the detail screen settles who goes.
+  const roleName = bootstrap ? roleAssigneeNameOf(event, bootstrap) : null;
+  const name = freeTextNameOf(event) ?? roleName;
   if (name === null) return eventTitle(event);
   const purpose = stringField(event, "purpose");
   const locationId = stringField(event, "locationId");
@@ -1311,6 +1318,19 @@ export function absenceLineText(
 ): string {
   const staffId = stringField(absence, "staffId");
   const name = staffId ? staffNameOf(bootstrap, staffId) : "（不明）";
+  return absenceLineTextWithName(absence, bootstrap, name);
+}
+
+/** The cell line of one absence under a name the caller supplies:
+ *  a group of absences entered together under one role reads
+ *  with the participants' names joined (Issue #204, Araki's
+ *  decision F), composed exactly as a single absence's line is
+ *  composed around its one name. */
+export function absenceLineTextWithName(
+  absence: Record<string, unknown>,
+  bootstrap: BootstrapData,
+  name: string,
+): string {
   const kind = stringField(absence, "kind") ?? "";
   const template = templateForKind(bootstrap, "absence", kind);
   const purpose = stringField(absence, "purpose");
@@ -1347,6 +1367,220 @@ export function absenceLineText(
     return location ? `${head}（${location}）` : head;
   }
   return purpose ?? name;
+}
+
+// ---- roles (Issue #204) --------------------------------------------
+
+/** The school's roles, in their display order. The bootstrap
+ *  carries them as the platform's master records; an older
+ *  bootstrap without them reads as none. */
+export function rolesOf(bootstrap: BootstrapData): RoleData[] {
+  return [...(bootstrap.roles ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+/** The school's role assignments, as the bootstrap carries them. */
+export function roleAssignmentsOf(bootstrap: BootstrapData): RoleAssignmentData[] {
+  return bootstrap.roleAssignments ?? [];
+}
+
+/** One role by id, or null. */
+export function roleById(bootstrap: BootstrapData, roleId: string): RoleData | null {
+  return rolesOf(bootstrap).find((r) => r.id === roleId) ?? null;
+}
+
+/** A role's display name (its id when the master is gone). */
+export function roleNameOf(bootstrap: BootstrapData, roleId: string): string {
+  return roleById(bootstrap, roleId)?.name ?? roleId;
+}
+
+/** The active role a typed name refers to — by its name or its
+ *  short form, blanks stripped the way staff names match — or
+ *  null. A retired role is not a candidate: it has left the
+ *  choices, as it leaves the settings screen's. */
+export function matchRoleByName(name: string, bootstrap: BootstrapData): RoleData | null {
+  const wanted = normalizeName(name);
+  if (wanted === "") return null;
+  return (
+    rolesOf(bootstrap).find(
+      (r) =>
+        r.active !== false &&
+        (normalizeName(r.name) === wanted || normalizeName(r.shortName) === wanted),
+    ) ?? null
+  );
+}
+
+/** Whether an assignment's period covers a day. */
+export function roleAssignmentCoversOn(assignment: RoleAssignmentData, date: string): boolean {
+  return assignment.fromDate <= date && (assignment.toDate === null || date <= assignment.toDate);
+}
+
+/** The staff who hold a role on a day, in assignment order. */
+export function roleHoldersOn(bootstrap: BootstrapData, roleId: string, date: string): string[] {
+  const seen = new Set<string>();
+  const holders: string[] = [];
+  for (const assignment of roleAssignmentsOf(bootstrap)) {
+    if (assignment.roleId !== roleId) continue;
+    if (!roleAssignmentCoversOn(assignment, date)) continue;
+    if (seen.has(assignment.staffId)) continue;
+    seen.add(assignment.staffId);
+    holders.push(assignment.staffId);
+  }
+  return holders;
+}
+
+/** Whether a staff member holds a role on a day. */
+export function isRoleHolderOn(
+  bootstrap: BootstrapData,
+  roleId: string,
+  staffId: string,
+  date: string,
+): boolean {
+  return roleHoldersOn(bootstrap, roleId, date).includes(staffId);
+}
+
+/**
+ * The participant choices for an entry under a role (Issue
+ * #204): every active staff member, the day's holders first —
+ * marked as holders — in the roster's order after them. The
+ * pre-check follows Araki's decision E: exactly one holder is
+ * checked from the start; with several holders, nobody is.
+ */
+export function participantCandidates(
+  bootstrap: BootstrapData,
+  roleId: string,
+  date: string,
+): { staffId: string; name: string; isHolder: boolean; checked: boolean }[] {
+  const holders = roleHoldersOn(bootstrap, roleId, date);
+  const holderSet = new Set(holders);
+  const active = bootstrap.masters.staff.filter((s) => s["active"] !== false);
+  const ordered = [
+    ...active.filter((s) => holderSet.has(s.id)),
+    ...active.filter((s) => !holderSet.has(s.id)),
+  ];
+  const preCheck = holders.length === 1 ? holders[0] : null;
+  return ordered.map((s) => ({
+    staffId: s.id,
+    name: typeof s.name === "string" ? s.name : s.id,
+    isHolder: holderSet.has(s.id),
+    checked: s.id === preCheck,
+  }));
+}
+
+/** The role id an event names as an assignee, if it names one
+ *  (the undecided shape of Issue #204). */
+export function roleAssigneeIdOf(event: Record<string, unknown>): string | null {
+  const assignees = event["assignees"];
+  if (!Array.isArray(assignees)) return null;
+  for (const assignee of assignees) {
+    if (typeof assignee !== "object" || assignee === null) continue;
+    const record = assignee as Record<string, unknown>;
+    if (record["kind"] === "role" && typeof record["roleId"] === "string") {
+      return record["roleId"];
+    }
+  }
+  return null;
+}
+
+/** The role's name an undecided role entry reads by. */
+export function roleAssigneeNameOf(
+  event: Record<string, unknown>,
+  bootstrap: BootstrapData,
+): string | null {
+  const roleId = roleAssigneeIdOf(event);
+  return roleId === null ? null : roleNameOf(bootstrap, roleId);
+}
+
+/** The key two absences entered together under one role share
+ *  for display: the group, and the 件名・場所・時間 the group
+ *  was entered with (Issue #204, decision F). A member edited
+ *  apart on its own no longer shares the key, so it leaves the
+ *  group line and stands on its own, exactly as decided. */
+function absenceGroupKey(absence: Record<string, unknown>): string | null {
+  const groupId = stringField(absence, "groupId");
+  if (groupId === null) return null;
+  return [
+    groupId,
+    stringField(absence, "kind") ?? "",
+    stringField(absence, "subdivisionKey") ?? "",
+    stringField(absence, "purpose") ?? "",
+    stringField(absence, "location") ?? "",
+    JSON.stringify(absence["time"] ?? null),
+  ].join("\n");
+}
+
+/** One display entry of a day's absences: a single absence, or
+ *  a group entered together under one role, gathered into one
+ *  line (decision F). */
+export interface AbsenceDisplayEntry {
+  /** The member the line opens and orders by: the group's
+   *  first member, in participant order. */
+  record: Record<string, unknown>;
+  members: Record<string, unknown>[];
+  text: string;
+}
+
+/**
+ * A day's absences as display entries: members of one group
+ * (same groupId, same 件名・場所・時間） stand together in one
+ * entry whose line joins their names with ・, in the input's
+ * candidate order (the day's holders first, then roster order).
+ * The entry stands where its first member stands, so the day's
+ * saved entry order (Issue #178) reads the group as one line,
+ * ordered by its first member. Every other absence stands
+ * alone, in place.
+ */
+export function absenceDisplayEntries(
+  absences: Record<string, unknown>[],
+  bootstrap: BootstrapData,
+  date: string,
+): AbsenceDisplayEntry[] {
+  const staffOrder = new Map(bootstrap.masters.staff.map((s, i) => [s.id, i]));
+  const memberOrder = (absence: Record<string, unknown>): number => {
+    const roleId = stringField(absence, "roleId");
+    const staffId = stringField(absence, "staffId");
+    if (roleId !== null && staffId !== null && isRoleHolderOn(bootstrap, roleId, staffId, date)) {
+      return -1000 + (staffOrder.get(staffId) ?? 0);
+    }
+    return staffOrder.get(staffId ?? "") ?? 9999;
+  };
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const absence of absences) {
+    const key = absenceGroupKey(absence);
+    if (key === null) continue;
+    const members = groups.get(key) ?? [];
+    members.push(absence);
+    groups.set(key, members);
+  }
+  const entries: AbsenceDisplayEntry[] = [];
+  const emitted = new Set<string>();
+  for (const absence of absences) {
+    const key = absenceGroupKey(absence);
+    const members = key === null ? undefined : groups.get(key);
+    if (!members || members.length < 2) {
+      entries.push({
+        record: absence,
+        members: [absence],
+        text: absenceLineText(absence, bootstrap),
+      });
+      continue;
+    }
+    if (emitted.has(key as string)) continue;
+    emitted.add(key as string);
+    const ordered = [...members].sort((a, b) => memberOrder(a) - memberOrder(b));
+    const first = ordered[0] as Record<string, unknown>;
+    const names = ordered
+      .map((m) => {
+        const staffId = stringField(m, "staffId");
+        return staffId ? staffNameOf(bootstrap, staffId) : "（不明）";
+      })
+      .join("・");
+    entries.push({
+      record: first,
+      members: ordered,
+      text: absenceLineTextWithName(first, bootstrap, names),
+    });
+  }
+  return entries;
 }
 
 /** The daily value of one item for one axis target, if set. */

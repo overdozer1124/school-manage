@@ -1,0 +1,569 @@
+import { useCallback, useEffect, useState } from "react";
+import type { MasterEntry, RoleReassignmentCandidateData } from "../types";
+import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+
+/**
+ * The roles screen (Issue #204): the school's posts （役職） —
+ * 教務主任， 学年主任 and their kin — kept as a platform master
+ * in the 学校の情報 group, in the table-and-editor shape of the
+ * leave slots screen. A role carries its name, its short form
+ * （略称）, its order and whether it is in force; retiring a
+ * role (使用中を外す) takes it out of the input's choices
+ * while the rows naming it keep reading. Under the role, its
+ * assignments say who holds it over which period — several
+ * holders, and one person holding several posts, are both
+ * ordinary.
+ *
+ * When an assignment change leaves a future absence pointing
+ * at someone who no longer holds the role on its day, the
+ * screen offers the re-assignment (Araki's decisions B and G):
+ * the past is never offered, the future starts tomorrow, and
+ * only the rows the admin chooses are re-pointed — each as an
+ * ordinary absence update, so the change record is the
+ * absence's own.
+ */
+type RoleRecord = MasterEntry;
+
+function text(record: RoleRecord, key: string): string {
+  const value = record[key];
+  return typeof value === "string" ? value : "";
+}
+function num(record: RoleRecord, key: string): number {
+  const value = record[key];
+  return typeof value === "number" ? value : 0;
+}
+
+interface RoleForm {
+  id: string | null;
+  revision: number;
+  name: string;
+  shortName: string;
+  active: boolean;
+}
+
+interface AssignmentForm {
+  id: string | null;
+  revision: number;
+  staffId: string;
+  fromDate: string;
+  /** "" while the assignment runs (stored as null). */
+  toDate: string;
+}
+
+export function RolesSection({ ctx }: { ctx: SectionCtx }) {
+  const { masters, setMasters, api, run, busy, deleteButton, setNotice } = ctx;
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [form, setForm] = useState<RoleForm | null>(null);
+  const [assignmentForm, setAssignmentForm] = useState<AssignmentForm | null>(null);
+  const [candidates, setCandidates] = useState<RoleReassignmentCandidateData[] | null>(null);
+  const [picks, setPicks] = useState<Record<string, string>>({});
+
+  const rows: RoleRecord[] = [...((masters?.role ?? []) as RoleRecord[])].sort(
+    (a, b) => num(a, "sortOrder") - num(b, "sortOrder"),
+  );
+  const assignments: RoleRecord[] = (masters?.role_assignment ?? []) as RoleRecord[];
+  const staff = (masters?.staff ?? []) as RoleRecord[];
+  const editing = rows.find((r) => r["id"] === form?.id) ?? null;
+  const roleAssignments = editing
+    ? assignments
+        .filter((a) => text(a, "roleId") === editing["id"])
+        .sort((a, b) => text(a, "fromDate").localeCompare(text(b, "fromDate")))
+    : [];
+
+  const staffName = (staffId: string) =>
+    staff.find((s) => s["id"] === staffId)?.["name"] ?? staffId;
+
+  const refresh = async () => {
+    setMasters(await api.getMasters());
+  };
+
+  const loadCandidates = useCallback(async () => {
+    try {
+      const result = await api.getRoleReassignments();
+      setCandidates(result.candidates);
+      setPicks((current) => {
+        const next: Record<string, string> = {};
+        for (const candidate of result.candidates) {
+          const kept = current[candidate.absenceId];
+          next[candidate.absenceId] =
+            kept && candidate.candidateStaffIds.includes(kept)
+              ? kept
+              : (candidate.candidateStaffIds[0] ?? "");
+        }
+        return next;
+      });
+    } catch {
+      // The confirmation is an offer, not a gate: a failed read
+      // leaves the section usable and the panel simply absent.
+      setCandidates(null);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void loadCandidates();
+  }, [loadCandidates]);
+
+  const openForm = (record: RoleRecord | null) => {
+    setAssignmentForm(null);
+    setForm(
+      record
+        ? {
+            id: record["id"] as string,
+            revision: num(record, "revision"),
+            name: text(record, "name"),
+            shortName: text(record, "shortName"),
+            active: record["active"] !== false,
+          }
+        : { id: null, revision: 1, name: "", shortName: "", active: true },
+    );
+  };
+
+  const openAssignmentForm = (record: RoleRecord | null) =>
+    setAssignmentForm(
+      record
+        ? {
+            id: record["id"] as string,
+            revision: num(record, "revision"),
+            staffId: text(record, "staffId"),
+            fromDate: text(record, "fromDate"),
+            toDate: text(record, "toDate"),
+          }
+        : {
+            id: null,
+            revision: 1,
+            staffId: (staff[0]?.["id"] as string) ?? "",
+            fromDate: "",
+            toDate: "",
+          },
+    );
+
+  const recordOf = (f: RoleForm, sortOrder: number): Record<string, unknown> => ({
+    id: f.id ?? newRowId("role"),
+    name: f.name.trim(),
+    shortName: f.shortName.trim(),
+    sortOrder,
+    active: f.active,
+    ...(f.id !== null ? { revision: f.revision } : {}),
+  });
+
+  const saveOrder = (reordered: RoleRecord[]) =>
+    void run(async () => {
+      for (const [i, row] of reordered.entries()) {
+        const sortOrder = (i + 1) * 10;
+        if (num(row, "sortOrder") === sortOrder) continue;
+        await api.updateMaster({
+          kind: "role",
+          id: row["id"] as string,
+          record: { ...row, sortOrder },
+        });
+      }
+      await refresh();
+    });
+
+  const moveTo = (fromId: string, toId: string) => {
+    const fromIndex = rows.findIndex((s) => s["id"] === fromId);
+    const toIndex = rows.findIndex((s) => s["id"] === toId);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+    const reordered = [...rows];
+    const [moved] = reordered.splice(fromIndex, 1);
+    if (!moved) return;
+    reordered.splice(toIndex, 0, moved);
+    saveOrder(reordered);
+  };
+
+  const move = (record: RoleRecord, dir: -1 | 1) => {
+    const index = rows.findIndex((s) => s["id"] === record["id"]);
+    const neighbour = rows[index + dir];
+    if (index < 0 || !neighbour) return;
+    moveTo(record["id"] as string, neighbour["id"] as string);
+  };
+
+  const applyPicks = () =>
+    void run(async () => {
+      const changes = (candidates ?? [])
+        .filter((c) => picks[c.absenceId])
+        .map((c) => ({
+          absenceId: c.absenceId,
+          revision: c.revision,
+          toStaffId: picks[c.absenceId] as string,
+        }));
+      if (changes.length === 0) return;
+      const result = await api.applyRoleReassignments({ changes });
+      await refresh();
+      await loadCandidates();
+      if (result.failed.length > 0) {
+        setNotice(
+          `${result.applied.length}件を付け替えました。${result.failed.length}件は付け替えできませんでした（ほかの人が先に変更した可能性があります）。`,
+        );
+      } else {
+        setNotice(`${result.applied.length}件を付け替えました`);
+      }
+    });
+
+  return (
+    <div>
+      <h2>役職</h2>
+      <SharedMasterNote />
+      <p className="dim">
+        学校の役職です（例：教務主任、学年主任）。職員動静の入力で、名前のほかに役職でも登録できるようになります。役職で登録すると、その日の担当者が参加者として選ばれ、不在として数えられます。並び順は、入力で役職が出る順を決めます。
+      </p>
+      <div className="settings-with-editor">
+        <div className="settings-table-wrap">
+          <table className="settings-table">
+            <thead>
+              <tr>
+                <th>名前</th>
+                <th>略称</th>
+                <th>担当者</th>
+                <th>並び</th>
+                <th>使用中</th>
+                <th aria-label="操作" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((record, index) => (
+                <tr
+                  key={record["id"] as string}
+                  aria-selected={form?.id === record["id"]}
+                  draggable
+                  onDragStart={() => setDragId(record["id"] as string)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (dragId) moveTo(dragId, record["id"] as string);
+                    setDragId(null);
+                  }}
+                  onClick={() => openForm(record)}
+                >
+                  <td>{text(record, "name")}</td>
+                  <td>{text(record, "shortName")}</td>
+                  <td>
+                    {assignments
+                      .filter((a) => text(a, "roleId") === record["id"])
+                      .map((a) => staffName(text(a, "staffId")))
+                      .join("・") || "（なし）"}
+                  </td>
+                  <td>
+                    <OrderButtons
+                      name={text(record, "name")}
+                      index={index}
+                      count={rows.length}
+                      disabled={busy}
+                      onStep={(dir) => move(record, dir)}
+                    />
+                  </td>
+                  <td>{record["active"] === false ? "停止中" : "使用中"}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={busy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openForm(record);
+                      }}
+                    >
+                      編集
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {rows.length === 0 && (
+            <p className="dim">
+              役職はまだ登録されていません。「役職を追加」から登録してください。
+            </p>
+          )}
+        </div>
+        {form && (
+          <aside className="settings-editor settings-form" aria-label="役職の編集">
+            <h3>{editing ? `${text(editing, "name")}を直す` : "役職を足す"}</h3>
+            <label>
+              名前{" "}
+              <input
+                aria-label="役職の名前"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+            </label>
+            <label>
+              略称{" "}
+              <input
+                aria-label="役職の略称"
+                value={form.shortName}
+                onChange={(e) => setForm({ ...form, shortName: e.target.value })}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={form.active}
+                onChange={(e) => setForm({ ...form, active: e.target.checked })}
+              />
+              使用中（外すと入力の選択肢から消えます）
+            </label>
+            <div className="settings-editor-foot">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    async () => {
+                      if (form.id === null) {
+                        const sortOrder =
+                          rows.length > 0 ? num(rows[rows.length - 1]!, "sortOrder") + 10 : 10;
+                        await api.createMaster({ kind: "role", record: recordOf(form, sortOrder) });
+                      } else {
+                        const current = rows.find((r) => r["id"] === form.id);
+                        await api.updateMaster({
+                          kind: "role",
+                          id: form.id,
+                          record: recordOf(form, current ? num(current, "sortOrder") : 0),
+                        });
+                      }
+                      await refresh();
+                      await loadCandidates();
+                    },
+                    () => setForm(null),
+                  )
+                }
+              >
+                役職を保存
+              </button>
+              <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
+                やめる
+              </button>
+              {editing &&
+                deleteButton(
+                  `role:${editing["id"] as string}`,
+                  "削除",
+                  async () => {
+                    await api.deleteMaster({
+                      kind: "role",
+                      id: editing["id"] as string,
+                      revision: num(editing, "revision"),
+                    });
+                    await refresh();
+                    setForm(null);
+                  },
+                  "担当者の結び付きや不在・予定で使われている役職は削除できません。選択肢から消すだけなら「使用中」を外してください。",
+                )}
+            </div>
+            {editing && (
+              <>
+                <h3>担当者</h3>
+                <p className="dim">
+                  この役職を担当する人と、その期間です。複数人でも、1人が複数の役職でもかまいません。期間の終わりが空欄の間は続きます。
+                </p>
+                <ul className="settings-assignment-list">
+                  {roleAssignments.map((assignment) => (
+                    <li key={assignment["id"] as string}>
+                      <span>
+                        {staffName(text(assignment, "staffId"))}（{text(assignment, "fromDate")}〜
+                        {text(assignment, "toDate") || "未定"}）
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        disabled={busy}
+                        onClick={() => openAssignmentForm(assignment)}
+                      >
+                        編集
+                      </button>
+                      {deleteButton(
+                        `role-assignment:${assignment["id"] as string}`,
+                        "削除",
+                        async () => {
+                          await api.deleteMaster({
+                            kind: "role_assignment",
+                            id: assignment["id"] as string,
+                            revision: num(assignment, "revision"),
+                          });
+                          await refresh();
+                          await loadCandidates();
+                        },
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {assignmentForm === null && (
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={busy}
+                    onClick={() => openAssignmentForm(null)}
+                  >
+                    担当者を足す
+                  </button>
+                )}
+                {assignmentForm && (
+                  <div className="settings-form">
+                    <label>
+                      担当する人{" "}
+                      <select
+                        aria-label="担当する人"
+                        value={assignmentForm.staffId}
+                        onChange={(e) =>
+                          setAssignmentForm({ ...assignmentForm, staffId: e.target.value })
+                        }
+                      >
+                        {staff.map((s) => (
+                          <option key={s["id"] as string} value={s["id"] as string}>
+                            {text(s, "name")}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      開始日{" "}
+                      <input
+                        aria-label="開始日"
+                        type="date"
+                        value={assignmentForm.fromDate}
+                        onChange={(e) =>
+                          setAssignmentForm({ ...assignmentForm, fromDate: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      終了日（空欄なら継続）{" "}
+                      <input
+                        aria-label="終了日"
+                        type="date"
+                        value={assignmentForm.toDate}
+                        onChange={(e) =>
+                          setAssignmentForm({ ...assignmentForm, toDate: e.target.value })
+                        }
+                      />
+                    </label>
+                    <div className="settings-editor-foot">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy || !assignmentForm.staffId || !assignmentForm.fromDate}
+                        onClick={() =>
+                          void run(
+                            async () => {
+                              const record: Record<string, unknown> = {
+                                id: assignmentForm.id ?? newRowId("roleassign"),
+                                roleId: editing["id"] as string,
+                                staffId: assignmentForm.staffId,
+                                fromDate: assignmentForm.fromDate,
+                                toDate: assignmentForm.toDate || null,
+                                ...(assignmentForm.id !== null
+                                  ? { revision: assignmentForm.revision }
+                                  : {}),
+                              };
+                              if (assignmentForm.id === null) {
+                                await api.createMaster({ kind: "role_assignment", record });
+                              } else {
+                                await api.updateMaster({
+                                  kind: "role_assignment",
+                                  id: assignmentForm.id,
+                                  record,
+                                });
+                              }
+                              await refresh();
+                              await loadCandidates();
+                            },
+                            () => setAssignmentForm(null),
+                          )
+                        }
+                      >
+                        担当者を保存
+                      </button>
+                      <button
+                        className="btn"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setAssignmentForm(null)}
+                      >
+                        やめる
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </aside>
+        )}
+      </div>
+      <div className="settings-row">
+        {form === null && (
+          <button
+            className="btn btn-primary"
+            type="button"
+            disabled={busy}
+            onClick={() => openForm(null)}
+          >
+            役職を追加
+          </button>
+        )}
+      </div>
+      {candidates !== null && candidates.length > 0 && (
+        <section className="settings-section" aria-label="付け替えの確認">
+          <h3>付け替えの確認</h3>
+          <p className="dim">
+            担当者が変わった役職で登録された、明日以降の不在があります。付け替える行と、新しい担当者を選んでください。過去の行は変わりません。
+          </p>
+          <table className="settings-table">
+            <thead>
+              <tr>
+                <th>日付</th>
+                <th>役職</th>
+                <th>件名</th>
+                <th>今の担当</th>
+                <th>付け替え先</th>
+              </tr>
+            </thead>
+            <tbody>
+              {candidates.map((candidate) => (
+                <tr key={candidate.absenceId}>
+                  <td>
+                    {candidate.fromDate}
+                    {candidate.toDate !== candidate.fromDate ? `〜${candidate.toDate}` : ""}
+                  </td>
+                  <td>
+                    {rows.find((r) => r["id"] === candidate.roleId)?.["name"] ?? candidate.roleId}
+                  </td>
+                  <td>{candidate.purpose ?? ""}</td>
+                  <td>{staffName(candidate.fromStaffId)}</td>
+                  <td>
+                    <select
+                      aria-label="付け替え先"
+                      value={picks[candidate.absenceId] ?? ""}
+                      onChange={(e) =>
+                        setPicks((current) => ({
+                          ...current,
+                          [candidate.absenceId]: e.target.value,
+                        }))
+                      }
+                    >
+                      <option value="">付け替えない</option>
+                      {candidate.candidateStaffIds.map((staffId) => (
+                        <option key={staffId} value={staffId}>
+                          {staffName(staffId)}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="settings-row">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || !candidates.some((c) => picks[c.absenceId])}
+              onClick={applyPicks}
+            >
+              選んだ行を付け替える
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

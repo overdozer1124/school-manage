@@ -380,6 +380,8 @@ function makeFakeApi(bootstrap: BootstrapData) {
     updateSubdivision: unused,
     deleteSubdivision: unused,
     applyDefaultSubdivisions: unused,
+    getRoleReassignments: unused,
+    applyRoleReassignments: unused,
   };
   return { api, calls, state };
 }
