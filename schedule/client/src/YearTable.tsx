@@ -1,7 +1,14 @@
 import { Fragment } from "react";
 import type { CellEditorContext } from "./cells";
 import type { EventDragContext } from "./drag";
-import { columnLabel, dayMark, schoolYearMonths, schoolYearOf, weekdayLabel } from "./lib";
+import {
+  columnLabel,
+  dayMark,
+  schoolYearMonths,
+  schoolYearOf,
+  showEventTimeOf,
+  weekdayLabel,
+} from "./lib";
 import { TableBodyCell, useCellActivation } from "./RowsTable";
 import type { BootstrapData, RangeData } from "./types";
 
@@ -125,6 +132,7 @@ export function YearTable({
                         conflicts={range.conflicts}
                         editor={editor}
                         drag={drag}
+                        showEventTime={showEventTimeOf(range.view)}
                         {...activation.cellProps(day, column)}
                       />
                     ))}

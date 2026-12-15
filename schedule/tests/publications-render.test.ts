@@ -212,3 +212,72 @@ describe("renderPublicationDocument: the date column (Issue #196)", () => {
     expect(html).not.toContain('date-weekday">（');
   });
 });
+
+describe("entry lines in the issued document (Issue #191)", () => {
+  const timedDay = () => {
+    const d = day("2026-11-16");
+    d.events = [
+      {
+        id: "ev-range",
+        kind: "event",
+        title: "保護者来校",
+        time: { kind: "clock", startsAt: "09:00", endsAt: "10:00" },
+      },
+      {
+        id: "ev-start",
+        kind: "event",
+        title: "職員会議",
+        time: { kind: "clock", startsAt: "16:00" },
+      },
+      {
+        id: "ev-half",
+        kind: "event",
+        title: "午前参観",
+        time: { kind: "half_day", half: "am" },
+      },
+    ] as never;
+    return d;
+  };
+
+  const docInput = (showEventTime: boolean | undefined): RenderPublicationInput => {
+    const base = input("month_rows", [timedDay()]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-events",
+          sourceKind: "event_category",
+          itemDefinitionId: null,
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          widthHint: null,
+          sort: 1,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    if (showEventTime !== undefined) {
+      (base.context as { showEventTime?: boolean }).showEventTime = showEventTime;
+    }
+    return base;
+  };
+
+  it("writes a start-only time with the wave dash, in the fixed time column", () => {
+    const html = renderPublicationDocument(docInput(undefined));
+    expect(html).toContain('<span class="entry-time">09:00〜10:00</span>');
+    expect(html).toContain('<span class="entry-time">16:00〜</span>');
+    expect(html).toContain('<span class="entry-time">午前</span>');
+    // The column's width is in the document's own stylesheet,
+    // so the printed page lines the titles up the same way.
+    expect(html).toMatch(/\.entry-time\s*\{[^}]*width\s*:/);
+  });
+
+  it("prints no times when the view hides them, and keeps the titles", () => {
+    const html = renderPublicationDocument(docInput(false));
+    expect(html).toContain("保護者来校");
+    expect(html).toContain("職員会議");
+    expect(html).not.toContain("09:00");
+    expect(html).not.toContain("16:00〜");
+    expect(html).not.toContain('<span class="entry-time">');
+  });
+});

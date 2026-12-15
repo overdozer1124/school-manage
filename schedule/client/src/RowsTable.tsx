@@ -18,6 +18,7 @@ import {
   dutyCellLines,
   eventCellLines,
   localToday,
+  showEventTimeOf,
   weekdayLabel,
   weekStartOf,
 } from "./lib";
@@ -132,6 +133,7 @@ export function RowsTable({
                     conflicts={range.conflicts}
                     editor={editor}
                     drag={drag}
+                    showEventTime={showEventTimeOf(range.view)}
                     {...activation.cellProps(day, column)}
                   />
                 ))}
@@ -246,6 +248,7 @@ export function TableBodyCell({
   conflicts,
   editor,
   drag,
+  showEventTime,
   active,
   seedText,
   onActivate,
@@ -256,6 +259,9 @@ export function TableBodyCell({
   column: ViewColumnData;
   bootstrap: BootstrapData;
   conflicts: DutyConflictData[];
+  /** The view's showEventTime (Issue #191), read by the tables
+   *  from their view: false drops the events' time prefixes. */
+  showEventTime: boolean;
   /** The table's editor context, or undefined for a read-only
    *  table (declared as a plain union, not an optional prop:
    *  the tables always pass it, undefined included). */
@@ -309,7 +315,7 @@ export function TableBodyCell({
       return (
         <>
           {column.sourceKind === "event_category" &&
-            eventCellLines(day).map((line, i) => (
+            eventCellLines(day, showEventTime).map((line, i) => (
               <div key={i} className="entry-line">
                 <EntryText text={line} />
               </div>
@@ -332,6 +338,7 @@ export function TableBodyCell({
       seedText,
       onActivate,
       onDeactivate,
+      showEventTime,
     };
     if (column.sourceKind === "event_category") return <EntryCell {...cellProps} />;
     if (column.sourceKind === "daily_item") {

@@ -858,11 +858,12 @@ describe("quick-entry popover (Issue #36)", () => {
     // new time instead of reading the cell at that moment
     // (Issue #137 — read at once, this flaked under load).
     // The entry's time and title are their own boxes (cellText.tsx),
-    // so the whole line is the text of the entry itself.
+    // so the whole line is the text of the entry itself. A
+    // start-only time reads with the wave dash (Issue #191).
     expect(
       await within(cell(DATE, 0)).findByText(
         (_, el) =>
-          el?.classList.contains("entry-text") === true && el.textContent === "09:30 運動会",
+          el?.classList.contains("entry-text") === true && el.textContent === "09:30〜 運動会",
       ),
     ).toBeInTheDocument();
   });

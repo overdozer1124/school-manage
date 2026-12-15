@@ -74,3 +74,18 @@ describe("the common button rules (Issue #169)", () => {
     expect(themeCss).not.toMatch(/(^|\n)button\s*\{/);
   });
 });
+
+// The time column (Issue #191): an entry's leading time stands
+// in a column of one fixed width — wide enough for a full
+// "00:00〜00:00" — so every timed line's title starts at the
+// same place. jsdom computes no layout, so, like the checks
+// above, this reads the stylesheet itself; the browser check
+// measures the titles' x positions.
+describe("the entry time column (Issue #191)", () => {
+  it("gives .entry-time one fixed width, in tabular figures", () => {
+    const rule = /\.entry-time\s*\{([^}]*)\}/.exec(themeCss);
+    expect(rule).not.toBeNull();
+    expect(rule?.[1]).toMatch(/width\s*:/);
+    expect(rule?.[1]).toContain("tabular-nums");
+  });
+});

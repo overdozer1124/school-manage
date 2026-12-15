@@ -113,6 +113,11 @@ interface CellProps {
    *  the value with no target. Undefined keeps the whole cell,
    *  every target at once, as the rows tables draw it. */
   targetId?: string | null;
+  /** The view's showEventTime (Issue #191): false drops the
+   *  events' time prefixes from the cell's lines, titles only.
+   *  Undefined — a caller that does not speak for a view — keeps
+   *  the times, as every view that never said does. */
+  showEventTime?: boolean;
 }
 
 /**
@@ -501,6 +506,7 @@ export function EntryCell({
   active,
   seedText,
   onDeactivate,
+  showEventTime,
 }: CellProps) {
   const plan = entryPlan(day, column, bootstrap);
   // The cell's lines in their reading order (Issue #178): the
@@ -525,7 +531,7 @@ export function EntryCell({
             ...plan.events.map((event): CellEntry => ({
               kind: "event",
               record: event,
-              text: `${eventTimeText(event)}${
+              text: `${eventTimeText(event, showEventTime !== false)}${
                 plan.absenceFamily && provisionalTemplateOf(event, bootstrap)
                   ? provisionalLineText(event, bootstrap)
                   : eventTitle(event)

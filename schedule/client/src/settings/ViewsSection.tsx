@@ -363,6 +363,30 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   ))}
                 </select>
               </label>
+              {/* Whether the view's event lines carry their
+                  times (Issue #191): a per-view choice kept in
+                  the layout params as showEventTime — a view
+                  that never said shows them. The timeline names
+                  no toggle: its times are positions, not text. */}
+              {form.layout !== "week_timeline" && (
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label="行事の時刻を出す"
+                    checked={form.layoutParams?.["showEventTime"] !== false}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        layoutParams: {
+                          ...(form.layoutParams ?? {}),
+                          showEventTime: e.target.checked,
+                        },
+                      })
+                    }
+                  />{" "}
+                  行事の時刻を出す
+                </label>
+              )}
               <fieldset className="settings-checks">
                 <legend>列（上から順に左から並びます。ドラッグでも並び替えられます）</legend>
                 {form.columns.map((column, i) => {
