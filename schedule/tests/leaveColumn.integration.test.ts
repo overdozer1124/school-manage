@@ -180,4 +180,94 @@ describe.skipIf(!url)("setup:leave-column (Issue #217)", () => {
     expect(await columnsOf("view-month-staff")).toHaveLength(5);
     expect(await columnsOf("view-week-staff")).toHaveLength(4);
   });
+
+  it("reports the type of an existing leave item, so a non-event_list item is visible in the output", async () => {
+    // A school whose leave item was made by hand with another
+    // type: the column would not act as a leave column, so the
+    // result names the item's type for the command to print
+    // (Issue #217 review, 任意).
+    const school = "school-lc2";
+    await db.insert(itemDefinitions).values({
+      schoolId: school,
+      id: "item-leave-symbol",
+      key: "leave",
+      name: "休暇",
+      valueType: "symbol",
+      granularity: "day",
+      defaultVisibility: "staff_only",
+      sort: 1,
+    });
+    const result = await runLeaveColumn(db, school, { dryRun: true });
+    expect(result.item.action).toBe("existing");
+    expect(result.item.valueType).toBe("symbol");
+  });
+
+  it("adds the leave column under a suffixed id when the planned id is already taken", async () => {
+    // A column already holding the id the command would use
+    // (`${viewId}-leave`), bound to another item: the insert
+    // must not fail on the key — the new column takes the next
+    // free suffix, as the item's id already does (Issue #217
+    // review, 任意).
+    const school = "school-lc3";
+    await db.insert(itemDefinitions).values([
+      {
+        schoolId: school,
+        id: "item-lc3-movement",
+        key: "staff_movement",
+        name: "職員動静",
+        valueType: "event_list",
+        granularity: "day",
+        defaultVisibility: "staff_only",
+        sort: 1,
+      },
+      {
+        schoolId: school,
+        id: "item-lc3-lunch",
+        key: "lunch",
+        name: "給食",
+        valueType: "symbol",
+        granularity: "day",
+        defaultVisibility: "family",
+        sort: 2,
+      },
+    ]);
+    await db.insert(viewDefinitions).values({
+      schoolId: school,
+      id: "view-lc3-staff",
+      name: "職員用月表",
+      layout: "month_rows",
+      audience: "staff",
+      periodScope: "month",
+    });
+    await db.insert(viewColumns).values([
+      {
+        schoolId: school,
+        id: "view-lc3-staff-leave",
+        viewDefinitionId: "view-lc3-staff",
+        sourceKind: "daily_item",
+        itemDefinitionId: "item-lc3-lunch",
+        sort: 1,
+      },
+      {
+        schoolId: school,
+        id: "col-lc3-movement",
+        viewDefinitionId: "view-lc3-staff",
+        sourceKind: "daily_item",
+        itemDefinitionId: "item-lc3-movement",
+        sort: 2,
+      },
+    ]);
+    const result = await runLeaveColumn(db, school, {});
+    expect(result.views.find((v) => v.viewId === "view-lc3-staff")?.action).toBe("insert");
+    const columns = await db
+      .select()
+      .from(viewColumns)
+      .where(eq(viewColumns.schoolId, school))
+      .orderBy(asc(viewColumns.sort));
+    expect(columns.map((c) => [c.id, c.itemDefinitionId, c.sort])).toEqual([
+      ["view-lc3-staff-leave", "item-lc3-lunch", 1],
+      ["col-lc3-movement", "item-lc3-movement", 2],
+      ["view-lc3-staff-leave-2", result.item.id, 3],
+    ]);
+  });
 });

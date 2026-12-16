@@ -32,7 +32,12 @@ export interface LeaveColumnViewResult {
 export interface LeaveColumnResult {
   schoolId: string;
   dryRun: boolean;
-  item: { id: string; action: "insert" | "existing" };
+  /** The leave item's value type: "event_list" for an item this
+   *  command adds, and the type on record for one the school
+   *  already holds — named in the result so the command's output
+   *  can show it, because an existing item of another type does
+   *  not act as a leave column (Issue #217 review). */
+  item: { id: string; action: "insert" | "existing"; valueType: string };
   views: LeaveColumnViewResult[];
 }
 
@@ -61,6 +66,7 @@ export async function runLeaveColumn(
     leaveItemId = `${LEAVE_ITEM_ID}-${suffix}`;
   }
   const itemAction: LeaveColumnResult["item"]["action"] = existingLeave ? "existing" : "insert";
+  const itemValueType = existingLeave?.valueType ?? "event_list";
   const itemSort = items.reduce((max, i) => Math.max(max, i.sort), 0) + 1;
 
   const views = await db
@@ -79,8 +85,13 @@ export async function runLeaveColumn(
     viewId: string;
     movementSort: number;
     leaveSort: number;
+    /** The new column's id: `${viewId}-leave`, suffixed when
+     *  another column already holds it (as the item's id above
+     *  is), so the insert never fails on the key. */
+    columnId: string;
   }
   const planned: PlannedInsert[] = [];
+  const usedColumnIds = new Set(columns.map((c) => c.id));
   for (const view of views) {
     const viewColumnsOf = columns.filter((c) => c.viewDefinitionId === view.id);
     const movementColumn = movement
@@ -106,7 +117,14 @@ export async function runLeaveColumn(
     }
     const leaveSort = movementColumn.sort + 1;
     viewResults.push({ viewId: view.id, viewName: view.name, action: "insert", sort: leaveSort });
-    planned.push({ viewId: view.id, movementSort: movementColumn.sort, leaveSort });
+    let columnId = `${view.id}-leave`;
+    if (usedColumnIds.has(columnId)) {
+      let suffix = 2;
+      while (usedColumnIds.has(`${columnId}-${suffix}`)) suffix += 1;
+      columnId = `${columnId}-${suffix}`;
+    }
+    usedColumnIds.add(columnId);
+    planned.push({ viewId: view.id, movementSort: movementColumn.sort, leaveSort, columnId });
   }
 
   if (!dryRun) {
@@ -146,7 +164,7 @@ export async function runLeaveColumn(
         }
         await tx.insert(viewColumns).values({
           schoolId,
-          id: `${plan.viewId}-leave`,
+          id: plan.columnId,
           viewDefinitionId: plan.viewId,
           sourceKind: "daily_item",
           itemDefinitionId: leaveItemId,
@@ -156,5 +174,10 @@ export async function runLeaveColumn(
     });
   }
 
-  return { schoolId, dryRun, item: { id: leaveItemId, action: itemAction }, views: viewResults };
+  return {
+    schoolId,
+    dryRun,
+    item: { id: leaveItemId, action: itemAction, valueType: itemValueType },
+    views: viewResults,
+  };
 }

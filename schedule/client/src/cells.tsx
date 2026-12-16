@@ -306,6 +306,30 @@ function claimedEventKinds(column: ViewColumnData, bootstrap: BootstrapData): Se
   return claimed;
 }
 
+/** The events the event column shows: the day's events narrowed
+ *  the way Issue #217 settled. No provisional entries — they are
+ *  absences not yet settled, and stand in their absence column —
+ *  and no event whose kind a sibling column of the same view
+ *  claims as its own (a deadline, where the view carries a 〆切
+ *  column; 論点5). Absences are not events and are never among
+ *  them. Shared by the entry cells' plan below and the read-only
+ *  tables' text lines (RowsTable's TableBodyCell), so the two
+ *  renderings of the one column cannot drift apart: a read-only
+ *  table — the public screen, the calendar's day detail — follows
+ *  the same rule as the editable one (Issue #217 review). */
+export function eventColumnEvents(
+  day: RangeDayData,
+  column: ViewColumnData,
+  bootstrap: BootstrapData,
+): Record<string, unknown>[] {
+  const claimedKinds = claimedEventKinds(column, bootstrap);
+  return day.events.filter((e) => {
+    if (provisionalTemplateOf(e, bootstrap)) return false;
+    const kind = stringField(e, "kind");
+    return kind === null || !claimedKinds.has(kind);
+  });
+}
+
 /** Which entries a column shows and which kinds can be added, per
  *  the module comment above. Null when the column is no entry
  *  column (the caller falls back to the daily-value cell). */
@@ -316,26 +340,17 @@ function entryPlan(
 ): EntryPlan | null {
   const templates = bootstrap.kindTemplates;
   if (column.sourceKind === "event_category") {
-    const claimedKinds = claimedEventKinds(column, bootstrap);
     // The event column takes events only (Issue #174): trips,
     // deadlines and leave are entered from their own columns, so
     // the kind chips — every template of the school — no longer
     // stand here. And it shows events only (Issue #217, 論点1
-    // (b)): absences never appear in it, in any view — they
-    // belong to the absence columns — and neither do provisional
-    // entries, which are absences not yet settled. An event
-    // whose kind a sibling column claims (a deadline, where the
-    // view carries a 〆切 column) stands in that column instead
-    // (論点5).
+    // (b)): the events it shows are eventColumnEvents' narrowing,
+    // the same one the read-only tables draw.
     const eventTemplate = templateForKind(bootstrap, "event", "event");
     return {
       templates: eventTemplate ? [eventTemplate] : [],
       primary: eventTemplate ?? templates[0] ?? null,
-      events: day.events.filter((e) => {
-        if (provisionalTemplateOf(e, bootstrap)) return false;
-        const kind = stringField(e, "kind");
-        return kind === null || !claimedKinds.has(kind);
-      }),
+      events: eventColumnEvents(day, column, bootstrap),
       absences: [],
       absenceFamily: false,
     };

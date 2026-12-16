@@ -4,6 +4,7 @@ import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
   EntryCell,
+  eventColumnEvents,
   hasActiveLeaveGuard,
   isImeKeyEvent,
   runActiveLeaveGuard,
@@ -313,10 +314,20 @@ export function TableBodyCell({
 
   const renderCell = () => {
     if (!editor) {
+      // The read-only event column narrows the day's events the
+      // same way the entry cells do (cells' eventColumnEvents,
+      // Issue #217): no provisional entries, and no kind a
+      // sibling column claims — the public screen and the day
+      // detail follow the editable table's rule, not a plainer
+      // one of their own.
+      const eventDay =
+        column.sourceKind === "event_category"
+          ? { ...day, events: eventColumnEvents(day, column, bootstrap) }
+          : day;
       return (
         <>
           {column.sourceKind === "event_category" &&
-            eventCellLines(day, showEventTime).map((line, i) => (
+            eventCellLines(eventDay, showEventTime).map((line, i) => (
               <div key={i} className="entry-line" ref={entryNarrowRef}>
                 <EntryText text={line} />
               </div>

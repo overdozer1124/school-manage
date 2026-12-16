@@ -44,8 +44,16 @@ async function main(): Promise<void> {
         ? dryRun
           ? `項目「休暇」（${result.item.id}）を追加する予定です。`
           : `項目「休暇」（${result.item.id}）を追加しました。`
-        : `項目「休暇」（${result.item.id}）はすでに追加されています。`,
+        : `項目「休暇」（${result.item.id}）はすでに追加されています（型: ${result.item.valueType}）。`,
     );
+    if (result.item.action === "existing" && result.item.valueType !== "event_list") {
+      // An item of another type does not act as a leave column:
+      // say so plainly, so the operator is not left believing
+      // the columns added below show leave (Issue #217 review).
+      console.log(
+        "注意: 項目「休暇」の型が event_list ではないため、この項目の列は休暇の列にはなりません。",
+      );
+    }
     for (const view of result.views) {
       if (view.action === "insert") {
         console.log(
