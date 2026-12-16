@@ -54,7 +54,8 @@ const item = (itemKey: string, sort: number): StandardViewColumnDef => ({
 });
 const duty = (sort: number): StandardViewColumnDef => ({ sourceKind: "duty", duty: true, sort });
 
-/** The staff month/week columns of each type, in the table's order. */
+/** The staff month/week columns of each type, in the table's
+ *  order. The leave column stands right of 職員動静 (Issue #217). */
 function staffColumns(schoolType: SchoolType): StandardViewColumnDef[] {
   switch (schoolType) {
     case "elementary":
@@ -67,6 +68,7 @@ function staffColumns(schoolType: SchoolType): StandardViewColumnDef[] {
         duty(6),
         item("deadline", 7),
         item("staff_movement", 8),
+        item("leave", 9),
       ];
     case "junior_high":
       return [
@@ -77,6 +79,7 @@ function staffColumns(schoolType: SchoolType): StandardViewColumnDef[] {
         duty(5),
         item("deadline", 6),
         item("staff_movement", 7),
+        item("leave", 8),
       ];
     case "compulsory":
       return [
@@ -89,6 +92,7 @@ function staffColumns(schoolType: SchoolType): StandardViewColumnDef[] {
         duty(7),
         item("deadline", 8),
         item("staff_movement", 9),
+        item("leave", 10),
       ];
   }
 }

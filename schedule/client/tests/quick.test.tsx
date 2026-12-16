@@ -99,14 +99,16 @@ function makeBootstrap(inputOpener: "popover" | "modal" = "popover"): BootstrapD
         columns: [
           column("col-events", "event_category", null, 1),
           column("col-movement", "daily_item", "item-staff-movement", 2),
-          column("col-deadline", "daily_item", "item-deadline", 3),
+          column("col-leave", "daily_item", "item-leave", 3),
+          column("col-deadline", "daily_item", "item-deadline", 4),
         ],
       },
     ],
     itemDefinitions: [
       item("item-staff-movement", "staff_movement", "職員動静", "event_list", 1),
       item("item-note", "note", "提出物メモ", "text", 2),
-      item("item-deadline", "deadline", "〆切", "event_list", 3),
+      item("item-leave", "leave", "休暇", "event_list", 3),
+      item("item-deadline", "deadline", "〆切", "event_list", 4),
     ],
     targetGroups: [],
     kindTemplates: [
@@ -481,10 +483,9 @@ describe("quick-entry popover (Issue #36)", () => {
 
   it("a leave has no location step, and its subdivision step saves the classification", async () => {
     const { calls } = await renderApp();
-    const movementCell = cell(DATE, 1);
-    fireEvent.click(movementCell);
-    fireEvent.click(within(movementCell).getByRole("button", { name: "休暇" }));
-    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    const leaveCell = cell(DATE, 2);
+    fireEvent.click(leaveCell);
+    const input = within(leaveCell).getByLabelText(/休暇の入力/);
     fireEvent.change(input, { target: { value: "佐藤花" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
@@ -513,15 +514,14 @@ describe("quick-entry popover (Issue #36)", () => {
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // The cell line shows the school's word for the classification.
-    expect(within(cell(DATE, 1)).getByText("佐藤花（年休）")).toBeInTheDocument();
+    expect(within(cell(DATE, 2)).getByText("佐藤花（年休）")).toBeInTheDocument();
   });
 
   it("a leave's time step offers the slots form, and saves 1h＋年休②③ (Issue #202)", async () => {
     const { calls } = await renderApp();
-    const movementCell = cell(DATE, 1);
-    fireEvent.click(movementCell);
-    fireEvent.click(within(movementCell).getByRole("button", { name: "休暇" }));
-    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    const leaveCell = cell(DATE, 2);
+    fireEvent.click(leaveCell);
+    const input = within(leaveCell).getByLabelText(/休暇の入力/);
     fireEvent.change(input, { target: { value: "佐藤花" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
@@ -568,15 +568,14 @@ describe("quick-entry popover (Issue #36)", () => {
       startsAfter: null,
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(within(cell(DATE, 1)).getByText("佐藤花 1h＋年休②③")).toBeInTheDocument();
+    expect(within(cell(DATE, 2)).getByText("佐藤花 1h＋年休②③")).toBeInTheDocument();
   });
 
   it("a leave's slots form refuses added hours that do not end by the first slot (Issue #202)", async () => {
     const { calls } = await renderApp();
-    const movementCell = cell(DATE, 1);
-    fireEvent.click(movementCell);
-    fireEvent.click(within(movementCell).getByRole("button", { name: "休暇" }));
-    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    const leaveCell = cell(DATE, 2);
+    fireEvent.click(leaveCell);
+    const input = within(leaveCell).getByLabelText(/休暇の入力/);
     fireEvent.change(input, { target: { value: "佐藤花" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
@@ -627,7 +626,6 @@ describe("quick-entry popover (Issue #36)", () => {
     const { calls, state } = await renderApp();
     const movementCell = cell(DATE, 1);
     fireEvent.click(movementCell);
-    fireEvent.click(within(movementCell).getByRole("button", { name: "出張" }));
     const input = within(movementCell).getByLabelText(/職員動静の入力/);
     fireEvent.change(input, { target: { value: "田中一郎" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -679,7 +677,7 @@ describe("quick-entry popover (Issue #36)", () => {
     const { calls, state } = await renderApp();
     // Deadlines are entered from their own column (Issue #174:
     // the event column takes events only).
-    const deadlineCell = cell(DATE, 2);
+    const deadlineCell = cell(DATE, 3);
     fireEvent.click(deadlineCell);
     const input = within(deadlineCell).getByLabelText(/〆切の入力/);
     fireEvent.change(input, { target: { value: "作品票提出" } });
@@ -787,16 +785,15 @@ describe("quick-entry popover (Issue #36)", () => {
 
   it("a provisional leave name opens no popover (Issue #200)", async () => {
     const { calls } = await renderApp();
-    const movementCell = cell(DATE, 1);
-    fireEvent.click(movementCell);
-    fireEvent.click(within(movementCell).getByRole("button", { name: "休暇" }));
-    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    const leaveCell = cell(DATE, 2);
+    fireEvent.click(leaveCell);
+    const input = within(leaveCell).getByLabelText(/休暇の入力/);
     fireEvent.change(input, { target: { value: "山田太郎" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createEvent).toHaveLength(1));
     expect(calls.createEvent[0]?.event).toMatchObject({ kindLabel: "休暇" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await waitFor(() => expect(within(cell(DATE, 1)).getByText("山田太郎")).toBeInTheDocument());
+    await waitFor(() => expect(within(cell(DATE, 2)).getByText("山田太郎")).toBeInTheDocument());
   });
 
   it("a modal school opens the detail modal for a provisional trip name (Issue #200)", async () => {

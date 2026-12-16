@@ -214,6 +214,8 @@ describe.skipIf(!url)("schedule standard setup (Issue #159)", () => {
       "duty",
       "deadline",
       "staff_movement",
+      // Issue #217: the leave column stands right of 職員動静.
+      "leave",
     ]);
     expect(columnKeys(bootstrap, "保護者用月表")).toEqual(["events", "lunch", "dismissal", "bus"]);
     // Issue #163 （判断1・2): the two family month tables share
@@ -258,6 +260,7 @@ describe.skipIf(!url)("schedule standard setup (Issue #159)", () => {
       "duty",
       "deadline",
       "staff_movement",
+      "leave",
     ]);
     // Issue #163: the family tables share columns and audience.
     expect(columnKeys(bootstrap, "保護者用月表")).toEqual([
@@ -275,6 +278,8 @@ describe.skipIf(!url)("schedule standard setup (Issue #159)", () => {
     expect(bootstrap.views.find((v) => v.name === "生徒用月表")?.audience).toBe("family");
     expect(bootstrap.itemDefinitions.map((i) => i.key)).toContain("staff_movement");
     expect(bootstrap.itemDefinitions.map((i) => i.key)).toContain("deadline");
+    // Issue #217: the leave item ships with the staff items.
+    expect(bootstrap.itemDefinitions.map((i) => i.key)).toContain("leave");
     expect(bootstrap.masters.grades).toHaveLength(3);
   });
 
@@ -293,6 +298,7 @@ describe.skipIf(!url)("schedule standard setup (Issue #159)", () => {
       "duty",
       "deadline",
       "staff_movement",
+      "leave",
     ]);
     // Issue #163: the family tables share columns and audience.
     expect(columnKeys(bootstrap, "保護者用月表")).toEqual(["events", "lunch", "dismissal", "bus"]);

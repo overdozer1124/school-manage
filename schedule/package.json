@@ -38,6 +38,8 @@
     "setup:standard:prod": "node dist/setup/setupStandard.js",
     "setup:provisional-purpose": "tsx src/setup/setupProvisionalPurpose.ts",
     "setup:provisional-purpose:prod": "node dist/setup/setupProvisionalPurpose.js",
+    "setup:leave-column": "tsx src/setup/setupLeaveColumn.ts",
+    "setup:leave-column:prod": "node dist/setup/setupLeaveColumn.js",
     "start:prod": "node dist/index.js",
     "test": "vitest run && vitest run --config client/vitest.config.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p client/tsconfig.json",

@@ -159,6 +159,17 @@ export const PRESETS: Record<PresetKey, Preset> = {
         defaultVisibility: "staff_only",
         sort: 8,
       },
+      {
+        // The leave column (Issue #217): the leave kind's own
+        // item, bound to the leave template by its key.
+        id: "item-leave",
+        key: "leave",
+        name: "休暇",
+        valueType: "event_list",
+        granularity: "day",
+        defaultVisibility: "staff_only",
+        sort: 9,
+      },
     ],
   },
 
@@ -303,6 +314,16 @@ export const PRESETS: Record<PresetKey, Preset> = {
         granularity: "day",
         defaultVisibility: "staff_only",
         sort: 9,
+      },
+      {
+        // The leave column (Issue #217), as in elementary_bus.
+        id: "item-leave",
+        key: "leave",
+        name: "休暇",
+        valueType: "event_list",
+        granularity: "day",
+        defaultVisibility: "staff_only",
+        sort: 10,
       },
     ],
   },
