@@ -81,6 +81,15 @@ export interface DutyPlatformSource {
   ): Promise<readonly DutyCalendarDay[]>;
   /** The school's terms, across its school years. */
   listTerms(schoolId: string): Promise<readonly DutyTermRange[]>;
+  /** The school's holiday list over the range (Issue #215):
+   *  the dates the table screen reads as closed days when no
+   *  day record names them, which the duty side now reads the
+   *  same way. Only the dates travel here — the duty logic
+   *  needs no names or kinds. */
+  listHolidays(
+    schoolId: string,
+    range: { from: string; to: string },
+  ): Promise<readonly { date: string }[]>;
   /** The school's staff absences overlapping the range, tentative
    *  ones included (DESIGN-AUTH-TENANCY 4.6: conflict detection
    *  counts them, and says they are tentative). */
@@ -103,6 +112,10 @@ interface StaffListBody {
 
 interface DayListBody {
   items?: { date?: unknown; dayType?: unknown; dayScheduleId?: unknown }[];
+}
+
+interface HolidayListBody {
+  items?: { date?: unknown }[];
 }
 
 interface DayPatternListBody {
@@ -197,6 +210,14 @@ export function createHttpDutyPlatformSource(
           dayType: i.dayType as DayType,
           dayScheduleId: typeof i.dayScheduleId === "string" ? i.dayScheduleId : null,
         }));
+    },
+    async listHolidays(_schoolId, range) {
+      const items = await getItems<NonNullable<HolidayListBody["items"]>[number]>(
+        `/platform/api/v1/calendar/holidays?from=${range.from}&to=${range.to}`,
+      );
+      return items
+        .filter((i) => typeof i.date === "string")
+        .map((i) => ({ date: i.date as string }));
     },
     async listDayPatterns() {
       const items = await getItems<NonNullable<DayPatternListBody["items"]>[number]>(

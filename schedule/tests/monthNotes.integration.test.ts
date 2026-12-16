@@ -173,6 +173,9 @@ const dutySource: DutyPlatformSource = {
   async listDayPatterns() {
     return [];
   },
+  async listHolidays() {
+    return [];
+  },
   async listLeaveSlots() {
     return [];
   },

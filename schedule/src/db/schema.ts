@@ -329,7 +329,7 @@ export const dutyDefinitions = pgTable(
     ),
     check(
       "duty_definitions_applicable_period_check",
-      sql`${t.applicablePeriod} in ('all_year', 'term', 'long_vacation_only', 'custom_range')`,
+      sql`${t.applicablePeriod} in ('all_year', 'term', 'long_vacation_only', 'custom_range', 'school_days')`,
     ),
     check(
       "duty_definitions_range_order",
@@ -372,6 +372,48 @@ export const rotationRules = pgTable(
 );
 
 export type RotationRuleRow = typeof rotationRules.$inferSelect;
+
+/**
+ * One named season of a duty definition (Issue #215): a date
+ * range — a long vacation, typically — with its own roster (the
+ * season's lottery order) and, optionally, its own granularity
+ * (null follows the definition's). Inside the season the
+ * period's roster governs and the normal rotation pauses; the
+ * roster names platform staff-master ids, like the rotation
+ * rule's, so membership is checked against the platform when a
+ * definition is written. Periods of one definition never
+ * overlap (the write path refuses it). Deleting the definition
+ * cascades its periods away, as with the rotation rule.
+ */
+export const dutyPeriods = pgTable(
+  "duty_periods",
+  {
+    schoolId: text("school_id").notNull(),
+    id: text("id").notNull(),
+    dutyDefinitionId: text("duty_definition_id").notNull(),
+    name: text("name").notNull(),
+    startsOn: date("starts_on").notNull(),
+    endsOn: date("ends_on").notNull(),
+    personIds: jsonb("person_ids").$type<string[]>().notNull(),
+    granularity: text("granularity"),
+    sort: integer("sort").default(0).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.id] }),
+    foreignKey({
+      name: "duty_periods_definition_fk",
+      columns: [t.schoolId, t.dutyDefinitionId],
+      foreignColumns: [dutyDefinitions.schoolId, dutyDefinitions.id],
+    }).onDelete("cascade"),
+    check(
+      "duty_periods_granularity_check",
+      sql`${t.granularity} is null or ${t.granularity} in ('day', 'am_pm')`,
+    ),
+    check("duty_periods_range_order", sql`${t.startsOn} <= ${t.endsOn}`),
+  ],
+);
+
+export type DutyPeriodRow = typeof dutyPeriods.$inferSelect;
 
 /**
  * One duty assignment (DESIGN schedule 4.7): who holds a duty on a

@@ -327,6 +327,7 @@ function makeFakeApi(bootstrap: BootstrapData) {
     },
     previewRotation: unused,
     applyRotation: unused,
+    rebuildDutyAssignments: unused,
     proposeDutyChange: unused,
     applyDutyChange: unused,
     declineDutyChange: unused,

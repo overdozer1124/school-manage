@@ -42,6 +42,7 @@ function fakePlatform(over: Partial<DutyPlatformSource> = {}): DutyPlatformSourc
     listTerms: async () => [],
     listAbsences: async () => [],
     listDayPatterns: async () => [PATTERN],
+    listHolidays: async () => [],
     listLeaveSlots: async () => SLOTS,
     ...over,
   };

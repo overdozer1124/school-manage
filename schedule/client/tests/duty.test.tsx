@@ -340,6 +340,11 @@ describe("the duty panel for a Viewer", () => {
       getRange: async () => viewerRange(),
       previewRotation: async () => [],
       applyRotation: async () => ({ created: 0, updated: 0, skipped: 0, assignments: [] }),
+      rebuildDutyAssignments: async () => ({
+        from: "2026-11-02",
+        results: [],
+        totals: { created: 0, updated: 0, removed: 0 },
+      }),
       proposeDutyChange: vi.fn(async () => proposed),
       applyDutyChange: vi.fn(async () => ({ ...proposed, status: "applied" as const })),
       declineDutyChange: vi.fn(async () => ({ ...proposed, status: "declined" as const })),
@@ -453,6 +458,11 @@ describe("the duty panel when applying a proposal fails", () => {
       },
       previewRotation: async () => [],
       applyRotation: async () => ({ created: 0, updated: 0, skipped: 0, assignments: [] }),
+      rebuildDutyAssignments: async () => ({
+        from: "2026-11-02",
+        results: [],
+        totals: { created: 0, updated: 0, removed: 0 },
+      }),
       proposeDutyChange: vi.fn(async () => {
         proposed = true;
         return proposedChange;
@@ -564,6 +574,11 @@ describe("the rotation period follows the displayed range", () => {
         },
       ],
       applyRotation: async () => ({ created: 0, updated: 0, skipped: 0, assignments: [] }),
+      rebuildDutyAssignments: async () => ({
+        from: "2026-11-02",
+        results: [],
+        totals: { created: 0, updated: 0, removed: 0 },
+      }),
       proposeDutyChange: vi.fn(async () => {
         throw new Error("not used");
       }),

@@ -58,6 +58,9 @@ const fakePlatform: DutyPlatformSource = {
   async listDayPatterns() {
     return [];
   },
+  async listHolidays() {
+    return [];
+  },
   async listLeaveSlots() {
     return [];
   },

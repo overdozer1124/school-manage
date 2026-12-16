@@ -470,6 +470,9 @@ function makeFakeApi(
     applyRotation: async (): Promise<never> => {
       throw new Error("not used");
     },
+    rebuildDutyAssignments: async (): Promise<never> => {
+      throw new Error("not used");
+    },
     proposeDutyChange: async (): Promise<never> => {
       throw new Error("not used");
     },

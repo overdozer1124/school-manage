@@ -350,6 +350,7 @@ describe("401 / 403 handling", () => {
       setEventValues: fail,
       previewRotation: fail,
       applyRotation: fail,
+      rebuildDutyAssignments: fail,
       proposeDutyChange: fail,
       applyDutyChange: fail,
       declineDutyChange: fail,

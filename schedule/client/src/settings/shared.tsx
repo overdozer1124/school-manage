@@ -77,6 +77,7 @@ export const DUTY_PERIOD_LABELS: Record<string, string> = {
   term: "学期のみ",
   long_vacation_only: "長期休業のみ",
   custom_range: "期間を指定",
+  school_days: "授業のある日",
 };
 export const ABSENCE_KINDS: { code: string; label: string }[] = [
   { code: "business_trip", label: "出張" },

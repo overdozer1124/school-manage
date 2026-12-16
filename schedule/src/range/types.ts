@@ -5,6 +5,7 @@ import {
   type DutyConflict,
   type EntryRef,
 } from "@school-manage/calendar-types";
+import type { DutyWarning } from "../duties/types.js";
 import type { ViewMonthNote } from "../db/monthNotes.js";
 import type { DailyValueRow, DutyAssignmentRow, EventValueRow } from "../db/schema.js";
 import type { ViewDefinitionWithColumns } from "../db/views.js";
@@ -136,6 +137,15 @@ export interface RangeResult {
    * empty, and no absence read is made for it.
    */
   conflicts: DutyConflict[];
+  /**
+   * Duty warnings (Issue #215, 論点3・論点5): the derived
+   * notes shown beside the conflicts — manual rows left on
+   * days off, automatic rows beside the same person's manual
+   * row, and duty periods whose days are not recorded as a
+   * long vacation. Staff views only, like the conflicts; a
+   * non-staff view's list is always empty.
+   */
+  dutyWarnings: DutyWarning[];
   /**
    * The view's monthly accompanying notes (Issue #46; DESIGN
    * schedule 7) for the months this range covers: the student
