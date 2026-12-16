@@ -630,6 +630,70 @@ describe("the rotation period follows the displayed range", () => {
   });
 });
 
+describe("the rebuild notice when the panel opens", () => {
+  it("reports the rebuild without naming a single reason", async () => {
+    const bootstrap = structuredClone(DEV_BOOTSTRAP);
+    bootstrap.role = "Editor";
+    const api: ScheduleApi = {
+      ...unusedWrites,
+      getBootstrap: async () => bootstrap,
+      getRange: async () => {
+        throw new Error("not used");
+      },
+      previewRotation: async () => [],
+      applyRotation: async () => ({ created: 0, updated: 0, skipped: 0, assignments: [] }),
+      rebuildDutyAssignments: async () => ({
+        from: "2026-11-11",
+        results: [],
+        totals: { created: 2, updated: 1, removed: 1 },
+      }),
+      proposeDutyChange: async () => {
+        throw new Error("not used");
+      },
+      applyDutyChange: async () => {
+        throw new Error("not used");
+      },
+      declineDutyChange: async () => {
+        throw new Error("not used");
+      },
+      getDutyChanges: async () => [],
+      getDutyConflicts: async () => [],
+      waiveConflict: async () => ({ waived: true }),
+      getDutyChangeCandidates: async () => [],
+    };
+    const range: RangeData = {
+      view: structuredClone(DEV_BOOTSTRAP.views[0] as RangeData["view"]),
+      from: "2026-11-10",
+      to: "2026-11-10",
+      monthNotes: [],
+      days: [],
+      undecided: [],
+      eventValues: [],
+      conflicts: [],
+    };
+    render(
+      <DutyPanel
+        bootstrap={bootstrap}
+        range={range}
+        api={api}
+        onClose={() => {}}
+        onChanged={() => {}}
+      />,
+    );
+    // The rebuild re-lays the automatic assignments against the
+    // current settings as a whole — a changed list, a new period
+    // or a switched applicable period moves them just as a day
+    // type change does — so the notice must not pin the move on
+    // the day types alone (PR #219 review, 必須1).
+    expect(
+      await screen.findByText(
+        "今の設定と日の種別に合わせて、明日から先の当番を作り直しました（追加 2 件・変更 1 件・削除 1 件）。",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/日の種別の変更に合わせて/)).not.toBeInTheDocument();
+  });
+});
+
 describe("duty cell lines (pure)", () => {
   const bootstrap = structuredClone(DEV_BOOTSTRAP);
   const column = (DEV_BOOTSTRAP.views[0]?.columns.find((c) => c.sourceKind === "duty") ??

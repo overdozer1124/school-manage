@@ -613,6 +613,13 @@ async function writeRotationPlan(
         continue;
       }
       if (cell.action === "create") {
+        // The plan was computed outside this transaction: a row
+        // may have landed on the cell in between (two panels
+        // opened at once both rebuild, PR #219 review). The
+        // insert steps aside on the cell's unique constraint —
+        // if it writes nothing, the cell is counted as skipped
+        // and the standing row is left exactly as it is, as the
+        // update below already does.
         const rows = await tx
           .insert(dutyAssignments)
           .values({
@@ -629,7 +636,19 @@ async function writeRotationPlan(
             createdBy: actor,
             updatedBy: actor,
           })
+          .onConflictDoNothing({
+            target: [
+              dutyAssignments.schoolId,
+              dutyAssignments.dutyDefinitionId,
+              dutyAssignments.date,
+              dutyAssignments.slot,
+            ],
+          })
           .returning();
+        if (rows.length === 0) {
+          skipped += 1;
+          continue;
+        }
         created += 1;
         assignments.push(rows[0] as DutyAssignmentRow);
         continue;

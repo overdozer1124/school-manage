@@ -87,12 +87,15 @@ export function DutyPanel({
     void refreshChanges();
   }, [refreshChanges]);
 
-  // The day-type rebuild (Issue #215, 論点2): day types live in
-  // the platform and nothing pushes their changes here, so
-  // opening the panel reconciles them — the automatic
-  // assignments from tomorrow onward are re-laid in list order
-  // and the panel reports what moved. Once per opening; a
-  // Viewer never triggers it (the server refuses them anyway).
+  // The opening rebuild (Issue #215, 論点2): the automatic
+  // assignments are reconciled with the current settings as a
+  // whole — day types live in the platform and nothing pushes
+  // their changes here, and a changed list, period or
+  // applicable period likewise only takes hold at the next
+  // preview/apply — so opening the panel re-lays the automatic
+  // assignments from tomorrow onward in list order and reports
+  // what moved. Once per opening; a Viewer never triggers it
+  // (the server refuses them anyway).
   const rebuiltRef = useRef(false);
   useEffect(() => {
     if (!canWrite || rebuiltRef.current) return;
@@ -103,7 +106,7 @@ export function DutyPanel({
         const { created, updated, removed } = result.totals;
         if (created + updated + removed > 0) {
           setNotice(
-            `日の種別の変更に合わせて、当番を自動で作り直しました（追加 ${created} 件・変更 ${updated} 件・削除 ${removed} 件）。`,
+            `今の設定と日の種別に合わせて、明日から先の当番を作り直しました（追加 ${created} 件・変更 ${updated} 件・削除 ${removed} 件）。`,
           );
           onChanged();
         }
