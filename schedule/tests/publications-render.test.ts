@@ -295,7 +295,7 @@ describe("entry lines in the issued document (Issue #191)", () => {
     expect(html).not.toContain("container-type");
     expect(html).not.toContain("@container");
     expect(html).toMatch(/\.entry-timed\s*\{[^}]*flex-wrap:\s*nowrap/);
-    expect(html).toMatch(/\.entry-title\s*\{[^}]*min-width:\s*0/);
+    expect(html).toMatch(/\.entry-title\s*\{[^}]*min-width:\s*4em/);
     expect(html).toMatch(/\.entry-title\s*\{[^}]*overflow-wrap:\s*anywhere/);
     expect(html).toMatch(/\.entry-narrow \.entry-time\s*\{[^}]*width\s*:\s*64px/);
     expect(html).toMatch(/\.entry-narrow \.entry-time-end\s*\{[^}]*display\s*:\s*block/);
@@ -310,6 +310,16 @@ describe("entry lines in the issued document (Issue #191)", () => {
     const narrowHtml = renderPublicationDocument(narrow);
     expect(narrowHtml).toContain('<div class="entry-line entry-narrow">');
     expect(narrowHtml).not.toContain('<div class="entry-line">');
+  });
+
+  // Issue #214: the printed page carries the same floor as the
+  // screens — the title keeps at least four characters of room,
+  // so a narrow column on paper never squeezes it to one
+  // character per line either.
+  it("gives the title the same four-character floor as the screens", () => {
+    const html = renderPublicationDocument(docInput(undefined));
+    expect(html).toMatch(/\.entry-title\s*\{[^}]*min-width:\s*4em/);
+    expect(html).toMatch(/\.entry-title\s*\{[^}]*overflow-wrap:\s*anywhere/);
   });
 
   it("prints no times when the view hides them, and keeps the titles", () => {

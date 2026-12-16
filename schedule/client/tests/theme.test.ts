@@ -111,7 +111,7 @@ describe("the entry time column in a narrow cell (Issue #212)", () => {
     expect(timed?.[1]).toContain("flex-wrap: nowrap");
     const title = /\.entry-title\s*\{([^}]*)\}/.exec(themeCss);
     expect(title).not.toBeNull();
-    expect(title?.[1]).toMatch(/min-width\s*:\s*0/);
+    expect(title?.[1]).toMatch(/min-width\s*:\s*4em/);
     expect(title?.[1]).toContain("overflow-wrap: anywhere");
   });
 
@@ -124,5 +124,24 @@ describe("the entry time column in a narrow cell (Issue #212)", () => {
     const end = /\.entry-narrow \.entry-time-end\s*\{([^}]*)\}/.exec(themeCss);
     expect(end).not.toBeNull();
     expect(end?.[1]).toMatch(/display\s*:\s*block/);
+  });
+});
+
+// Issue #214: #212's min-width: 0 let the title's column shrink
+// to one character on phone widths (and on PC windows of
+// 1024–1279px), so titles stood one character per line and the
+// rows grew very tall. The title keeps a floor of four
+// characters; the table's minimum width grows by that much and
+// scrolls sideways a little further, while the title still
+// never drops under its time and the narrow two-line time of
+// #212 is unchanged. jsdom computes no layout, so this reads
+// the stylesheet itself; the browser check in the PR measures
+// the title column at 390/1024/1280/1440/1920px.
+describe("the entry title's minimum width (Issue #214)", () => {
+  it("keeps at least four characters of room for the title", () => {
+    const title = /\.entry-title\s*\{([^}]*)\}/.exec(themeCss);
+    expect(title).not.toBeNull();
+    expect(title?.[1]).toMatch(/min-width\s*:\s*4em/);
+    expect(title?.[1]).toContain("overflow-wrap: anywhere");
   });
 });
