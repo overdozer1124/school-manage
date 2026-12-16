@@ -12,14 +12,35 @@ import { Fragment } from "react";
  *  start-only time ends in the wave dash alone (Issue #191). */
 const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後) (?=\S)/;
 
+/** A range's time split at the wave dash: the start carries
+ *  the dash, the end stands alone, so the stylesheet can stack
+ *  the end under the start in a narrow cell (Issue #212). */
+const TIME_RANGE_PARTS = /^(\d{1,2}:\d{2}〜)(\d{1,2}:\d{2})$/;
+
 /** An entry line split at its leading time, or null when the
  *  line carries none. The dev document builder (devAdapter.ts)
  *  wraps its printed lines with the same split, so the paper
- *  form and the screen tell times apart the same way. */
-export function splitEntryTime(text: string): { time: string; title: string } | null {
+ *  form and the screen tell times apart the same way. A range's
+ *  time also comes apart into its start and end boxes
+ *  (timeStart / timeEnd); a start-only time and a half day have
+ *  no end box. The boxes join with no characters between them,
+ *  so the line's text is the time as it was. */
+export function splitEntryTime(text: string): {
+  time: string;
+  title: string;
+  timeStart: string;
+  timeEnd: string | null;
+} | null {
   const match = TIME_PREFIX.exec(text);
   if (!match) return null;
-  return { time: match[1] as string, title: text.slice(match[0].length) };
+  const time = match[1] as string;
+  const range = TIME_RANGE_PARTS.exec(time);
+  return {
+    time,
+    title: text.slice(match[0].length),
+    timeStart: range ? (range[1] as string) : time,
+    timeEnd: range ? (range[2] as string) : null,
+  };
 }
 
 /**
@@ -27,15 +48,21 @@ export function splitEntryTime(text: string): { time: string; title: string } | 
  * drawn quieter and in even-width figures, in a column of one
  * fixed width (the stylesheet's .entry-time), and a title that
  * wraps keeps to its own side of the time, so the titles read
- * down the column. A line without a leading time is left as it
- * is.
+ * down the column. A range's time stands in two boxes — the
+ * start and the end — so a narrow cell can stack the end under
+ * the start and narrow the column (Issue #212); the title
+ * never drops under the time. A line without a leading time
+ * is left as it is.
  */
 export function EntryText({ text }: { text: string }) {
   const split = splitEntryTime(text);
   if (!split) return <>{text}</>;
   return (
     <span className="entry-timed">
-      <span className="entry-time">{split.time}</span>{" "}
+      <span className="entry-time">
+        <span className="entry-time-start">{split.timeStart}</span>
+        {split.timeEnd !== null && <span className="entry-time-end">{split.timeEnd}</span>}
+      </span>{" "}
       <span className="entry-title">{split.title}</span>
     </span>
   );

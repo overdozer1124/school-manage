@@ -264,12 +264,37 @@ describe("entry lines in the issued document (Issue #191)", () => {
 
   it("writes a start-only time with the wave dash, in the fixed time column", () => {
     const html = renderPublicationDocument(docInput(undefined));
-    expect(html).toContain('<span class="entry-time">09:00〜10:00</span>');
-    expect(html).toContain('<span class="entry-time">16:00〜</span>');
-    expect(html).toContain('<span class="entry-time">午前</span>');
+    // A range's time is two boxes — the start with its wave
+    // dash, and the end (Issue #212) — with no characters
+    // between them, so the printed text is the time as it was.
+    expect(html).toContain(
+      '<span class="entry-time"><span class="entry-time-start">09:00〜</span><span class="entry-time-end">10:00</span></span>',
+    );
+    expect(html).toContain(
+      '<span class="entry-time"><span class="entry-time-start">16:00〜</span></span>',
+    );
+    expect(html).toContain(
+      '<span class="entry-time"><span class="entry-time-start">午前</span></span>',
+    );
     // The column's width is in the document's own stylesheet,
     // so the printed page lines the titles up the same way.
     expect(html).toMatch(/\.entry-time\s*\{[^}]*width\s*:/);
+  });
+
+  // Issue #212: the printed page follows the screens — a title
+  // never drops under its time, and a cell narrower than the
+  // switch point stacks the time's end under its start. The
+  // document's own stylesheet carries the rules, and each entry
+  // line stands in the box the switch reads.
+  it("keeps titles on their time's side, and stacks the time in a narrow cell", () => {
+    const html = renderPublicationDocument(docInput(undefined));
+    expect(html).toContain('<div class="entry-line">');
+    expect(html).toMatch(/\.entry-line\s*\{[^}]*container-type:\s*inline-size/);
+    expect(html).toMatch(/\.entry-timed\s*\{[^}]*flex-wrap:\s*nowrap/);
+    expect(html).toMatch(/\.entry-title\s*\{[^}]*min-width:\s*0/);
+    expect(html).toMatch(/\.entry-title\s*\{[^}]*overflow-wrap:\s*anywhere/);
+    expect(html).toMatch(/@container\s*\(max-width:\s*152px\)/);
+    expect(html).toMatch(/\.entry-time-end\s*\{[^}]*display:\s*block/);
   });
 
   it("prints no times when the view hides them, and keeps the titles", () => {

@@ -89,3 +89,38 @@ describe("the entry time column (Issue #191)", () => {
     expect(rule?.[1]).toContain("tabular-nums");
   });
 });
+
+// The hanging indent and the narrow cell (Issue #212): a timed
+// line never lets its title drop under the time — the title
+// wraps inside its own column — and when the cell's content
+// box is narrower than the switch point, the time column
+// stacks its end under its start and narrows. The switch reads
+// the box the line stands in (a container query), never the
+// screen's width. jsdom computes no layout, so, like the checks
+// above, this reads the stylesheet itself; the browser check
+// measures the titles' x positions at several screen widths.
+describe("the entry time column in a narrow cell (Issue #212)", () => {
+  it("keeps the title on the time's side, wrapping inside its own column", () => {
+    const timed = /\.entry-timed\s*\{([^}]*)\}/.exec(themeCss);
+    expect(timed).not.toBeNull();
+    expect(timed?.[1]).toContain("flex-wrap: nowrap");
+    const title = /\.entry-title\s*\{([^}]*)\}/.exec(themeCss);
+    expect(title).not.toBeNull();
+    expect(title?.[1]).toMatch(/min-width\s*:\s*0/);
+    expect(title?.[1]).toContain("overflow-wrap: anywhere");
+  });
+
+  it("makes the line's box the container, and stacks the time inside a narrow one", () => {
+    const rules = [...themeCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const containerSelectors = rules
+      .filter((m) => (m[2] ?? "").includes("container-type: inline-size"))
+      .map((m) => m[1] ?? "")
+      .join(" ");
+    expect(containerSelectors).toContain(".entry-line");
+    expect(containerSelectors).toContain(".transposed-event");
+    const narrow = /@container\s*\(max-width:\s*152px\)\s*\{([\s\S]*?)\n\}/.exec(themeCss);
+    expect(narrow).not.toBeNull();
+    expect(narrow?.[1]).toMatch(/\.entry-time\s*\{[^}]*width\s*:\s*64px/);
+    expect(narrow?.[1]).toMatch(/\.entry-time-end\s*\{[^}]*display\s*:\s*block/);
+  });
+});

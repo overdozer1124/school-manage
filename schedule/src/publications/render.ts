@@ -206,16 +206,31 @@ function printedEventTimeText(event: Record_, ctx: PrintContext): string {
  *  day, before the title. */
 const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後) (?=\S)/;
 
+/** A range's time split at the wave dash, as the screens split
+ *  it (client/src/cellText.tsx): the start carries the dash,
+ *  the end stands alone, so the stylesheet can stack the end
+ *  under the start in a narrow cell (Issue #212). */
+const TIME_RANGE_PARTS = /^(\d{1,2}:\d{2}〜)(\d{1,2}:\d{2})$/;
+
 /** One entry line as document HTML: a leading time stands in
  *  the fixed time column (the .entry-time of the document's
  *  stylesheet, the screens' width), so the printed titles line
  *  up the way the screen's do. A line without a leading time
  *  prints as it is. The line's text is unchanged — the column
- *  is the stylesheet's width, never padding characters. */
+ *  is the stylesheet's width, never padding characters, and a
+ *  range's two boxes join with no characters between them. */
 function entryLineHtml(line: string): string {
   const match = TIME_PREFIX.exec(line);
   if (!match) return esc(line);
-  return `<span class="entry-timed"><span class="entry-time">${esc(match[1] as string)}</span> <span class="entry-title">${esc(line.slice(match[0].length))}</span></span>`;
+  const time = match[1] as string;
+  const range = TIME_RANGE_PARTS.exec(time);
+  const start = range ? (range[1] as string) : time;
+  const end = range ? (range[2] as string) : null;
+  const timeHtml =
+    end !== null
+      ? `<span class="entry-time-start">${esc(start)}</span><span class="entry-time-end">${esc(end)}</span>`
+      : `<span class="entry-time-start">${esc(start)}</span>`;
+  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> <span class="entry-title">${esc(line.slice(match[0].length))}</span></span>`;
 }
 
 function staffName(ctx: PrintContext, personId: string | null): string {
@@ -655,14 +670,14 @@ function cellHtml(
 ): string {
   if (column.sourceKind === "event_category") {
     return entryLines(day, column, columns, ctx)
-      .map((line) => `<div>${entryLineHtml(line)}</div>`)
+      .map((line) => `<div class="entry-line">${entryLineHtml(line)}</div>`)
       .join("");
   }
   if (column.sourceKind === "daily_item") {
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
       return entryLines(day, column, columns, ctx)
-        .map((line) => `<div>${entryLineHtml(line)}</div>`)
+        .map((line) => `<div class="entry-line">${entryLineHtml(line)}</div>`)
         .join("");
     }
     return esc(dailyCellText(day, column, ctx));
@@ -1026,9 +1041,11 @@ tr.closed { background: #f3f4f6; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
-.entry-timed { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
+.entry-line { container-type: inline-size; }
+.entry-timed { display: inline-flex; flex-wrap: nowrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
 .entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.entry-title { flex: 1 1 0; min-width: 3em; }
+.entry-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 152px) { .entry-time { width: 64px; } .entry-time-end { display: block; } }
 th.year-month-head { text-align: center; font-size: 1.15em; }
 .date-cell.closed { background: #f3f4f6; }
 th.no-date, td.no-date { background: #fafafa; }

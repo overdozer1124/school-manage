@@ -886,7 +886,11 @@ function fixtureProvisionals(): Record<string, unknown>[] {
 function devEntryLineHtml(line: string): string {
   const split = splitEntryTime(line);
   if (!split) return escHtml(line);
-  return `<span class="entry-timed"><span class="entry-time">${escHtml(split.time)}</span> <span class="entry-title">${escHtml(split.title)}</span></span>`;
+  const timeHtml =
+    split.timeEnd !== null
+      ? `<span class="entry-time-start">${escHtml(split.timeStart)}</span><span class="entry-time-end">${escHtml(split.timeEnd)}</span>`
+      : `<span class="entry-time-start">${escHtml(split.timeStart)}</span>`;
+  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> <span class="entry-title">${escHtml(split.title)}</span></span>`;
 }
 
 function escHtml(text: string): string {
@@ -1099,7 +1103,11 @@ function buildDevDocument(input: {
         "event_list");
   const cellHtml = (day: RangeDayData, column: (typeof columns)[number]): string =>
     cellLines(day, column)
-      .map((line) => `<div>${isEntryColumn(column) ? devEntryLineHtml(line) : escHtml(line)}</div>`)
+      .map((line) =>
+        isEntryColumn(column)
+          ? `<div class="entry-line">${devEntryLineHtml(line)}</div>`
+          : `<div>${escHtml(line)}</div>`,
+      )
       .join("");
   const monthText = `${input.targetMonth.slice(0, 4)}年${Number(input.targetMonth.slice(5, 7))}月`;
   // The period the header names (Issue #49): a week table its
@@ -1251,9 +1259,11 @@ tr.closed { background: #f3f4f6; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
-.entry-timed { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
+.entry-line { container-type: inline-size; }
+.entry-timed { display: inline-flex; flex-wrap: nowrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
 .entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.entry-title { flex: 1 1 0; min-width: 3em; }
+.entry-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 152px) { .entry-time { width: 64px; } .entry-time-end { display: block; } }
 section.undecided { margin-top: 10px; }
 section.undecided h2 { font-size: 1.1em; margin: 0 0 4px; }
 section.undecided ul { margin: 0; padding-left: 18px; }
