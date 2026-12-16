@@ -206,16 +206,31 @@ function printedEventTimeText(event: Record_, ctx: PrintContext): string {
  *  day, before the title. */
 const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後) (?=\S)/;
 
+/** A range's time split at the wave dash, as the screens split
+ *  it (client/src/cellText.tsx): the start carries the dash,
+ *  the end stands alone, so the stylesheet can stack the end
+ *  under the start in a narrow cell (Issue #212). */
+const TIME_RANGE_PARTS = /^(\d{1,2}:\d{2}〜)(\d{1,2}:\d{2})$/;
+
 /** One entry line as document HTML: a leading time stands in
  *  the fixed time column (the .entry-time of the document's
  *  stylesheet, the screens' width), so the printed titles line
  *  up the way the screen's do. A line without a leading time
  *  prints as it is. The line's text is unchanged — the column
- *  is the stylesheet's width, never padding characters. */
+ *  is the stylesheet's width, never padding characters, and a
+ *  range's two boxes join with no characters between them. */
 function entryLineHtml(line: string): string {
   const match = TIME_PREFIX.exec(line);
   if (!match) return esc(line);
-  return `<span class="entry-timed"><span class="entry-time">${esc(match[1] as string)}</span> <span class="entry-title">${esc(line.slice(match[0].length))}</span></span>`;
+  const time = match[1] as string;
+  const range = TIME_RANGE_PARTS.exec(time);
+  const start = range ? (range[1] as string) : time;
+  const end = range ? (range[2] as string) : null;
+  const timeHtml =
+    end !== null
+      ? `<span class="entry-time-start">${esc(start)}</span><span class="entry-time-end">${esc(end)}</span>`
+      : `<span class="entry-time-start">${esc(start)}</span>`;
+  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> <span class="entry-title">${esc(line.slice(match[0].length))}</span></span>`;
 }
 
 function staffName(ctx: PrintContext, personId: string | null): string {
@@ -652,17 +667,19 @@ function cellHtml(
   column: ViewColumnRow,
   columns: ViewColumnRow[],
   ctx: PrintContext,
+  narrowColumns: ReadonlySet<string>,
 ): string {
+  const lineClass = narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line";
   if (column.sourceKind === "event_category") {
     return entryLines(day, column, columns, ctx)
-      .map((line) => `<div>${entryLineHtml(line)}</div>`)
+      .map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`)
       .join("");
   }
   if (column.sourceKind === "daily_item") {
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
       return entryLines(day, column, columns, ctx)
-        .map((line) => `<div>${entryLineHtml(line)}</div>`)
+        .map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`)
         .join("");
     }
     return esc(dailyCellText(day, column, ctx));
@@ -814,6 +831,53 @@ const FONT_SIZES: Record<PublicationPrintSettings["fontScale"], string> = {
   large: "12px",
 };
 
+const PAPER_MM: Record<PublicationPrintSettings["paper"], { short: number; long: number }> = {
+  A4: { short: 210, long: 297 },
+  A3: { short: 297, long: 420 },
+};
+
+/**
+ * The columns whose entry lines take the narrow (stacked
+ * time) form on paper (Issue #212). Paper cannot measure its
+ * cells the way the screens' observer does, and a CSS
+ * container query is not available either — review measured
+ * its size containment crushing an auto-laid column here
+ * just as on the screens — so the renderer decides from what
+ * generation knows: the printable width (the paper, the
+ * orientation, the margins), halved for the two-column
+ * layout and divided by the twelve month blocks of the year
+ * table, the date column's box (the stylesheet's 92px, its
+ * padding and a border: 101px, measured), and each column's
+ * own widthHint. A column without a hint is estimated at an
+ * equal share of what the date column and the hinted columns
+ * leave: auto layout in fact shares by content, so the
+ * estimate can be off — either way the line keeps its hanging
+ * indent and its titles aligned, and only the time column's
+ * width differs.
+ */
+function narrowEntryColumnIds(
+  columns: ViewColumnRow[],
+  printSettings: PublicationPrintSettings,
+  layout: string,
+): Set<string> {
+  const paper = PAPER_MM[printSettings.paper];
+  const printableMm =
+    (printSettings.orientation === "landscape" ? paper.long : paper.short) -
+    2 * printSettings.marginMm;
+  let tablePx = printableMm * (96 / 25.4);
+  if (layout === "two_column") tablePx = (tablePx - 12) / 2;
+  if (layout === "year_columns") tablePx = tablePx / 12;
+  const hintedTotal = columns.reduce((sum, column) => sum + (column.widthHint ?? 0), 0);
+  const unhinted = columns.filter((column) => !column.widthHint);
+  const share = unhinted.length > 0 ? (tablePx - 101 - hintedTotal) / unhinted.length : 0;
+  const narrow = new Set<string>();
+  for (const column of columns) {
+    const contentPx = (column.widthHint ?? share) - 9;
+    if (contentPx < 153) narrow.add(column.id);
+  }
+  return narrow;
+}
+
 /**
  * Renders the issued document. The @page rule carries the print
  * settings (paper, orientation, margins) and the page-number
@@ -834,6 +898,7 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
     minute: "2-digit",
   }).format(input.publishedAt);
   const schoolName = input.schoolName ?? "行事予定";
+  const narrowColumns = narrowEntryColumnIds(columns, printSettings, range.view.layout);
 
   const head = columns
     .map(
@@ -846,7 +911,7 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
       .map((day) => {
         const mark = dayMark(day, ctx);
         const cells = columns
-          .map((column) => `<td>${cellHtml(day, column, columns, ctx)}</td>`)
+          .map((column) => `<td>${cellHtml(day, column, columns, ctx, narrowColumns)}</td>`)
           .join("");
         return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
       })
@@ -892,7 +957,9 @@ ${rows}
           const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>`;
           return (
             dateCell +
-            columns.map((column) => `<td>${cellHtml(day, column, columns, ctx)}</td>`).join("")
+            columns
+              .map((column) => `<td>${cellHtml(day, column, columns, ctx, narrowColumns)}</td>`)
+              .join("")
           );
         })
         .join("");
@@ -1026,9 +1093,11 @@ tr.closed { background: #f3f4f6; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
-.entry-timed { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
+.entry-timed { display: inline-flex; flex-wrap: nowrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
 .entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.entry-title { flex: 1 1 0; min-width: 3em; }
+.entry-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.entry-narrow .entry-time { width: 64px; }
+.entry-narrow .entry-time-end { display: block; }
 th.year-month-head { text-align: center; font-size: 1.15em; }
 .date-cell.closed { background: #f3f4f6; }
 th.no-date, td.no-date { background: #fafafa; }

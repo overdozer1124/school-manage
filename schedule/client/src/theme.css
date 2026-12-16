@@ -1481,12 +1481,12 @@ span.timeline-block {
 
 /* An entry's leading time (cellText.tsx): quieter and smaller
    than the title, in even-width figures, so the titles lead and
-   the times line up. A wrapping title keeps to its own side of
-   the time; in a cell too narrow for both, the title moves under
-   the time instead of being squeezed to a few letters. */
+   the times line up. The title never drops under the time
+   (Issue #212): it wraps inside its own column, however narrow
+   the cell, so the titles read down the column. */
 .entry-timed {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
   column-gap: 6px;
   max-width: 100%;
@@ -1509,7 +1509,30 @@ span.timeline-block {
 
 .entry-title {
   flex: 1 1 0;
-  min-width: 3em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A narrow cell (Issue #212): under the switch point — the
+   measured width at which the one-line column still leaves a
+   title four characters (153px of cell content) — the time
+   column narrows to the start's own width and a range's end
+   stacks under its start. A start-only time and a half day
+   have no end box, so they stand in one line in the same
+   narrowed column, and every title in the cell starts at the
+   same place. The start ("09:00〜") measured about 62px; the
+   column keeps 64px so the start never spills out of it.
+   The entry-narrow class is put on the line's box by the
+   entryNarrow observer, which measures the box itself: a
+   container query on the box was tried first and removed in
+   review, because its size containment crushed the column
+   the box stands in. */
+.entry-narrow .entry-time {
+  width: 64px;
+}
+
+.entry-narrow .entry-time-end {
+  display: block;
 }
 
 /* The time and title are their own boxes, so the hover underline

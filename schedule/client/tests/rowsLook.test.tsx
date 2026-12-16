@@ -121,9 +121,15 @@ describe("the rows table's look for a long month", () => {
 
   it("sets an entry's time apart from its title, keeping the line's text", async () => {
     await renderNovember();
-    const time = await screen.findByText("09:00〜10:30");
+    // The time's text stands in its two boxes (Issue #212), so
+    // no single element carries it as one text node; the time
+    // column is found by the text its boxes make together.
+    const time = [...document.querySelectorAll(".entry-time")].find(
+      (el) => el.textContent === "09:00〜10:30",
+    );
+    expect(time).toBeDefined();
     expect(time).toHaveClass("entry-time");
-    const entry = time.closest(".entry-timed");
+    const entry = time?.closest(".entry-timed");
     expect(entry).toHaveTextContent(/^09:00〜10:30 研究授業$/);
     expect(entry?.querySelector(".entry-title")).toHaveTextContent("研究授業");
     // An entry without a time stays plain text.
@@ -288,5 +294,29 @@ describe("the time column (Issue #191)", () => {
     expect(row?.textContent).toContain("臨時会議");
     expect(row?.textContent).not.toContain("09:00");
     expect(row?.textContent).not.toContain("16:00");
+  });
+
+  // Issue #212: a range's time is two boxes — the start with
+  // its wave dash, and the end — so a narrow cell can stack the
+  // end under the start. The boxes add no characters: the line's
+  // text is the time as it was.
+  it("splits a range's time into a start box and an end box, keeping the text", async () => {
+    await renderNovember(apiWith(null));
+    const row = document.querySelector('tr[data-date="2026-11-18"]');
+    expect(row).not.toBeNull();
+    const timed = [...(row?.querySelectorAll(".entry-timed") ?? [])];
+    const byTime = new Map(timed.map((el) => [el.querySelector(".entry-time")?.textContent, el]));
+    const range = byTime.get("09:00〜10:00");
+    expect(range?.querySelector(".entry-time-start")).toHaveTextContent("09:00〜");
+    expect(range?.querySelector(".entry-time-end")).toHaveTextContent("10:00");
+    expect(range?.textContent).toBe("09:00〜10:00 保護者来校");
+    // A start-only time and a half day stay in the one box:
+    // no end box, and the start box carries the whole time.
+    for (const time of ["16:00〜", "午前"]) {
+      const el = byTime.get(time);
+      expect(el?.querySelector(".entry-time-start")).toHaveTextContent(time);
+      expect(el?.querySelector(".entry-time-end")).toBeNull();
+      expect(el?.querySelector(".entry-time")?.textContent).toBe(time);
+    }
   });
 });

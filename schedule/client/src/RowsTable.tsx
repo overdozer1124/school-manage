@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { EntryText, SegmentedText } from "./cellText";
+import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
   EntryCell,
@@ -316,7 +317,7 @@ export function TableBodyCell({
         <>
           {column.sourceKind === "event_category" &&
             eventCellLines(day, showEventTime).map((line, i) => (
-              <div key={i} className="entry-line">
+              <div key={i} className="entry-line" ref={entryNarrowRef}>
                 <EntryText text={line} />
               </div>
             ))}
