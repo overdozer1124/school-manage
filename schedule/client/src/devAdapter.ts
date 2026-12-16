@@ -1295,7 +1295,7 @@ tr.closed { background: #f3f4f6; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
 .entry-timed { display: inline-flex; flex-wrap: nowrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
 .entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.entry-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
 section.undecided { margin-top: 10px; }

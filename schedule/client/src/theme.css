@@ -1509,7 +1509,14 @@ span.timeline-block {
 
 .entry-title {
   flex: 1 1 0;
-  min-width: 0;
+  /* A floor of four characters (Issue #214): with no floor
+     the title's column shrank to one character on phone
+     widths and PC windows of 1024–1279px, and titles stood
+     one character per line. The table's minimum width grows
+     by this much and scrolls sideways a little further; the
+     title still wraps inside its own column and never drops
+     under its time. */
+  min-width: 4em;
   overflow-wrap: anywhere;
 }
 
