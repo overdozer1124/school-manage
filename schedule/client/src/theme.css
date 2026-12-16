@@ -1479,15 +1479,6 @@ span.timeline-block {
   gap: 6px;
 }
 
-/* The box a timed line stands in is a container (Issue #212):
-   the narrow-cell switch below reads this box's width — the
-   cell's content width — never the screen's, so the same
-   column switches the same way in every table and view. */
-.entry-line,
-.transposed-event {
-  container-type: inline-size;
-}
-
 /* An entry's leading time (cellText.tsx): quieter and smaller
    than the title, in even-width figures, so the titles lead and
    the times line up. The title never drops under the time
@@ -1530,15 +1521,18 @@ span.timeline-block {
    have no end box, so they stand in one line in the same
    narrowed column, and every title in the cell starts at the
    same place. The start ("09:00〜") measured about 62px; the
-   column keeps 64px so the start never spills out of it. */
-@container (max-width: 152px) {
-  .entry-time {
-    width: 64px;
-  }
+   column keeps 64px so the start never spills out of it.
+   The entry-narrow class is put on the line's box by the
+   entryNarrow observer, which measures the box itself: a
+   container query on the box was tried first and removed in
+   review, because its size containment crushed the column
+   the box stands in. */
+.entry-narrow .entry-time {
+  width: 64px;
+}
 
-  .entry-time-end {
-    display: block;
-  }
+.entry-narrow .entry-time-end {
+  display: block;
 }
 
 /* The time and title are their own boxes, so the hover underline

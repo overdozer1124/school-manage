@@ -1055,6 +1055,36 @@ function devSpanText(from: string, to: string): string {
 }
 
 /**
+ * The columns whose entry lines take the narrow (stacked
+ * time) form in the dev document (Issue #212): the server
+ * renderer's narrowEntryColumnIds (publications/render.ts)
+ * mirrored — the printable width from the print settings,
+ * halved for the two-column layout, divided by the year
+ * table's twelve month blocks, the date column's 101px box,
+ * each column's widthHint, and an equal share for the rest.
+ */
+function devNarrowEntryColumnIds(
+  columns: readonly { id: string; widthHint: number | null }[],
+  settings: PrintSettingsData,
+  layout: string,
+): Set<string> {
+  const paper = settings.paper === "A3" ? { short: 297, long: 420 } : { short: 210, long: 297 };
+  const printableMm =
+    (settings.orientation === "landscape" ? paper.long : paper.short) - 2 * settings.marginMm;
+  let tablePx = printableMm * (96 / 25.4);
+  if (layout === "two_column") tablePx = (tablePx - 12) / 2;
+  if (layout === "year_columns") tablePx = tablePx / 12;
+  const hintedTotal = columns.reduce((sum, column) => sum + (column.widthHint ?? 0), 0);
+  const unhinted = columns.filter((column) => !column.widthHint);
+  const share = unhinted.length > 0 ? (tablePx - 101 - hintedTotal) / unhinted.length : 0;
+  const narrow = new Set<string>();
+  for (const column of columns) {
+    if ((column.widthHint ?? share) - 9 < 153) narrow.add(column.id);
+  }
+  return narrow;
+}
+
+/**
  * The issued document of the dev adapter (Issue #40): a mirror
  * of the server's print renderer over the adapter's own range,
  * so the publishing panel can be exercised by hand exactly as
@@ -1101,11 +1131,15 @@ function buildDevDocument(input: {
     (column.sourceKind === "daily_item" &&
       bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId)?.valueType ===
         "event_list");
+  // The narrow (stacked time) columns, decided the way the
+  // server's narrowEntryColumnIds decides (Issue #212): from
+  // the printable width and each column's widthHint.
+  const narrowColumns = devNarrowEntryColumnIds(columns, settings, view.layout);
   const cellHtml = (day: RangeDayData, column: (typeof columns)[number]): string =>
     cellLines(day, column)
       .map((line) =>
         isEntryColumn(column)
-          ? `<div class="entry-line">${devEntryLineHtml(line)}</div>`
+          ? `<div class="entry-line${narrowColumns.has(column.id) ? " entry-narrow" : ""}">${devEntryLineHtml(line)}</div>`
           : `<div>${escHtml(line)}</div>`,
       )
       .join("");
@@ -1259,11 +1293,11 @@ tr.closed { background: #f3f4f6; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
-.entry-line { container-type: inline-size; }
 .entry-timed { display: inline-flex; flex-wrap: nowrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
 .entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .entry-title { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
-@container (max-width: 152px) { .entry-time { width: 64px; } .entry-time-end { display: block; } }
+.entry-narrow .entry-time { width: 64px; }
+.entry-narrow .entry-time-end { display: block; }
 section.undecided { margin-top: 10px; }
 section.undecided h2 { font-size: 1.1em; margin: 0 0 4px; }
 section.undecided ul { margin: 0; padding-left: 18px; }

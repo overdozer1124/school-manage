@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { EntryText } from "./cellText";
+import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
   hasActiveLeaveGuard,
@@ -278,12 +279,13 @@ export function TransposedTable({
                           key={id}
                           type="button"
                           className="transposed-event"
+                          ref={entryNarrowRef}
                           onClick={() => openEventDetail(event, day)}
                         >
                           <EntryText text={text} />
                         </button>
                       ) : (
-                        <span key={id} className="transposed-event">
+                        <span key={id} className="transposed-event" ref={entryNarrowRef}>
                           <EntryText text={text} />
                         </span>
                       );

@@ -94,11 +94,16 @@ describe("the entry time column (Issue #191)", () => {
 // line never lets its title drop under the time — the title
 // wraps inside its own column — and when the cell's content
 // box is narrower than the switch point, the time column
-// stacks its end under its start and narrows. The switch reads
-// the box the line stands in (a container query), never the
-// screen's width. jsdom computes no layout, so, like the checks
-// above, this reads the stylesheet itself; the browser check
-// measures the titles' x positions at several screen widths.
+// stacks its end under its start and narrows. The switch is a
+// class the entryNarrow observer puts on the line's box: a
+// CSS container query on the box itself was tried first and
+// removed in review, because container-type's size containment
+// made the box's content count as zero in the auto table
+// layout and crushed the column. jsdom computes no layout,
+// so, like the checks above, this reads the stylesheet itself;
+// entryNarrow's own tests cover the switching rule, and the
+// browser check measures the titles' x positions at several
+// screen widths.
 describe("the entry time column in a narrow cell (Issue #212)", () => {
   it("keeps the title on the time's side, wrapping inside its own column", () => {
     const timed = /\.entry-timed\s*\{([^}]*)\}/.exec(themeCss);
@@ -110,17 +115,14 @@ describe("the entry time column in a narrow cell (Issue #212)", () => {
     expect(title?.[1]).toContain("overflow-wrap: anywhere");
   });
 
-  it("makes the line's box the container, and stacks the time inside a narrow one", () => {
-    const rules = [...themeCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
-    const containerSelectors = rules
-      .filter((m) => (m[2] ?? "").includes("container-type: inline-size"))
-      .map((m) => m[1] ?? "")
-      .join(" ");
-    expect(containerSelectors).toContain(".entry-line");
-    expect(containerSelectors).toContain(".transposed-event");
-    const narrow = /@container\s*\(max-width:\s*152px\)\s*\{([\s\S]*?)\n\}/.exec(themeCss);
-    expect(narrow).not.toBeNull();
-    expect(narrow?.[1]).toMatch(/\.entry-time\s*\{[^}]*width\s*:\s*64px/);
-    expect(narrow?.[1]).toMatch(/\.entry-time-end\s*\{[^}]*display\s*:\s*block/);
+  it("stacks the time under the narrow class, with no container query anywhere", () => {
+    expect(themeCss).not.toContain("container-type");
+    expect(themeCss).not.toContain("@container");
+    const time = /\.entry-narrow \.entry-time\s*\{([^}]*)\}/.exec(themeCss);
+    expect(time).not.toBeNull();
+    expect(time?.[1]).toMatch(/width\s*:\s*64px/);
+    const end = /\.entry-narrow \.entry-time-end\s*\{([^}]*)\}/.exec(themeCss);
+    expect(end).not.toBeNull();
+    expect(end?.[1]).toMatch(/display\s*:\s*block/);
   });
 });

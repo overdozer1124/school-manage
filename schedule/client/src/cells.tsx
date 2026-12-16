@@ -15,6 +15,7 @@ import {
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { EntryText, SegmentedText } from "./cellText";
 import { ClockDial } from "./ClockPicker";
+import { entryNarrowRef } from "./entryNarrow";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
 import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
@@ -949,7 +950,7 @@ export function EntryCell({
     // also opens the modal.
     const grabbable = subjectKind === "event" && changeable && drag !== undefined;
     return (
-      <li key={id} className="entry-line">
+      <li key={id} className="entry-line" ref={entryNarrowRef}>
         {editable ? (
           // Clicking an existing entry opens the detail modal
           // (6.2-5); the click does not also activate the cell

@@ -282,19 +282,34 @@ describe("entry lines in the issued document (Issue #191)", () => {
   });
 
   // Issue #212: the printed page follows the screens — a title
-  // never drops under its time, and a cell narrower than the
-  // switch point stacks the time's end under its start. The
-  // document's own stylesheet carries the rules, and each entry
-  // line stands in the box the switch reads.
-  it("keeps titles on their time's side, and stacks the time in a narrow cell", () => {
+  // never drops under its time. The two-line switch cannot read
+  // the cell on paper, so the renderer decides it from the
+  // column's width on the page (its widthHint, or its share of
+  // the printable width) and marks the line entry-narrow; the
+  // document's stylesheet stacks the time inside such a line.
+  // A CSS container query was tried first and removed in
+  // review: its size containment crushed the column here too.
+  it("keeps titles on their time's side, and stacks the time in a narrow column", () => {
     const html = renderPublicationDocument(docInput(undefined));
     expect(html).toContain('<div class="entry-line">');
-    expect(html).toMatch(/\.entry-line\s*\{[^}]*container-type:\s*inline-size/);
+    expect(html).not.toContain("container-type");
+    expect(html).not.toContain("@container");
     expect(html).toMatch(/\.entry-timed\s*\{[^}]*flex-wrap:\s*nowrap/);
     expect(html).toMatch(/\.entry-title\s*\{[^}]*min-width:\s*0/);
     expect(html).toMatch(/\.entry-title\s*\{[^}]*overflow-wrap:\s*anywhere/);
-    expect(html).toMatch(/@container\s*\(max-width:\s*152px\)/);
-    expect(html).toMatch(/\.entry-time-end\s*\{[^}]*display:\s*block/);
+    expect(html).toMatch(/\.entry-narrow \.entry-time\s*\{[^}]*width\s*:\s*64px/);
+    expect(html).toMatch(/\.entry-narrow \.entry-time-end\s*\{[^}]*display\s*:\s*block/);
+    // The one wide event column of this document (A4 landscape,
+    // nothing else beside the date) keeps the one-line form.
+    expect(html).not.toContain('class="entry-line entry-narrow"');
+
+    // The same column with a narrow widthHint is decided at
+    // render time: every line of the column is marked.
+    const narrow = docInput(undefined);
+    (narrow.range.view.columns[0] as { widthHint: number | null }).widthHint = 120;
+    const narrowHtml = renderPublicationDocument(narrow);
+    expect(narrowHtml).toContain('<div class="entry-line entry-narrow">');
+    expect(narrowHtml).not.toContain('<div class="entry-line">');
   });
 
   it("prints no times when the view hides them, and keeps the titles", () => {
