@@ -309,11 +309,13 @@ function provisionalLineText(event: Record_, ctx: PrintContext): string {
   return location ? `${head}（${location}）` : head;
 }
 
-/** The absence templates whose provisional entries a sibling
- *  column of the same view claims as its own (the entry cells'
- *  rule): the event column leaves a claimed provisional to its
- *  own column, so nothing prints twice. */
-function claimedProvisionalLabels(
+/** The event kinds a sibling column of the same view claims as
+ *  its own (the entry cells' rule): a column bound to one event
+ *  template (the 〆切 column to the deadline template) takes that
+ *  kind's events, and the event column leaves them to it, so
+ *  nothing prints twice (Issue #217, 論点5). The plain event
+ *  kind is never claimed: it is the event column's own. */
+function claimedEventKinds(
   column: ViewColumnRow,
   columns: ViewColumnRow[],
   ctx: PrintContext,
@@ -323,17 +325,18 @@ function claimedProvisionalLabels(
     if (sibling.id === column.id || sibling.sourceKind !== "daily_item") continue;
     const item = ctx.itemDefinitions.find((i) => i.id === sibling.itemDefinitionId);
     if (!item || item.valueType !== "event_list") continue;
-    if (item.key === "staff_movement") {
-      for (const t of ctx.kindTemplates) {
-        if (t.subjectKind === "absence") claimed.add(t.name);
-      }
-      continue;
-    }
     const bound =
       ctx.kindTemplates.find((t) => t.key === item.key || t.kindCode === item.key) ?? null;
-    if (bound?.subjectKind === "absence") claimed.add(bound.name);
+    if (bound?.subjectKind === "event" && bound.kindCode !== "event") claimed.add(bound.kindCode);
   }
   return claimed;
+}
+
+/** The school's leave template, if it has one: the absence kind
+ *  Issue #217 took out of the 職員動静 bundle into a column of
+ *  its own (the entry cells' rule, kept in step). */
+function leaveTemplateOf(ctx: PrintContext) {
+  return templateForKind(ctx, "absence", "leave");
 }
 
 /** One absence's line, led the way its kind template prescribes
@@ -471,9 +474,10 @@ function absenceLineEntries(
  * The lines of one entry column (an event_category column, or a
  * daily_item column whose item is an event list): which records
  * the column shows follows the entry cells' plan — the event
- * column shows the day's events and absences, 職員動静 shows the
- * absences and every absence kind's provisionals, a column bound
- * to one template shows that kind's records.
+ * column shows the day's events alone (Issue #217), 職員動静
+ * shows the absences and provisionals of every absence kind
+ * except leave, a column bound to one template shows that kind's
+ * records.
  */
 function entryLines(
   day: RangeDay,
@@ -504,22 +508,34 @@ function entryLines(
     ).map((entry) => entry.text);
   };
   if (column.sourceKind === "event_category") {
-    const claimed = claimedProvisionalLabels(column, columns, ctx);
+    const claimedKinds = claimedEventKinds(column, columns, ctx);
+    // Events only (Issue #217, 論点1 (b)): no absences and no
+    // provisional entries print here, in any view, and an event
+    // whose kind a sibling column claims (a deadline, where the
+    // view carries a 〆切 column) prints in that column instead.
     return lines(
       day.events.filter((e) => {
-        const provisional = provisionalTemplateOf(e, ctx);
-        return !provisional || !claimed.has(provisional.name);
+        if (provisionalTemplateOf(e, ctx)) return false;
+        const kind = stringField(e, "kind");
+        return kind === null || !claimedKinds.has(kind);
       }),
-      day.absences,
+      [],
       false,
     );
   }
   const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   if (!item || item.valueType !== "event_list") return [];
   if (item.key === "staff_movement") {
+    // The absence bundle except leave (Issue #217, 論点2): leave
+    // absences and leave provisionals print in the leave column,
+    // in every view, whether the view carries it or not.
+    const leave = leaveTemplateOf(ctx);
     return lines(
-      day.events.filter((e) => provisionalTemplateOf(e, ctx) !== null),
-      day.absences,
+      day.events.filter((e) => {
+        const provisional = provisionalTemplateOf(e, ctx);
+        return provisional !== null && provisional.key !== leave?.key;
+      }),
+      leave ? day.absences.filter((a) => a["kind"] !== leave.kindCode) : day.absences,
       true,
     );
   }

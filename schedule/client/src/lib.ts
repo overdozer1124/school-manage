@@ -749,11 +749,12 @@ export function dutyCellLines(
   return lines;
 }
 
-/** The text of one event_category cell: the day's events, in the
- *  order the platform returned them. Event categories in this
- *  implementation are the platform's event kinds, so a category
- *  column without a narrower key shows the day's events; absence
- *  records are not events and are not mixed in here. */
+/** The text of one event_category cell: the events it is given,
+ *  in the order they stand. Which of the day's events those are
+ *  is the column's own narrowing (cells' eventColumnEvents:
+ *  no provisional entries, no kind a sibling column claims),
+ *  applied by every caller — the read-only tables included;
+ *  absence records are not events and are never among them. */
 export function eventCellLines(day: RangeDayData, showTime = true): string[] {
   return day.events.map((e) => `${eventTimeText(e, showTime)}${eventTitle(e)}`);
 }

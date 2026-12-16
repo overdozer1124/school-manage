@@ -331,3 +331,190 @@ describe("entry lines in the issued document (Issue #191)", () => {
     expect(html).not.toContain('<span class="entry-time">');
   });
 });
+
+describe("entry lines in the issued document: column separation (Issue #217)", () => {
+  const template = (
+    key: string,
+    name: string,
+    subjectKind: "event" | "absence",
+    personLabel: string,
+    displaySource: "title" | "person" | "person_title",
+    sort: number,
+  ) => ({
+    id: `tpl-${key}`,
+    key,
+    name,
+    subjectKind,
+    kindCode: key,
+    personLabel,
+    displaySource,
+    steps: [{ kind: "person" }, { kind: "time" }],
+    itemDefinitionIds: [],
+    sort,
+  });
+  const itemDef = (key: string, name: string, sort: number) => ({
+    id: `item-${key}`,
+    key,
+    name,
+    valueType: "event_list",
+    targetGroupId: null,
+    targetPlatformAxis: null,
+    granularity: "day",
+    defaultVisibility: "staff_only",
+    isAggregatable: false,
+    sort,
+    isActive: true,
+    options: [],
+  });
+  const column = (
+    id: string,
+    sourceKind: string,
+    itemDefinitionId: string | null,
+    sort: number,
+  ) => ({
+    id,
+    sourceKind,
+    itemDefinitionId,
+    dutyDefinitionId: null,
+    targetGroupId: null,
+    groupSameValues: false,
+    widthHint: null,
+    sort,
+  });
+
+  const mixedDay = () => {
+    const d = day("2026-11-16");
+    d.events = [
+      { id: "ev-plain", kind: "event", kindLabel: null, title: "運動会", time: null },
+      { id: "ev-dl", kind: "deadline", kindLabel: null, title: "報告書提出", time: null },
+      {
+        id: "ev-prov-trip",
+        kind: "other",
+        kindLabel: "出張",
+        title: "生徒指導担当（出張）",
+        purpose: null,
+        locationId: null,
+        locationText: null,
+        time: null,
+        assignees: [{ kind: "free_text", name: "生徒指導担当", role: "出張者" }],
+      },
+      {
+        id: "ev-prov-leave",
+        kind: "other",
+        kindLabel: "休暇",
+        title: "外部講師（休暇）",
+        purpose: null,
+        locationId: null,
+        locationText: null,
+        time: null,
+        assignees: [{ kind: "free_text", name: "外部講師", role: "取得者" }],
+      },
+    ] as never;
+    d.absences = [
+      {
+        id: "ab-trip",
+        staffId: "staff-1",
+        kind: "business_trip",
+        subdivisionKey: null,
+        purpose: "県教研大会",
+        location: "県庁",
+        time: { kind: "all_day" },
+      },
+      {
+        id: "ab-leave",
+        staffId: "staff-2",
+        kind: "leave",
+        subdivisionKey: "annual",
+        purpose: null,
+        time: { kind: "all_day" },
+      },
+    ] as never;
+    return d;
+  };
+
+  const docInput = (columns: ReturnType<typeof column>[]): RenderPublicationInput => {
+    const base = input("month_rows", [mixedDay()]);
+    base.range.view = {
+      ...base.range.view,
+      columns,
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...base.context,
+      itemDefinitions: [
+        itemDef("staff_movement", "職員動静", 1),
+        itemDef("leave", "休暇", 2),
+        itemDef("deadline", "〆切", 3),
+      ],
+      kindTemplates: [
+        template("event", "行事", "event", "担当者", "title", 1),
+        template("business_trip", "出張", "absence", "出張者", "person_title", 2),
+        template("deadline", "〆切", "event", "担当者", "title", 3),
+        template("leave", "休暇", "absence", "取得者", "person", 4),
+      ],
+      absenceSubdivisions: [{ code: "leave", key: "annual", label: "年休" }],
+      staff: [
+        { id: "staff-1", name: "田中一郎" },
+        { id: "staff-2", name: "佐藤花" },
+      ],
+    } as unknown as PrintContext;
+    return base;
+  };
+
+  const count = (html: string, text: string) => html.split(text).length - 1;
+
+  it("prints each entry in its own column, exactly once", () => {
+    const html = renderPublicationDocument(
+      docInput([
+        column("col-events", "event_category", null, 1),
+        column("col-movement", "daily_item", "item-staff_movement", 2),
+        column("col-leave", "daily_item", "item-leave", 3),
+        column("col-deadline", "daily_item", "item-deadline", 4),
+      ]),
+    );
+    // Every entry stands exactly once in the whole document:
+    // nothing is printed in two columns.
+    expect(count(html, "運動会")).toBe(1);
+    expect(count(html, "田中一郎")).toBe(1);
+    expect(count(html, "佐藤花")).toBe(1);
+    expect(count(html, "報告書提出")).toBe(1);
+    expect(count(html, "生徒指導担当")).toBe(1);
+    expect(count(html, "外部講師")).toBe(1);
+    // And in the columns' order: events, 職員動静 (trip and its
+    // provisional), 休暇 (leave and its provisional), 〆切.
+    const at = (text: string) => html.indexOf(text);
+    expect(at("運動会")).toBeLessThan(at("田中一郎"));
+    expect(at("田中一郎")).toBeLessThan(at("佐藤花"));
+    expect(at("佐藤花")).toBeLessThan(at("報告書提出"));
+  });
+
+  it("without a leave column, leave prints nowhere — the staff-movement column leaves it out too", () => {
+    const html = renderPublicationDocument(
+      docInput([
+        column("col-events", "event_category", null, 1),
+        column("col-movement", "daily_item", "item-staff_movement", 2),
+        column("col-deadline", "daily_item", "item-deadline", 3),
+      ]),
+    );
+    expect(count(html, "田中一郎")).toBe(1);
+    expect(count(html, "生徒指導担当")).toBe(1);
+    // ODN's decision (Issue #217, 論点2): leave leaves the
+    // staff-movement column in every view, leave column or not.
+    expect(count(html, "佐藤花")).toBe(0);
+    expect(count(html, "外部講師")).toBe(0);
+  });
+
+  it("in a view of the event column alone, absences and provisionals never print — a deadline still does", () => {
+    const html = renderPublicationDocument(
+      docInput([column("col-events", "event_category", null, 1)]),
+    );
+    expect(count(html, "運動会")).toBe(1);
+    // 論点1 (b): the event column takes events only, in every view.
+    expect(count(html, "田中一郎")).toBe(0);
+    expect(count(html, "佐藤花")).toBe(0);
+    expect(count(html, "生徒指導担当")).toBe(0);
+    expect(count(html, "外部講師")).toBe(0);
+    // 論点5: only a view with a 〆切 column of its own leaves
+    // deadlines to that column.
+    expect(count(html, "報告書提出")).toBe(1);
+  });
+});

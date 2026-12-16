@@ -205,6 +205,11 @@ export const DEV_BOOTSTRAP: BootstrapData = {
     item("item-deadline", "deadline", "〆切", "event_list", 8, {
       defaultVisibility: "staff_only",
     }),
+    // The leave column (Issue #217): the standard views place it
+    // right of 職員動静, as the shipped standard setup does.
+    item("item-leave", "leave", "休暇", "event_list", 9, {
+      defaultVisibility: "staff_only",
+    }),
     // The junior-high preset's per-club item (Issue #45): the
     // dev school runs a club programme alongside the bus
     // preset, so the transposed club table has its axis and
@@ -907,17 +912,25 @@ const PRINT_FONT_SIZES: Record<PrintSettingsData["fontScale"], string> = {
   large: "12px",
 };
 
-/** Whether one of the view's columns is the 職員動静 column:
- *  the event column then leaves the absence kinds' provisional
- *  entries to it, as the server's renderer does. */
-function viewHasMovement(
+/** The event kinds the view's own columns claim (the server
+ *  renderer's claimedEventKinds, mirrored): a column bound to
+ *  one event template (the 〆切 column to the deadline template)
+ *  takes that kind's events, and the event column leaves them
+ *  to it (Issue #217, 論点5). */
+function claimedEventKindsOf(
   bootstrap: BootstrapData,
   columns: ViewDefinitionData["columns"],
-): boolean {
-  return columns.some((c) => {
+): Set<string> {
+  const claimed = new Set<string>();
+  for (const c of columns) {
+    if (c.sourceKind !== "daily_item") continue;
     const item = bootstrap.itemDefinitions.find((i) => i.id === c.itemDefinitionId);
-    return c.sourceKind === "daily_item" && item?.key === "staff_movement";
-  });
+    if (!item || item.valueType !== "event_list") continue;
+    const bound =
+      bootstrap.kindTemplates.find((t) => t.key === item.key || t.kindCode === item.key) ?? null;
+    if (bound?.subjectKind === "event" && bound.kindCode !== "event") claimed.add(bound.kindCode);
+  }
+  return claimed;
 }
 
 /**
@@ -932,34 +945,49 @@ function viewHasMovement(
 function devCellLines(input: {
   bootstrap: BootstrapData;
   staffView: boolean;
-  hasMovement: boolean;
+  claimedEventKinds: Set<string>;
   showEventTime: boolean;
   conflicts: RangeData["conflicts"];
   day: RangeDayData;
   column: ViewDefinitionData["columns"][number];
 }): string[] {
-  const { bootstrap, staffView, hasMovement, showEventTime, day, column } = input;
+  const { bootstrap, staffView, claimedEventKinds, showEventTime, day, column } = input;
   if (column.sourceKind === "event_category") {
-    return [
-      ...day.events
-        .filter((e) => staffView || e["visibility"] !== "staff_only")
-        .filter((e) => !(hasMovement && provisionalTemplateOf(e, bootstrap)))
-        .map((e) => `${eventTimeText(e, showEventTime)}${eventTitle(e)}`),
-      ...(staffView
-        ? absenceDisplayEntries(day.absences, bootstrap, day.date).map((e) => e.text)
-        : []),
-    ];
+    // Events only (Issue #217, 論点1 (b)): no absences and no
+    // provisional entries print here, and an event whose kind
+    // one of the view's columns claims (a deadline) prints in
+    // that column instead.
+    return day.events
+      .filter((e) => staffView || e["visibility"] !== "staff_only")
+      .filter((e) => !provisionalTemplateOf(e, bootstrap))
+      .filter((e) => {
+        const kind = typeof e["kind"] === "string" ? (e["kind"] as string) : null;
+        return kind === null || !claimedEventKinds.has(kind);
+      })
+      .map((e) => `${eventTimeText(e, showEventTime)}${eventTitle(e)}`);
   }
   if (column.sourceKind === "daily_item") {
     const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
       if (item.key === "staff_movement") {
+        // The absence bundle except leave (Issue #217, 論点2),
+        // as the server's renderer composes it.
+        const leave = bootstrap.kindTemplates.find(
+          (t) => t.subjectKind === "absence" && t.kindCode === "leave",
+        );
         return [
           ...day.events
-            .filter((e) => provisionalTemplateOf(e, bootstrap) !== null)
+            .filter((e) => {
+              const provisional = provisionalTemplateOf(e, bootstrap);
+              return provisional !== null && provisional.key !== leave?.key;
+            })
             .map((e) => provisionalLineText(e, bootstrap)),
           ...(staffView
-            ? absenceDisplayEntries(day.absences, bootstrap, day.date).map((e) => e.text)
+            ? absenceDisplayEntries(
+                leave ? day.absences.filter((a) => a["kind"] !== leave.kindCode) : day.absences,
+                bootstrap,
+                day.date,
+              ).map((e) => e.text)
             : []),
         ];
       }
@@ -1113,12 +1141,12 @@ function buildDevDocument(input: {
   const { bootstrap, view, range, settings } = input;
   const staffView = view.audience === "staff";
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
-  const hasMovement = viewHasMovement(bootstrap, columns);
+  const claimedEventKinds = claimedEventKindsOf(bootstrap, columns);
   const cellLines = (day: RangeDayData, column: (typeof columns)[number]): string[] =>
     devCellLines({
       bootstrap,
       staffView,
-      hasMovement,
+      claimedEventKinds,
       showEventTime: showEventTimeOf(view),
       conflicts: range.conflicts,
       day,
@@ -1360,12 +1388,12 @@ function buildDevSnapshot(input: {
   const { bootstrap, view, range } = input;
   const staffView = view.audience === "staff";
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
-  const hasMovement = viewHasMovement(bootstrap, columns);
+  const claimedEventKinds = claimedEventKindsOf(bootstrap, columns);
   const linesFor = (day: RangeDayData, column: (typeof columns)[number]): string[] =>
     devCellLines({
       bootstrap,
       staffView,
-      hasMovement,
+      claimedEventKinds,
       showEventTime: showEventTimeOf(view),
       conflicts: range.conflicts,
       day,

@@ -160,7 +160,7 @@ function entryButton(cell: HTMLElement, text: string): HTMLElement {
 
 /** One cell of the staff month table, by date and column order:
  *  0 行事 / 1 給食 / 2 下校時刻 / 3 バス / 4 清掃 / 5 日番 /
- *  6 〆切 / 7 職員動静. */
+ *  6 〆切 / 7 職員動静 / 8 休暇. */
 function cellFor(date: string, columnIndex: number): HTMLElement {
   const row = document.querySelector(`tr[data-date="${date}"]`);
   if (!row) throw new Error(`no row for ${date}`);
@@ -198,9 +198,9 @@ describe("the detail modal (Issue #37)", () => {
     const api = createDevApi();
     await renderApp(api);
 
-    // The leave on 11/13, in the staff-movement column.
+    // The leave on 11/13, in the leave column (Issue #217).
     fireEvent.click(
-      within(cellFor("2026-11-13", 7)).getByRole("button", { name: "佐藤先生（年休）" }),
+      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
     );
     const leave = await screen.findByRole("dialog", { name: "休暇の詳細" });
     expect(within(leave).getByLabelText("取得者")).toHaveValue("teacher-2");
@@ -260,7 +260,7 @@ describe("the detail modal (Issue #37)", () => {
     await renderApp(api);
 
     fireEvent.click(
-      within(cellFor("2026-11-13", 7)).getByRole("button", { name: "佐藤先生（年休）" }),
+      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
     );
     const leave = await screen.findByRole("dialog", { name: "休暇の詳細" });
     // The leave's modes: 終日・区分・時刻指定 (no 午前・午後・
@@ -282,7 +282,7 @@ describe("the detail modal (Issue #37)", () => {
       startsBefore: null,
       startsAfter: null,
     });
-    await within(cellFor("2026-11-13", 7)).findByRole("button", { name: "佐藤先生 年休②③" });
+    await within(cellFor("2026-11-13", 8)).findByRole("button", { name: "佐藤先生 年休②③" });
   }, 20000);
 
   it("the clock dial and direct text entry save the same time", async () => {

@@ -254,6 +254,16 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
       granularity: "day",
       defaultVisibility: "staff_only",
     });
+    // The leave item (Issue #217): leave stands in its own
+    // column, right of 職員動静.
+    await actions.upsertItemDefinition.run(adminA, {
+      id: "item-leave",
+      key: "leave",
+      name: "休暇",
+      valueType: "event_list",
+      granularity: "day",
+      defaultVisibility: "staff_only",
+    });
     await actions.upsertDutyDefinition.run(adminA, {
       id: "duty-day",
       name: "日直",
@@ -280,6 +290,11 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
           id: "col-staff-movement",
           sourceKind: "daily_item",
           itemDefinitionId: "item-staff-movement",
+        },
+        {
+          id: "col-staff-leave",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-leave",
         },
         { id: "col-staff-duty", sourceKind: "duty", dutyDefinitionId: "duty-day" },
         { id: "col-staff-note", sourceKind: "daily_item", itemDefinitionId: "item-staff-note" },
@@ -387,12 +402,14 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
     expect(html).toContain("size: A4 landscape");
     // The screen's content, as the screen composes it: events,
     // the staff-only item, the duty holder, the leave led by its
-    // holder with the subdivision's label, and the grouped
-    // per-grade dismissal times of DESIGN 4.8.2.
+    // holder with the subdivision's label — standing in the
+    // leave column alone (Issue #217), printed exactly once —
+    // and the grouped per-grade dismissal times of DESIGN 4.8.2.
     expect(html).toContain("運動会");
     expect(html).toContain("職員会議");
     expect(html).toContain("職員だけのメモ");
     expect(html).toContain("先生A（年休）");
+    expect(html.split("先生A（年休）")).toHaveLength(2);
     expect(html).toContain("1～3年 14:30");
   });
 

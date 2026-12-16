@@ -106,7 +106,7 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     // The leave on 11/13: its classification select now offers
     // the added classification under its renamed label.
     fireEvent.click(
-      within(cellFor("2026-11-13", 7)).getByRole("button", { name: "佐藤先生（年休）" }),
+      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
     );
     const leave = await screen.findByRole("dialog", { name: "休暇の詳細" });
     const select = within(leave).getByLabelText("休暇分類") as HTMLSelectElement;
@@ -257,7 +257,7 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     // The absence modal offers the classifications in the new
     // order.
     fireEvent.click(
-      within(cellFor("2026-11-13", 7)).getByRole("button", { name: "佐藤先生（年休）" }),
+      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
     );
     const leave = await screen.findByRole("dialog", { name: "休暇の詳細" });
     const select = within(leave).getByLabelText("休暇分類") as HTMLSelectElement;
@@ -499,7 +499,7 @@ describe("a reorder save that fails part-way, behind the panel (Issue #108)", ()
     // the modal kept 病休 before 看護 until the next save or
     // a reopen.
     fireEvent.click(
-      within(cellFor("2026-11-13", 7)).getByRole("button", { name: "佐藤先生（年休）" }),
+      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
     );
     const leave = await screen.findByRole("dialog", { name: "休暇の詳細" });
     const select = within(leave).getByLabelText("休暇分類") as HTMLSelectElement;

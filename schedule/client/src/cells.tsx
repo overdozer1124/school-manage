@@ -65,19 +65,20 @@ import type {
  * has: view columns carry no per-column kind binding in this
  * implementation. The event_category column takes events only
  * (Issue #174) — trips, deadlines and leave are entered from
- * their own columns — while the day's events and absences both
- * still show as its entries. An event_list item column is bound
- * to the kind template of the item's own key (the 〆切 column to
- * the deadline template, the 職員動静 column to the absence
- * kinds), which is how the presets already name them.
+ * their own columns — and shows events only (Issue #217): the
+ * day's absences never stand here, in any view. An event_list
+ * item column is bound to the kind template of the item's own
+ * key (the 〆切 column to the deadline template, the 休暇 column
+ * to the leave template), which is how the presets already name
+ * them; the 職員動静 column is the one bundle — the absence
+ * kinds except leave (Issue #217).
  *
  * A trip or leave whose person is not settled yet — a placeholder
  * name, or a trip known only by its title — is a provisional
  * entry: an event carrying the absence template's name as its
  * kindLabel (lib's provisionalTemplateOf). It lives in its kind's
- * column, read exactly as typed, and the event column leaves it
- * there when the view has that column; in a view without one it
- * keeps showing in the event column, as it did before. Rewriting
+ * column, read exactly as typed; the event column never shows
+ * it, as it shows no absence (Issue #217, 論点1 (b)). Rewriting
  * a provisional entry with a roster name turns it into a real
  * absence (PR #75 review, 推奨 3; Araki's cases, 2026-11-16).
  * If the absence is registered but the provisional event cannot
@@ -277,13 +278,20 @@ interface EntryPlan {
   absenceFamily: boolean;
 }
 
-/** The absence templates whose provisional entries a sibling
- *  column of the same view claims as its own: a 職員動静 column
- *  claims every absence kind, a column bound to one absence
- *  template claims that kind. The event column leaves a claimed
- *  provisional to its own column — no double display — and keeps
- *  showing it when no column of the view claims it. */
-function claimedProvisionalLabels(column: ViewColumnData, bootstrap: BootstrapData): Set<string> {
+/** The school's leave template, if it has one: the absence kind
+ *  Issue #217 took out of the 職員動静 bundle into a column of
+ *  its own. */
+function leaveTemplateOf(bootstrap: BootstrapData): KindTemplateData | null {
+  return templateForKind(bootstrap, "absence", "leave");
+}
+
+/** The event kinds a sibling column of the same view claims as
+ *  its own: a column bound to one event template (the 〆切 column
+ *  to the deadline template) takes that kind's events, and the
+ *  event column leaves them to it — no double display (Issue
+ *  #217, 論点5). The plain event kind is never claimed: it is
+ *  the event column's own. */
+function claimedEventKinds(column: ViewColumnData, bootstrap: BootstrapData): Set<string> {
   const claimed = new Set<string>();
   const view = bootstrap.views.find((v) => v.id === column.viewDefinitionId);
   if (!view) return claimed;
@@ -291,17 +299,35 @@ function claimedProvisionalLabels(column: ViewColumnData, bootstrap: BootstrapDa
     if (sibling.id === column.id || sibling.sourceKind !== "daily_item") continue;
     const item = bootstrap.itemDefinitions.find((i) => i.id === sibling.itemDefinitionId);
     if (!item || item.valueType !== "event_list") continue;
-    if (item.key === "staff_movement") {
-      for (const t of bootstrap.kindTemplates) {
-        if (t.subjectKind === "absence") claimed.add(t.name);
-      }
-      continue;
-    }
     const bound =
       bootstrap.kindTemplates.find((t) => t.key === item.key || t.kindCode === item.key) ?? null;
-    if (bound?.subjectKind === "absence") claimed.add(bound.name);
+    if (bound?.subjectKind === "event" && bound.kindCode !== "event") claimed.add(bound.kindCode);
   }
   return claimed;
+}
+
+/** The events the event column shows: the day's events narrowed
+ *  the way Issue #217 settled. No provisional entries — they are
+ *  absences not yet settled, and stand in their absence column —
+ *  and no event whose kind a sibling column of the same view
+ *  claims as its own (a deadline, where the view carries a 〆切
+ *  column; 論点5). Absences are not events and are never among
+ *  them. Shared by the entry cells' plan below and the read-only
+ *  tables' text lines (RowsTable's TableBodyCell), so the two
+ *  renderings of the one column cannot drift apart: a read-only
+ *  table — the public screen, the calendar's day detail — follows
+ *  the same rule as the editable one (Issue #217 review). */
+export function eventColumnEvents(
+  day: RangeDayData,
+  column: ViewColumnData,
+  bootstrap: BootstrapData,
+): Record<string, unknown>[] {
+  const claimedKinds = claimedEventKinds(column, bootstrap);
+  return day.events.filter((e) => {
+    if (provisionalTemplateOf(e, bootstrap)) return false;
+    const kind = stringField(e, "kind");
+    return kind === null || !claimedKinds.has(kind);
+  });
 }
 
 /** Which entries a column shows and which kinds can be added, per
@@ -314,37 +340,45 @@ function entryPlan(
 ): EntryPlan | null {
   const templates = bootstrap.kindTemplates;
   if (column.sourceKind === "event_category") {
-    const claimed = claimedProvisionalLabels(column, bootstrap);
     // The event column takes events only (Issue #174): trips,
     // deadlines and leave are entered from their own columns, so
     // the kind chips — every template of the school — no longer
-    // stand here. What the column SHOWS is unchanged: absences
-    // still appear in it.
+    // stand here. And it shows events only (Issue #217, 論点1
+    // (b)): the events it shows are eventColumnEvents' narrowing,
+    // the same one the read-only tables draw.
     const eventTemplate = templateForKind(bootstrap, "event", "event");
     return {
       templates: eventTemplate ? [eventTemplate] : [],
       primary: eventTemplate ?? templates[0] ?? null,
-      events: day.events.filter((e) => {
-        const provisional = provisionalTemplateOf(e, bootstrap);
-        return !provisional || !claimed.has(provisional.name);
-      }),
-      absences: day.absences,
+      events: eventColumnEvents(day, column, bootstrap),
+      absences: [],
       absenceFamily: false,
     };
   }
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   if (!item || item.valueType !== "event_list") return null;
   if (item.key === "staff_movement") {
-    // 職員動静 is the staff-only bundle of trips, training and leave
-    // (DESIGN schedule 5.2 scenario 8): its entries are absences,
-    // together with the provisional entries of every absence kind.
-    const absenceTemplates = templates.filter((t) => t.subjectKind === "absence");
+    // 職員動静 is the staff-only bundle of the absence kinds
+    // except leave (DESIGN schedule 5.2 scenario 8, as Issue
+    // #217 narrowed it): its entries are absences, together with
+    // the provisional entries of those kinds. Leave — the day's
+    // leave absences, the leave provisionals and the leave kind
+    // offered for input alike — stands in the leave column, in
+    // every view, whether the view carries that column or not
+    // (論点2).
+    const leave = leaveTemplateOf(bootstrap);
+    const absenceTemplates = templates.filter(
+      (t) => t.subjectKind === "absence" && t.key !== leave?.key,
+    );
     return {
       templates: absenceTemplates,
       primary:
         templateForKind(bootstrap, "absence", "business_trip") ?? absenceTemplates[0] ?? null,
-      events: day.events.filter((e) => provisionalTemplateOf(e, bootstrap) !== null),
-      absences: day.absences,
+      events: day.events.filter((e) => {
+        const provisional = provisionalTemplateOf(e, bootstrap);
+        return provisional !== null && provisional.key !== leave?.key;
+      }),
+      absences: leave ? day.absences.filter((a) => a["kind"] !== leave.kindCode) : day.absences,
       absenceFamily: true,
     };
   }
