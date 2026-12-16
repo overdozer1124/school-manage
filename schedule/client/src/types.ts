@@ -116,6 +116,20 @@ export type TargetRefData =
  * returns it (Issue #38): the name labels the table's duty columns,
  * and the rotation's roster is what the panel's preview offers.
  */
+/** One named season of a duty definition (Issue #215): a date
+ *  range with its own roster (the season's lottery order) and an
+ *  optional granularity of its own (null follows the
+ *  definition's). */
+export interface DutyPeriodData {
+  id: string;
+  name: string;
+  startsOn: string;
+  endsOn: string;
+  personIds: string[];
+  granularity: string | null;
+  sort: number;
+}
+
 export interface DutyDefinitionData {
   id: string;
   name: string;
@@ -129,6 +143,9 @@ export interface DutyDefinitionData {
    *  assignments and history but takes no new ones. */
   isActive: boolean;
   rotation: { personIds: string[]; changeWeekdays: string[] | null } | null;
+  /** The definition's seasons (Issue #215). Optional because
+   *  older fixtures omit them; the server always sends them. */
+  periods?: DutyPeriodData[];
 }
 
 /** A registered place (DESIGN schedule 4.5.1), as getBootstrap
@@ -541,6 +558,37 @@ export interface ViewMonthNoteData {
   healthGoal: string | null;
 }
 
+/**
+ * One duty warning (Issue #215), in the server shape of
+ * schedule's DutyWarning: a manual row left on a day off, an
+ * automatic row beside the same person's manual row, or a duty
+ * period whose days are not recorded as a long vacation.
+ */
+export interface DutyWarningData {
+  kind: "manual_on_day_off" | "manual_near_duplicate" | "period_not_recorded";
+  dutyDefinitionId: string;
+  dutyName: string;
+  date: string;
+  personId: string | null;
+  periodName: string | null;
+  dayCount: number;
+}
+
+/** The day-type rebuild's answer (Issue #215): what moved, per
+ *  duty and in total. */
+export interface RebuildDutyResultData {
+  from: string;
+  results: {
+    dutyDefinitionId: string;
+    dutyName: string;
+    created: number;
+    updated: number;
+    removed: number;
+    skipped: number;
+  }[];
+  totals: { created: number; updated: number; removed: number };
+}
+
 export interface RangeData {
   view: ViewDefinitionData;
   from: string;
@@ -549,6 +597,10 @@ export interface RangeData {
   undecided: { month: string | null; events: Record<string, unknown>[] }[];
   eventValues: unknown[];
   conflicts: DutyConflictData[];
+  /** The duty warnings for this range (Issue #215). Optional
+   *  because older fixtures omit them; the server always sends
+   *  them. */
+  dutyWarnings?: DutyWarningData[];
   /** The view's month notes for the months this range covers
    *  (Issue #46): a month nobody wrote notes for is absent. */
   monthNotes: ViewMonthNoteData[];

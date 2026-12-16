@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ApiError, ForbiddenError, type ScheduleApi } from "./api";
 import { absenceKindLabel, dayLabel, slotLabel, staffName } from "./lib";
 import { useDialogFocus } from "./useDialogFocus";
@@ -86,6 +86,35 @@ export function DutyPanel({
   useEffect(() => {
     void refreshChanges();
   }, [refreshChanges]);
+
+  // The opening rebuild (Issue #215, 論点2): the automatic
+  // assignments are reconciled with the current settings as a
+  // whole — day types live in the platform and nothing pushes
+  // their changes here, and a changed list, period or
+  // applicable period likewise only takes hold at the next
+  // preview/apply — so opening the panel re-lays the automatic
+  // assignments from tomorrow onward in list order and reports
+  // what moved. Once per opening; a Viewer never triggers it
+  // (the server refuses them anyway).
+  const rebuiltRef = useRef(false);
+  useEffect(() => {
+    if (!canWrite || rebuiltRef.current) return;
+    rebuiltRef.current = true;
+    void (async () => {
+      try {
+        const result = await api.rebuildDutyAssignments({});
+        const { created, updated, removed } = result.totals;
+        if (created + updated + removed > 0) {
+          setNotice(
+            `今の設定と日の種別に合わせて、明日から先の当番を作り直しました（追加 ${created} 件・変更 ${updated} 件・削除 ${removed} 件）。`,
+          );
+          onChanged();
+        }
+      } catch (cause) {
+        fail(cause);
+      }
+    })();
+  }, [api, canWrite]);
 
   const fail = (cause: unknown) => {
     if (cause instanceof ForbiddenError) setError("権限がありません");
@@ -201,8 +230,12 @@ export function DutyPanel({
     () =>
       bootstrap.dutyDefinitions.filter(
         // A stopped duty (Issue #86) is not offered for rotation:
-        // it generates no new assignments.
-        (d) => d.isActive !== false && d.rotation !== null && d.rotation.personIds.length > 0,
+        // it generates no new assignments. A duty whose only
+        // roster is a season's (Issue #215) is offered too.
+        (d) =>
+          d.isActive !== false &&
+          ((d.rotation !== null && d.rotation.personIds.length > 0) ||
+            (d.periods ?? []).some((p) => p.personIds.length > 0)),
       ),
     [bootstrap.dutyDefinitions],
   );
@@ -433,6 +466,48 @@ export function DutyPanel({
               );
             })}
           </ul>
+          {(range.dutyWarnings ?? []).length > 0 && (
+            <>
+              <h4>当番の注意（日の種別との食い違い）</h4>
+              <ul className="conflict-list">
+                {(range.dutyWarnings ?? []).map((w, i) => (
+                  <li
+                    key={`${w.kind}:${w.date}:${w.personId ?? ""}:${i}`}
+                    className="conflict-item"
+                  >
+                    <p>
+                      <span className="conflict-date">{dayLabel(w.date)}</span>：{w.dutyName}
+                      {w.kind === "manual_on_day_off" && (
+                        <>
+                          の当番{" "}
+                          <span className="conflict-person">
+                            {staffName(bootstrap, w.personId)}
+                          </span>{" "}
+                          さんは手入力のまま残っていますが、その日は当番の対象でなくなりました。
+                        </>
+                      )}
+                      {w.kind === "manual_near_duplicate" && (
+                        <>
+                          の当番{" "}
+                          <span className="conflict-person">
+                            {staffName(bootstrap, w.personId)}
+                          </span>{" "}
+                          さんは、手入力の日と前後1日以内にも自動で入っています。
+                        </>
+                      )}
+                      {w.kind === "period_not_recorded" && (
+                        <>
+                          の期間「{w.periodName}」のうち {w.dayCount}{" "}
+                          日が、長期休業として記録されていません。
+                        </>
+                      )}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              <p className="dim">注意は警告であり、保存を止めるものではありません。</p>
+            </>
+          )}
         </section>
 
         {unassignedByDuty.length > 0 && (

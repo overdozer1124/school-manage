@@ -23,6 +23,7 @@ import type {
   PublicViewTokenData,
   RangeData,
   RoleReassignmentCandidateData,
+  RebuildDutyResultData,
   RotationPlanCellData,
   StandardSetupSummaryData,
   SummaryData,
@@ -153,6 +154,10 @@ export interface ScheduleApi {
     to: string;
     slots?: string[];
   }): Promise<ApplyRotationResultData>;
+  /** The day-type rebuild (Issue #215): re-lays the automatic
+   *  assignments the day types can move, from tomorrow onward,
+   *  and reports what moved. */
+  rebuildDutyAssignments(input: { dutyDefinitionId?: string }): Promise<RebuildDutyResultData>;
   proposeDutyChange(input: DutyChangeProposal): Promise<DutyChangeData>;
   applyDutyChange(input: { id: string }): Promise<DutyChangeData>;
   declineDutyChange(input: { id: string }): Promise<DutyChangeData>;
@@ -410,6 +415,7 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     setEventValues: (input) => call<unknown>("setEventValues", input),
     previewRotation: (input) => call<RotationPlanCellData[]>("previewRotation", input),
     applyRotation: (input) => call<ApplyRotationResultData>("applyRotation", input),
+    rebuildDutyAssignments: (input) => call<RebuildDutyResultData>("rebuildDutyAssignments", input),
     proposeDutyChange: (input) => call<DutyChangeData>("proposeDutyChange", input),
     applyDutyChange: (input) => call<DutyChangeData>("applyDutyChange", input),
     declineDutyChange: (input) => call<DutyChangeData>("declineDutyChange", input),

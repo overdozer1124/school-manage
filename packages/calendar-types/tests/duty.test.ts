@@ -7,10 +7,13 @@ import {
   dutyAbsenceOverlapsSlot,
   dutyAppliesOn,
   eventSlot,
+  isDutyDayInPeriod,
   isDutySlot,
   isInTerm,
   nextRotationIndex,
+  periodForDate,
   planRotation,
+  planSegmentedRotation,
   rankDutyCandidates,
   resolveDayFacts,
   slotsForGranularity,
@@ -19,6 +22,7 @@ import {
   type DutyAbsenceFact,
   type DutyAssignmentFact,
   type DutyDayFacts,
+  type DutyPeriodLike,
 } from "../src/index.js";
 
 // Duty logic tests (Issue #30). The slot / applicable-period /
@@ -494,5 +498,107 @@ describe("rankDutyCandidates", () => {
       "teacher-3",
       "teacher-4",
     ]);
+  });
+});
+
+describe("day facts with the holiday list (Issue #215)", () => {
+  it("an unrecorded weekday on the holiday list is a closed day", () => {
+    // 2026-04-29 is a Wednesday (昭和の日): the table screen reads
+    // it as a closed day, and the duty side now agrees.
+    expect(resolveDayFacts("2026-04-29", undefined, [], true).dayType).toBe("closed_day");
+    expect(resolveDayFacts("2026-04-29", undefined, [], false).dayType).toBe("class_day");
+  });
+  it("a recorded day type wins over the holiday list", () => {
+    expect(resolveDayFacts("2026-04-29", "class_day", [], true).dayType).toBe("class_day");
+    expect(resolveDayFacts("2026-04-29", "event_day", [], true).dayType).toBe("event_day");
+  });
+});
+
+describe("dutyAppliesOn school_days (Issue #215)", () => {
+  const def = { applicablePeriod: "school_days" as const, startsOn: null, endsOn: null };
+  const facts = (dayType: DutyDayFacts["dayType"]): DutyDayFacts => ({ dayType, inTerm: true });
+  it("applies on class, event and attendance days only", () => {
+    expect(dutyAppliesOn(def, "2026-04-06", facts("class_day"))).toBe(true);
+    expect(dutyAppliesOn(def, "2026-04-06", facts("event_day"))).toBe(true);
+    expect(dutyAppliesOn(def, "2026-04-06", facts("attendance_day"))).toBe(true);
+    expect(dutyAppliesOn(def, "2026-04-06", facts("closed_day"))).toBe(false);
+    expect(dutyAppliesOn(def, "2026-04-06", facts("long_vacation"))).toBe(false);
+  });
+});
+
+describe("duty periods (Issue #215)", () => {
+  const periods: DutyPeriodLike[] = [
+    {
+      id: "period-summer",
+      name: "夏休み",
+      startsOn: "2026-07-21",
+      endsOn: "2026-08-31",
+      personIds: ["lottery-1", "lottery-2"],
+      granularity: "am_pm",
+    },
+    {
+      id: "period-winter",
+      name: "冬休み",
+      startsOn: "2026-12-25",
+      endsOn: "2027-01-07",
+      personIds: ["lottery-3"],
+      granularity: null,
+    },
+  ];
+  it("periodForDate finds the period covering a date, boundaries included", () => {
+    expect(periodForDate(periods, "2026-07-20")).toBeNull();
+    expect(periodForDate(periods, "2026-07-21")?.id).toBe("period-summer");
+    expect(periodForDate(periods, "2026-08-31")?.id).toBe("period-summer");
+    expect(periodForDate(periods, "2026-09-01")).toBeNull();
+    expect(periodForDate(periods, "2026-12-31")?.id).toBe("period-winter");
+  });
+  it("a period day takes a duty unless the day is closed or a weekend", () => {
+    const facts = (dayType: DutyDayFacts["dayType"]): DutyDayFacts => ({ dayType, inTerm: false });
+    // 2026-07-21 is a Tuesday; 2026-07-25 is a Saturday.
+    expect(isDutyDayInPeriod(facts("long_vacation"), "2026-07-21")).toBe(true);
+    expect(isDutyDayInPeriod(facts("class_day"), "2026-07-21")).toBe(true);
+    expect(isDutyDayInPeriod(facts("closed_day"), "2026-07-21")).toBe(false);
+    expect(isDutyDayInPeriod(facts("long_vacation"), "2026-07-25")).toBe(false);
+  });
+});
+
+describe("planSegmentedRotation (Issue #215)", () => {
+  it("each segment turns on its own list, starting where its startIndex says", () => {
+    const planned = planSegmentedRotation(
+      {
+        normal: { memberIds: ["a", "b", "c"], startIndex: 1 },
+        "period-summer": { memberIds: ["x", "y"], startIndex: 0 },
+      },
+      [
+        { date: "2026-07-20", slot: "all_day", segment: "normal" },
+        { date: "2026-07-21", slot: "am", segment: "period-summer" },
+        { date: "2026-07-21", slot: "pm", segment: "period-summer" },
+        { date: "2026-07-22", slot: "am", segment: "period-summer" },
+        { date: "2026-09-01", slot: "all_day", segment: "normal" },
+      ],
+    );
+    expect(planned).toEqual([
+      { date: "2026-07-20", slot: "all_day", personId: "b" },
+      { date: "2026-07-21", slot: "am", personId: "x" },
+      { date: "2026-07-21", slot: "pm", personId: "y" },
+      { date: "2026-07-22", slot: "am", personId: "x" },
+      // The normal list resumes where it left off before the
+      // period: b held 07-20, so 09-01 is c — the period's last
+      // holder (x) does not leak into the normal cycle.
+      { date: "2026-09-01", slot: "all_day", personId: "c" },
+    ]);
+  });
+  it("change weekdays pin the normal segment's holder per date, as planRotation does", () => {
+    const planned = planSegmentedRotation(
+      {
+        normal: { memberIds: ["a", "b"], startIndex: 0, changeWeekdays: ["fri"] },
+      },
+      [
+        { date: "2026-04-06", slot: "all_day", segment: "normal" }, // Mon
+        { date: "2026-04-07", slot: "all_day", segment: "normal" }, // Tue: no change
+        { date: "2026-04-10", slot: "all_day", segment: "normal" }, // Fri: change
+      ],
+    );
+    expect(planned.map((p) => p.personId)).toEqual(["a", "a", "b"]);
   });
 });

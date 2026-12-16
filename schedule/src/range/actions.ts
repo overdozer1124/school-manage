@@ -20,7 +20,7 @@ import * as eventValuesStore from "../db/eventValues.js";
 import * as templatesStore from "../db/kindTemplates.js";
 import * as viewsStore from "../db/views.js";
 import { tenantDb } from "../db/tenant.js";
-import { deriveDutyConflictsForRange } from "../duties/conflicts.js";
+import { deriveDutyConflictsForRange, deriveDutyWarningsForRange } from "../duties/conflicts.js";
 import type { DutyPlatformSource } from "../duties/platformSource.js";
 import { scheduleAction, schedulePermissions } from "../permissions.js";
 import { maybeAutoApplyStandardSetup } from "../standardSetup.js";
@@ -167,6 +167,7 @@ export async function computeRange(
     dailyValues,
     assignments,
     conflicts,
+    dutyWarnings,
     monthNotes,
     entryOrders,
   ] = await Promise.all([
@@ -195,6 +196,15 @@ export async function computeRange(
     // at all.
     staffView
       ? deriveDutyConflictsForRange(db, dutyPlatform, schoolId, {
+          from: input.from,
+          to: input.to,
+        })
+      : Promise.resolve([]),
+    // The duty warnings (Issue #215) ride the same bundle, for
+    // staff views only, beside the conflicts they are shown
+    // with.
+    staffView
+      ? deriveDutyWarningsForRange(db, dutyPlatform, schoolId, {
           from: input.from,
           to: input.to,
         })
@@ -371,6 +381,7 @@ export async function computeRange(
     undecided,
     eventValues,
     conflicts,
+    dutyWarnings,
     monthNotes,
   };
 }

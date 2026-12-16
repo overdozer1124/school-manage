@@ -48,6 +48,7 @@ import type {
   DutyAssignmentData,
   DutyChangeData,
   DutyConflictData,
+  DutyPeriodData,
   EventValueData,
   ItemDefinitionData,
   LocationData,
@@ -305,6 +306,7 @@ export const DEV_BOOTSTRAP: BootstrapData = {
       sort: 1,
       isActive: true,
       rotation: { personIds: STAFF.map((s) => s.id), changeWeekdays: null },
+      periods: [],
     },
   ],
   // The quick-entry popover's raw materials (Issue #36): a few
@@ -2137,6 +2139,7 @@ export function createDevApi(): ScheduleApi {
       undecided,
       eventValues: [],
       conflicts: staffView ? deriveConflicts(input.from, input.to) : [],
+      dutyWarnings: [],
       monthNotes: monthNotesFor(view.id, input.from, input.to),
     } satisfies RangeData;
   };
@@ -2442,6 +2445,17 @@ export function createDevApi(): ScheduleApi {
         result.push(structuredClone(existing));
       }
       return { created, updated, skipped, assignments: result };
+    },
+
+    async rebuildDutyAssignments() {
+      // The development fixture has no day-type changes to
+      // reconcile: the rebuild reports nothing moved, as the
+      // server does when nothing changed (Issue #215).
+      return {
+        from: "2026-11-02",
+        results: [],
+        totals: { created: 0, updated: 0, removed: 0 },
+      };
     },
 
     async proposeDutyChange(input) {
@@ -2796,6 +2810,7 @@ export function createDevApi(): ScheduleApi {
         rotation:
           (input["rotation"] as { personIds: string[]; changeWeekdays: string[] | null } | null) ??
           null,
+        periods: (input["periods"] as DutyPeriodData[] | undefined) ?? [],
       };
       boot.dutyDefinitions = [...boot.dutyDefinitions.filter((d) => d.id !== saved.id), saved].sort(
         (a, b) => a.sort - b.sort,

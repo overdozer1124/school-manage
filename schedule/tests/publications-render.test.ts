@@ -42,6 +42,7 @@ function input(layout: string, days: RangeDay[]): RenderPublicationInput {
     undecided: [],
     eventValues: [],
     conflicts: [],
+    dutyWarnings: [],
     monthNotes: [],
   };
   return {

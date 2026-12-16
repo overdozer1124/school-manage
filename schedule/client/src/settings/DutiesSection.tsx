@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { DutyDefinitionData } from "../types";
+import type { DutyDefinitionData, DutyPeriodData } from "../types";
 import { DutyConflictKindsEditor } from "./PresetSection";
 import {
   DUTY_PERIOD_LABELS,
@@ -41,6 +41,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
     roster: string[];
     useWeekdays: boolean;
     weekdays: string[];
+    periods: DutyPeriodData[];
   } | null>(null);
 
   const openForm = (duty: DutyDefinitionData | null) => {
@@ -57,6 +58,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
       roster: duty?.rotation?.personIds ?? [],
       useWeekdays: duty?.rotation?.changeWeekdays != null,
       weekdays: duty?.rotation?.changeWeekdays ?? ["mon"],
+      periods: duty?.periods ?? [],
     });
     setRosterQuery("");
     setFormOpen(true);
@@ -78,6 +80,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
       rotation: row.rotation
         ? { personIds: row.rotation.personIds, changeWeekdays: row.rotation.changeWeekdays }
         : null,
+      periods: row.periods ?? [],
     });
 
   /** Renumber the duties from 1 in a new order, saving every
@@ -397,6 +400,55 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                 )}
               </>
             )}
+            {form.targetGroupId === "" && (
+              <fieldset className="settings-checks">
+                <legend>期間ごとの順番（長期休業など）</legend>
+                <p className="dim">
+                  夏休みなど、期間ごとに別の順番（くじ引きの順）で回すときに使います。期間の初日は
+                  その順番の1番から始まり、期間が終わると通常の輪番は休みの前の続きから再開します。
+                  期間の中でも土日・祝日・閉庁日には置きません。
+                </p>
+                {form.periods.map((period, index) => (
+                  <DutyPeriodEditor
+                    key={period.id}
+                    period={period}
+                    staff={staff}
+                    onChange={(next) =>
+                      setForm({
+                        ...form,
+                        periods: form.periods.map((p, i) => (i === index ? next : p)),
+                      })
+                    }
+                    onRemove={() =>
+                      setForm({ ...form, periods: form.periods.filter((_, i) => i !== index) })
+                    }
+                  />
+                ))}
+                <button
+                  className="btn btn-small"
+                  type="button"
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      periods: [
+                        ...form.periods,
+                        {
+                          id: newRowId("period"),
+                          name: "",
+                          startsOn: "",
+                          endsOn: "",
+                          personIds: [],
+                          granularity: null,
+                          sort: form.periods.length + 1,
+                        },
+                      ],
+                    })
+                  }
+                >
+                  期間を足す
+                </button>
+              </fieldset>
+            )}
             <div className="settings-editor-foot">
               <button
                 type="button"
@@ -425,6 +477,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                               changeWeekdays: form.useWeekdays ? form.weekdays : null,
                             }
                           : null,
+                        periods: form.periods,
                       });
                       setDuties((list) =>
                         [...list.filter((d) => d.id !== saved.id), saved].sort(
@@ -474,6 +527,135 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
         </p>
       )}
       <DutyConflictKindsEditor ctx={ctx} />
+    </div>
+  );
+}
+
+/**
+ * One season's editor (Issue #215): its name, its dates, the
+ * unit it turns in (its own, or the duty's), and its roster in
+ * order — the season's lottery order, searched and added like
+ * the normal rotation's.
+ */
+function DutyPeriodEditor({
+  period,
+  staff,
+  onChange,
+  onRemove,
+}: {
+  period: DutyPeriodData;
+  staff: SectionCtx["bootstrap"]["masters"]["staff"];
+  onChange: (next: DutyPeriodData) => void;
+  onRemove: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const moveInRoster = (fromId: string, toId: string): string[] => {
+    const fromIndex = period.personIds.indexOf(fromId);
+    const toIndex = period.personIds.indexOf(toId);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return period.personIds;
+    const next = [...period.personIds];
+    const [moved] = next.splice(fromIndex, 1);
+    if (!moved) return period.personIds;
+    next.splice(toIndex, 0, moved);
+    return next;
+  };
+  const candidates = staff.filter(
+    (s) =>
+      !period.personIds.includes(s.id) &&
+      (query.trim() === "" || (s.name ?? "").includes(query.trim())),
+  );
+  return (
+    <div className="settings-subeditor">
+      <label>
+        期間の名前{" "}
+        <input
+          aria-label="期間の名前"
+          value={period.name}
+          onChange={(e) => onChange({ ...period, name: e.target.value })}
+        />
+      </label>
+      <label>
+        開始日{" "}
+        <input
+          aria-label="期間の開始日"
+          type="date"
+          value={period.startsOn}
+          onChange={(e) => onChange({ ...period, startsOn: e.target.value })}
+        />
+      </label>
+      <label>
+        終了日{" "}
+        <input
+          aria-label="期間の終了日"
+          type="date"
+          value={period.endsOn}
+          onChange={(e) => onChange({ ...period, endsOn: e.target.value })}
+        />
+      </label>
+      <label>
+        この期間の書く単位{" "}
+        <select
+          aria-label="期間の書く単位"
+          value={period.granularity ?? ""}
+          onChange={(e) =>
+            onChange({ ...period, granularity: e.target.value === "" ? null : e.target.value })
+          }
+        >
+          <option value="">当番の単位に従う</option>
+          <option value="day">日ごと（1日1人）</option>
+          <option value="am_pm">午前・午後</option>
+        </select>
+      </label>
+      <p className="dim">この期間の順番（この順に回ります）</p>
+      {period.personIds.map((personId, i) => (
+        <div key={personId} className="settings-row">
+          <span>
+            {i + 1}. {staff.find((s) => s.id === personId)?.name ?? personId}
+          </span>
+          <OrderButtons
+            name={staff.find((s) => s.id === personId)?.name ?? personId}
+            index={i}
+            count={period.personIds.length}
+            onStep={(dir) => {
+              const other = period.personIds[i + dir];
+              if (other) onChange({ ...period, personIds: moveInRoster(personId, other) });
+            }}
+          />
+          <button
+            className="btn btn-small btn-quiet"
+            type="button"
+            onClick={() =>
+              onChange({ ...period, personIds: period.personIds.filter((p) => p !== personId) })
+            }
+          >
+            外す
+          </button>
+        </div>
+      ))}
+      <label>
+        名前で探して足す{" "}
+        <input
+          aria-label="期間の順番に足す人を探す"
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </label>
+      {candidates.map((s) => (
+        <div key={s.id} className="settings-row">
+          <span className="dim">{s.name}</span>
+          <button
+            className="btn btn-small"
+            type="button"
+            onClick={() => onChange({ ...period, personIds: [...period.personIds, s.id] })}
+          >
+            この期間に足す
+          </button>
+        </div>
+      ))}
+      <button className="btn btn-small btn-quiet" type="button" onClick={onRemove}>
+        この期間を消す
+      </button>
     </div>
   );
 }

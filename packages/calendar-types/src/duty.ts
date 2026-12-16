@@ -24,6 +24,7 @@ export const dutyApplicablePeriodSchema = z.enum([
   "term",
   "long_vacation_only",
   "custom_range",
+  "school_days",
 ]);
 export type DutyApplicablePeriod = z.infer<typeof dutyApplicablePeriodSchema>;
 
@@ -124,21 +125,28 @@ export interface DutyDayFacts {
 /**
  * Combines a recorded day type (undefined when the platform has no
  * record for the date) and the school's terms into the facts
- * dutyAppliesOn reads.
+ * dutyAppliesOn reads. The day type follows the table screen's
+ * rule (Issue #215, schedule's dayTypeFor): a recorded type wins;
+ * a date on the school's holiday list with no record is a closed
+ * day; anything else takes the weekday default. Before Issue #215
+ * the duty side skipped the holiday list, so an unrecorded
+ * holiday read as a class day here while the table showed a
+ * closed day.
  */
 export function resolveDayFacts(
   date: string,
   recordedDayType: DayType | undefined,
   terms: readonly DutyTermRange[],
+  onHolidayList = false,
 ): DutyDayFacts {
   return {
-    dayType: recordedDayType ?? defaultDayType(date),
+    dayType: recordedDayType ?? (onHolidayList ? "closed_day" : defaultDayType(date)),
     inTerm: isInTerm(date, terms),
   };
 }
 
 /** The part of a duty definition dutyAppliesOn reads. */
-export interface DutyPeriodLike {
+export interface DutyApplicabilityLike {
   applicablePeriod: DutyApplicablePeriod;
   /** Range start for custom_range; null leaves that end open. */
   startsOn: string | null;
@@ -157,13 +165,28 @@ export interface DutyPeriodLike {
  * - long_vacation_only: the platform calendar marks the date as a
  *   long vacation (day type), however the school recorded it.
  * - term: the date is inside one of the school's terms.
+ * - school_days: the date is a day pupils come to school — a
+ *   class day, an event day or an attendance day (Issue #215).
+ *   Closed days and long vacations take no duty; a long
+ *   vacation's own duties are the definition's periods (below),
+ *   not this period kind.
  */
-export function dutyAppliesOn(def: DutyPeriodLike, date: string, facts: DutyDayFacts): boolean {
+export function dutyAppliesOn(
+  def: DutyApplicabilityLike,
+  date: string,
+  facts: DutyDayFacts,
+): boolean {
   switch (def.applicablePeriod) {
     case "all_year":
       return true;
     case "long_vacation_only":
       return facts.dayType === "long_vacation";
+    case "school_days":
+      return (
+        facts.dayType === "class_day" ||
+        facts.dayType === "event_day" ||
+        facts.dayType === "attendance_day"
+      );
     case "term":
       return facts.inTerm;
     case "custom_range": {
@@ -240,6 +263,129 @@ export function planRotation(
     }
     planned.push({ ...cell, personId: memberIds[index] as string });
     lastDate = cell.date;
+  }
+  return planned;
+}
+
+// ---------- duty periods: a season's own list (Issue #215) ----------
+
+/**
+ * One named season of a duty definition (Issue #215, 論点4): a
+ * date range — a long vacation, typically — with its own roster
+ * (the season's lottery order) and, optionally, its own
+ * granularity (論点8: a season may split the day into morning /
+ * afternoon while the rest of the year turns by whole days; null
+ * follows the definition's granularity). Inside a period the
+ * period's list governs and the normal list pauses; when the
+ * period ends, the normal list resumes where it left off before
+ * the period, not after the period's last holder.
+ */
+export interface DutyPeriodLike {
+  id: string;
+  name: string;
+  startsOn: string;
+  endsOn: string;
+  personIds: readonly string[];
+  granularity: DutyGranularity | null;
+}
+
+/** The period covering a date, or null outside every period.
+ *  Periods never overlap (the write path refuses it), so the
+ *  first match is the only match. */
+export function periodForDate(
+  periods: readonly DutyPeriodLike[],
+  date: string,
+): DutyPeriodLike | null {
+  return periods.find((p) => p.startsOn <= date && date <= p.endsOn) ?? null;
+}
+
+/**
+ * Whether a date inside a period takes the duty. The period's
+ * dates name the season, but the days off inside it take no
+ * duty (Issue #215, 論点4): weekends, holidays and office-closed
+ * days all reach this function as the closed_day day type —
+ * resolveDayFacts folds the holiday list into it — so the one
+ * check covers them all. A date the school has not recorded as
+ * a long vacation still takes the period's duty here (the
+ * season is chosen by the period's dates, 論点5); the mismatch
+ * is a warning on the duty screen, not a skip. Weekends take
+ * no duty inside a period either （論点4: 期間の中でも土日には
+ * 置かない) — checked on the date itself, because a recorded
+ * long_vacation Saturday's facts say long_vacation, not
+ * closed_day.
+ */
+export function isDutyDayInPeriod(facts: DutyDayFacts, date: string): boolean {
+  if (facts.dayType === "closed_day") return false;
+  const weekday = weekdayOf(date);
+  return weekday !== "sat" && weekday !== "sun";
+}
+
+/** One cell of a segmented rotation: a rotation cell plus the
+ *  segment whose list fills it ("normal", or a period's id). */
+export interface SegmentedRotationCell extends RotationCell {
+  segment: string;
+}
+
+export interface SegmentedRotationSegment {
+  memberIds: readonly string[];
+  /** Where this segment's cycle stands when the walk begins:
+   *  the index of the member who takes the segment's first
+   *  cell (the caller derives it from the standing assignments
+   *  with nextRotationIndex, per segment). */
+  startIndex: number;
+  /** The normal segment's change weekdays; period segments
+   *  advance at every cell, like a list without change
+   *  weekdays. */
+  changeWeekdays?: readonly Weekday[];
+}
+
+/**
+ * Lays a rotation over cells that belong to several segments
+ * (Issue #215): the normal list and one list per duty period.
+ * Each segment advances by planRotation's rules on its own
+ * cells only — a period's cells neither advance nor are
+ * advanced by the normal list, so when a period ends the
+ * normal cycle resumes exactly where it paused. Cells arrive
+ * in date order, slots in display order within a date; a cell
+ * whose segment has no members is left out.
+ */
+export function planSegmentedRotation(
+  segments: Readonly<Record<string, SegmentedRotationSegment>>,
+  cells: readonly SegmentedRotationCell[],
+): PlannedDutyAssignment[] {
+  const state = new Map<string, { index: number; lastDate: string | null }>();
+  const planned: PlannedDutyAssignment[] = [];
+  for (const cell of cells) {
+    const segment = segments[cell.segment];
+    if (!segment || segment.memberIds.length === 0) continue;
+    let current = state.get(cell.segment);
+    if (!current) {
+      const length = segment.memberIds.length;
+      current = {
+        index: ((segment.startIndex % length) + length) % length,
+        lastDate: null,
+      };
+      state.set(cell.segment, current);
+    }
+    if (current.lastDate !== null) {
+      const pinned = segment.changeWeekdays && segment.changeWeekdays.length > 0;
+      if (cell.date !== current.lastDate) {
+        if (
+          !pinned ||
+          (segment.changeWeekdays as readonly Weekday[]).includes(weekdayOf(cell.date))
+        ) {
+          current.index = (current.index + 1) % segment.memberIds.length;
+        }
+      } else if (!pinned) {
+        current.index = (current.index + 1) % segment.memberIds.length;
+      }
+    }
+    planned.push({
+      date: cell.date,
+      slot: cell.slot,
+      personId: segment.memberIds[current.index] as string,
+    });
+    current.lastDate = cell.date;
   }
   return planned;
 }

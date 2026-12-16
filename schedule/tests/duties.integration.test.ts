@@ -79,6 +79,9 @@ const fakePlatform: DutyPlatformSource = {
   async listDayPatterns() {
     return [];
   },
+  async listHolidays() {
+    return [];
+  },
   async listLeaveSlots() {
     return [];
   },
@@ -713,6 +716,53 @@ describe.skipIf(!url)("schedule duties", () => {
     expect(rows.map((a) => `${a.date} ${a.personId} ${a.origin}`)).toEqual([
       "2026-06-01 teacher-a3 manual",
       "2026-06-02 teacher-a1 auto",
+    ]);
+  });
+
+  it("applying a stale plan steps aside when a row landed on a create cell", async () => {
+    const adminA = auth(A, "Admin");
+    await duties.upsertDutyDefinition.run(adminA, {
+      id: "duty-race-create",
+      name: "競合テスト（新規）",
+      granularity: "day",
+      applicablePeriod: "all_year",
+      rotation: { personIds: ["teacher-a1", "teacher-a2"] },
+    });
+    const definition = await dutyStore.getDutyDefinition(db, A, "duty-race-create");
+    if (!definition) throw new Error("duty-race-create definition missing");
+    const plan = await dutyStore.buildRotationPlan(db, A, {
+      definition,
+      range: { from: "2026-06-01", to: "2026-06-02" },
+      slots: ["all_day"],
+      factsOf: (date) => resolveDayFacts(date, undefined, []),
+    });
+    expect(plan.map((c) => c.action)).toEqual(["create", "create"]);
+
+    // A manual set lands on one cell after the plan was made —
+    // the same shape as two panels rebuilding at once, where the
+    // first writer's row is already standing (PR #219 review).
+    await duties.setDutyAssignment.run(auth(A, "Editor"), {
+      dutyDefinitionId: "duty-race-create",
+      date: "2026-06-01",
+      slot: "all_day",
+      personId: "teacher-a3",
+    });
+    const result = await dutyStore.applyRotationPlan(
+      db,
+      A,
+      "duty-race-create",
+      plan,
+      "user-school-a",
+    );
+    expect(result).toMatchObject({ created: 1, updated: 0, skipped: 1 });
+    const rows = await duties.getDutyAssignments.run(adminA, {
+      dutyDefinitionId: "duty-race-create",
+      from: "2026-06-01",
+      to: "2026-06-02",
+    });
+    expect(rows.map((a) => `${a.date} ${a.personId} ${a.origin}`)).toEqual([
+      "2026-06-01 teacher-a3 manual",
+      "2026-06-02 teacher-a2 auto",
     ]);
   });
 

@@ -155,6 +155,10 @@ const ACTION_NAMES = [
   // with the Viewer's own-assignment rule enforced per row).
   "previewRotation",
   "applyRotation",
+  // Issue #215: the day-type rebuild the duty panel runs when
+  // it opens (論点2), reconciling the automatic assignments
+  // with the day types as they now stand.
+  "rebuildDutyAssignments",
   "proposeDutyChange",
   "applyDutyChange",
   "declineDutyChange",
