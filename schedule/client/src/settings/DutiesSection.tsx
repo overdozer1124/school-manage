@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { DutyDefinitionData, DutyPeriodData } from "../types";
-import { DutyConflictKindsEditor } from "./PresetSection";
 import {
   DUTY_PERIOD_LABELS,
   DetailsNote,
@@ -20,10 +19,10 @@ import {
  *  buttons, standing only in the list's reorder shape
  *  (Issue #239); the rotation's order is the order the duty turns
  *  in, and its faces are added by searching the staff by name
- *  rather than by picking through the whole roster. At the
- *  foot of the screen stand the absence kinds that count as
- *  duty conflicts, moved here from the school settings
- *  (Issue #168). */
+ *  rather than by picking through the whole roster. The
+ *  absence kinds that count as duty conflicts stood at the
+ *  foot of this screen from Issue #168; Issue #237 gives them
+ *  a screen of their own in the 休暇と不在 group. */
 export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
   const { duties, setDuties, api, run, busy, deleteButton, bootstrap, defs } = ctx;
   const staff = bootstrap.masters.staff;
@@ -543,7 +542,6 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
           </button>
         </p>
       )}
-      <DutyConflictKindsEditor ctx={ctx} />
     </div>
   );
 }

@@ -16,7 +16,7 @@ import { LeaveSlotsSection } from "./settings/LeaveSlotsSection";
 import { RolesSection } from "./settings/RolesSection";
 import { LocationsSection } from "./settings/LocationsSection";
 import { DayPatternsSection, GradesClassesSection, StaffSection } from "./settings/MastersSection";
-import { InputSettingsSection, StandardSetupSection } from "./settings/PresetSection";
+import { DutyConflictKindsEditor, StandardSetupSection } from "./settings/PresetSection";
 import { SubdivisionsSection } from "./settings/SubdivisionsSection";
 import { TargetsSection } from "./settings/TargetsSection";
 import { TemplatesSection } from "./settings/TemplatesSection";
@@ -30,7 +30,9 @@ import type { RunFn, SectionCtx } from "./settings/shared";
  * 「表に戻る」. The index on the left names every screen —
  * the first stage's （はじめ / 表 / 項目） and the second
  * stage's, all in the rebuilt form — and one screen stands
- * on the right.
+ * on the right. Issue #237 regroups the index by the work at
+ * hand and puts a search over it, found by a screen's name or
+ * by the name of a setting it holds.
  *
  * The state and the run / delete helpers are the old panel's,
  * unchanged: the loaded definition set and masters, the
@@ -51,53 +53,96 @@ function errorLine(head: string, cause: unknown, bare = head): string {
   return cause instanceof Error && cause.message ? `${head}：${cause.message}` : bare;
 }
 
+/** The index, grouped by the work at hand (Issue #237):
+ *  the tables and their printing; the duties, with the roles
+ *  the staff movement names; the leave and absences, with the
+ *  kinds that count against a duty standing beside the
+ *  classifications; the school's basics; and the first setup.
+ *  The 入力のしかた setting has no screen of its own — it
+ *  stands on the 入力のひな形 screen. */
 const INDEX: { group: string | null; items: { id: SettingsScreenId; label: string }[] }[] = [
   { group: null, items: [{ id: "home", label: "はじめ" }] },
   {
-    group: "表と項目",
+    group: "表と印刷",
     items: [
       { id: "views", label: "表" },
       { id: "items", label: "項目" },
       { id: "templates", label: "入力のひな形" },
     ],
   },
-  { group: "当番", items: [{ id: "duties", label: "当番と順番" }] },
   {
-    group: "学校の情報",
+    group: "当番",
+    items: [
+      { id: "duties", label: "当番と順番" },
+      { id: "roles", label: "役職" },
+    ],
+  },
+  {
+    group: "休暇と不在",
+    items: [
+      { id: "subdivisions", label: "休暇の分類" },
+      { id: "leave-slots", label: "年休の区分" },
+      { id: "conflict", label: "当番の競合として数える種別" },
+    ],
+  },
+  {
+    group: "学校の基本",
     items: [
       { id: "staff", label: "教職員" },
       { id: "grades", label: "学年・クラス" },
       { id: "patterns", label: "日課と時限" },
       { id: "locations", label: "場所" },
       { id: "targets", label: "対象のまとまり" },
-      { id: "subdivisions", label: "休暇の分類" },
-      { id: "leave-slots", label: "年休の区分" },
-      { id: "roles", label: "役職" },
     ],
   },
   {
-    group: "学校の設定",
-    items: [
-      { id: "input", label: "入力のしかた" },
-      { id: "standard", label: "標準の構成" },
-    ],
+    group: "最初の用意",
+    items: [{ id: "standard", label: "標準の構成" }],
   },
 ];
+
+/** What the search above the index finds a screen by, beyond
+ *  its name (Issue #237): the settings a reader names when
+ *  they come looking — an item on the screen, not the screen
+ *  itself. */
+const SEARCH_KEYWORDS: Partial<Record<SettingsScreenId, string[]>> = {
+  views: ["時刻を表示", "公開URL", "列の幅", "見せる相手", "印刷"],
+  items: ["見せる相手", "書き方"],
+  templates: ["入力のしかた", "聞く順番", "種別コード"],
+  duties: ["交代曜日", "期間ごとの順番"],
+  roles: ["担当者"],
+  subdivisions: ["年休", "特休", "分類"],
+  "leave-slots": ["区分", "年休"],
+  conflict: ["競合の種別", "当番の競合"],
+  staff: ["異動"],
+  grades: ["学年", "クラス"],
+  patterns: ["時限", "時刻"],
+  targets: ["スクールバス便", "課程"],
+  standard: ["プリセット", "既定のひな形", "既定の休暇分類"],
+};
 
 export function SettingsPage({
   bootstrap,
   api,
   onClose,
   onChanged,
+  onOpenPublish,
 }: {
   bootstrap: BootstrapData;
   api: ScheduleApi;
   onClose: () => void;
   /** A saved setting changed the table behind the page. */
   onChanged: () => void;
+  /** Opens the table screen's 発行・印刷 (Issue #237), where
+   *  the print settings live. Absent when there is no table
+   *  behind the page to print. */
+  onOpenPublish?: (() => void) | undefined;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const focusHeadingOnMove = useRef(false);
   const [screen, setScreen] = useState<SettingsScreenId>("home");
+  const [query, setQuery] = useState("");
   const [defs, setDefs] = useState<DefinitionSetData | null>(null);
   const [masters, setMasters] = useState<MastersData | null>(null);
   const [subdivisions, setSubdivisions] = useState<AbsenceSubdivisionData[] | null>(null);
@@ -115,6 +160,25 @@ export function SettingsPage({
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
+
+  // Arriving by way of the search (Issue #237): the result
+  // button that was pressed leaves the page when the query
+  // clears, and the keyboard's place would go with it, so the
+  // screen's own heading takes the focus instead — the same
+  // landing the page's heading gives on arrival.
+  const focusScreenHeading = useCallback(() => {
+    const heading = screenRef.current?.querySelector("h2");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!focusHeadingOnMove.current) return;
+    focusHeadingOnMove.current = false;
+    focusScreenHeading();
+  }, [screen, focusScreenHeading]);
 
   useEffect(() => {
     setViews(bootstrap.views);
@@ -225,7 +289,34 @@ export function SettingsPage({
     setSubdivisions,
     reloadDefinitions,
     setNotice,
+    openPublish: onOpenPublish,
   };
+
+  // The search over the index (Issue #237): a screen is found
+  // by its own name, or by the name of a setting it holds.
+  const trimmedQuery = query.trim();
+  const searchResults: {
+    id: SettingsScreenId;
+    label: string;
+    note: string | null;
+  }[] = [];
+  if (trimmedQuery) {
+    for (const entry of INDEX) {
+      for (const item of entry.items) {
+        const byName = item.label.includes(trimmedQuery);
+        const matchedKeyword = (SEARCH_KEYWORDS[item.id] ?? []).find((keyword) =>
+          keyword.includes(trimmedQuery),
+        );
+        if (byName || matchedKeyword) {
+          searchResults.push({
+            id: item.id,
+            label: item.label,
+            note: byName ? entry.group : (matchedKeyword ?? entry.group),
+          });
+        }
+      }
+    }
+  }
 
   const screenBody = () => {
     switch (screen) {
@@ -236,7 +327,7 @@ export function SettingsPage({
       case "items":
         return <ItemsSection ctx={ctx} />;
       case "templates":
-        return <TemplatesSection ctx={ctx} />;
+        return <TemplatesSection ctx={ctx} go={setScreen} />;
       case "duties":
         return <DutiesSection ctx={ctx} />;
       case "staff":
@@ -250,18 +341,13 @@ export function SettingsPage({
       case "targets":
         return <TargetsSection ctx={ctx} />;
       case "subdivisions":
-        return <SubdivisionsSection ctx={ctx} />;
+        return <SubdivisionsSection ctx={ctx} go={setScreen} />;
       case "leave-slots":
         return <LeaveSlotsSection ctx={ctx} />;
       case "roles":
         return <RolesSection ctx={ctx} />;
-      case "input":
-        return (
-          <div>
-            <h2>入力のしかた</h2>
-            <InputSettingsSection ctx={ctx} />
-          </div>
-        );
+      case "conflict":
+        return <DutyConflictKindsEditor ctx={ctx} />;
       case "standard":
         return (
           <div>
@@ -294,24 +380,65 @@ export function SettingsPage({
       ) : (
         <div className="settings-layout">
           <nav className="settings-index" aria-label="設定の目次">
-            {INDEX.map((entry, gi) => (
-              <div key={gi} style={{ display: "contents" }}>
-                {entry.group && <p className="settings-index-group">{entry.group}</p>}
-                {entry.items.map((item) => (
+            <div className="settings-search">
+              <input
+                type="search"
+                aria-label="設定を探す"
+                placeholder="設定を探す"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            {trimmedQuery ? (
+              searchResults.length === 0 ? (
+                <p className="dim">「{trimmedQuery}」に合う設定は見つかりませんでした。</p>
+              ) : (
+                searchResults.map((result) => (
                   <button
-                    key={item.id}
+                    key={result.id}
                     type="button"
                     className="settings-index-item"
-                    aria-current={screen === item.id ? "page" : undefined}
-                    onClick={() => setScreen(item.id)}
+                    aria-current={screen === result.id ? "page" : undefined}
+                    onClick={() => {
+                      if (result.id === screen) {
+                        // Already here: the heading is on the
+                        // page now, so hand it the focus before
+                        // this button leaves with the query.
+                        focusScreenHeading();
+                      } else {
+                        focusHeadingOnMove.current = true;
+                        setScreen(result.id);
+                      }
+                      setQuery("");
+                    }}
                   >
-                    {item.label}
+                    {result.label}
+                    {result.note && <span className="settings-search-note">{result.note}</span>}
                   </button>
-                ))}
-              </div>
-            ))}
+                ))
+              )
+            ) : (
+              INDEX.map((entry, gi) => (
+                <div key={gi} style={{ display: "contents" }}>
+                  {entry.group && <p className="settings-index-group">{entry.group}</p>}
+                  {entry.items.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="settings-index-item"
+                      aria-current={screen === item.id ? "page" : undefined}
+                      onClick={() => setScreen(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              ))
+            )}
           </nav>
-          <div className="settings-screen">{screenBody()}</div>
+          <div className="settings-screen" ref={screenRef}>
+            {screenBody()}
+          </div>
         </div>
       )}
     </main>
