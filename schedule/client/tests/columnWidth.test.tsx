@@ -5,6 +5,7 @@ import { App } from "../src/App";
 import {
   clampColumnWidth,
   columnsUseFixedLayout,
+  fixedColumnWidths,
   fixedTableMinWidth,
   minColumnWidth,
 } from "../src/columnWidth";
@@ -168,6 +169,39 @@ describe("the width bounds (Issue #223)", () => {
     // Without the times the event column's own floor is 80.
     expect(fixedTableMinWidth([events, lunch], widthOf, false)).toBe(88 + 80 + 80);
   });
+
+  it("names every fixed column's width: a sized column at its width, an unsized one at its floor or above", () => {
+    const widthOf = (c: ViewColumnData) => c.widthHint;
+    // Unmeasured (or a wrapper no wider than the minimum):
+    // the unsized columns stand at their floors exactly.
+    expect(fixedColumnWidths([events, lunch], widthOf, true, null)).toEqual([150, 80]);
+    expect(fixedColumnWidths([events, lunch], widthOf, true, 200)).toEqual([150, 80]);
+    // A sized column keeps its width; the unsized event
+    // column keeps its 150 floor in full — the case the
+    // re-review found, where the fixed layout's own equal
+    // sharing let it fall to the common share.
+    const wide = { ...lunch, widthHint: 609 };
+    const cols = [events, wide];
+    expect(fixedColumnWidths(cols, widthOf, true, null)).toEqual([150, 609]);
+    // What the wrapper leaves beyond the floors is shared
+    // equally among the unsized columns, and the named
+    // widths add up to the wrapper's width exactly: the
+    // minimum is 88 + 150 + 609 + 80 = 927, so 1027 leaves
+    // 100 over the two unsized columns' floors.
+    const three = [
+      events,
+      wide,
+      column("col-cleaning", "daily_item", 3, { itemDefinitionId: "item-lunch" }),
+    ];
+    const named = fixedColumnWidths(three, widthOf, true, 1027);
+    expect(named).toEqual([200, 609, 130]);
+    expect(88 + named.reduce((a, b) => a + b, 0)).toBe(1027);
+    // The rounding's remainder lands a pixel at a time on
+    // the first unsized columns, never under a floor.
+    expect(fixedColumnWidths(three, widthOf, true, 1028)).toEqual([201, 609, 130]);
+    // No unsized column: the sized widths stand as they are.
+    expect(fixedColumnWidths([{ ...events, widthHint: 200 }], widthOf, true, 900)).toEqual([200]);
+  });
 });
 
 describe("the rows table's column widths (Issue #223)", () => {
@@ -196,10 +230,42 @@ describe("the rows table's column widths (Issue #223)", () => {
     expect(cols).toHaveLength(3);
     expect((cols[0] as HTMLElement).style.width).toBe("88px");
     expect((cols[1] as HTMLElement).style.width).toBe("200px");
-    expect((cols[2] as HTMLElement).style.width).toBe("");
+    // The unsized column is named too, at its floor: this
+    // DOM has no ResizeObserver to measure the wrapper, so
+    // it stands at the floor until a real browser measures
+    // — never at the fixed layout's own equal share, which
+    // is what let a column fall under its floor.
+    expect((cols[2] as HTMLElement).style.width).toBe("80px");
     // The table's min-width holds the unsized column's floor:
     // the dated column's 88, the sized 200, the floor of 80.
     expect(table.style.minWidth).toBe("368px");
+  });
+
+  it("holds the event column's floor when ANOTHER column is the sized one (the re-review's case)", () => {
+    // The re-review's reproduction: the lunch column set
+    // wide (609) on a desktop, the event column itself
+    // unsized. The fixed layout's own sharing handed every
+    // unsized column the same 89px, and the event column's
+    // titles folded a character or two at a time under their
+    // 150px floor. Its <col> must name the floor in full.
+    const lunchWideView = viewWith([
+      column("col-events", "event_category", 1),
+      column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch", widthHint: 609 }),
+      ...Array.from({ length: 8 }, (_, i) =>
+        column(`col-item-${i}`, "daily_item", 3 + i, { itemDefinitionId: "item-lunch" }),
+      ),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(lunchWideView)} />);
+    const table = document.querySelector(".rows-table") as HTMLElement;
+    expect(table.classList.contains("cols-fixed")).toBe(true);
+    const cols = table.querySelectorAll("colgroup col");
+    expect(cols).toHaveLength(11);
+    expect((cols[1] as HTMLElement).style.width).toBe("150px");
+    expect((cols[2] as HTMLElement).style.width).toBe("609px");
+    for (let i = 3; i < 11; i++) {
+      expect((cols[i] as HTMLElement).style.width).toBe("80px");
+    }
+    expect(table.style.minWidth).toBe(`${88 + 150 + 609 + 8 * 80}px`);
   });
 
   it("holds every unsized column's floor in the min-width, however wide a sized column stands", () => {

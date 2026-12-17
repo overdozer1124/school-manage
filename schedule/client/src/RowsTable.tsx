@@ -2,8 +2,10 @@ import { useRef, useState } from "react";
 import { EntryText, SegmentedText } from "./cellText";
 import {
   DATE_COLUMN_WIDTH,
+  fixedColumnWidths,
   fixedTableMinWidth,
   useColumnResize,
+  useWrapperWidth,
   type ColumnResizeContext,
 } from "./columnWidth";
 import { entryNarrowRef } from "./entryNarrow";
@@ -66,9 +68,13 @@ import type {
  * the column's width, not a hint, once any column of the
  * view has one — the table then lays out fixed, with the
  * dated column at its long-standing width and the unsized
- * columns sharing what is left, down to their floors: the
- * table's min-width holds every unsized column's floor, so
- * the wrapper scrolls before a column is crushed. With a resize context (a
+ * columns' shares named on their <col> from the wrapper's
+ * measured width, each at its floor or above: the fixed
+ * layout's own sharing would hand every unsized column the
+ * same share and let the event column fall under its floor
+ * when another column stands wide. The table's min-width
+ * holds the same floors, so the wrapper scrolls before a
+ * column is crushed. With a resize context (a
  * person who may change the layout) each heading's right
  * edge drags its column's width, saved once at the let-go.
  *
@@ -104,9 +110,18 @@ export function RowsTable({
   // being dragged — switches the table to the fixed layout,
   // so the set widths are the columns' widths (Issue #223).
   const fixed = columns.some((c) => resize.widthOf(c) != null);
+  // The unsized columns' shares are named from the wrapper's
+  // measured width, each at its floor or above (Issue #223,
+  // re-review): the fixed layout's own sharing ignores the
+  // floors, so the wrapper is measured as it resizes.
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const wrapWidth = useWrapperWidth(wrapRef);
+  const colWidths = fixed
+    ? fixedColumnWidths(columns, resize.widthOf, showEventTime, wrapWidth)
+    : null;
 
   return (
-    <div className={`rows-table-wrap${resize.resizingId ? " col-resizing" : ""}`}>
+    <div ref={wrapRef} className={`rows-table-wrap${resize.resizingId ? " col-resizing" : ""}`}>
       <table
         className={`rows-table day-rows${fixed ? " cols-fixed" : ""}`}
         style={
@@ -115,13 +130,12 @@ export function RowsTable({
             : undefined
         }
       >
-        {fixed && (
+        {fixed && colWidths && (
           <colgroup>
             <col style={{ width: DATE_COLUMN_WIDTH }} />
-            {columns.map((column) => {
-              const width = resize.widthOf(column);
-              return <col key={column.id} style={width ? { width } : undefined} />;
-            })}
+            {columns.map((column, i) => (
+              <col key={column.id} style={{ width: colWidths[i] }} />
+            ))}
           </colgroup>
         )}
         <thead>

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
 import type { ViewColumnData } from "./types";
 
 /**
@@ -15,14 +21,20 @@ import type { ViewColumnData } from "./types";
  * fixed (the .cols-fixed class): the dated column keeps its
  * width, a column with a width keeps that width, and the
  * columns without one share what is left — down to their
- * floors, never under: the table's min-width is the dated
- * column, the sized widths and the unsized columns' floors
- * added up (fixedTableMinWidth below), so on a screen too
- * narrow for that the wrapper scrolls sideways instead of
- * crushing the unsized columns (the Issue #214 failure, which
- * the fixed layout alone would have brought back: a fixed
- * layout does not look at a cell's own minimum). The
- * publications keep their own paper estimate of the same
+ * floors, never under. The sharing is named on each unsized
+ * column's <col> (fixedColumnWidths below), from the width
+ * the wrapper offers the table: the fixed layout's own
+ * sharing hands the leftover out in equal shares and never
+ * looks at a column's floor, so when another column stood
+ * wide the event column fell to the common share — 89px,
+ * under the 150px its time column and title floor need —
+ * and its titles folded a character or two at a time (the
+ * Issue #214 failure again, found in re-review). The table's
+ * min-width is the dated column, the sized widths and the
+ * unsized columns' floors added up (fixedTableMinWidth
+ * below), so on a screen too narrow for that the wrapper
+ * scrolls sideways instead of crushing the unsized columns.
+ * The publications keep their own paper estimate of the same
  * values (Issue #213), unchanged.
  *
  * A width cannot go below its column's floor: an event
@@ -96,6 +108,68 @@ export function fixedTableMinWidth(
     total += widthOf(column) ?? minColumnWidth(column, showEventTime);
   }
   return total;
+}
+
+/** The width each column of a fixed-layout table stands at,
+ *  named on its <col>: a sized column at its width, an unsized
+ *  one at its floor plus its share of what the wrapper leaves
+ *  beyond the floors. The shares divide what is left after
+ *  the dated column, the sized widths and the unsized floors
+ *  themselves, in equal parts (the rounding's remainder goes
+ *  a pixel at a time to the first unsized columns), so the
+ *  named widths add up to the wrapper's width exactly — every
+ *  unsized column keeps its floor in full, which the fixed
+ *  layout's own equal sharing does not promise (see the
+ *  header). When the wrapper is narrower than the table's
+ *  min-width, or has not been measured yet, the target is the
+ *  min-width itself: the unsized columns stand at their
+ *  floors and the wrapper scrolls sideways. */
+export function fixedColumnWidths(
+  columns: ViewColumnData[],
+  widthOf: (column: ViewColumnData) => number | null,
+  showEventTime: boolean,
+  availableWidth: number | null,
+): number[] {
+  const widths = columns.map((column) => widthOf(column));
+  const unsizedCount = widths.filter((w) => w == null).length;
+  if (unsizedCount === 0) return widths as number[];
+  const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime);
+  const target = availableWidth == null ? minTotal : Math.max(minTotal, Math.round(availableWidth));
+  const extra = target - minTotal;
+  const share = Math.floor(extra / unsizedCount);
+  let remainder = extra - share * unsizedCount;
+  return columns.map((column, i) => {
+    const sized = widths[i];
+    if (sized != null) return sized;
+    const bonus = remainder > 0 ? 1 : 0;
+    if (remainder > 0) remainder -= 1;
+    return minColumnWidth(column, showEventTime) + share + bonus;
+  });
+}
+
+/** The width a table's wrapper offers it, kept as the wrapper
+ *  resizes: the fixed tables name their unsized columns'
+ *  shares from it (fixedColumnWidths above). Null until the
+ *  wrapper has been measured — and forever, in an environment
+ *  with no ResizeObserver (the jsdom tests), where the tables
+ *  fall back to the unsized columns' floors, the min-width's
+ *  own terms. The wrapper's content width is the measure: it
+ *  is the width the table's own 100% resolves against, and
+ *  the table overflowing it (the sideways scroll) does not
+ *  move it, so the measure never chases its own tail. */
+export function useWrapperWidth(ref: RefObject<HTMLElement | null>): number | null {
+  const [width, setWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry) setWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
 }
 
 /** Saving one column's width from the table: the App supplies

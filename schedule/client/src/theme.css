@@ -888,6 +888,18 @@ button.transposed-event:focus-visible,
   white-space: normal;
 }
 
+/* The duty warning badge likewise gives up its one-line
+   stand inside a fixed table (Issue #223, re-review): the
+   badge's nowrap words are wider than a narrow column, and
+   the fixed layout never looks at them, so the badge painted
+   over the next cell's text. Here it wraps inside its own
+   column, as the rest of the cell's text does; an automatic
+   table keeps the badge whole, because there the column
+   itself grows to fit it. */
+.rows-table.cols-fixed .duty-warning {
+  white-space: normal;
+}
+
 /* The drag edge on a resizable heading: a grip standing on
    the heading's right border, lit while the heading is
    hovered. The press is the resize's alone, and the drag is

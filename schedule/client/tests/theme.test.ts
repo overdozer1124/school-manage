@@ -176,4 +176,20 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
     expect(plain).not.toBeNull();
     expect(plain?.[1]).toMatch(/white-space\s*:\s*nowrap/);
   });
+
+  it("lets the duty warning badge wrap inside a fixed table", () => {
+    // The badge's words are wider than a narrow unsized
+    // column, and its nowrap (the base rule below) made it
+    // paint over the next cell in a fixed table, where no
+    // layout pass ever looks at its width (Issue #223,
+    // re-review). Inside a fixed table it wraps like the
+    // rest of the cell's text; the badge itself keeps its
+    // one-line stand in an automatic table.
+    const badge = /\.rows-table\.cols-fixed \.duty-warning\s*\{([^}]*)\}/.exec(themeCss);
+    expect(badge).not.toBeNull();
+    expect(badge?.[1]).toMatch(/white-space\s*:\s*normal/);
+    const plain = /^\.duty-warning\s*\{([^}]*)\}/m.exec(themeCss);
+    expect(plain).not.toBeNull();
+    expect(plain?.[1]).toMatch(/white-space\s*:\s*nowrap/);
+  });
 });

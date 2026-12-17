@@ -1,6 +1,12 @@
 import { useEffect, useId, useRef } from "react";
 import type { CellEditorContext } from "./cells";
-import { DATE_COLUMN_WIDTH, columnsUseFixedLayout, fixedTableMinWidth } from "./columnWidth";
+import {
+  DATE_COLUMN_WIDTH,
+  columnsUseFixedLayout,
+  fixedColumnWidths,
+  fixedTableMinWidth,
+  useWrapperWidth,
+} from "./columnWidth";
 import type { EventDragContext } from "./drag";
 import { columnLabel, dayLabel, dayMark, showEventTimeOf, weekdayLabel } from "./lib";
 import { TableBodyCell, useCellActivation } from "./RowsTable";
@@ -44,7 +50,15 @@ export function DayDetail({
   // The day's table lays out fixed under the same rule as the
   // rows tables (Issue #223), min-width and all, so a sized
   // column never crushes the rest inside the dialog either.
+  // The unsized columns' shares are named from the wrapper's
+  // measured width, as on the rows tables, so each keeps its
+  // floor here too.
   const fixed = columnsUseFixedLayout(columns);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const wrapWidth = useWrapperWidth(wrapRef);
+  const colWidths = fixed
+    ? fixedColumnWidths(columns, (c) => c.widthHint, showEventTimeOf(range.view), wrapWidth)
+    : null;
   const activation = useCellActivation();
   const mark = dayMark(day, bootstrap.masters.dayPatterns);
 
@@ -88,7 +102,7 @@ export function DayDetail({
             閉じる
           </button>
         </div>
-        <div className="rows-table-wrap">
+        <div ref={wrapRef} className="rows-table-wrap">
           <table
             className={`rows-table${fixed ? " cols-fixed" : ""}`}
             style={
@@ -103,14 +117,11 @@ export function DayDetail({
                 : undefined
             }
           >
-            {fixed && (
+            {fixed && colWidths && (
               <colgroup>
                 <col style={{ width: DATE_COLUMN_WIDTH }} />
-                {columns.map((column) => (
-                  <col
-                    key={column.id}
-                    style={column.widthHint ? { width: column.widthHint } : undefined}
-                  />
+                {columns.map((column, i) => (
+                  <col key={column.id} style={{ width: colWidths[i] }} />
                 ))}
               </colgroup>
             )}

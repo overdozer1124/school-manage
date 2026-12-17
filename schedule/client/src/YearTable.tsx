@@ -1,6 +1,11 @@
 import { Fragment } from "react";
 import type { CellEditorContext } from "./cells";
-import { DATE_COLUMN_WIDTH, columnsUseFixedLayout, fixedTableMinWidth } from "./columnWidth";
+import {
+  DATE_COLUMN_WIDTH,
+  columnsUseFixedLayout,
+  fixedColumnWidths,
+  fixedTableMinWidth,
+} from "./columnWidth";
 import type { EventDragContext } from "./drag";
 import {
   columnLabel,
@@ -70,6 +75,15 @@ export function YearTable({
     (c) => c.widthHint,
     showEventTimeOf(range.view),
   );
+  // Each block names every column's width, as the rows tables
+  // do: a block is exactly its minimum wide, so the unsized
+  // columns stand at their floors — the fixed layout's own
+  // sharing would otherwise hand the event column the common
+  // share and let it fall under its floor (Issue #223,
+  // re-review).
+  const colWidths = fixed
+    ? fixedColumnWidths(columns, (c) => c.widthHint, showEventTimeOf(range.view), blockMinWidth)
+    : null;
 
   return (
     <div className="rows-table-wrap year-table-wrap">
@@ -81,16 +95,13 @@ export function YearTable({
             : undefined
         }
       >
-        {fixed && (
+        {fixed && colWidths && (
           <colgroup>
             {months.map(({ year, month }) => (
               <Fragment key={`${year}-${month}`}>
                 <col style={{ width: DATE_COLUMN_WIDTH }} />
-                {columns.map((column) => (
-                  <col
-                    key={column.id}
-                    style={column.widthHint ? { width: column.widthHint } : undefined}
-                  />
+                {columns.map((column, i) => (
+                  <col key={column.id} style={{ width: colWidths[i] }} />
                 ))}
               </Fragment>
             ))}
