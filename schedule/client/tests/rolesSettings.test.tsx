@@ -64,6 +64,11 @@ describe("roles in the settings (Issue #204)", () => {
     expect(within(row).getByText("田中先生")).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: "編集" }));
     const editor = editorOf();
+    // The editor is its own full-width screen (Issue #238):
+    // the list steps aside, and the holders stand in their
+    // own tab.
+    expect(inPage.queryByText("学年主任")).not.toBeInTheDocument();
+    fireEvent.click(within(editor).getByRole("tab", { name: "担当者" }));
     expect(editor.textContent).toContain("田中先生（2026-04-01〜未定）");
   });
 
@@ -89,6 +94,7 @@ describe("roles in the settings (Issue #204)", () => {
     const row = inPage.getByText("教務主任").closest("tr") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "編集" }));
     const editor = within(editorOf());
+    fireEvent.click(editor.getByRole("tab", { name: "担当者" }));
     fireEvent.click(editor.getByRole("button", { name: "担当者を足す" }));
     fireEvent.change(editor.getByLabelText("担当する人"), { target: { value: "teacher-2" } });
     fireEvent.change(editor.getByLabelText("開始日"), { target: { value: "2027-04-01" } });

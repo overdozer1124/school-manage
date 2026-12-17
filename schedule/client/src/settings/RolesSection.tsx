@@ -21,6 +21,12 @@ import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./sha
  * only the rows the admin chooses are re-pointed — each as an
  * ordinary absence update, so the change record is the
  * absence's own.
+ *
+ * The editing is its own full-width screen (Issue #238):
+ * the list steps aside while a post is open, and the post's
+ * own fields and its holders stand in separate tabs, each
+ * with its one save button, so it is plain which button
+ * saves what.
  */
 type RoleRecord = MasterEntry;
 
@@ -54,6 +60,7 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
   const { masters, setMasters, api, run, busy, deleteButton, setNotice } = ctx;
   const [dragId, setDragId] = useState<string | null>(null);
   const [form, setForm] = useState<RoleForm | null>(null);
+  const [tab, setTab] = useState<"role" | "holders">("role");
   const [assignmentForm, setAssignmentForm] = useState<AssignmentForm | null>(null);
   const [candidates, setCandidates] = useState<RoleReassignmentCandidateData[] | null>(null);
   const [picks, setPicks] = useState<Record<string, string>>({});
@@ -105,6 +112,7 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
 
   const openForm = (record: RoleRecord | null) => {
     setAssignmentForm(null);
+    setTab("role");
     setForm(
       record
         ? {
@@ -200,194 +208,164 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
       }
     });
 
-  return (
-    <div>
-      <h2>役職</h2>
-      <SharedMasterNote />
-      <p className="dim">
-        学校の役職です（例：教務主任、学年主任）。職員動静の入力で、名前のほかに役職でも登録できるようになります。役職で登録すると、その日の担当者が参加者として選ばれ、不在として数えられます。並び順は、入力で役職が出る順を決めます。
-      </p>
-      <div className="settings-with-editor">
-        <div className="settings-table-wrap">
-          <table className="settings-table">
-            <thead>
-              <tr>
-                <th>名前</th>
-                <th>略称</th>
-                <th>担当者</th>
-                <th>並び</th>
-                <th>使用中</th>
-                <th aria-label="操作" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((record, index) => (
-                <tr
-                  key={record["id"] as string}
-                  aria-selected={form?.id === record["id"]}
-                  draggable
-                  onDragStart={() => setDragId(record["id"] as string)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
-                    if (dragId) moveTo(dragId, record["id"] as string);
-                    setDragId(null);
-                  }}
-                  onClick={() => openForm(record)}
+  if (form) {
+    return (
+      <div>
+        <h2>役職</h2>
+        <div className="settings-editor settings-editor-wide settings-form" aria-label="役職の編集">
+          <div>
+            <button
+              type="button"
+              className="btn btn-quiet"
+              disabled={busy}
+              onClick={() => {
+                setForm(null);
+                setAssignmentForm(null);
+              }}
+            >
+              ← 一覧へ戻る
+            </button>
+          </div>
+          <h3>{editing ? `${text(editing, "name")}を直す` : "役職を足す"}</h3>
+          {editing && (
+            <div className="settings-tabs" role="tablist" aria-label="役職の編集の切り替え">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "role"}
+                className="settings-tab"
+                onClick={() => setTab("role")}
+              >
+                役職の内容
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "holders"}
+                className="settings-tab"
+                onClick={() => setTab("holders")}
+              >
+                担当者
+              </button>
+            </div>
+          )}
+          {(!editing || tab === "role") && (
+            <>
+              <label>
+                名前{" "}
+                <input
+                  aria-label="役職の名前"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                />
+              </label>
+              <label>
+                略称{" "}
+                <input
+                  aria-label="役職の略称"
+                  value={form.shortName}
+                  onChange={(e) => setForm({ ...form, shortName: e.target.value })}
+                />
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={form.active}
+                  onChange={(e) => setForm({ ...form, active: e.target.checked })}
+                />
+                使用中（外すと入力の選択肢から消えます）
+              </label>
+              <div className="settings-editor-foot">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(
+                      async () => {
+                        if (form.id === null) {
+                          const sortOrder =
+                            rows.length > 0 ? num(rows[rows.length - 1]!, "sortOrder") + 10 : 10;
+                          await api.createMaster({
+                            kind: "role",
+                            record: recordOf(form, sortOrder),
+                          });
+                        } else {
+                          const current = rows.find((r) => r["id"] === form.id);
+                          await api.updateMaster({
+                            kind: "role",
+                            id: form.id,
+                            record: recordOf(form, current ? num(current, "sortOrder") : 0),
+                          });
+                        }
+                        await refresh();
+                        await loadCandidates();
+                      },
+                      () => setForm(null),
+                    )
+                  }
                 >
-                  <td>{text(record, "name")}</td>
-                  <td>{text(record, "shortName")}</td>
-                  <td>
-                    {assignments
-                      .filter((a) => text(a, "roleId") === record["id"])
-                      .map((a) => staffName(text(a, "staffId")))
-                      .join("・") || "（なし）"}
-                  </td>
-                  <td>
-                    <OrderButtons
-                      name={text(record, "name")}
-                      index={index}
-                      count={rows.length}
-                      disabled={busy}
-                      onStep={(dir) => move(record, dir)}
-                    />
-                  </td>
-                  <td>{record["active"] === false ? "停止中" : "使用中"}</td>
-                  <td>
+                  役職を保存
+                </button>
+                <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
+                  やめる
+                </button>
+                {editing &&
+                  deleteButton(
+                    `role:${editing["id"] as string}`,
+                    "削除",
+                    async () => {
+                      await api.deleteMaster({
+                        kind: "role",
+                        id: editing["id"] as string,
+                        revision: num(editing, "revision"),
+                      });
+                      await refresh();
+                      setForm(null);
+                    },
+                    "担当者の結び付きや不在・予定で使われている役職は削除できません。選択肢から消すだけなら「使用中」を外してください。",
+                  )}
+              </div>
+            </>
+          )}
+          {editing && tab === "holders" && (
+            <>
+              <p className="dim">
+                この役職を担当する人と、その期間です。複数人でも、1人が複数の役職でもかまいません。期間の終わりが空欄の間は続きます。
+              </p>
+              <ul className="settings-assignment-list">
+                {roleAssignments.map((assignment) => (
+                  <li key={assignment["id"] as string}>
+                    <span>
+                      {staffName(text(assignment, "staffId"))}（{text(assignment, "fromDate")}〜
+                      {text(assignment, "toDate") || "未定"}）
+                    </span>
                     <button
                       type="button"
                       className="btn btn-small"
                       disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openForm(record);
-                      }}
+                      onClick={() => openAssignmentForm(assignment)}
                     >
                       編集
                     </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {rows.length === 0 && (
-            <p className="dim">
-              役職はまだ登録されていません。「役職を追加」から登録してください。
-            </p>
-          )}
-        </div>
-        {form && (
-          <aside className="settings-editor settings-form" aria-label="役職の編集">
-            <h3>{editing ? `${text(editing, "name")}を直す` : "役職を足す"}</h3>
-            <label>
-              名前{" "}
-              <input
-                aria-label="役職の名前"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-              />
-            </label>
-            <label>
-              略称{" "}
-              <input
-                aria-label="役職の略称"
-                value={form.shortName}
-                onChange={(e) => setForm({ ...form, shortName: e.target.value })}
-              />
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={form.active}
-                onChange={(e) => setForm({ ...form, active: e.target.checked })}
-              />
-              使用中（外すと入力の選択肢から消えます）
-            </label>
-            <div className="settings-editor-foot">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    async () => {
-                      if (form.id === null) {
-                        const sortOrder =
-                          rows.length > 0 ? num(rows[rows.length - 1]!, "sortOrder") + 10 : 10;
-                        await api.createMaster({ kind: "role", record: recordOf(form, sortOrder) });
-                      } else {
-                        const current = rows.find((r) => r["id"] === form.id);
-                        await api.updateMaster({
-                          kind: "role",
-                          id: form.id,
-                          record: recordOf(form, current ? num(current, "sortOrder") : 0),
+                    {deleteButton(
+                      `role-assignment:${assignment["id"] as string}`,
+                      "削除",
+                      async () => {
+                        await api.deleteMaster({
+                          kind: "role_assignment",
+                          id: assignment["id"] as string,
+                          revision: num(assignment, "revision"),
                         });
-                      }
-                      await refresh();
-                      await loadCandidates();
-                    },
-                    () => setForm(null),
-                  )
-                }
-              >
-                役職を保存
-              </button>
-              <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
-                やめる
-              </button>
-              {editing &&
-                deleteButton(
-                  `role:${editing["id"] as string}`,
-                  "削除",
-                  async () => {
-                    await api.deleteMaster({
-                      kind: "role",
-                      id: editing["id"] as string,
-                      revision: num(editing, "revision"),
-                    });
-                    await refresh();
-                    setForm(null);
-                  },
-                  "担当者の結び付きや不在・予定で使われている役職は削除できません。選択肢から消すだけなら「使用中」を外してください。",
-                )}
-            </div>
-            {editing && (
-              <>
-                <h3>担当者</h3>
-                <p className="dim">
-                  この役職を担当する人と、その期間です。複数人でも、1人が複数の役職でもかまいません。期間の終わりが空欄の間は続きます。
-                </p>
-                <ul className="settings-assignment-list">
-                  {roleAssignments.map((assignment) => (
-                    <li key={assignment["id"] as string}>
-                      <span>
-                        {staffName(text(assignment, "staffId"))}（{text(assignment, "fromDate")}〜
-                        {text(assignment, "toDate") || "未定"}）
-                      </span>
-                      <button
-                        type="button"
-                        className="btn btn-small"
-                        disabled={busy}
-                        onClick={() => openAssignmentForm(assignment)}
-                      >
-                        編集
-                      </button>
-                      {deleteButton(
-                        `role-assignment:${assignment["id"] as string}`,
-                        "削除",
-                        async () => {
-                          await api.deleteMaster({
-                            kind: "role_assignment",
-                            id: assignment["id"] as string,
-                            revision: num(assignment, "revision"),
-                          });
-                          await refresh();
-                          await loadCandidates();
-                        },
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                {assignmentForm === null && (
+                        await refresh();
+                        await loadCandidates();
+                      },
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {assignmentForm === null && (
+                <div>
                   <button
                     type="button"
                     className="btn btn-small"
@@ -396,110 +374,183 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
                   >
                     担当者を足す
                   </button>
-                )}
-                {assignmentForm && (
-                  <div className="settings-form">
-                    <label>
-                      担当する人{" "}
-                      <select
-                        aria-label="担当する人"
-                        value={assignmentForm.staffId}
-                        onChange={(e) =>
-                          setAssignmentForm({ ...assignmentForm, staffId: e.target.value })
-                        }
-                      >
-                        {staff.map((s) => (
-                          <option key={s["id"] as string} value={s["id"] as string}>
-                            {text(s, "name")}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      開始日{" "}
-                      <input
-                        aria-label="開始日"
-                        type="date"
-                        value={assignmentForm.fromDate}
-                        onChange={(e) =>
-                          setAssignmentForm({ ...assignmentForm, fromDate: e.target.value })
-                        }
-                      />
-                    </label>
-                    <label>
-                      終了日（空欄なら継続）{" "}
-                      <input
-                        aria-label="終了日"
-                        type="date"
-                        value={assignmentForm.toDate}
-                        onChange={(e) =>
-                          setAssignmentForm({ ...assignmentForm, toDate: e.target.value })
-                        }
-                      />
-                    </label>
-                    <div className="settings-editor-foot">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={busy || !assignmentForm.staffId || !assignmentForm.fromDate}
-                        onClick={() =>
-                          void run(
-                            async () => {
-                              const record: Record<string, unknown> = {
-                                id: assignmentForm.id ?? newRowId("roleassign"),
-                                roleId: editing["id"] as string,
-                                staffId: assignmentForm.staffId,
-                                fromDate: assignmentForm.fromDate,
-                                toDate: assignmentForm.toDate || null,
-                                ...(assignmentForm.id !== null
-                                  ? { revision: assignmentForm.revision }
-                                  : {}),
-                              };
-                              if (assignmentForm.id === null) {
-                                await api.createMaster({ kind: "role_assignment", record });
-                              } else {
-                                await api.updateMaster({
-                                  kind: "role_assignment",
-                                  id: assignmentForm.id,
-                                  record,
-                                });
-                              }
-                              await refresh();
-                              await loadCandidates();
-                            },
-                            () => setAssignmentForm(null),
-                          )
-                        }
-                      >
-                        担当者を保存
-                      </button>
-                      <button
-                        className="btn"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setAssignmentForm(null)}
-                      >
-                        やめる
-                      </button>
-                    </div>
+                </div>
+              )}
+              {assignmentForm && (
+                <div className="settings-form">
+                  <label>
+                    担当する人{" "}
+                    <select
+                      aria-label="担当する人"
+                      value={assignmentForm.staffId}
+                      onChange={(e) =>
+                        setAssignmentForm({ ...assignmentForm, staffId: e.target.value })
+                      }
+                    >
+                      {staff.map((s) => (
+                        <option key={s["id"] as string} value={s["id"] as string}>
+                          {text(s, "name")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    開始日{" "}
+                    <input
+                      aria-label="開始日"
+                      type="date"
+                      value={assignmentForm.fromDate}
+                      onChange={(e) =>
+                        setAssignmentForm({ ...assignmentForm, fromDate: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    終了日（空欄なら継続）{" "}
+                    <input
+                      aria-label="終了日"
+                      type="date"
+                      value={assignmentForm.toDate}
+                      onChange={(e) =>
+                        setAssignmentForm({ ...assignmentForm, toDate: e.target.value })
+                      }
+                    />
+                  </label>
+                  <div className="settings-editor-foot">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy || !assignmentForm.staffId || !assignmentForm.fromDate}
+                      onClick={() =>
+                        void run(
+                          async () => {
+                            const record: Record<string, unknown> = {
+                              id: assignmentForm.id ?? newRowId("roleassign"),
+                              roleId: editing["id"] as string,
+                              staffId: assignmentForm.staffId,
+                              fromDate: assignmentForm.fromDate,
+                              toDate: assignmentForm.toDate || null,
+                              ...(assignmentForm.id !== null
+                                ? { revision: assignmentForm.revision }
+                                : {}),
+                            };
+                            if (assignmentForm.id === null) {
+                              await api.createMaster({ kind: "role_assignment", record });
+                            } else {
+                              await api.updateMaster({
+                                kind: "role_assignment",
+                                id: assignmentForm.id,
+                                record,
+                              });
+                            }
+                            await refresh();
+                            await loadCandidates();
+                          },
+                          () => setAssignmentForm(null),
+                        )
+                      }
+                    >
+                      担当者を保存
+                    </button>
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setAssignmentForm(null)}
+                    >
+                      やめる
+                    </button>
                   </div>
-                )}
-              </>
-            )}
-          </aside>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <h2>役職</h2>
+      <SharedMasterNote />
+      <p className="dim">
+        学校の役職です（例：教務主任、学年主任）。職員動静の入力で、名前のほかに役職でも登録できるようになります。役職で登録すると、その日の担当者が参加者として選ばれ、不在として数えられます。並び順は、入力で役職が出る順を決めます。
+      </p>
+      <div className="settings-table-wrap">
+        <table className="settings-table">
+          <thead>
+            <tr>
+              <th>名前</th>
+              <th>略称</th>
+              <th>担当者</th>
+              <th>並び</th>
+              <th>使用中</th>
+              <th aria-label="操作" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((record, index) => (
+              <tr
+                key={record["id"] as string}
+                aria-selected={false}
+                draggable
+                onDragStart={() => setDragId(record["id"] as string)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (dragId) moveTo(dragId, record["id"] as string);
+                  setDragId(null);
+                }}
+                onClick={() => openForm(record)}
+              >
+                <td>{text(record, "name")}</td>
+                <td>{text(record, "shortName")}</td>
+                <td>
+                  {assignments
+                    .filter((a) => text(a, "roleId") === record["id"])
+                    .map((a) => staffName(text(a, "staffId")))
+                    .join("・") || "（なし）"}
+                </td>
+                <td>
+                  <OrderButtons
+                    name={text(record, "name")}
+                    index={index}
+                    count={rows.length}
+                    disabled={busy}
+                    onStep={(dir) => move(record, dir)}
+                  />
+                </td>
+                <td>{record["active"] === false ? "停止中" : "使用中"}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openForm(record);
+                    }}
+                  >
+                    編集
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {rows.length === 0 && (
+          <p className="dim">役職はまだ登録されていません。「役職を追加」から登録してください。</p>
         )}
       </div>
       <div className="settings-row">
-        {form === null && (
-          <button
-            className="btn btn-primary"
-            type="button"
-            disabled={busy}
-            onClick={() => openForm(null)}
-          >
-            役職を追加
-          </button>
-        )}
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={busy}
+          onClick={() => openForm(null)}
+        >
+          役職を追加
+        </button>
       </div>
       {candidates !== null && candidates.length > 0 && (
         <section className="settings-section" aria-label="付け替えの確認">

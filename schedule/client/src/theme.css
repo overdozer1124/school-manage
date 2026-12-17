@@ -3181,6 +3181,54 @@ span.timeline-block {
   margin-top: 8px;
 }
 
+/* The full-width editing screen (Issue #238): the duties
+   and roles editors take the whole width in place of the
+   list, instead of standing in the 340px side panel, and
+   carry no height of their own to scroll in. */
+.settings-editor-wide {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  position: static;
+  max-height: none;
+  overflow-y: visible;
+}
+
+/* The headed parts of a full-width editor (Issue #238):
+   a rule and a heading part the parts from one another,
+   and a part's head carries its fold button. */
+.settings-editor-part {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-editor-part h4 {
+  font-size: 14px;
+  margin: 0;
+}
+
+.settings-editor-part-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* One period's editor inside the duty form (Issue #215)
+   stands in its own frame, so one period does not run
+   into the next (Issue #238). */
+.settings-subeditor {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* The shared two-step delete button (the panel context's)
    carries no class of its own until it is armed; in the new
    screens it stands as the danger action, outlined in the
