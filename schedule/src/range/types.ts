@@ -55,6 +55,14 @@ export const setDayEntryOrderInputSchema = z.object({
   // one — an empty sequence clears the day's order. Only the
   // screen's undo sends it; day-to-day saves keep merging.
   replace: z.boolean().optional(),
+  // Issue #224 re-review （必須1): with `replace`, the undo
+  // may name the scope its sequence is authoritative for —
+  // the entries its own view of the day covered. The
+  // replacement then rewrites only those entries' slots and
+  // keeps the positions of entries the sender never saw (a
+  // family table's undo must not erase a staff-only entry's
+  // place). Without a scope, a replacement is whole.
+  scope: z.array(entryRefSchema).max(500).optional(),
   cookie: nonEmptyString,
 });
 export type SetDayEntryOrderInput = z.infer<typeof setDayEntryOrderInputSchema>;

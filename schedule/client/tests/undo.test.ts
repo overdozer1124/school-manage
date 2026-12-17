@@ -270,13 +270,33 @@ function setup(): { fake: FakeApi; undoable: UndoableApi } {
   return { fake, undoable };
 }
 
+/** A complete event shape — every key of the platform's
+ *  record — because only a complete snapshot can be created
+ *  again by an undo (Issue #224 re-review, 必須4). */
 const eventBody = (id: string, title: string): Rec => ({
+  schoolId: "school-1",
   id,
+  updatedBy: "user-1",
+  updatedVia: "schedule",
+  createdBy: "user-1",
+  confirmedBy: "user-1",
+  confirmedAt: "2026-11-01T00:00:00.000Z",
   title,
   kind: "event",
+  kindLabel: null,
+  datePrecision: "exact",
   startsOn: DATE,
   endsOn: DATE,
+  time: { kind: "all_day" },
+  locationId: null,
+  locationText: null,
+  purpose: null,
+  description: null,
   certainty: "confirmed",
+  visibility: "staff_only",
+  targets: [],
+  impacts: [],
+  assignees: [],
 });
 
 describe("undo / redo (Issue #224)", () => {
@@ -410,13 +430,25 @@ describe("undo / redo (Issue #224)", () => {
   it("gathers a group's absences into one entry (論点7)", async () => {
     const { fake, undoable } = setup();
     const absence = (id: string, staffId: string): Rec => ({
+      schoolId: "school-1",
       id,
+      updatedBy: "user-1",
+      updatedVia: "schedule",
       staffId,
       fromDate: DATE,
       toDate: DATE,
+      time: { kind: "all_day" },
       kind: "business_trip",
       certainty: "confirmed",
+      roleId: null,
       groupId: "group-1",
+      purpose: "出張",
+      note: null,
+      location: null,
+      createdBy: "user-1",
+      confirmedBy: "user-1",
+      confirmedAt: "2026-11-01T00:00:00.000Z",
+      subdivisionKey: null,
     });
     undoable.beginOperation();
     await undoable.api.createAbsence({ absence: absence("ab-1", "staff-1") });

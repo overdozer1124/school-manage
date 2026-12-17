@@ -227,19 +227,6 @@ export function QuickPopover({
   onOpenDetail?(record: Record<string, unknown>): void;
 }) {
   const steps = popoverSteps(target, bootstrap);
-  // The popover's whole session is one operation for the undo
-  // history (Issue #224, 論点7): its steps save one by one,
-  // with the reader's own pauses between them, and still
-  // gather into a single entry.
-  const beginOperation = api.beginOperation;
-  const endOperation = api.endOperation;
-  useEffect(() => {
-    if (!beginOperation || !endOperation) return;
-    beginOperation();
-    return () => {
-      endOperation();
-    };
-  }, [beginOperation, endOperation]);
   const [record, setRecord] = useState(target.record);
   const [stepIndex, setStepIndex] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
@@ -602,7 +589,11 @@ export function QuickPopover({
 
   if (!step) return null;
 
-  const title = subjectKind === "event" ? eventTitle(record) : absenceLineText(record, bootstrap);
+  // The popover's heading names the record the way an event's
+  // heading does — by its title alone, without the line's time
+  // prefix (Issue #225 reaches the display lines, not this).
+  const title =
+    subjectKind === "event" ? eventTitle(record) : absenceLineText(record, bootstrap, false);
 
   // ---- person step pieces --------------------------------------
   const staff = bootstrap.masters.staff.filter((s) => typeof s.name === "string");

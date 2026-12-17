@@ -117,7 +117,8 @@ interface CellProps {
    *  every target at once, as the rows tables draw it. */
   targetId?: string | null;
   /** The view's showEventTime (Issue #191): false drops the
-   *  events' time prefixes from the cell's lines, titles only.
+   *  time prefixes from the cell's lines — the events' and,
+   *  since Issue #225, the absences' alike — titles only.
    *  Undefined — a caller that does not speak for a view — keeps
    *  the times, as every view that never said does. */
   showEventTime?: boolean;
@@ -575,14 +576,17 @@ export function EntryCell({
                   : eventTitle(event)
               }`,
             })),
-            ...absenceDisplayEntries(plan.absences, bootstrap, day.date).map(
-              (entry): CellEntry => ({
-                kind: "absence",
-                record: entry.record,
-                text: entry.text,
-                members: entry.members,
-              }),
-            ),
+            ...absenceDisplayEntries(
+              plan.absences,
+              bootstrap,
+              day.date,
+              showEventTime !== false,
+            ).map((entry): CellEntry => ({
+              kind: "absence",
+              record: entry.record,
+              text: entry.text,
+              members: entry.members,
+            })),
           ],
           (entry) => ({
             kind: entry.kind,
@@ -670,24 +674,6 @@ export function EntryCell({
   // member in it opens that member's own detail.
   const [groupPick, setGroupPick] = useState<CellEntry | null>(null);
   const [reorderDragIndex, setReorderDragIndex] = useState<number | null>(null);
-
-  // One editing session of this cell — its turn at input, the
-  // participant choice, the follow-up popover or detail modal
-  // an entry opens, the reorder panel — is one operation for
-  // the undo history (Issue #224, 論点7): the boundary opens
-  // when the session does and closes when it settles, so the
-  // session's saves gather into one entry however long the
-  // reader takes between them.
-  const sessionOpen = active || popover !== null || detail !== null || reorderList !== null;
-  const beginOperation = editor.api.beginOperation;
-  const endOperation = editor.api.endOperation;
-  useEffect(() => {
-    if (!sessionOpen || !beginOperation || !endOperation) return;
-    beginOperation();
-    return () => {
-      endOperation();
-    };
-  }, [sessionOpen, beginOperation, endOperation]);
 
   const dayScheduleId =
     typeof day.day["dayScheduleId"] === "string" ? (day.day["dayScheduleId"] as string) : null;
@@ -1227,7 +1213,7 @@ export function EntryCell({
                       openDetail("absence", member);
                     }}
                   >
-                    {absenceLineText(member, bootstrap)}
+                    {absenceLineText(member, bootstrap, showEventTime !== false)}
                   </button>
                 </li>
               ))}

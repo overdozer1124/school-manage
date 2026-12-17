@@ -873,7 +873,7 @@ describe("the view's event-time toggle (Issue #191)", () => {
 
     fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
     const toggle = inPage.getByRole("checkbox", {
-      name: "行事の時刻を出す",
+      name: "時刻を表示する",
     }) as HTMLInputElement;
     // A view that never said reads as shown.
     expect(toggle.checked).toBe(true);
@@ -891,6 +891,6 @@ describe("the view's event-time toggle (Issue #191)", () => {
     goTo(inPage, "表");
 
     fireEvent.click(inPage.getByRole("button", { name: "職員用タイムライン" }));
-    expect(inPage.queryByRole("checkbox", { name: "行事の時刻を出す" })).not.toBeInTheDocument();
+    expect(inPage.queryByRole("checkbox", { name: "時刻を表示する" })).not.toBeInTheDocument();
   }, 20000);
 });

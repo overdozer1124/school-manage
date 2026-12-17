@@ -89,10 +89,11 @@ export interface PrintContext {
   dayPatterns: Record_[];
   /** The view's showEventTime (Issue #191): false prints the
    *  entry lines by title alone, the way the view's own screen
-   *  reads. Undefined — a caller that does not speak for a
-   *  view — prints the times, as every view that never said
-   *  does. Set by the publish action from the view's layout
-   *  params, so the snapshot built from the same context
+   *  reads. It governs the absences' times as well as the
+   *  events' (Issue #225). Undefined — a caller that does not
+   *  speak for a view — prints the times, as every view that
+   *  never said does. Set by the publish action from the view's
+   *  layout params, so the snapshot built from the same context
    *  carries the same lines. */
   showEventTime?: boolean;
 }
@@ -201,11 +202,36 @@ function printedEventTimeText(event: Record_, ctx: PrintContext): string {
   return ctx.showEventTime === false ? "" : eventTimeText(event);
 }
 
+/** The leading time of one absence's line, exactly as the
+ *  screen's absenceTimeText composes it (Issue #225): a clock
+ *  time or range, a half day, or — for absences only — a span
+ *  of periods as 「2〜4限」. Nothing when the view hides times,
+ *  nothing for an all-day absence, and nothing for a leave
+ *  taken by slots, whose marks already say the hours. */
+function absenceTimeText(absence: Record_, ctx: PrintContext): string {
+  if (ctx.showEventTime === false) return "";
+  const time = absence["time"];
+  if (typeof time !== "object" || time === null) return "";
+  const t = time as Record<string, unknown>;
+  if (t["kind"] === "clock" && typeof t["startsAt"] === "string") {
+    return typeof t["endsAt"] === "string"
+      ? `${t["startsAt"]}〜${t["endsAt"]} `
+      : `${t["startsAt"]}〜 `;
+  }
+  if (t["kind"] === "half_day") return t["half"] === "pm" ? "午後 " : "午前 ";
+  if (t["kind"] === "periods" && typeof t["from"] === "number" && typeof t["to"] === "number") {
+    return t["from"] === t["to"] ? `${t["from"]}限 ` : `${t["from"]}〜${t["to"]}限 `;
+  }
+  return "";
+}
+
 /** A leading time on an entry line, as the screens split it
  *  (client/src/cellText.tsx): a clock time or range — a
  *  start-only time ends in the wave dash alone — or a half
- *  day, before the title. */
-const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後) (?=\S)/;
+ *  day, before the title. An absence's span of periods
+ *  ("2〜4限 ", "3限 ") stands in the time column too
+ *  (Issue #225). */
+const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後|\d+〜\d+限|\d+限) (?=\S)/;
 
 /** A range's time split at the wave dash, as the screens split
  *  it (client/src/cellText.tsx): the start carries the dash,
@@ -357,6 +383,12 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
   const kind = stringField(absence, "kind") ?? "";
   const template = templateForKind(ctx, "absence", kind);
   const purpose = stringField(absence, "purpose");
+  // The line is led by the absence's time (Issue #225), as on
+  // screen. A gathered line's members share one group key,
+  // which carries the time itself, so the first member's time
+  // is every member's — the time prints exactly when all
+  // members share it.
+  const prefix = absenceTimeText(absence, ctx);
   if (template?.displaySource === "person") {
     const subdivision = stringField(absence, "subdivisionKey");
     // A leave taken by slots (Issue #202) reads as the name and
@@ -377,23 +409,25 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
           ] as string | undefined) ?? subdivision)
         : "休暇";
       const slots = ctx.leaveSlots as unknown as LeaveSlot[];
+      // No time prefix here (Issue #225, 論点2): the slots'
+      // marks already say the hours taken, as on screen.
       return `${name} ${leaveSlotsDisplayText(time as LeaveSlotsTime, slots, label)}`;
     }
-    if (!subdivision) return name;
+    if (!subdivision) return `${prefix}${name}`;
     const found = ctx.absenceSubdivisions.find(
       (s) => s["code"] === kind && s["key"] === subdivision,
     );
     const label = (found && stringField(found, "label")) ?? subdivision;
-    return `${name}（${label}）`;
+    return `${prefix}${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {
     // Name, purpose, and the place in brackets (Issue #177):
     // 田中先生 県教研大会（県庁）. Either text may be missing.
     const location = stringField(absence, "location");
     const head = purpose ? `${name} ${purpose}` : name;
-    return location ? `${head}（${location}）` : head;
+    return location ? `${prefix}${head}（${location}）` : `${prefix}${head}`;
   }
-  return purpose ?? name;
+  return `${prefix}${purpose ?? name}`;
 }
 
 /** The key two absences share when they stand together in

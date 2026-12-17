@@ -53,6 +53,26 @@ import { eventValueInputOf } from "./QuickPopover";
  * the day-to-day save: that save merges into the stored
  * sequence and could never take an order away, so the undo
  * names `replace` and the day stands exactly as it stood.
+ * The replacement names a scope — the entries the undo's own
+ * view of the day covered — and rewrites only their slots:
+ * a family table's undo restores its own subsequence and
+ * keeps the positions of the staff-only entries it never saw
+ * (re-review, 必須1). A record can only be stood back up
+ * from a complete snapshot: a shape the platform shaped for
+ * a reader who may not see everything (a colleague's leave,
+ * an event read in a family table) cannot be recreated
+ * without losing what it hides, so such a step is refused
+ * as unrestorable instead (必須4).
+ *
+ * Before a step whose target carries no revision writes —
+ * a daily value, a day's order, the month notes, a deleted
+ * record's captured orders — the day (or the month) is read
+ * again in the view the step was taken in, and the fresh
+ * reading replaces what the screen remembered of it, so the
+ * standing check compares against what stands now, not
+ * against a memory another person's save has since moved
+ * (必須3). The orders a delete captured are checked the
+ * same way before they are written back (必須2).
  *
  * An undo or a redo runs one at a time; a second call while
  * one is in flight is turned away. When an entry fails
@@ -89,7 +109,10 @@ interface RecordStep {
   beforeRevision: number | null;
   afterRevision: number | null;
   restoreValues?: EventValueData[];
-  restoreOrders?: { date: string; entries: EntryRef[] }[];
+  /** The day orders the record stood in before the delete,
+   *  each stamped with the view whose reading captured it —
+   *  the view the restore re-reads and checks against. */
+  restoreOrders?: { date: string; entries: EntryRef[]; viewId: string | null }[];
 }
 
 interface EventValuesStep {
@@ -121,6 +144,9 @@ interface DailyValueStep {
   label: string;
   before: DailyCellState;
   after: DailyCellState;
+  /** The view the edit was made in: the undo re-reads the
+   *  day in that view before it checks and writes. */
+  viewId: string | null;
 }
 
 interface DayOrderStep {
@@ -129,6 +155,8 @@ interface DayOrderStep {
   label: string;
   before: EntryRef[];
   after: EntryRef[];
+  /** The view the reorder was made in, as above. */
+  viewId: string | null;
 }
 
 interface MonthNoteStep {
@@ -185,6 +213,13 @@ function revisionOf(record: RecordMap): number | null {
 
 function clone<T>(value: T): T {
   return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
+}
+
+/** The month after a YYYY-MM month, as YYYY-MM. */
+function nextMonth(month: string): string {
+  const [year, mon] = month.split("-").map(Number);
+  const next = new Date(Date.UTC(year as number, (mon as number) - 1 + 1, 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
 /** A target reference in either shape the screen meets: the
@@ -347,11 +382,26 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     if (id) recordCache.set(recordKey(subjectKind, id), clone(record));
   }
 
-  function harvestRange(range: RangeData): void {
+  /** The view the latest range reading was taken in: the
+   *  caches' contents belong to that view's reading, and a
+   *  step recorded now is stamped with it, so its undo can
+   *  re-read in the same view. */
+  let harvestViewId: string | null = null;
+
+  /** What a range reading says about the days' own state —
+   *  their orders, their daily values, the view's month
+   *  notes — apart from the records themselves. A reading
+   *  replaces this state for the days and months it covers:
+   *  a cell another person cleared since the last reading
+   *  leaves the memory, instead of standing in it forever
+   *  (re-review, 必須3). */
+  function harvestDayState(range: RangeData): void {
     for (const day of range.days) {
-      for (const event of day.events) cacheRecord("event", event);
-      for (const absence of day.absences) cacheRecord("absence", absence);
       orderCache.set(day.date, clone(day.entryOrder));
+      const prefix = `${day.date}|`;
+      for (const key of [...dailyCache.keys()]) {
+        if (key.startsWith(prefix)) dailyCache.delete(key);
+      }
       for (const value of day.dailyValues) {
         dailyCache.set(
           dailyKey(value.date, value.itemDefinitionId, value.slot, value.targetRef, value.targetId),
@@ -359,15 +409,55 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         );
       }
     }
-    for (const group of range.undecided) {
-      for (const event of group.events) cacheRecord("event", event);
+    // The notes of the months this reading spans, for its
+    // view: a month whose note another person cleared comes
+    // back with no row, so its memory is cleared first and
+    // only the notes that stand are set again.
+    const months: string[] = [];
+    for (let m = range.from.slice(0, 7); m <= range.to.slice(0, 7); m = nextMonth(m)) {
+      months.push(m);
     }
+    for (const month of months) noteCache.delete(`${range.view.id}|${month}`);
     for (const note of range.monthNotes) {
       noteCache.set(`${range.view.id}|${note.month}`, {
         lifeGoal: note.lifeGoal,
         healthGoal: note.healthGoal,
       });
     }
+  }
+
+  function harvestRange(range: RangeData): void {
+    harvestViewId = range.view.id;
+    for (const day of range.days) {
+      for (const event of day.events) cacheRecord("event", event);
+      for (const absence of day.absences) cacheRecord("absence", absence);
+    }
+    for (const group of range.undecided) {
+      for (const event of group.events) cacheRecord("event", event);
+    }
+    harvestDayState(range);
+  }
+
+  /** Reads one day again in the view a step was taken in,
+   *  and lets the fresh reading replace the day's remembered
+   *  state (harvestDayState) — the records' cache is left
+   *  alone, so a shaped reading cannot downgrade what the
+   *  screen knows of a record's content. A step taken with
+   *  no view known keeps the memory it has. */
+  async function rereadDay(date: string, viewId: string | null): Promise<void> {
+    if (!viewId) return;
+    const range = await raw.getRange({ from: date, to: date, viewId });
+    harvestDayState(range);
+  }
+
+  /** The same re-read for a month's notes, in their view. */
+  async function rereadMonth(viewId: string, month: string): Promise<void> {
+    const from = `${month}-01`;
+    const [year, mon] = month.split("-").map(Number);
+    const last = new Date(Date.UTC(year as number, mon as number, 0)).getUTCDate();
+    const to = `${month}-${String(last).padStart(2, "0")}`;
+    const range = await raw.getRange({ from, to, viewId });
+    harvestDayState(range);
   }
 
   /** A stored row back into the input shape a save takes, or
@@ -461,14 +551,84 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     }
   }
 
-  /** Whether a record snapshot is a colleague's leave in the
-   *  restricted shape (Issue #203): the classification key is
-   *  absent altogether, where a full shape always carries it
-   *  (with a value or with null). Such a snapshot cannot be
-   *  written back — its texts and classification are not the
-   *  reader's to see, let alone to restore. */
-  function isRestrictedLeave(record: RecordMap): boolean {
-    return record["kind"] === "leave" && record["subdivisionKey"] === undefined;
+  /** The keys of a record's complete shape — every field of
+   *  the platform's own schema (calendar-types' absenceSchema
+   *  / calendarEventRecordSchema), present with a value or
+   *  with null. The shapes the platform hands a reader who
+   *  may not see everything drop keys outright: a leave's
+   *  restricted and public shapes lose the classification
+   *  and/or the texts (Issue #203, re-review 必須4), and an
+   *  event read for a non-staff audience loses its stamps
+   *  (and its assignees are emptied). */
+  const ABSENCE_SHAPE_KEYS = [
+    "schoolId",
+    "id",
+    "revision",
+    "updatedBy",
+    "updatedVia",
+    "staffId",
+    "fromDate",
+    "toDate",
+    "time",
+    "kind",
+    "certainty",
+    "roleId",
+    "groupId",
+    "purpose",
+    "note",
+    "location",
+    "createdBy",
+    "confirmedBy",
+    "confirmedAt",
+    "subdivisionKey",
+  ];
+  const EVENT_SHAPE_KEYS = [
+    "schoolId",
+    "id",
+    "revision",
+    "updatedBy",
+    "updatedVia",
+    "createdBy",
+    "confirmedBy",
+    "confirmedAt",
+    "title",
+    "kind",
+    "kindLabel",
+    "datePrecision",
+    "startsOn",
+    "endsOn",
+    "time",
+    "locationId",
+    "locationText",
+    "purpose",
+    "description",
+    "certainty",
+    "visibility",
+    "targets",
+    "impacts",
+    "assignees",
+  ];
+
+  /** Whether a snapshot is a record's complete shape. Only
+   *  a complete snapshot can be created again as it stood:
+   *  a shaped one would either fail the platform's input
+   *  check or be stood back up with what it hides silently
+   *  lost — the assignees of an event read in a family
+   *  table, the classification of a colleague's leave. */
+  function isCompleteShape(record: RecordMap, subjectKind: SubjectKind): boolean {
+    const keys = subjectKind === "absence" ? ABSENCE_SHAPE_KEYS : EVENT_SHAPE_KEYS;
+    return keys.every((key) => key in record);
+  }
+
+  /** Why a shaped snapshot cannot be stood back up, in the
+   *  words the notice carries. */
+  function unrestorableMessage(record: RecordMap, subjectKind: SubjectKind): string {
+    if (subjectKind === "event") {
+      return "伏せられた行事は、内容が見えないため元に戻せませんでした";
+    }
+    return record["kind"] === "leave"
+      ? "伏せられた休暇は、内容が見えないため元に戻せませんでした"
+      : "伏せられた不在は、内容が見えないため元に戻せませんでした";
   }
 
   /** The far side of a step must still be what stands: for an
@@ -536,12 +696,14 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       recordCache.delete(key);
       return;
     }
-    if (step.subjectKind === "absence" && isRestrictedLeave(target)) {
-      throw new UndoUnrestorable("伏せられた休暇は、内容が見えないため元に戻せませんでした");
-    }
     if (liveRevision === undefined) {
       // (Re)create under the captured id, then restore what the
-      // delete took with it (論点6).
+      // delete took with it (論点6). Only a complete snapshot
+      // can be stood back up: a shaped one (必須4) is refused
+      // before anything is written.
+      if (!isCompleteShape(target, step.subjectKind)) {
+        throw new UndoUnrestorable(unrestorableMessage(target, step.subjectKind));
+      }
       let values: ValueInput[] | null = null;
       if (step.restoreValues && step.restoreValues.length > 0) {
         values = [];
@@ -564,25 +726,43 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         step.id = newId;
       }
       refreshBoundaryRevisions(step.subjectKind, step.id, result.record, newRevision, entry);
-      if (values && values.length > 0) {
-        await raw.setEventValues({
-          subjectKind: step.subjectKind,
-          subjectId: step.id,
-          values,
-        });
-      }
-      if (step.restoreOrders) {
-        for (const order of step.restoreOrders) {
-          // The captured sequence is restored by replacement:
-          // the day-to-day save merges, and a merge could
-          // never stand the day exactly as it stood.
-          await raw.setDayEntryOrder({
-            date: order.date,
-            entries: clone(order.entries),
-            replace: true,
+      try {
+        if (values && values.length > 0) {
+          await raw.setEventValues({
+            subjectKind: step.subjectKind,
+            subjectId: step.id,
+            values,
           });
-          orderCache.set(order.date, clone(order.entries));
         }
+        if (step.restoreOrders) {
+          for (const order of step.restoreOrders) {
+            await restoreCapturedOrder(order);
+          }
+        }
+      } catch (cause) {
+        // The record stands again but its items or orders do
+        // not: the step has half landed. Take the record back
+        // down, so the day stands as it stood and the entry
+        // can be tried again — a record left standing would
+        // read as somebody else's change to the next attempt
+        // and bury the entry as a false conflict (re-review,
+        // 直した方がよい点).
+        try {
+          const stoodRevision = revisions.get(recordKey(step.subjectKind, step.id));
+          if (stoodRevision !== undefined) {
+            if (step.subjectKind === "event") {
+              await raw.deleteEvent({ id: step.id, revision: stoodRevision });
+            } else {
+              await raw.deleteAbsence({ id: step.id, revision: stoodRevision });
+            }
+          }
+          revisions.delete(recordKey(step.subjectKind, step.id));
+          recordCache.delete(recordKey(step.subjectKind, step.id));
+        } catch {
+          // The take-down failed too; the original failure is
+          // the one the reader is told about.
+        }
+        throw cause;
       }
       return;
     }
@@ -714,24 +894,66 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
   }
 
   /** A day's order carries no revision either: the stored
-   *  sequence the screen last read must still agree with the
-   *  state the operation left, on every entry either state
-   *  names or the screen still knows — entries known to
-   *  neither (a record deleted since, whose place the stored
+   *  sequence as last read must still agree with the state
+   *  the operation left, on every entry either state names
+   *  or the screen still knows — entries known to neither
+   *  (a record deleted since, whose place the stored
    *  sequence still holds) say nothing either way. */
-  function checkOrderStands(step: DayOrderStep, direction: "undo" | "redo"): void {
-    const expected = direction === "undo" ? step.after : step.before;
-    const current = orderCache.get(step.date) ?? [];
-    const stepKeys = new Set(
-      [...step.before, ...step.after].map((ref) => recordKey(ref.kind, ref.id)),
-    );
+  function expectOrderStands(date: string, expected: EntryRef[], known: EntryRef[]): void {
+    const current = orderCache.get(date) ?? [];
+    const knownKeys = new Set(known.map((ref) => recordKey(ref.kind, ref.id)));
     const relevant = (ref: EntryRef): boolean =>
-      stepKeys.has(recordKey(ref.kind, ref.id)) || recordCache.has(recordKey(ref.kind, ref.id));
+      knownKeys.has(recordKey(ref.kind, ref.id)) || recordCache.has(recordKey(ref.kind, ref.id));
     const a = current.filter(relevant);
     const b = expected.filter(relevant);
     if (JSON.stringify(a) !== JSON.stringify(b)) {
       throw new UndoConflict("the day's order no longer stands as the operation left it");
     }
+  }
+
+  function checkOrderStands(step: DayOrderStep, direction: "undo" | "redo"): void {
+    const expected = direction === "undo" ? step.after : step.before;
+    expectOrderStands(step.date, expected, [...step.before, ...step.after]);
+  }
+
+  /** The entries a restored sequence governs — the scope
+   *  its replacement rewrites, leaving every other entry's
+   *  stored position untouched (必須1). */
+  function scopeOf(refs: EntryRef[]): EntryRef[] {
+    const seen = new Set<string>();
+    const scope: EntryRef[] = [];
+    for (const ref of refs) {
+      const key = recordKey(ref.kind, ref.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      scope.push(ref);
+    }
+    return scope;
+  }
+
+  /** One day order a delete captured, written back as the
+   *  record is stood up again: the day is first read again
+   *  in the view that captured it, and the captured sequence
+   *  must still agree with what stands — a colleague's
+   *  reorder of that day since the delete is a conflict,
+   *  never silently overwritten (必須2). The write itself
+   *  is a scoped replacement over the captured entries, so
+   *  entries the capturing view never held keep their
+   *  positions (必須1). */
+  async function restoreCapturedOrder(order: {
+    date: string;
+    entries: EntryRef[];
+    viewId: string | null;
+  }): Promise<void> {
+    await rereadDay(order.date, order.viewId);
+    expectOrderStands(order.date, order.entries, order.entries);
+    await raw.setDayEntryOrder({
+      date: order.date,
+      entries: clone(order.entries),
+      replace: true,
+      scope: scopeOf(order.entries),
+    });
+    orderCache.set(order.date, clone(order.entries));
   }
 
   /** The month notes, the same: no revision, so the screen's
@@ -765,21 +987,35 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         });
         return;
       case "dailyValue":
+        // The day is read again first (必須3): the check
+        // below compares against what stands now, not
+        // against the screen's possibly stale memory.
+        await rereadDay(step.date, step.viewId);
         checkDailyStands(step, direction);
         await applyDailyCell(step, step.target, direction === "undo" ? step.before : step.after);
         return;
       case "dayOrder": {
+        await rereadDay(step.date, step.viewId);
         checkOrderStands(step, direction);
         const entries = direction === "undo" ? step.before : step.after;
         // Restored by replacement, never by the day-to-day
         // save: that save merges into the stored sequence, so
         // it could neither clear an order the operation made
-        // nor take away one it removed.
-        await raw.setDayEntryOrder({ date: step.date, entries: clone(entries), replace: true });
+        // nor take away one it removed. The replacement is
+        // scoped to the entries this step's before and after
+        // name, so the positions of entries its view never
+        // held survive it (必須1).
+        await raw.setDayEntryOrder({
+          date: step.date,
+          entries: clone(entries),
+          replace: true,
+          scope: scopeOf([...step.before, ...step.after]),
+        });
         orderCache.set(step.date, clone(entries));
         return;
       }
       case "monthNote": {
+        await rereadMonth(step.viewId, step.month);
         checkNoteStands(step, direction);
         const state = direction === "undo" ? step.before : step.after;
         await raw.setViewMonthNote({ viewId: step.viewId, month: step.month, ...state });
@@ -882,10 +1118,10 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     } catch {
       restoreValues = [];
     }
-    const restoreOrders: { date: string; entries: EntryRef[] }[] = [];
+    const restoreOrders: { date: string; entries: EntryRef[]; viewId: string | null }[] = [];
     for (const [date, entries] of orderCache) {
       if (entries.some((ref) => ref.kind === subjectKind && ref.id === id)) {
-        restoreOrders.push({ date, entries: clone(entries) });
+        restoreOrders.push({ date, entries: clone(entries), viewId: harvestViewId });
       }
     }
     return { restoreValues, restoreOrders };
@@ -1078,6 +1314,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         label: `『${itemName(input.itemDefinitionId)}』の値の${before.present ? "変更" : "入力"}`,
         before,
         after,
+        viewId: harvestViewId,
       });
       return result;
     },
@@ -1097,6 +1334,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         label: `『${itemName(input.itemDefinitionId)}』の値の削除`,
         before,
         after: { present: false },
+        viewId: harvestViewId,
       });
       return result;
     },
@@ -1110,6 +1348,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         label: `${input.date.slice(5).replace("-", "/")}の並び替え`,
         before: clone(before),
         after: clone(input.entries),
+        viewId: harvestViewId,
       });
       return result;
     },
@@ -1152,6 +1391,9 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       const entry = undoStack.pop();
       if (!entry) return { kind: "empty" } as UndoOutcome;
       applying = true;
+      // The buttons redraw at once, so they stand dimmed for
+      // the whole application, not only from its end.
+      hooks.notify();
       try {
         const outcome = await applyEntry(entry, "undo");
         if (outcome.kind === "done") redoStack.push(entry);
@@ -1171,6 +1413,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       const entry = redoStack.pop();
       if (!entry) return { kind: "empty" } as UndoOutcome;
       applying = true;
+      hooks.notify();
       try {
         const outcome = await applyEntry(entry, "redo");
         if (outcome.kind === "done") undoStack.push(entry);

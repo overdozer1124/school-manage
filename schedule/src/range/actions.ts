@@ -434,10 +434,22 @@ export function createRangeActions(
     // staff-only entries it never saw. The one exception is a
     // save that names `replace` (Issue #224): the undo of a
     // reorder, which must stand the day exactly as it stood
-    // before — the merge could never take an order away.
+    // before — the merge could never take an order away. A
+    // replacement that also names a `scope` (Issue #224
+    // re-review) rewrites only the scoped entries' slots, so
+    // an undo in a family table restores its own view's order
+    // and still keeps the unseen entries' positions.
     setDayEntryOrder: scheduleAction("daily.write", async ({ auth, request }) => {
       const input = setDayEntryOrderInputSchema.parse(request);
-      if (input.replace) {
+      if (input.replace && input.scope) {
+        await entryOrderStore.replaceScopedDayEntryOrder(
+          db,
+          auth.schoolId,
+          input.date,
+          input.entries,
+          input.scope,
+        );
+      } else if (input.replace) {
         await entryOrderStore.replaceDayEntryOrder(db, auth.schoolId, input.date, input.entries);
       } else {
         await entryOrderStore.mergeDayEntryOrder(db, auth.schoolId, input.date, input.entries);

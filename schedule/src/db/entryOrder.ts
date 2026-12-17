@@ -123,6 +123,56 @@ export async function mergeDayEntryOrder(
   });
 }
 
+/**
+ * Replaces, within a day's saved sequence, only the entries a
+ * sender's sequence is authoritative for — its `scope` — and
+ * leaves every other entry at its exact position (Issue #224
+ * re-review, 必須1). The undo of a reorder restores the
+ * sequence its own view of the day held; a family table's view
+ * never held the staff-only entries, so a plain replacement
+ * would erase their positions. The scope names the entries
+ * the sender's before/after sequences covered: the slots they
+ * occupy in the working sequence (the saved one, with sent
+ * entries not yet saved appended, as in the merge) are
+ * refilled with the sent sequence in order; a slot the sent
+ * sequence does not fill collapses (the entry leaves the
+ * sequence — that is how an undo takes an order away), and
+ * sent entries left over after the slots run out land just
+ * after the last filled slot. When the scope covers the whole
+ * day, this is exactly a replacement.
+ */
+export function replaceScopedEntryOrder(
+  saved: readonly EntryRef[],
+  sent: readonly EntryRef[],
+  scope: readonly EntryRef[],
+): EntryRef[] {
+  const scopeKeys = new Set(scope.map(refKey));
+  const savedKeys = new Set(saved.map(refKey));
+  const extended = [...saved, ...sent.filter((entry) => !savedKeys.has(refKey(entry)))];
+  const result: EntryRef[] = [];
+  let j = 0;
+  let lastFilled = -1;
+  for (const entry of extended) {
+    if (!scopeKeys.has(refKey(entry))) {
+      result.push(entry);
+      continue;
+    }
+    const next = sent[j];
+    if (next) {
+      result.push(next);
+      j++;
+      lastFilled = result.length - 1;
+    }
+    // No sent entry left for this slot: the slot collapses.
+  }
+  if (j < sent.length) {
+    const rest = sent.slice(j);
+    if (lastFilled >= 0) result.splice(lastFilled + 1, 0, ...rest);
+    else result.push(...rest);
+  }
+  return result;
+}
+
 /** Replaces one day's saved sequence with exactly the given
  *  one, in a single transaction like the merge above — an
  *  empty sequence clears the day's order altogether. The
@@ -144,6 +194,46 @@ export async function replaceDayEntryOrder(
     if (entries.length > 0) {
       await tx.insert(dayEntryOrders).values(
         entries.map((entry, i) => ({
+          schoolId,
+          date,
+          subjectKind: entry.kind,
+          subjectId: entry.id,
+          position: i,
+        })),
+      );
+    }
+  });
+}
+
+/** Stores a scoped replacement (replaceScopedEntryOrder) of
+ *  one day's saved sequence, in a single transaction like the
+ *  saves above: the day's rows are read, the scoped rule is
+ *  applied, and the result is written back with positions
+ *  0..n-1. */
+export async function replaceScopedDayEntryOrder(
+  db: Db,
+  schoolId: string,
+  date: string,
+  entries: readonly EntryRef[],
+  scope: readonly EntryRef[],
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(dayEntryOrders)
+      .where(and(eq(dayEntryOrders.schoolId, schoolId), eq(dayEntryOrders.date, date)))
+      .orderBy(asc(dayEntryOrders.position));
+    const saved: EntryRef[] = rows.map((row) => ({
+      kind: row.subjectKind as EntryRef["kind"],
+      id: row.subjectId,
+    }));
+    const replaced = replaceScopedEntryOrder(saved, entries, scope);
+    await tx
+      .delete(dayEntryOrders)
+      .where(and(eq(dayEntryOrders.schoolId, schoolId), eq(dayEntryOrders.date, date)));
+    if (replaced.length > 0) {
+      await tx.insert(dayEntryOrders).values(
+        replaced.map((entry, i) => ({
           schoolId,
           date,
           subjectKind: entry.kind,

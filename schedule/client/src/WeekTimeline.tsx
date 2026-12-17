@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { UnauthorizedError } from "./api";
 import { buildEventRecord, type CellEditorContext } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
@@ -6,6 +6,7 @@ import type { EventDragContext } from "./drag";
 import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
   absenceDisplayEntries,
+  absenceTimeText,
   dayLabel,
   dayMark,
   dayPeriodBands,
@@ -110,13 +111,21 @@ function dayEntries(day: RangeDayData, bootstrap: BootstrapData, showTime = true
   // A group entered together under one role gathers into one
   // line here too (Issue #204, decision F), as in the rows
   // table; the entry opens the first member's detail.
-  for (const display of absenceDisplayEntries(day.absences, bootstrap, day.date)) {
+  for (const display of absenceDisplayEntries(day.absences, bootstrap, day.date, showTime)) {
+    // The block label of a placed entry is built from its span
+    // and the plain text, as an event's is: the absence's own
+    // time prefix (Issue #225) comes off the plain text, so a
+    // clock block does not read its time twice.
+    const prefix = absenceTimeText(display.record, showTime);
     entries.push({
       subjectKind: "absence",
       record: display.record,
       id: stringField(display.record, "id") ?? `absence|${day.date}|${display.text}`,
       text: display.text,
-      plainText: display.text,
+      plainText:
+        prefix !== "" && display.text.startsWith(prefix)
+          ? display.text.slice(prefix.length)
+          : display.text,
     });
   }
   return entries;
@@ -151,6 +160,30 @@ export function WeekTimeline({
   const [draftTitle, setDraftTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** A slot's create in flight: the session's boundary must
+   *  already stand while the create runs, so the create and
+   *  the popover or modal it opens gather into one operation
+   *  (Issue #224, 論点7; re-review 必須5). */
+  const [creating, setCreating] = useState(false);
+
+  // One editing session of the timeline — the slot's form,
+  // a create in flight, the follow-up popover or detail
+  // modal — is one operation for the undo history (Issue
+  // #224, 論点7), under the same outer boundary the cells
+  // hold: the boundary opens when the session does and
+  // closes when it settles. The popover and the modal open
+  // their own boundaries too; nested boundaries gather into
+  // the outermost one.
+  const sessionOpen = creating || slot !== null || popover !== null || detail !== null;
+  const beginOperation = editor?.api.beginOperation;
+  const endOperation = editor?.api.endOperation;
+  useEffect(() => {
+    if (!sessionOpen || !beginOperation || !endOperation) return;
+    beginOperation();
+    return () => {
+      endOperation();
+    };
+  }, [sessionOpen, beginOperation, endOperation]);
 
   const config = useMemo(() => timelineConfig(range.view), [range.view]);
   const periodRows = useMemo(() => weekPeriodRows(bootstrap, range.days), [bootstrap, range.days]);
@@ -225,12 +258,16 @@ export function WeekTimeline({
   ): Promise<boolean> => {
     if (!editor || !eventTemplate || busy) return false;
     setBusy(true);
+    setCreating(true);
     setNotice(null);
     try {
       const result = await editor.api.createEvent({
         event: { ...buildEventRecord(title, eventTemplate, date), time },
       });
       editor.onSaved();
+      // The follow-up opens in the same batch the create
+      // settles, so the session — and its boundary — never
+      // closes between the two.
       if (bootstrap.inputOpener === "popover") {
         setPopover({
           subjectKind: "event",
@@ -247,8 +284,10 @@ export function WeekTimeline({
           dayScheduleId: dayScheduleIdOf(date),
         });
       }
+      setCreating(false);
       return true;
     } catch (cause) {
+      setCreating(false);
       if (cause instanceof UnauthorizedError) {
         editor.onUnauthorizedError();
       } else {

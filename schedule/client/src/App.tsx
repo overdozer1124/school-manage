@@ -673,6 +673,10 @@ export function App({
   // person's newer content is what the table shows.
   const runUndo = useCallback(async () => {
     const outcome = await undoable.undo();
+    // One notice at a time: an undo's notice takes the drag
+    // notice's place, instead of the two standing side by
+    // side (Issue #224 re-review).
+    if (outcome.kind !== "empty") clearDragNotice();
     if (outcome.kind === "done") {
       setUndoNotice(`${outcome.entry.label}を元に戻しました`);
       setReloadTick((t) => t + 1);
@@ -684,9 +688,10 @@ export function App({
     } else if (outcome.kind === "failed") {
       setUndoNotice(`元に戻せませんでした：${outcome.message}`);
     }
-  }, [undoable]);
+  }, [undoable, clearDragNotice]);
   const runRedo = useCallback(async () => {
     const outcome = await undoable.redo();
+    if (outcome.kind !== "empty") clearDragNotice();
     if (outcome.kind === "done") {
       setUndoNotice(`${outcome.entry.label}をやり直しました`);
       setReloadTick((t) => t + 1);
@@ -698,7 +703,7 @@ export function App({
     } else if (outcome.kind === "failed") {
       setUndoNotice(`やり直せませんでした：${outcome.message}`);
     }
-  }, [undoable]);
+  }, [undoable, clearDragNotice]);
   const runUndoRef = useRef(runUndo);
   runUndoRef.current = runUndo;
   const runRedoRef = useRef(runRedo);
@@ -716,6 +721,9 @@ export function App({
   // to the dialog then, never to the table behind it.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // A held key repeats: one press is one undo, however
+      // long the key stays down (Issue #224 re-review).
+      if (event.repeat) return;
       if (settingsOpenRef.current) return;
       if (document.querySelector('[role="dialog"]')) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return;
