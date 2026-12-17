@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import type { CellEditorContext } from "./cells";
-import { DATE_COLUMN_WIDTH, columnsUseFixedLayout } from "./columnWidth";
+import { DATE_COLUMN_WIDTH, columnsUseFixedLayout, fixedTableMinWidth } from "./columnWidth";
 import type { EventDragContext } from "./drag";
 import {
   columnLabel,
@@ -58,12 +58,29 @@ export function YearTable({
   const dayNumbers = Array.from({ length: 31 }, (_, i) => i + 1);
   // The view's column widths stand here as on the rows table
   // (Issue #223): once any column has one, the layout is
-  // fixed and each month block repeats the same widths.
+  // fixed and each month block repeats the same widths. The
+  // year table's own width is auto in the stylesheet, under
+  // which a fixed layout never takes hold, so the table names
+  // its width outright: twelve blocks of the one-block
+  // minimum (the dated column, the sized widths, the unsized
+  // columns' floors), which is its min-width too.
   const fixed = columnsUseFixedLayout(columns);
+  const blockMinWidth = fixedTableMinWidth(
+    columns,
+    (c) => c.widthHint,
+    showEventTimeOf(range.view),
+  );
 
   return (
     <div className="rows-table-wrap year-table-wrap">
-      <table className={`rows-table year-table${fixed ? " cols-fixed" : ""}`}>
+      <table
+        className={`rows-table year-table${fixed ? " cols-fixed" : ""}`}
+        style={
+          fixed
+            ? { width: months.length * blockMinWidth, minWidth: months.length * blockMinWidth }
+            : undefined
+        }
+      >
         {fixed && (
           <colgroup>
             {months.map(({ year, month }) => (

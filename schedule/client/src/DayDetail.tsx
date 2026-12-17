@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import type { CellEditorContext } from "./cells";
-import { DATE_COLUMN_WIDTH, columnsUseFixedLayout } from "./columnWidth";
+import { DATE_COLUMN_WIDTH, columnsUseFixedLayout, fixedTableMinWidth } from "./columnWidth";
 import type { EventDragContext } from "./drag";
 import { columnLabel, dayLabel, dayMark, showEventTimeOf, weekdayLabel } from "./lib";
 import { TableBodyCell, useCellActivation } from "./RowsTable";
@@ -41,6 +41,10 @@ export function DayDetail({
   const dialogRef = useDialogFocus<HTMLDivElement>(onClose);
   const headingId = useId();
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
+  // The day's table lays out fixed under the same rule as the
+  // rows tables (Issue #223), min-width and all, so a sized
+  // column never crushes the rest inside the dialog either.
+  const fixed = columnsUseFixedLayout(columns);
   const activation = useCellActivation();
   const mark = dayMark(day, bootstrap.masters.dayPatterns);
 
@@ -85,8 +89,21 @@ export function DayDetail({
           </button>
         </div>
         <div className="rows-table-wrap">
-          <table className={`rows-table${columnsUseFixedLayout(columns) ? " cols-fixed" : ""}`}>
-            {columnsUseFixedLayout(columns) && (
+          <table
+            className={`rows-table${fixed ? " cols-fixed" : ""}`}
+            style={
+              fixed
+                ? {
+                    minWidth: fixedTableMinWidth(
+                      columns,
+                      (c) => c.widthHint,
+                      showEventTimeOf(range.view),
+                    ),
+                  }
+                : undefined
+            }
+          >
+            {fixed && (
               <colgroup>
                 <col style={{ width: DATE_COLUMN_WIDTH }} />
                 {columns.map((column) => (

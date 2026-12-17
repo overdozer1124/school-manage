@@ -16,6 +16,18 @@ import {
  */
 const nonEmptyString = z.string().min(1);
 
+/** A stored column width (Issue #223): a whole number of
+ *  pixels between the floor every column shares and the cap —
+ *  the bounds the screens hold (the client's clampColumnWidth,
+ *  schedule/client/src/columnWidth.ts). The server holds the
+ *  same range, so a width the screens would never write — 0,
+ *  a negative, a stray huge value — is not stored through the
+ *  API either. (A stored 0 also read two ways on the client:
+ *  present for the fixed layout's switch, absent for the
+ *  column's own width.) Null clears a width, back to the
+ *  automatic layout. */
+const columnWidthHintSchema = z.number().int().min(80).max(1200);
+
 export const viewColumnInputSchema = z
   .object({
     id: nonEmptyString,
@@ -24,7 +36,7 @@ export const viewColumnInputSchema = z
     dutyDefinitionId: nonEmptyString.nullable().optional(),
     targetGroupId: nonEmptyString.nullable().optional(),
     groupSameValues: z.boolean().optional(),
-    widthHint: z.number().int().nullable().optional(),
+    widthHint: columnWidthHintSchema.nullable().optional(),
     sort: z.number().int().optional(),
   })
   .refine(
@@ -58,7 +70,7 @@ export type ViewDefinitionInput = z.infer<typeof viewDefinitionInputSchema>;
 export const updateColumnWidthInputSchema = z.object({
   viewId: nonEmptyString,
   columnId: nonEmptyString,
-  widthHint: z.number().int().nullable(),
+  widthHint: columnWidthHintSchema.nullable(),
 });
 export type UpdateColumnWidthInput = z.infer<typeof updateColumnWidthInputSchema>;
 

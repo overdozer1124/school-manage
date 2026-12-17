@@ -14,9 +14,16 @@ import type { ViewColumnData } from "./types";
  * any column of the view has a width, the rows tables lay out
  * fixed (the .cols-fixed class): the dated column keeps its
  * width, a column with a width keeps that width, and the
- * columns without one share what is left. The publications
- * keep their own paper estimate of the same values (Issue
- * #213), unchanged.
+ * columns without one share what is left — down to their
+ * floors, never under: the table's min-width is the dated
+ * column, the sized widths and the unsized columns' floors
+ * added up (fixedTableMinWidth below), so on a screen too
+ * narrow for that the wrapper scrolls sideways instead of
+ * crushing the unsized columns (the Issue #214 failure, which
+ * the fixed layout alone would have brought back: a fixed
+ * layout does not look at a cell's own minimum). The
+ * publications keep their own paper estimate of the same
+ * values (Issue #213), unchanged.
  *
  * A width cannot go below its column's floor: an event
  * column's lines are a time column and a title with a floor
@@ -31,10 +38,14 @@ export const COLUMN_WIDTH_MAX = 1200;
 export const COLUMN_WIDTH_FLOOR = 80;
 export const EVENT_COLUMN_WIDTH_FLOOR_WITH_TIME = 150;
 
-/** The dated column's width, the value .date-cell has carried
- *  since Issue #198; the fixed layout names it on the colgroup
- *  so the column keeps the width the automatic layout gave it. */
-export const DATE_COLUMN_WIDTH = 68;
+/** The dated column's width in the fixed layout: the width
+ *  the automatic layout gives it. A <col>'s width is the
+ *  column's whole width, while .date-cell's 68px (Issue #198)
+ *  is its content — the cell's 10px-a-side padding stands on
+ *  top of it — so the colgroup names the 68 plus the padding:
+ *  88. At 68 the fixed layout squeezed the content to 48px,
+ *  under the ~55px the number and weekday need (Issue #198). */
+export const DATE_COLUMN_WIDTH = 88;
 
 /** The narrowest width a column may be set to. */
 export function minColumnWidth(column: ViewColumnData, showEventTime: boolean): number {
@@ -65,6 +76,26 @@ export function columnsUseFixedLayout(
   overrides?: Record<string, number>,
 ): boolean {
   return columns.some((c) => (overrides?.[c.id] ?? c.widthHint) != null);
+}
+
+/** The narrowest a fixed-layout table of these columns may
+ *  stand: the dated column, each sized column at its width,
+ *  and each unsized column at its floor. The tables carry it
+ *  as their min-width, so an unsized column is never squeezed
+ *  under its floor — the wrapper scrolls sideways first. A
+ *  width is shared by the whole school (Issue #223 論点1), so
+ *  a width set wide on a desktop must not crush the remaining
+ *  columns on somebody else's phone. */
+export function fixedTableMinWidth(
+  columns: ViewColumnData[],
+  widthOf: (column: ViewColumnData) => number | null,
+  showEventTime: boolean,
+): number {
+  let total = DATE_COLUMN_WIDTH;
+  for (const column of columns) {
+    total += widthOf(column) ?? minColumnWidth(column, showEventTime);
+  }
+  return total;
 }
 
 /** Saving one column's width from the table: the App supplies
@@ -127,10 +158,14 @@ export function useColumnResize(
     event.stopPropagation();
     const head = (event.currentTarget as HTMLElement).closest("th");
     // The width the column stands at now: its set width, or
-    // the heading's measured content width (its client width
-    // less the cell's 10px-a-side padding) while it has none.
+    // the heading's measured width while it has none. The
+    // client width is the column's whole width (padding
+    // included), the same terms a <col>'s width speaks;
+    // measuring the content alone made the column jump by
+    // the padding the moment the drag switched the table to
+    // the fixed layout.
     const startWidth =
-      widthOf(column) ?? (head ? head.clientWidth - 20 : minColumnWidth(column, showEventTime));
+      widthOf(column) ?? (head ? head.clientWidth : minColumnWidth(column, showEventTime));
     dragRef.current = {
       columnId: column.id,
       startX: event.clientX,

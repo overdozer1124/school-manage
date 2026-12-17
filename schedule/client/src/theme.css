@@ -664,7 +664,15 @@ button.transposed-event:focus-visible,
    dated column's width and each sized column's own, and the
    unsized columns share what is left. A view with no width
    anywhere keeps the automatic layout it has always had, so
-   an unsized table's look does not move. */
+   an unsized table's look does not move. The fixed tables
+   carry a min-width inline (the dated column, the sized
+   widths and the unsized columns' floors added up), because
+   a fixed layout never looks at a cell's own minimum: without
+   it a wide sized column would crush the unsized ones to
+   nothing on a narrow screen, and the wrapper's sideways
+   scroll is what gives way instead. The year table names its
+   whole width inline for the same reason — its width here is
+   auto, under which a fixed layout never takes hold. */
 .rows-table.cols-fixed {
   table-layout: fixed;
 }

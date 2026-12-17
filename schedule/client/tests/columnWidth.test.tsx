@@ -2,9 +2,15 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { clampColumnWidth, columnsUseFixedLayout, minColumnWidth } from "../src/columnWidth";
+import {
+  clampColumnWidth,
+  columnsUseFixedLayout,
+  fixedTableMinWidth,
+  minColumnWidth,
+} from "../src/columnWidth";
 import { createDevApi } from "../src/devAdapter";
 import { RowsTable } from "../src/RowsTable";
+import { YearTable } from "../src/YearTable";
 import type {
   BootstrapData,
   RangeData,
@@ -148,6 +154,20 @@ describe("the width bounds (Issue #223)", () => {
     expect(columnsUseFixedLayout([events, { ...lunch, widthHint: 120 }])).toBe(true);
     expect(columnsUseFixedLayout([events], { "col-events": 200 })).toBe(true);
   });
+
+  it("adds a fixed table's minimum up from the dated column, the sized widths and the unsized floors", () => {
+    const widthOf = (c: ViewColumnData) => c.widthHint;
+    // The dated column stands at 88 (its 68 of content plus
+    // its padding). Unsized, the event column is held at its
+    // floor of 150 and the lunch column at its 80.
+    expect(fixedTableMinWidth([events, lunch], widthOf, true)).toBe(88 + 150 + 80);
+    // Sized, the event column counts at its own 200 instead.
+    expect(fixedTableMinWidth([{ ...events, widthHint: 200 }, lunch], widthOf, true)).toBe(
+      88 + 200 + 80,
+    );
+    // Without the times the event column's own floor is 80.
+    expect(fixedTableMinWidth([events, lunch], widthOf, false)).toBe(88 + 80 + 80);
+  });
 });
 
 describe("the rows table's column widths (Issue #223)", () => {
@@ -165,6 +185,7 @@ describe("the rows table's column widths (Issue #223)", () => {
     const table = document.querySelector(".rows-table") as HTMLElement;
     expect(table.classList.contains("cols-fixed")).toBe(false);
     expect(table.querySelector("colgroup")).toBeNull();
+    expect(table.style.minWidth).toBe("");
   });
 
   it("lays out fixed once a column has a width: the dated column and the sized column hold theirs", () => {
@@ -173,9 +194,62 @@ describe("the rows table's column widths (Issue #223)", () => {
     expect(table.classList.contains("cols-fixed")).toBe(true);
     const cols = table.querySelectorAll("colgroup col");
     expect(cols).toHaveLength(3);
-    expect((cols[0] as HTMLElement).style.width).toBe("68px");
+    expect((cols[0] as HTMLElement).style.width).toBe("88px");
     expect((cols[1] as HTMLElement).style.width).toBe("200px");
     expect((cols[2] as HTMLElement).style.width).toBe("");
+    // The table's min-width holds the unsized column's floor:
+    // the dated column's 88, the sized 200, the floor of 80.
+    expect(table.style.minWidth).toBe("368px");
+  });
+
+  it("holds every unsized column's floor in the min-width, however wide a sized column stands", () => {
+    // The review's case: one column set wide (528) on a
+    // desktop must not crush the other nine on a narrow
+    // screen. The min-width is the only thing standing
+    // between the unsized columns and 0px under a fixed
+    // layout, so it must carry each one's floor in full.
+    const wideView = viewWith([
+      column("col-events", "event_category", 1, { widthHint: 528 }),
+      ...Array.from({ length: 9 }, (_, i) =>
+        column(`col-item-${i}`, "daily_item", 2 + i, { itemDefinitionId: "item-lunch" }),
+      ),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(wideView)} />);
+    const table = document.querySelector(".rows-table") as HTMLElement;
+    expect(table.classList.contains("cols-fixed")).toBe(true);
+    expect(table.style.minWidth).toBe(`${88 + 528 + 9 * 80}px`);
+  });
+
+  it("stands the year table at twelve blocks of the same minimum, so its fixed layout takes hold", () => {
+    const yearView: ViewDefinitionData = {
+      ...viewWith([
+        column("col-events", "event_category", 1, { widthHint: 200 }),
+        column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" }),
+      ]),
+      id: "view-year-staff",
+      name: "職員用年間表",
+      layout: "year_columns",
+      periodScope: "year",
+    };
+    const yearRange: RangeData = {
+      view: yearView,
+      from: "2026-04-01",
+      to: "2027-03-31",
+      days: [],
+      undecided: [],
+      eventValues: [],
+      conflicts: [],
+      monthNotes: [],
+    };
+    render(<YearTable bootstrap={bootstrap} range={yearRange} />);
+    const table = document.querySelector(".year-table") as HTMLElement;
+    expect(table.classList.contains("cols-fixed")).toBe(true);
+    // One block is the dated column's 88, the sized 200 and
+    // the unsized floor of 80; the table is twelve of them,
+    // in width as in min-width (its stylesheet width is auto,
+    // under which a fixed layout never takes hold).
+    expect(table.style.width).toBe(`${12 * 368}px`);
+    expect(table.style.minWidth).toBe(`${12 * 368}px`);
   });
 
   it("offers no drag edge without the resize context (a viewer)", () => {
@@ -252,7 +326,7 @@ describe("the table drag and the settings screen together (Issue #223)", () => {
       const boot = await api.getBootstrap();
       const view = boot.views.find((v) => v.id === "view-month-staff");
       const events = view?.columns.find((c) => c.sourceKind === "event_category");
-      expect(events?.widthHint).toBe(180);
+      expect(events?.widthHint).toBe(200);
     });
 
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
@@ -262,7 +336,7 @@ describe("the table drag and the settings screen together (Issue #223)", () => {
     const inPage = within(page);
     fireEvent.click(inPage.getByRole("button", { name: "表" }));
     fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
-    expect((inPage.getByLabelText("行事の幅（px）") as HTMLInputElement).value).toBe("180");
+    expect((inPage.getByLabelText("行事の幅（px）") as HTMLInputElement).value).toBe("200");
   }, 20000);
 });
 

@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import { EntryText, SegmentedText } from "./cellText";
-import { DATE_COLUMN_WIDTH, useColumnResize, type ColumnResizeContext } from "./columnWidth";
+import {
+  DATE_COLUMN_WIDTH,
+  fixedTableMinWidth,
+  useColumnResize,
+  type ColumnResizeContext,
+} from "./columnWidth";
 import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
@@ -61,7 +66,9 @@ import type {
  * the column's width, not a hint, once any column of the
  * view has one — the table then lays out fixed, with the
  * dated column at its long-standing width and the unsized
- * columns sharing what is left. With a resize context (a
+ * columns sharing what is left, down to their floors: the
+ * table's min-width holds every unsized column's floor, so
+ * the wrapper scrolls before a column is crushed. With a resize context (a
  * person who may change the layout) each heading's right
  * edge drags its column's width, saved once at the let-go.
  *
@@ -100,7 +107,14 @@ export function RowsTable({
 
   return (
     <div className={`rows-table-wrap${resize.resizingId ? " col-resizing" : ""}`}>
-      <table className={`rows-table day-rows${fixed ? " cols-fixed" : ""}`}>
+      <table
+        className={`rows-table day-rows${fixed ? " cols-fixed" : ""}`}
+        style={
+          fixed
+            ? { minWidth: fixedTableMinWidth(columns, resize.widthOf, showEventTime) }
+            : undefined
+        }
+      >
         {fixed && (
           <colgroup>
             <col style={{ width: DATE_COLUMN_WIDTH }} />
