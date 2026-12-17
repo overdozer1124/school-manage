@@ -3355,14 +3355,15 @@ span.timeline-block {
 }
 
 /* Drag & drop moving (Issue #50; DESIGN schedule 6.2-4.1): a
-   grabbable entry takes the grab cursor and gives up touch
-   scrolling, so a touch drag moves the entry instead of the
-   page. The day under the drag highlights as one day — the
-   inset accent frame — and the landed entry flashes once, so
-   the move is noticed where it landed. */
+   grabbable entry takes the grab cursor. Touch scrolling is
+   NOT given up (Issue #222, decision 1): only the mouse
+   drags, so a swipe that starts on an entry scrolls the page
+   as it does anywhere else. The day under the drag
+   highlights as one day — the inset accent frame — and the
+   landed entry flashes once, so the move is noticed where
+   it landed. */
 .drag-grabbable {
   cursor: grab;
-  touch-action: none;
 }
 
 .drag-grabbable:active {
@@ -3412,6 +3413,30 @@ span.timeline-block {
   margin: 8px 0;
   font-size: 13px;
   color: var(--sun);
+}
+
+/* The landed move's notice (Issue #222, decision 3) stands
+   where the failure notice stands, in the reading colour:
+   it reports a thing done, not a thing gone wrong. */
+.move-notice-done {
+  color: var(--text);
+}
+
+/* The move confirmation (Issue #222, decision 2): the duty
+   panel's shell, narrowed to its sentence and two answers. */
+.move-confirm {
+  max-width: 480px;
+}
+
+.move-confirm-message {
+  margin: 0 0 16px;
+  line-height: 1.6;
+}
+
+.move-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* The publishing panel (Issue #40): the duty panel's shell, a
@@ -3576,6 +3601,15 @@ span.timeline-block {
 }
 .entry-order-panel .sidebar-order-row.dragging {
   opacity: 0.55;
+}
+/* A clock-timed row in the order panel stands in start-time
+   order and cannot be moved by hand (Issue #228): it reads
+   dimmed, and its drag handle offers no grab. */
+.entry-order-panel .sidebar-order-row.timed {
+  opacity: 0.55;
+}
+.entry-order-panel .sidebar-order-row.timed .settings-drag-handle {
+  cursor: default;
 }
 .entry-order-panel .sidebar-order-label {
   flex: 1;

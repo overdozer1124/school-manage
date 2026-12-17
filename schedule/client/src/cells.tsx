@@ -8,6 +8,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   applyEntryOrder,
+  clockStartMinutes,
   isValidTimeString,
   timeToMinutes,
   type EntryRef,
@@ -544,10 +545,12 @@ export function EntryCell({
   showEventTime,
 }: CellProps) {
   const plan = entryPlan(day, column, bootstrap);
-  // The cell's lines in their reading order (Issue #178): the
-  // plan's events and absences together, arranged by the day's
-  // saved entry order — the shared rule every table, the
-  // public view and the printed publications apply alike.
+  // The cell's lines in their reading order (Issues #178 and
+  // #228): the plan's events and absences together, arranged by
+  // the shared rule every table, the public view and the
+  // printed publications apply alike — clock-timed lines first
+  // in start-time order, the rest by the day's saved entry
+  // order.
   type CellEntry = {
     kind: "event" | "absence";
     record: Record<string, unknown>;
@@ -586,6 +589,7 @@ export function EntryCell({
             id: stringField(entry.record, "id") ?? "",
           }),
           day.entryOrder,
+          (entry) => clockStartMinutes(entry.record["time"]),
         );
   // The day's whole entry sequence, in its current reading
   // order: a reorder in this cell replaces this cell's entries
@@ -596,18 +600,19 @@ export function EntryCell({
   const daySequence = (): EntryRef[] =>
     applyEntryOrder(
       [
-        ...day.events.map((event): EntryRef => ({
-          kind: "event",
-          id: stringField(event, "id") ?? "",
+        ...day.events.map((event) => ({
+          ref: { kind: "event", id: stringField(event, "id") ?? "" } as EntryRef,
+          time: event["time"],
         })),
-        ...day.absences.map((absence): EntryRef => ({
-          kind: "absence",
-          id: stringField(absence, "id") ?? "",
+        ...day.absences.map((absence) => ({
+          ref: { kind: "absence", id: stringField(absence, "id") ?? "" } as EntryRef,
+          time: absence["time"],
         })),
       ],
-      (ref) => ref,
+      (entry) => entry.ref,
       day.entryOrder,
-    );
+      (entry) => clockStartMinutes(entry.time),
+    ).map((entry) => entry.ref);
   /** Saves this cell's entries in the given order: they take
    *  their own slots in the day's sequence, every other entry
    *  of the day keeps its place. */
@@ -1245,10 +1250,19 @@ export function EntryCell({
               </button>
             </div>
             <p className="sidebar-order-note">
-              ドラッグか「上へ」「下へ」で入れ替えます。並びはこの日のすべての表で共通です。
+              ドラッグか「上へ」「下へ」で入れ替えます。並びはこの日のすべての表で共通です。時刻つきの予定は、時刻の順に並びます。
             </p>
             <ul className="sidebar-order-list">
               {reorderList.map((entry, i) => {
+                // A clock-timed line stands in start-time order
+                // and cannot be moved by hand (Issue #228): the
+                // timed lines form the list's head, dimmed, with
+                // no drag and no working move buttons, and an
+                // untimed line cannot be moved up into them.
+                const timed = clockStartMinutes(entry.record["time"]) !== null;
+                const timedCount = reorderList.filter(
+                  (e) => clockStartMinutes(e.record["time"]) !== null,
+                ).length;
                 const move = (delta: number) => {
                   const next = [...reorderList];
                   const [taken] = next.splice(i, 1);
@@ -1259,13 +1273,17 @@ export function EntryCell({
                 return (
                   <li
                     key={`${entry.kind}:${stringField(entry.record, "id") ?? entry.text}`}
-                    className={`sidebar-order-row${reorderDragIndex === i ? " dragging" : ""}`}
-                    draggable
-                    onDragStart={(e) => {
-                      setReorderDragIndex(i);
-                      e.dataTransfer?.setData("text/plain", entry.text);
-                      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-                    }}
+                    className={`sidebar-order-row${reorderDragIndex === i ? " dragging" : ""}${timed ? " timed" : ""}`}
+                    draggable={!timed}
+                    onDragStart={
+                      timed
+                        ? undefined
+                        : (e) => {
+                            setReorderDragIndex(i);
+                            e.dataTransfer?.setData("text/plain", entry.text);
+                            if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                          }
+                    }
                     onDragEnd={() => setReorderDragIndex(null)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
@@ -1275,7 +1293,9 @@ export function EntryCell({
                       if (
                         reorderDragIndex !== null &&
                         reorderDragIndex !== i &&
-                        moved !== undefined
+                        moved !== undefined &&
+                        !timed &&
+                        reorderDragIndex >= timedCount
                       ) {
                         const next = [...reorderList];
                         next.splice(reorderDragIndex, 1);
@@ -1288,7 +1308,7 @@ export function EntryCell({
                     <span
                       className="settings-drag-handle"
                       aria-hidden="true"
-                      title="ドラッグで並び替え"
+                      title={timed ? undefined : "ドラッグで並び替え"}
                     >
                       ⠿
                     </span>
@@ -1297,7 +1317,7 @@ export function EntryCell({
                       type="button"
                       className="btn btn-small"
                       aria-label={`${entry.text}を上へ`}
-                      disabled={i === 0}
+                      disabled={timed || i <= timedCount}
                       onClick={() => move(-1)}
                     >
                       ↑ 上へ
@@ -1306,7 +1326,7 @@ export function EntryCell({
                       type="button"
                       className="btn btn-small"
                       aria-label={`${entry.text}を下へ`}
-                      disabled={i === reorderList.length - 1}
+                      disabled={timed || i === reorderList.length - 1}
                       onClick={() => move(1)}
                     >
                       ↓ 下へ
