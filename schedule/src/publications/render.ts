@@ -729,9 +729,14 @@ function dutyVerticalParts(day: RangeDay, column: ViewColumnRow, ctx: PrintConte
 /** A cell's parts standing in vertical writing (Issue #241):
  *  one upright strip a part, side by side. The parts are
  *  plain text here and escaped; entry lines, which carry
- *  their own markup, use verticalEntryHtml below. */
-function verticalHtml(parts: string[]): string {
-  return `<span class="cell-vertical">${parts
+ *  their own markup, use verticalEntryHtml below. A duty's
+ *  holders carry the duty class: their strips never wrap
+ *  (Issue #241 re-review) — wrapped, the afternoon holder
+ *  would stand over the morning one and the places that say
+ *  which is which would be lost; on paper the column widens
+ *  to fit the pair instead, as it does for any wide content. */
+function verticalHtml(parts: string[], duty = false): string {
+  return `<span class="cell-vertical${duty ? " cell-vertical-duty" : ""}">${parts
     .map((part) => `<span class="v-strip">${esc(part)}</span>`)
     .join("")}</span>`;
 }
@@ -801,7 +806,7 @@ function cellHtml(
     return esc(dailyCellText(day, column, ctx));
   }
   if (column.sourceKind === "duty") {
-    if (column.verticalWriting) return verticalHtml(dutyVerticalParts(day, column, ctx));
+    if (column.verticalWriting) return verticalHtml(dutyVerticalParts(day, column, ctx), true);
     return dutyLines(day, column, ctx)
       .map((line) => `<div>${esc(line)}</div>`)
       .join("");
@@ -1245,6 +1250,7 @@ tr.closed { background: #f3f4f6; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
 .cell-vertical { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.cell-vertical-duty { flex-wrap: nowrap; }
 .v-strip { writing-mode: vertical-rl; }
 th.col-vertical .v-head { writing-mode: vertical-rl; }
 th.year-month-head { text-align: center; font-size: 1.15em; }

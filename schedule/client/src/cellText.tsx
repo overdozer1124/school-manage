@@ -109,10 +109,15 @@ export function SegmentedText({ text }: { text: string }) {
  * separation (the vertical form of the "／" parts, Issue #241
  * 論点4 — a duty's morning and afternoon holders likewise
  * stand as two strips, without their slot labels).
+ *
+ * Tight (a duty's holders in a column too narrow for their
+ * full-size stand, columnWidth's dutyStandsTight): the strips
+ * draw smaller and never wrap, so the two holders keep their
+ * places side by side down to the 24px floor.
  */
-export function VerticalParts({ parts }: { parts: string[] }) {
+export function VerticalParts({ parts, tight }: { parts: string[]; tight?: boolean }) {
   return (
-    <span className="cell-vertical">
+    <span className={tight ? "cell-vertical cell-vertical-tight" : "cell-vertical"}>
       {parts.map((part, i) => (
         <span key={i} className="v-strip">
           {part}

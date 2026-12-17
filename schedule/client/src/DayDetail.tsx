@@ -193,7 +193,7 @@ export function DayDetail({
                   <span className="date-weekday">{weekdayLabel(day.date)}</span>
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
-                {columns.map((column) => (
+                {columns.map((column, i) => (
                   <TableBodyCell
                     key={column.id}
                     day={day}
@@ -203,6 +203,9 @@ export function DayDetail({
                     editor={editor}
                     drag={drag}
                     showEventTime={showEventTimeOf(range.view)}
+                    columnWidth={
+                      fixed && colWidths ? (colWidths[i] ?? widthOf(column)) : widthOf(column)
+                    }
                     {...activation.cellProps(day, column)}
                   />
                 ))}

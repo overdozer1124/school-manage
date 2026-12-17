@@ -918,6 +918,54 @@ describe("vertical writing in the issued document (Issue #241)", () => {
     );
   });
 
+  it("never wraps a vertical duty's holders on paper, even at the 24px floor", () => {
+    // Issue #241 re-review: the duty strips carry the duty
+    // class, whose rule keeps them on one line — wrapped, the
+    // afternoon holder would print over the morning one and
+    // the places that say which is which would be lost. On
+    // paper the column widens to fit the pair, as it does for
+    // any wide content. The browser check measures the
+    // printed strips at this width.
+    const html = renderPublicationDocument(
+      docInput([
+        verticalColumn("col-duty", "duty", { dutyDefinitionId: "duty-day", widthHint: 24 }, 1),
+      ]),
+    );
+    expect(html).toContain(
+      '<span class="cell-vertical cell-vertical-duty"><span class="v-strip">松本</span><span class="v-strip">山田</span></span>',
+    );
+    expect(html).toMatch(/\.cell-vertical-duty\s*\{[^}]*flex-wrap:\s*nowrap/);
+    // The plain vertical stand keeps its wrap for the values
+    // whose parts may stack.
+    expect(html).toMatch(/\.cell-vertical\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+
+  it("keeps a vertical duty's one holder in one strip on paper", () => {
+    const oneHolder = verticalDay();
+    oneHolder.dutyAssignments = [
+      { dutyDefinitionId: "duty-day", slot: "am", personId: "staff-1", origin: "auto" },
+    ] as never;
+    const base = input("month_rows", [oneHolder]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        verticalColumn("col-duty", "duty", { dutyDefinitionId: "duty-day", widthHint: 24 }, 1),
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...base.context,
+      dutyDefinitions: [{ id: "duty-day", name: "日番" }],
+      staff: [
+        { id: "staff-1", name: "山田" },
+        { id: "staff-2", name: "松本" },
+      ],
+    } as unknown as PrintContext;
+    const html = renderPublicationDocument(base);
+    expect(html).toContain(
+      '<span class="cell-vertical cell-vertical-duty"><span class="v-strip">山田</span></span>',
+    );
+  });
+
   it("stands a vertical daily value in a strip, and leaves a plain duty column horizontal", () => {
     const html = renderPublicationDocument(
       docInput([

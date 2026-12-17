@@ -203,6 +203,38 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
 // jsdom computes no layout, so — like the checks above —
 // this reads the stylesheet itself; the browser check
 // measures the editor at work.
+// A duty's holders standing tight (Issue #241 re-review):
+// at the 24px floor the two holders' strips together are
+// wider than the cell, and .cell-vertical's wrap stacked
+// them — the afternoon over the morning — losing the places
+// that say which holder is which (no slot labels are
+// written). The tight stand never wraps: the pair draws at
+// 11px on a line of its own height, so the two strips and
+// the gap take exactly the 24px floor, centred across the
+// cell. jsdom computes no layout, so — like the checks
+// above — this reads the stylesheet itself; the browser
+// check measures the strips' positions at 24px.
+describe("a duty's holders standing tight (Issue #241 re-review)", () => {
+  it("never wraps the tight pair, and centres it across the cell", () => {
+    const tight = /\.cell-vertical-tight\s*\{([^}]*)\}/.exec(themeCss);
+    expect(tight).not.toBeNull();
+    expect(tight?.[1]).toContain("flex-wrap: nowrap");
+    expect(tight?.[1]).toContain("justify-content: center");
+    // The plain vertical stand keeps its wrap: values whose
+    // parts may stack (a daily value's parts) still do.
+    const plain = /\.cell-vertical\s*\{([^}]*)\}/.exec(themeCss);
+    expect(plain).not.toBeNull();
+    expect(plain?.[1]).toContain("flex-wrap: wrap");
+  });
+
+  it("draws the tight strips at 11px on a line of their own height", () => {
+    const strip = /\.cell-vertical-tight \.v-strip\s*\{([^}]*)\}/.exec(themeCss);
+    expect(strip).not.toBeNull();
+    expect(strip?.[1]).toMatch(/font-size\s*:\s*11px/);
+    expect(strip?.[1]).toMatch(/line-height\s*:\s*1\s*;/);
+  });
+});
+
 describe("a narrow column's editor (Issue #241 re-review)", () => {
   it("keeps the narrow padding on the active narrow cell", () => {
     const active = /\.rows-table td\.col-narrow\.cell-active\s*\{([^}]*)\}/.exec(themeCss);

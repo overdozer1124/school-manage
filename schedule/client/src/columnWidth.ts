@@ -184,6 +184,26 @@ export function headingStandsVertical(
   return isShortValueItem(items.find((i) => i.id === column.itemDefinitionId));
 }
 
+/** The width a duty column needs for two holders standing at
+ *  the table's full size: two strips at the line height (the
+ *  rows table's 14px at 1.5 = 21px), the gap between them,
+ *  and the narrow cells' padding (3px a side) — 50px. */
+export const DUTY_PAIR_FULL_WIDTH = 50;
+
+/** Whether a duty column's holders stand tight (Issue #241
+ *  re-review): two or more of them, in a column standing
+ *  narrower than the pair's full-size width. Standing tight,
+ *  the pair draws at a smaller size instead of wrapping to
+ *  two rows — wrapped, the afternoon holder would stand over
+ *  the morning one, and the places that say which holder is
+ *  which (the afternoon on the left, the morning on the
+ *  right, with no labels written) would be lost. A column
+ *  with no width stands in the automatic layout, which grows
+ *  to fit the pair at full size, so it never stands tight. */
+export function dutyStandsTight(width: number | null, holders: number): boolean {
+  return holders >= 2 && width != null && width < DUTY_PAIR_FULL_WIDTH;
+}
+
 /** Whether the view's tables lay out fixed: any column with a
  *  stored width — or one being dragged now — switches the
  *  whole table, so the sized columns hold their widths. */

@@ -1201,7 +1201,7 @@ function buildDevDocument(input: {
         parts[amIndex] = parts[pmIndex] as (typeof parts)[number];
         parts[pmIndex] = am;
       }
-      return `<span class="cell-vertical">${parts
+      return `<span class="cell-vertical cell-vertical-duty">${parts
         .map((p) => `<span class="v-strip">${escHtml(p.text)}</span>`)
         .join("")}</span>`;
     }
@@ -1418,6 +1418,7 @@ tr.closed { background: #f3f4f6; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
 .cell-vertical { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.cell-vertical-duty { flex-wrap: nowrap; }
 .v-strip { writing-mode: vertical-rl; }
 th.col-vertical .v-head { writing-mode: vertical-rl; }
 section.undecided { margin-top: 10px; }

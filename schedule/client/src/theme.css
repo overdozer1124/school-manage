@@ -908,13 +908,37 @@ button.transposed-event:focus-visible,
      are wider than the cell, and a fixed layout never looks
      at a cell's own minimum. In an automatic table the column
      grows to fit the strips side by side, so the wrap never
-     engages there; the strips' order is kept either way. */
+     engages there; the strips' order is kept either way. A
+     duty's holders are the one exception — they stand tight
+     instead (the rule below). */
   flex-wrap: wrap;
   gap: 2px;
 }
 
 .v-strip {
   writing-mode: vertical-rl;
+}
+
+/* A duty's holders standing tight (Issue #241 re-review): in
+   a column too narrow for the pair's full-size stand, the
+   two holders never wrap — wrapped, the afternoon holder
+   would stand over the morning one, and their places, which
+   are all that says which is which (no 午前 / 午後 labels
+   are written), would stop saying it. The pair draws smaller
+   instead: an 11px letter on a line of its own height makes
+   an 11px strip, so the two strips and the gap between them
+   take 24px — the floor itself — and stand centred across
+   the cell, the pair's slight overflow going into the cell's
+   own narrowed padding, never over the next cell. */
+.cell-vertical-tight {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+}
+
+.cell-vertical-tight .v-strip {
+  font-size: 11px;
+  line-height: 1;
 }
 
 /* An entry column in vertical writing: its lines stand side

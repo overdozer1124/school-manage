@@ -3,6 +3,7 @@ import { EntryText, SegmentedText, VerticalParts, VerticalSegmentedText } from "
 import {
   DATE_COLUMN_WIDTH,
   columnMayStandNarrow,
+  dutyStandsTight,
   fixedColumnWidths,
   fixedTableMinWidth,
   headingStandsVertical,
@@ -236,7 +237,7 @@ export function RowsTable({
                   <span className="date-weekday">{weekdayLabel(day.date)}</span>
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
-                {columns.map((column) => (
+                {columns.map((column, columnIndex) => (
                   <TableBodyCell
                     key={column.id}
                     day={day}
@@ -246,6 +247,14 @@ export function RowsTable({
                     editor={editor}
                     drag={drag}
                     showEventTime={showEventTimeOf(range.view)}
+                    columnWidth={
+                      // The width the column stands at, as the
+                      // heading above is judged by (Issue #241
+                      // re-review).
+                      fixed && colWidths
+                        ? (colWidths[columnIndex] ?? resize.widthOf(column))
+                        : resize.widthOf(column)
+                    }
                     {...activation.cellProps(day, column)}
                   />
                 ))}
@@ -353,6 +362,7 @@ export function TableBodyCell({
   editor,
   drag,
   showEventTime,
+  columnWidth,
   active,
   seedText,
   onActivate,
@@ -366,6 +376,13 @@ export function TableBodyCell({
   /** The view's showEventTime (Issue #191), read by the tables
    *  from their view: false drops the events' time prefixes. */
   showEventTime: boolean;
+  /** The width the column stands at in its table — in a fixed
+   *  layout, its distributed width — or null while it has
+   *  none (declared as a plain union, not an optional prop:
+   *  the tables always pass it, undefined included). A duty
+   *  cell reads it to stand its holders tight in a column too
+   *  narrow for their full-size stand (Issue #241 re-review). */
+  columnWidth: number | null | undefined;
   /** The table's editor context, or undefined for a read-only
    *  table (declared as a plain union, not an optional prop:
    *  the tables always pass it, undefined included). */
@@ -391,6 +408,11 @@ export function TableBodyCell({
   // labels, the two strips' places saying which is which —
   // and the （交代） mark and any warning follow the name
   // inside its strip. A day with one holder is one strip.
+  // In a column too narrow for the pair's full-size stand the
+  // holders stand tight instead of wrapping to two rows
+  // (Issue #241 re-review): wrapped, the afternoon holder
+  // would stand over the morning one and the places would
+  // stop saying which is which.
   const renderDutyCellVertical = () => {
     const lines = dutyCellLines(day, column, bootstrap, conflicts);
     const ordered = [...lines];
@@ -412,7 +434,9 @@ export function TableBodyCell({
       if (line.warning) text += ` ⚠ ${line.warning}`;
       return text;
     });
-    return <VerticalParts parts={parts} />;
+    return (
+      <VerticalParts parts={parts} tight={dutyStandsTight(columnWidth ?? null, parts.length)} />
+    );
   };
 
   const renderDutyCell = () => {

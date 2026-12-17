@@ -271,6 +271,63 @@ describe("vertical writing on the rows table (Issue #241)", () => {
     expect(cell.textContent).toContain("午後 松本");
   });
 
+  it("stands a duty's two holders tight at 24px, so they keep their places side by side", () => {
+    const view = viewWith([
+      column("col-duty", "duty", 1, {
+        dutyDefinitionId: "duty-day",
+        verticalWriting: true,
+        widthHint: 24,
+      }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    const cell = document.querySelector("td.col-vertical") as HTMLElement;
+    // The pair stands tight (theme.css's .cell-vertical-tight:
+    // the strips draw smaller and never wrap) — wrapped to two
+    // rows, the afternoon holder would stand over the morning
+    // one and the places would stop saying which is which.
+    // jsdom computes no layout, so the class is what is
+    // checked here; the browser check measures the strips.
+    const box = cell.querySelector(".cell-vertical") as HTMLElement;
+    expect(box.classList.contains("cell-vertical-tight")).toBe(true);
+    const strips = [...cell.querySelectorAll(".v-strip")].map((s) => s.textContent);
+    expect(strips).toEqual(["松本", "山田"]);
+  });
+
+  it("keeps a duty's one holder at full size at 24px", () => {
+    const oneHolderDay: RangeDayData = {
+      ...day,
+      dutyAssignments: day.dutyAssignments.filter((a) => a.slot === "am"),
+    };
+    const view = viewWith([
+      column("col-duty", "duty", 1, {
+        dutyDefinitionId: "duty-day",
+        verticalWriting: true,
+        widthHint: 24,
+      }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={{ ...rangeOf(view), days: [oneHolderDay] }} />);
+    const cell = document.querySelector("td.col-vertical") as HTMLElement;
+    const box = cell.querySelector(".cell-vertical") as HTMLElement;
+    expect(box.classList.contains("cell-vertical-tight")).toBe(false);
+    const strips = [...cell.querySelectorAll(".v-strip")].map((s) => s.textContent);
+    expect(strips).toEqual(["山田"]);
+  });
+
+  it("stands a duty's two holders at full size once the column fits the pair", () => {
+    const view = viewWith([
+      column("col-duty", "duty", 1, {
+        dutyDefinitionId: "duty-day",
+        verticalWriting: true,
+        widthHint: 80,
+      }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    const box = document.querySelector("td.col-vertical .cell-vertical") as HTMLElement;
+    expect(box.classList.contains("cell-vertical-tight")).toBe(false);
+    const strips = [...box.querySelectorAll(".v-strip")].map((s) => s.textContent);
+    expect(strips).toEqual(["松本", "山田"]);
+  });
+
   it("stands a daily value's parts as strips in a vertical column", () => {
     const view = viewWith([
       column("col-bus", "daily_item", 1, {
@@ -326,6 +383,26 @@ describe("a narrowed column's heading (Issue #241 論点2)", () => {
       column("col-lunch", "daily_item", 1, { itemDefinitionId: "item-lunch", widthHint: 120 }),
     ]);
     render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    expect(document.querySelector("thead th .v-head")).toBeNull();
+    expect(document.querySelectorAll("thead th")[1]?.textContent).toContain("給食");
+  });
+
+  it("turns the heading at the shared floor itself: upright at 79px, down at 80px", () => {
+    // The boundary of headingStandsVertical (Issue #241
+    // re-review, optional): a short-value column narrowed to
+    // just under the shared floor stands its heading up, and
+    // at the floor exactly the heading lies down again — the
+    // same boundary a resize crosses in the browser.
+    const at79 = viewWith([
+      column("col-lunch", "daily_item", 1, { itemDefinitionId: "item-lunch", widthHint: 79 }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(at79)} />);
+    expect(document.querySelector("thead th .v-head")?.textContent).toBe("給食");
+    cleanup();
+    const at80 = viewWith([
+      column("col-lunch", "daily_item", 1, { itemDefinitionId: "item-lunch", widthHint: 80 }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(at80)} />);
     expect(document.querySelector("thead th .v-head")).toBeNull();
     expect(document.querySelectorAll("thead th")[1]?.textContent).toContain("給食");
   });
