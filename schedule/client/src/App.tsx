@@ -27,6 +27,7 @@ import { SettingsPage } from "./SettingsPage";
 import { SummaryFailure, SummarySection, SummaryTable } from "./Summary";
 import { TransposedTable } from "./TransposedTable";
 import { TwoColumnTable } from "./TwoColumnTable";
+import { createUndoableApi } from "./undo";
 import { WeekTimeline } from "./WeekTimeline";
 import { YearTable } from "./YearTable";
 import type { BootstrapData, RangeData, SummaryData } from "./types";
@@ -153,6 +154,8 @@ function NavIcon({
     | "sliders"
     | "users"
     | "pin"
+    | "undo"
+    | "redo"
     | "swap"
     | "logout"
     | "user";
@@ -221,6 +224,18 @@ function NavIcon({
         <line x1="12" y1="14" x2="12" y2="21" />
       </>
     ),
+    undo: (
+      <>
+        <path d="M9 14 4 9l5-5" />
+        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+      </>
+    ),
+    redo: (
+      <>
+        <path d="m15 14 5-5-5-5" />
+        <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+      </>
+    ),
     // The rail's own icons (Issue #227): the reorder and the
     // session area had no icons while the words stood next to
     // them; folded, every item needs one.
@@ -275,6 +290,11 @@ export function App({
   onLogout?: () => void;
 }) {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
+  // The latest bootstrap, for the undo history's labels (Issue
+  // #224): the history is created once per API口, before the
+  // first bootstrap lands, so it reads the names through here.
+  const bootstrapRef = useRef<BootstrapData | null>(null);
+  bootstrapRef.current = bootstrap;
   const [range, setRange] = useState<RangeData | null>(null);
   // The period's derived summary (Issue #47) and its own error:
   // a failed summary read dims only the counts, never the table.
@@ -444,6 +464,24 @@ export function App({
   // from the duty panel), so the table (and its conflict marks)
   // is read again.
   const [reloadTick, setReloadTick] = useState(0);
+  // Undo / redo (Issue #224): the history's stacks redraw the
+  // sidebar's buttons through this tick, and an undo or redo
+  // leaves its notice beside the table.
+  const [, setUndoTick] = useState(0);
+  const [undoNotice, setUndoNotice] = useState<string | null>(null);
+  // Every call the screens make goes through this recording口:
+  // it gathers the table's edits into the history the sidebar's
+  // buttons walk, and lets reads and the out-of-scope writes
+  // (duties, settings, publications) pass through untouched.
+  const undoable = useMemo(
+    () =>
+      createUndoableApi(api, {
+        getBootstrap: () => bootstrapRef.current,
+        notify: () => setUndoTick((t) => t + 1),
+      }),
+    [api],
+  );
+  const screenApi = undoable.api;
   // Bumped when the settings screens save a definition, so the
   // bootstrap (views, items, duties) is read again and the table
   // is drawn from the new definitions (Issue #39).
@@ -457,7 +495,7 @@ export function App({
     setApplyingSetup(true);
     setSetupError(null);
     try {
-      await api.applyStandardSetup();
+      await screenApi.applyStandardSetup();
       // The bootstrap is read again; the standard 職員用月表 is
       // its first view, so the table opens on it.
       setBootstrapTick((t) => t + 1);
@@ -467,7 +505,7 @@ export function App({
     } finally {
       setApplyingSetup(false);
     }
-  }, [api]);
+  }, [screenApi]);
 
   const handleError = useCallback(
     (cause: unknown) => {
@@ -491,7 +529,7 @@ export function App({
 
   useEffect(() => {
     let cancelled = false;
-    api
+    screenApi
       .getBootstrap()
       .then((result) => {
         if (cancelled) return;
@@ -510,7 +548,7 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [api, handleError, bootstrapTick]);
+  }, [screenApi, handleError, bootstrapTick]);
 
   const view = useMemo(
     () => bootstrap?.views.find((v) => v.id === viewId) ?? null,
@@ -533,7 +571,7 @@ export function App({
     }
     let cancelled = false;
     const { from, to } = rangeFor(view, anchor);
-    api
+    screenApi
       .getRange({ from, to, viewId: view.id })
       .then((result) => {
         if (!cancelled) setRange(result);
@@ -544,7 +582,7 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [api, bootstrap, view, anchor, reloadTick, handleError]);
+  }, [screenApi, bootstrap, view, anchor, reloadTick, handleError]);
 
   // The summary (Issue #47) is read for the same period as the
   // range, and re-read with it — a saved cell edit bumps
@@ -581,7 +619,7 @@ export function App({
       setSummary(null);
       setSummaryError(null);
     }
-    api
+    screenApi
       .getSummary({ from, to, viewId: view.id })
       .then((result) => {
         if (cancelled) return;
@@ -600,15 +638,15 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [api, bootstrap, view, anchor, reloadTick, handleError]);
+  }, [screenApi, bootstrap, view, anchor, reloadTick, handleError]);
 
   const editor = useMemo<CellEditorContext>(
     () => ({
-      api,
+      api: screenApi,
       onSaved: () => setReloadTick((t) => t + 1),
       onUnauthorizedError: () => handleError(new UnauthorizedError()),
     }),
-    [api, handleError],
+    [screenApi, handleError],
   );
 
   // Drag & drop moving of events (Issue #50): one drag context
@@ -658,6 +696,87 @@ export function App({
     clearDragNotice();
   }, [clearDragNotice, viewId, anchor]);
 
+  // Undo / redo (Issue #224): the sidebar's buttons and the
+  // keyboard walk the same history, and the outcome's notice
+  // stands beside the table like a failed move's does. A
+  // conflict (論点5) drops the entry and re-reads, so the other
+  // person's newer content is what the table shows.
+  const runUndo = useCallback(async () => {
+    const outcome = await undoable.undo();
+    // One notice at a time: an undo's notice takes the drag
+    // notice's place, instead of the two standing side by
+    // side (Issue #224 re-review).
+    if (outcome.kind !== "empty") clearDragNotice();
+    if (outcome.kind === "done") {
+      setUndoNotice(`${outcome.entry.label}を元に戻しました`);
+      setReloadTick((t) => t + 1);
+    } else if (outcome.kind === "conflict") {
+      setUndoNotice(
+        `${outcome.entry.subject}はほかの人が変更したため、元に戻せませんでした。今の内容を表示しています`,
+      );
+      setReloadTick((t) => t + 1);
+    } else if (outcome.kind === "failed") {
+      setUndoNotice(`元に戻せませんでした：${outcome.message}`);
+    }
+  }, [undoable, clearDragNotice]);
+  const runRedo = useCallback(async () => {
+    const outcome = await undoable.redo();
+    if (outcome.kind !== "empty") clearDragNotice();
+    if (outcome.kind === "done") {
+      setUndoNotice(`${outcome.entry.label}をやり直しました`);
+      setReloadTick((t) => t + 1);
+    } else if (outcome.kind === "conflict") {
+      setUndoNotice(
+        `${outcome.entry.subject}はほかの人が変更したため、やり直せませんでした。今の内容を表示しています`,
+      );
+      setReloadTick((t) => t + 1);
+    } else if (outcome.kind === "failed") {
+      setUndoNotice(`やり直せませんでした：${outcome.message}`);
+    }
+  }, [undoable, clearDragNotice]);
+  const runUndoRef = useRef(runUndo);
+  runUndoRef.current = runUndo;
+  const runRedoRef = useRef(runRedo);
+  runRedoRef.current = runRedo;
+  const settingsOpenRef = useRef(false);
+  settingsOpenRef.current = settingsOpen;
+  useEffect(() => {
+    setUndoNotice(null);
+  }, [viewId, anchor]);
+  // Ctrl+Z (⌘Z on a Mac) undoes, Ctrl+Shift+Z and Ctrl+Y redo
+  // (論点8) — except inside a text field, where the browser's
+  // own text undo wins, on the settings page, whose writes
+  // the history does not hold, and while a dialog (a detail
+  // modal, a popover, a panel) stands open: the keys belong
+  // to the dialog then, never to the table behind it.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A held key repeats: one press is one undo, however
+      // long the key stays down (Issue #224 re-review).
+      if (event.repeat) return;
+      if (settingsOpenRef.current) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) void runRedoRef.current();
+      else void runUndoRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   // Logout (Issue #131): end the platform session, then move to
   // /platform/login either way — a failed call must not strand the
   // person on a screen whose cookie may already be gone (the login
@@ -705,7 +824,7 @@ export function App({
     return (
       <SettingsPage
         bootstrap={bootstrap}
-        api={api}
+        api={screenApi}
         onClose={() => setSettingsOpen(false)}
         onChanged={() => {
           setBootstrapTick((t) => t + 1);
@@ -1234,7 +1353,38 @@ export function App({
                 {/* The foot's tools fold with the rest (Issue
                     #227 論点4): the pin and the reorder stand as
                     icons, and the reader's own mark opens the
-                    session menu (論点6). */}
+                    session menu (論点6). Undo / redo fold too
+                    (Issue #224, 論点8): icon buttons whose name
+                    and tooltip say what they would walk back or
+                    forward, dimmed while their stack is empty. */}
+                <button
+                  type="button"
+                  className="btn rail-btn"
+                  disabled={!undoable.canUndo()}
+                  aria-label={
+                    undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す"
+                  }
+                  onClick={() => void runUndo()}
+                  {...railTipProps(
+                    undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す",
+                  )}
+                >
+                  <NavIcon name="undo" />
+                </button>
+                <button
+                  type="button"
+                  className="btn rail-btn"
+                  disabled={!undoable.canRedo()}
+                  aria-label={
+                    undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す"
+                  }
+                  onClick={() => void runRedo()}
+                  {...railTipProps(
+                    undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す",
+                  )}
+                >
+                  <NavIcon name="redo" />
+                </button>
                 {!narrowScreen && (
                   <button
                     type="button"
@@ -1278,6 +1428,29 @@ export function App({
               </>
             ) : (
               <>
+                {/* Undo / redo (Issue #224, 論点8): the buttons name
+                    what they would walk back or forward, and stand
+                    dimmed while their stack is empty. */}
+                <button
+                  type="button"
+                  className="btn btn-quiet sidebar-tool"
+                  disabled={!undoable.canUndo()}
+                  title={undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す"}
+                  onClick={() => void runUndo()}
+                >
+                  <NavIcon name="undo" />
+                  <span>元に戻す</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-quiet sidebar-tool"
+                  disabled={!undoable.canRedo()}
+                  title={undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す"}
+                  onClick={() => void runRedo()}
+                >
+                  <NavIcon name="redo" />
+                  <span>やり直す</span>
+                </button>
                 {!narrowScreen && (
                   <button
                     type="button"
@@ -1413,6 +1586,24 @@ export function App({
           </div>
         )}
         <div className="app-content" ref={contentRef} tabIndex={-1}>
+          {/* The undo notice stands before the drag notices:
+              Issue #234 adds the landed move's own notice right
+              after the failed move's, and keeping this block
+              out of that seam lets the two changes land in any
+              order. */}
+          {undoNotice && (
+            <p className="move-notice" role="status">
+              {undoNotice}{" "}
+              <button
+                type="button"
+                className="btn btn-quiet btn-small"
+                aria-label="お知らせを閉じる"
+                onClick={() => setUndoNotice(null)}
+              >
+                閉じる
+              </button>
+            </p>
+          )}
           {drag.notice && (
             <p className="move-notice" role="alert">
               {drag.notice}{" "}
@@ -1490,7 +1681,7 @@ export function App({
                 key={`${range.view.id}:${anchor.slice(0, 7)}`}
                 range={range}
                 anchor={anchor}
-                api={api}
+                api={screenApi}
                 canEdit={bootstrap.permissions.includes("daily.write")}
                 onSaved={editor.onSaved}
               />
@@ -1513,7 +1704,7 @@ export function App({
         <DutyPanel
           bootstrap={bootstrap}
           range={range}
-          api={api}
+          api={screenApi}
           onClose={() => setPanelOpen(false)}
           onChanged={() => setReloadTick((t) => t + 1)}
         />
@@ -1521,7 +1712,7 @@ export function App({
       {pendingOpen && (
         <PendingPanel
           bootstrap={bootstrap}
-          api={api}
+          api={screenApi}
           onClose={() => setPendingOpen(false)}
           onChanged={() => setReloadTick((t) => t + 1)}
         />
@@ -1529,7 +1720,7 @@ export function App({
       {publishOpen && (
         <PublishPanel
           bootstrap={bootstrap}
-          api={api}
+          api={screenApi}
           view={view}
           period={publicationPeriodFor(view, anchor)}
           periodLabel={publicationPeriodLabel(view, publicationPeriodFor(view, anchor))}

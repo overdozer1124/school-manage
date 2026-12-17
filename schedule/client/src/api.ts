@@ -223,11 +223,33 @@ export interface ScheduleApi {
   }): Promise<ViewMonthNoteData>;
   // Issue #178: replace one day's entry order (the sequence
   // of its cell entries). The write is daily.write's on the
-  // server (Admin and Editor).
+  // server (Admin and Editor). A plain save merges into the
+  // stored sequence; `replace` (Issue #224, sent only by the
+  // undo) stores exactly the sent sequence instead, so a day
+  // can be stood exactly as it stood before — an empty
+  // sequence clears the day's order. A replacement names
+  // a `scope` (Issue #224 re-review): the entries the undo's
+  // own view of the day covered, whose slots alone the
+  // replacement rewrites, so the positions of entries the
+  // view never held (a staff-only entry in a family table)
+  // survive the undo — and the server refuses a replacement
+  // that names no scope, or one whose entries stray outside
+  // it.
   setDayEntryOrder(input: {
     date: string;
     entries: { kind: "event" | "absence"; id: string }[];
+    replace?: boolean;
+    scope?: { kind: "event" | "absence"; id: string }[];
   }): Promise<{ saved: true }>;
+  // Issue #224: the undo history's operation boundaries. The
+  // undo wrapper (undo.ts) provides these on the API口 the
+  // screen is given; the relay and the dev adapter do not,
+  // and callers treat them as optional. A screen operation
+  // that takes several saves (a popover's session, a modal's)
+  // opens a boundary at its start and closes it at its end,
+  // so its saves gather into one history entry.
+  beginOperation?: () => void;
+  endOperation?: () => void;
   upsertDutyDefinition(input: Record<string, unknown>): Promise<DutyDefinitionData>;
   deleteDutyDefinition(input: { id: string }): Promise<{ deleted: true }>;
   upsertKindTemplate(input: Record<string, unknown>): Promise<KindTemplateData>;

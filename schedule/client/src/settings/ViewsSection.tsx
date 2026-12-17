@@ -293,11 +293,11 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
       </ul>
       <div className="settings-row">
         <button type="button" className="btn btn-small" disabled={busy} onClick={startNew}>
-          表を足す
+          表を追加
         </button>
         {selected && (
           <button type="button" className="btn btn-small" disabled={busy} onClick={startDuplicate}>
-            この表を複製して足す
+            この表を複製して追加
           </button>
         )}
       </div>
@@ -629,7 +629,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       setAddRef("");
                     }}
                   >
-                    列を足す
+                    列を追加
                   </button>
                 </div>
               </fieldset>
@@ -760,7 +760,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
         </>
       )}
       {form === null && listed.length === 0 && archivedViews.length === 0 && (
-        <p className="dim">まだ表がありません。「表を足す」から作れます。</p>
+        <p className="dim">まだ表がありません。「表を追加」から作れます。</p>
       )}
     </div>
   );

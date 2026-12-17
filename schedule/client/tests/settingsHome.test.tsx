@@ -154,7 +154,7 @@ describe("settings home screen", () => {
     expect(screen.getAllByText(/直さなくても使えます。/).length).toBeGreaterThan(0);
 
     // A common-fix path leads to its screen.
-    fireEvent.click(screen.getByRole("button", { name: "表に列を足す" }));
+    fireEvent.click(screen.getByRole("button", { name: "表に列を追加" }));
     expect(await screen.findByRole("heading", { name: "表" })).toBeInTheDocument();
   }, 20000);
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { KindTemplateData } from "../types";
-import { ABSENCE_KINDS, PRESETS, Section, type SectionCtx } from "./shared";
+import { ABSENCE_KINDS, DetailsNote, PRESETS, Section, type SectionCtx } from "./shared";
 
 /**
  * What the old PresetSection held, in the settings page's own
@@ -26,16 +26,10 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
   const { api, run, busy, reloadDefinitions, setNotice, setTemplates, setSubdivisions } = ctx;
   return (
     <div>
-      <Section title="標準の構成とプリセット">
-        <p className="dim">
-          この画面の操作は、学校の最初の用意のときに使うもので、ふだんはめったに使いません。どの操作も、すでにあるものは上書きしません（足りないものだけが追加されます）。
-        </p>
-        <p className="dim">
-          標準の構成を適用すると、校種に合わせた項目・表・当番などが、足りないものだけ追加されます（すでにあるものはそのまま残ります）。
-        </p>
-        <p className="dim">
-          休暇の区分（年休①など）は自治体ごとに違うため、標準の構成には含まれません。左の目次の「年休の区分」から、お住まいの自治体の区分を登録してください。
-        </p>
+      <Section title="標準の構成と学校の種類ごとのひな形">
+        <DetailsNote summary="この画面の操作は、学校の最初の用意のときに使うもので、ふだんはめったに使いません。">
+          どの操作も、すでにあるものは上書きしません（足りないものだけが追加されます）。標準の構成を適用すると、校種に合わせた項目・表・当番などが、足りないものだけ追加されます（すでにあるものはそのまま残ります）。年休の区分（年休①など）は自治体ごとに違うため、標準の構成には含まれません。左の目次の「年休の区分」から、お住まいの自治体の区分を登録してください。
+        </DetailsNote>
         <div className="settings-row">
           <button
             className="btn btn-small"
@@ -54,9 +48,9 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
             標準の構成を適用（足りないものだけ追加）
           </button>
         </div>
-        <p className="dim">
-          プリセットは初期値です。すでに同じキーの項目がある学校では、その項目はそのまま残ります。
-        </p>
+        <DetailsNote summary="学校の種類ごとのひな形は、最初の用意のための初期値です。">
+          すでに同じキーの項目がある学校では、その項目はそのまま残ります。
+        </DetailsNote>
         <div className="settings-row">
           {PRESETS.map((preset) => (
             <button
@@ -70,7 +64,7 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
                     await api.applyPreset({ preset: preset.key });
                     await reloadDefinitions();
                   },
-                  () => setNotice(`プリセット「${preset.label}」を適用しました`),
+                  () => setNotice(`ひな形「${preset.label}」を適用しました`),
                 )
               }
             >
@@ -95,7 +89,7 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
                   const applied = (await api.applyDefaultKindTemplates()) as KindTemplateData[];
                   if (Array.isArray(applied)) setTemplates(applied);
                 },
-                () => setNotice("既定の種別テンプレートを適用しました"),
+                () => setNotice("既定のひな形を入れました"),
               )
             }
           >
@@ -187,7 +181,7 @@ export function DutyConflictKindsEditor({ ctx }: { ctx: SectionCtx }) {
                   });
                   await reloadDefinitions();
                 },
-                () => setNotice("学校設定を保存しました"),
+                () => setNotice("競合の種別を保存しました"),
               )
             }
           >
@@ -219,8 +213,8 @@ export function InputSettingsSection({ ctx }: { ctx: SectionCtx }) {
             value={opener}
             onChange={(e) => setOpener(e.target.value as "popover" | "modal")}
           >
-            <option value="popover">クイック入力ポップオーバー</option>
-            <option value="modal">詳細モーダル</option>
+            <option value="popover">すぐ下に出る小さな入力欄</option>
+            <option value="modal">詳しい入力の画面</option>
           </select>
         </label>
         <div>
@@ -241,11 +235,11 @@ export function InputSettingsSection({ ctx }: { ctx: SectionCtx }) {
                   });
                   await reloadDefinitions();
                 },
-                () => setNotice("学校設定を保存しました"),
+                () => setNotice("入力のしかたを保存しました"),
               )
             }
           >
-            学校設定を保存
+            入力のしかたを保存
           </button>
         </div>
       </div>

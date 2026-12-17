@@ -302,6 +302,126 @@ describe.skipIf(!url)("day entry order (Issue #178)", () => {
     ]);
   });
 
+  it("a replace save stores exactly what it is sent, and an empty one clears the day (Issue #224)", async () => {
+    // The undo's write-back (Issue #224): restoring the order
+    // a day had before any save — possibly none — cannot ride
+    // the merge (an empty save moves nothing, as the test
+    // above shows), so the action takes a replacement on the
+    // undo's word. The replacement names its scope — the
+    // entries the undo's view of the day covered, here the
+    // whole day as it stood. The previous tests left
+    // [ev-1, ab-1, ev-2] standing on DATE.
+    const back = [
+      { kind: "event" as const, id: "ev-2" },
+      { kind: "absence" as const, id: "ab-1" },
+    ];
+    await range.setDayEntryOrder.run(auth("Editor"), {
+      date: DATE,
+      entries: back,
+      replace: true,
+      scope: [
+        { kind: "event", id: "ev-1" },
+        { kind: "absence", id: "ab-1" },
+        { kind: "event", id: "ev-2" },
+      ],
+      cookie: COOKIE,
+    });
+    // Exactly the sent sequence stands — ev-1, which the
+    // merge would have kept, is gone from the order.
+    expect(await entryOrderStore.getDayEntryOrders(db, A, DATE, DATE)).toEqual([
+      { date: DATE, entries: back },
+    ]);
+    const day = await getDay("Editor", DATE);
+    expect(day?.entryOrder).toEqual(back);
+
+    // The empty replacement clears the day's order outright:
+    // the state a day stands in before its first save.
+    await range.setDayEntryOrder.run(auth("Editor"), {
+      date: DATE,
+      entries: [],
+      replace: true,
+      scope: back,
+      cookie: COOKIE,
+    });
+    expect(await entryOrderStore.getDayEntryOrders(db, A, DATE, DATE)).toEqual([]);
+    const cleared = await getDay("Editor", DATE);
+    expect(cleared?.entryOrder).toEqual([]);
+
+    // And the plain save keeps its merging meaning beside
+    // the replacement: naming one entry of an unordered day
+    // stores just it.
+    await range.setDayEntryOrder.run(auth("Editor"), {
+      date: DATE,
+      entries: [{ kind: "event", id: "ev-1" }],
+      cookie: COOKIE,
+    });
+    expect(await entryOrderStore.getDayEntryOrders(db, A, DATE, DATE)).toEqual([
+      { date: DATE, entries: [{ kind: "event", id: "ev-1" }] },
+    ]);
+
+    // Leave the day as the tests below expect to find it.
+    await range.setDayEntryOrder.run(auth("Admin"), {
+      date: DATE,
+      entries: [
+        { kind: "event", id: "ev-1" },
+        { kind: "absence", id: "ab-1" },
+        { kind: "event", id: "ev-2" },
+      ],
+      cookie: COOKIE,
+    });
+  });
+
+  it("a replacement must name its scope, and its entries must stay within it (Issue #224 re-review)", async () => {
+    // The day stands as the previous test left it.
+    const standing = [
+      { kind: "event", id: "ev-1" },
+      { kind: "absence", id: "ab-1" },
+      { kind: "event", id: "ev-2" },
+    ];
+    // No scope: the one door that could erase the positions
+    // of entries the sender never saw is refused at the
+    // input, before anything is stored.
+    await expect(
+      range.setDayEntryOrder.run(auth("Editor"), {
+        date: DATE,
+        entries: [{ kind: "event", id: "ev-2" }],
+        replace: true,
+        cookie: COOKIE,
+      }),
+    ).rejects.toThrow("a replacement must name its scope");
+    // An entry outside the named scope would be stored
+    // twice over and clash on the primary key; refused too.
+    await expect(
+      range.setDayEntryOrder.run(auth("Editor"), {
+        date: DATE,
+        entries: [
+          { kind: "event", id: "ev-2" },
+          { kind: "event", id: "ev-1" },
+        ],
+        replace: true,
+        scope: [{ kind: "event", id: "ev-2" }],
+        cookie: COOKIE,
+      }),
+    ).rejects.toThrow("entries must stay within the named scope");
+    // And a scope naming an entry twice has no meaning.
+    await expect(
+      range.setDayEntryOrder.run(auth("Editor"), {
+        date: DATE,
+        entries: [],
+        replace: true,
+        scope: [
+          { kind: "event", id: "ev-2" },
+          { kind: "event", id: "ev-2" },
+        ],
+        cookie: COOKIE,
+      }),
+    ).rejects.toThrow("scope must not repeat an entry");
+    // None of the refusals stored anything.
+    expect(await entryOrderStore.getDayEntryOrders(db, A, DATE, DATE)).toEqual([
+      { date: DATE, entries: standing },
+    ]);
+  });
+
   it("a family table's save keeps the staff-only positions (Issue #178 review)", async () => {
     // A fresh day, so the saved order is exactly what the
     // first (complete) save sets: staff entries included.
