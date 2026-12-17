@@ -73,15 +73,25 @@ const comparableForm = (value: DutyForm): DutyForm => ({
 /** The duties screen (rebuilt in Issue #168): the school's
  *  duties as a table — name, the unit they turn in, their
  *  period, the rotation's faces in order, whether they are in
- *  use — with the editing in a panel on the right. The duties
- *  themselves reorder by dragging or by the up / down
- *  buttons, standing only in the list's reorder shape
- *  (Issue #239); the rotation's order is the order the duty turns
- *  in, and its faces are added by searching the staff by name
- *  rather than by picking through the whole roster. The
- *  absence kinds that count as duty conflicts stood at the
- *  foot of this screen from Issue #168; Issue #237 gives them
- *  a screen of their own in the 休暇と不在 group. */
+ *  use. The duties themselves reorder by dragging or by the
+ *  up / down buttons, standing only in the list's reorder
+ *  shape (Issue #239); the rotation's order is the order the
+ *  duty turns in, and its faces are added by searching the
+ *  staff by name rather than by picking through the whole
+ *  roster. The absence kinds that count as duty conflicts
+ *  stood at the foot of this screen from Issue #168; Issue
+ *  #237 gives them a screen of their own in the 休暇と不在
+ *  group.
+ *
+ *  The editing is its own full-width screen (Issue #238):
+ *  the list steps aside while a duty is open, and the form
+ *  stands in three headed parts — the basics, the order
+ *  (the rotation's faces and the changeover weekdays), and
+ *  the per-period orders. The two later parts start folded
+ *  for a school that does not use them, and stand open when
+ *  the duty already carries them. The roster's candidates
+ *  stay hidden until a name is typed or 全員から選ぶ is
+ *  pressed, so a long staff list never floods the form. */
 export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
   const { duties, setDuties, api, run, busy, deleteButton, bootstrap, defs } = ctx;
   const staff = bootstrap.masters.staff;
@@ -89,12 +99,26 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
   const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [rosterQuery, setRosterQuery] = useState("");
+  const [showAllCandidates, setShowAllCandidates] = useState(false);
+  const [openParts, setOpenParts] = useState<{ order: boolean; periods: boolean }>({
+    order: true,
+    periods: false,
+  });
   const [dragPersonId, setDragPersonId] = useState<string | null>(null);
   const [form, setForm] = useState<DutyForm | null>(null);
 
   const openForm = (duty: DutyDefinitionData | null) => {
     setForm(formOf(duty));
     setRosterQuery("");
+    setShowAllCandidates(false);
+    // A part the duty already uses stands open; a part it
+    // does not use starts folded (Issue #238, 論点2). The
+    // per-period part in particular must not fold away
+    // orders a school has already registered.
+    setOpenParts({
+      order: duty ? duty.rotation !== null : true,
+      periods: (duty?.periods ?? []).length > 0,
+    });
     setFormOpen(true);
   };
 
@@ -176,94 +200,28 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
       !form.roster.includes(s.id) &&
       (rosterQuery.trim() === "" || (s.name ?? "").includes(rosterQuery.trim())),
   );
+  // The candidates stand hidden until a name is typed or
+  // 全員から選ぶ is pressed (Issue #238, 論点3).
+  const showCandidates = rosterQuery.trim() !== "" || showAllCandidates;
 
-  return (
-    <div>
-      <h2>当番と順番</h2>
-      <div className="settings-with-editor">
-        <div className="settings-table-wrap">
-          <div className="settings-table-tools">
-            <ReorderToggle
-              active={reordering}
-              onToggle={() => setReordering((r) => !r)}
+  if (formOpen && form) {
+    return (
+      <div>
+        <h2>当番と順番</h2>
+        <section className="settings-editor settings-editor-wide" aria-label="当番の編集">
+          <div>
+            <button
+              type="button"
+              className="btn btn-quiet"
               disabled={busy}
-            />
+              onClick={() => setFormOpen(false)}
+            >
+              ← 一覧へ戻る
+            </button>
           </div>
-          <table className="settings-table">
-            <thead>
-              <tr>
-                <th>名前</th>
-                <th>書く単位</th>
-                <th>適用期間</th>
-                <th>順番に回す</th>
-                <th>状態</th>
-                {reordering && <th>並び</th>}
-                <th aria-label="操作" />
-              </tr>
-            </thead>
-            <tbody>
-              {duties.map((duty, index) => (
-                <tr
-                  key={duty.id}
-                  aria-selected={formOpen && form?.id === duty.id}
-                  draggable={reordering}
-                  onDragStart={() => setDragId(duty.id)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
-                    if (dragId) move(dragId, duty.id);
-                    setDragId(null);
-                  }}
-                  onClick={() => openForm(duty)}
-                >
-                  <td>{duty.name}</td>
-                  <td className="settings-nowrap">
-                    {GRANULARITY_LABELS[duty.granularity] ?? duty.granularity}
-                  </td>
-                  <td className="settings-nowrap">
-                    {DUTY_PERIOD_LABELS[duty.applicablePeriod] ?? duty.applicablePeriod}
-                  </td>
-                  <td>
-                    {duty.rotation
-                      ? duty.rotation.personIds
-                          .map((id) => staff.find((s) => s.id === id)?.name ?? id)
-                          .join(" → ")
-                      : "設定なし"}
-                  </td>
-                  <td className="settings-nowrap">
-                    {duty.isActive === false ? "停止中" : "使用中"}
-                  </td>
-                  {reordering && (
-                    <td>
-                      <OrderButtons
-                        name={duty.name}
-                        index={index}
-                        count={duties.length}
-                        disabled={busy}
-                        onStep={(dir) => stepDuty(duty, dir)}
-                      />
-                    </td>
-                  )}
-                  <td>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openForm(duty);
-                      }}
-                    >
-                      編集
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {formOpen && form && (
-          <aside className="settings-editor" aria-label="当番の編集">
-            <h3>{editing ? `${editing.name}を直す` : "当番を追加"}</h3>
+          <h3>{editing ? `${editing.name}を直す` : "当番を追加"}</h3>
+          <section className="settings-editor-part" aria-label="基本">
+            <h4>基本</h4>
             <label>
               当番の名前{" "}
               <input
@@ -345,246 +303,386 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
               />{" "}
               使用中
             </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={form.useRotation}
-                onChange={(e) => setForm({ ...form, useRotation: e.target.checked })}
-              />{" "}
-              順番に回して自動的に割り当てる
-            </label>
-            {form.useRotation && (
+          </section>
+          <section className="settings-editor-part" aria-label="順番">
+            <div className="settings-editor-part-head">
+              <h4>順番</h4>
+              <button
+                type="button"
+                className="btn btn-small btn-quiet"
+                aria-expanded={openParts.order}
+                onClick={() => setOpenParts({ ...openParts, order: !openParts.order })}
+              >
+                {openParts.order ? "たたむ" : "開く"}
+              </button>
+            </div>
+            {openParts.order && (
               <>
-                <fieldset className="settings-checks">
-                  <legend>順番に回る顔ぶれ（この順に回ります）</legend>
-                  {form.roster.map((personId, i) => (
-                    <div
-                      key={personId}
-                      className="settings-row"
-                      draggable
-                      onDragStart={() => setDragPersonId(personId)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => {
-                        if (dragPersonId) {
-                          setForm({
-                            ...form,
-                            roster: movePerson(form.roster, dragPersonId, personId),
-                          });
-                        }
-                        setDragPersonId(null);
-                      }}
-                    >
-                      <span>
-                        {i + 1}. {staff.find((s) => s.id === personId)?.name ?? personId}
-                      </span>
-                      <OrderButtons
-                        name={staff.find((s) => s.id === personId)?.name ?? personId}
-                        index={i}
-                        count={form.roster.length}
-                        onStep={(dir) => {
-                          const other = form.roster[i + dir];
-                          if (other) {
-                            setForm({ ...form, roster: movePerson(form.roster, personId, other) });
-                          }
-                        }}
-                      />
-                      <button
-                        className="btn btn-small btn-quiet"
-                        type="button"
-                        onClick={() =>
-                          setForm({ ...form, roster: form.roster.filter((p) => p !== personId) })
-                        }
-                      >
-                        外す
-                      </button>
-                    </div>
-                  ))}
-                  <label>
-                    名前で探して追加{" "}
-                    <input
-                      aria-label="順番に追加する人を探す"
-                      type="search"
-                      value={rosterQuery}
-                      onChange={(e) => setRosterQuery(e.target.value)}
-                    />
-                  </label>
-                  {candidates.map((s) => (
-                    <div key={s.id} className="settings-row">
-                      <span className="dim">{s.name}</span>
-                      <button
-                        className="btn btn-small"
-                        type="button"
-                        onClick={() => setForm({ ...form, roster: [...form.roster, s.id] })}
-                      >
-                        順番に追加
-                      </button>
-                    </div>
-                  ))}
-                  {rosterQuery.trim() !== "" && candidates.length === 0 && (
-                    <p className="dim">その名前の教職員は、順番の候補にいません。</p>
-                  )}
-                </fieldset>
                 <label>
                   <input
                     type="checkbox"
-                    checked={form.useWeekdays}
-                    onChange={(e) => setForm({ ...form, useWeekdays: e.target.checked })}
+                    checked={form.useRotation}
+                    onChange={(e) => setForm({ ...form, useRotation: e.target.checked })}
                   />{" "}
-                  交代する曜日を決める（決めない場合は、当番のある日ごとに1人ずつ進みます）
+                  順番に回して自動的に割り当てる
                 </label>
-                {form.useWeekdays && (
-                  <fieldset className="settings-checks">
-                    <legend>交代曜日</legend>
-                    {WEEKDAYS.map((day) => (
-                      <label key={day.code}>
+                {form.useRotation && (
+                  <>
+                    <fieldset className="settings-checks">
+                      <legend>順番に回る顔ぶれ（この順に回ります）</legend>
+                      {form.roster.map((personId, i) => (
+                        <div
+                          key={personId}
+                          className="settings-row"
+                          draggable
+                          onDragStart={() => setDragPersonId(personId)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => {
+                            if (dragPersonId) {
+                              setForm({
+                                ...form,
+                                roster: movePerson(form.roster, dragPersonId, personId),
+                              });
+                            }
+                            setDragPersonId(null);
+                          }}
+                        >
+                          <span>
+                            {i + 1}. {staff.find((s) => s.id === personId)?.name ?? personId}
+                          </span>
+                          <OrderButtons
+                            name={staff.find((s) => s.id === personId)?.name ?? personId}
+                            index={i}
+                            count={form.roster.length}
+                            onStep={(dir) => {
+                              const other = form.roster[i + dir];
+                              if (other) {
+                                setForm({
+                                  ...form,
+                                  roster: movePerson(form.roster, personId, other),
+                                });
+                              }
+                            }}
+                          />
+                          <button
+                            className="btn btn-small btn-quiet"
+                            type="button"
+                            onClick={() =>
+                              setForm({
+                                ...form,
+                                roster: form.roster.filter((p) => p !== personId),
+                              })
+                            }
+                          >
+                            外す
+                          </button>
+                        </div>
+                      ))}
+                      <label>
+                        名前で探して追加{" "}
                         <input
-                          type="checkbox"
-                          checked={form.weekdays.includes(day.code)}
-                          onChange={(e) =>
-                            setForm({
-                              ...form,
-                              // The chosen days stand in the
-                              // week's own order, however they
-                              // were ticked: the set is what
-                              // the save reads, not the order
-                              // of the ticking.
-                              weekdays: WEEKDAYS.map((d) => d.code).filter((code) =>
-                                code === day.code ? e.target.checked : form.weekdays.includes(code),
-                              ),
-                            })
-                          }
-                        />{" "}
-                        {day.label}
+                          aria-label="順番に追加する人を探す"
+                          type="search"
+                          value={rosterQuery}
+                          onChange={(e) => setRosterQuery(e.target.value)}
+                        />
                       </label>
-                    ))}
-                  </fieldset>
+                      {showCandidates ? (
+                        <>
+                          {candidates.map((s) => (
+                            <div key={s.id} className="settings-row">
+                              <span className="dim">{s.name}</span>
+                              <button
+                                className="btn btn-small"
+                                type="button"
+                                onClick={() => setForm({ ...form, roster: [...form.roster, s.id] })}
+                              >
+                                順番に追加
+                              </button>
+                            </div>
+                          ))}
+                          {candidates.length === 0 &&
+                            (rosterQuery.trim() !== "" ? (
+                              <p className="dim">その名前の教職員は、順番の候補にいません。</p>
+                            ) : (
+                              <p className="dim">順番に入っていない教職員はいません。</p>
+                            ))}
+                        </>
+                      ) : (
+                        <div>
+                          <button
+                            className="btn btn-small"
+                            type="button"
+                            onClick={() => setShowAllCandidates(true)}
+                          >
+                            全員から選ぶ
+                          </button>
+                        </div>
+                      )}
+                    </fieldset>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={form.useWeekdays}
+                        onChange={(e) => setForm({ ...form, useWeekdays: e.target.checked })}
+                      />{" "}
+                      交代する曜日を決める（決めない場合は、当番のある日ごとに1人ずつ進みます）
+                    </label>
+                    {form.useWeekdays && (
+                      <fieldset className="settings-checks">
+                        <legend>交代曜日</legend>
+                        {WEEKDAYS.map((day) => (
+                          <label key={day.code}>
+                            <input
+                              type="checkbox"
+                              checked={form.weekdays.includes(day.code)}
+                              onChange={(e) =>
+                                setForm({
+                                  ...form,
+                                  // The chosen days stand in the
+                                  // week's own order, however they
+                                  // were ticked: the set is what
+                                  // the save reads, not the order
+                                  // of the ticking.
+                                  weekdays: WEEKDAYS.map((d) => d.code).filter((code) =>
+                                    code === day.code
+                                      ? e.target.checked
+                                      : form.weekdays.includes(code),
+                                  ),
+                                })
+                              }
+                            />{" "}
+                            {day.label}
+                          </label>
+                        ))}
+                      </fieldset>
+                    )}
+                  </>
                 )}
               </>
             )}
-            {form.targetGroupId === "" && (
-              <fieldset className="settings-checks">
-                <legend>期間ごとの順番（長期休業など）</legend>
-                <DetailsNote summary="夏休みなど、期間ごとに別の順番（くじ引きの順）で回すときに使います。">
-                  期間の初日はその順番の1番から始まり、期間が終わると通常の順番は休みの前の続きから再開します。期間の中でも土日・祝日・閉庁日には置きません。
-                </DetailsNote>
-                {form.periods.map((period, index) => (
-                  <DutyPeriodEditor
-                    key={period.id}
-                    period={period}
-                    staff={staff}
-                    onChange={(next) =>
-                      setForm({
-                        ...form,
-                        periods: form.periods.map((p, i) => (i === index ? next : p)),
-                      })
-                    }
-                    onRemove={() =>
-                      setForm({ ...form, periods: form.periods.filter((_, i) => i !== index) })
-                    }
-                  />
-                ))}
+          </section>
+          {form.targetGroupId === "" && (
+            <section className="settings-editor-part" aria-label="期間ごとの順番">
+              <div className="settings-editor-part-head">
+                <h4>期間ごとの順番</h4>
                 <button
-                  className="btn btn-small"
                   type="button"
-                  onClick={() =>
-                    setForm({
-                      ...form,
-                      periods: [
-                        ...form.periods,
-                        {
-                          id: newRowId("period"),
-                          name: "",
-                          startsOn: "",
-                          endsOn: "",
-                          personIds: [],
-                          granularity: null,
-                          sort: form.periods.length + 1,
-                        },
-                      ],
-                    })
-                  }
+                  className="btn btn-small btn-quiet"
+                  aria-expanded={openParts.periods}
+                  onClick={() => setOpenParts({ ...openParts, periods: !openParts.periods })}
                 >
-                  期間を追加
+                  {openParts.periods ? "たたむ" : "開く"}
                 </button>
-              </fieldset>
-            )}
-            <div className="settings-editor-foot">
-              <button
-                type="button"
-                className={dirty ? "btn btn-primary" : "btn"}
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    async () => {
-                      const saved = await api.upsertDutyDefinition({
-                        id: form.id ?? newRowId("duty"),
-                        name: form.name,
-                        granularity: form.granularity,
-                        applicablePeriod: form.applicablePeriod,
-                        applicableStartsOn:
-                          form.applicablePeriod === "custom_range" ? form.startsOn || null : null,
-                        applicableEndsOn:
-                          form.applicablePeriod === "custom_range" ? form.endsOn || null : null,
-                        targetGroupId: form.targetGroupId || null,
-                        sort: editing
-                          ? editing.sort
-                          : duties.reduce((max, d) => Math.max(max, d.sort), 0) + 1,
-                        isActive: form.isActive,
-                        rotation: form.useRotation
-                          ? {
-                              personIds: form.roster,
-                              changeWeekdays: form.useWeekdays ? form.weekdays : null,
-                            }
-                          : null,
-                        periods: form.periods,
-                      });
-                      setDuties((list) =>
-                        [...list.filter((d) => d.id !== saved.id), saved].sort(
-                          (a, b) => a.sort - b.sort,
-                        ),
-                      );
-                    },
-                    () => setFormOpen(false),
-                  )
-                }
-              >
-                当番を保存
-              </button>
-              <button
-                className="btn"
-                type="button"
-                disabled={busy}
-                onClick={() => setFormOpen(false)}
-              >
-                やめる
-              </button>
-              {editing &&
-                deleteButton(
-                  `duty:${editing.id}`,
-                  "削除",
+              </div>
+              {openParts.periods && (
+                <>
+                  <DetailsNote summary="夏休みなど、期間ごとに別の順番（くじ引きの順）で回すときに使います。">
+                    期間の初日はその順番の1番から始まり、期間が終わると通常の順番は休みの前の続きから再開します。期間の中でも土日・祝日・閉庁日には置きません。
+                  </DetailsNote>
+                  {form.periods.map((period, index) => (
+                    <DutyPeriodEditor
+                      key={period.id}
+                      period={period}
+                      staff={staff}
+                      onChange={(next) =>
+                        setForm({
+                          ...form,
+                          periods: form.periods.map((p, i) => (i === index ? next : p)),
+                        })
+                      }
+                      onRemove={() =>
+                        setForm({ ...form, periods: form.periods.filter((_, i) => i !== index) })
+                      }
+                    />
+                  ))}
+                  <div>
+                    <button
+                      className="btn btn-small"
+                      type="button"
+                      onClick={() =>
+                        setForm({
+                          ...form,
+                          periods: [
+                            ...form.periods,
+                            {
+                              id: newRowId("period"),
+                              name: "",
+                              startsOn: "",
+                              endsOn: "",
+                              personIds: [],
+                              granularity: null,
+                              sort: form.periods.length + 1,
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      期間を追加
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+          <div className="settings-editor-foot">
+            <button
+              type="button"
+              className={dirty ? "btn btn-primary" : "btn"}
+              disabled={busy}
+              onClick={() =>
+                void run(
                   async () => {
-                    await api.deleteDutyDefinition({ id: editing.id });
-                    setDuties((list) => list.filter((d) => d.id !== editing.id));
-                    setFormOpen(false);
+                    const saved = await api.upsertDutyDefinition({
+                      id: form.id ?? newRowId("duty"),
+                      name: form.name,
+                      granularity: form.granularity,
+                      applicablePeriod: form.applicablePeriod,
+                      applicableStartsOn:
+                        form.applicablePeriod === "custom_range" ? form.startsOn || null : null,
+                      applicableEndsOn:
+                        form.applicablePeriod === "custom_range" ? form.endsOn || null : null,
+                      targetGroupId: form.targetGroupId || null,
+                      sort: editing
+                        ? editing.sort
+                        : duties.reduce((max, d) => Math.max(max, d.sort), 0) + 1,
+                      isActive: form.isActive,
+                      rotation: form.useRotation
+                        ? {
+                            personIds: form.roster,
+                            changeWeekdays: form.useWeekdays ? form.weekdays : null,
+                          }
+                        : null,
+                      periods: form.periods,
+                    });
+                    setDuties((list) =>
+                      [...list.filter((d) => d.id !== saved.id), saved].sort(
+                        (a, b) => a.sort - b.sort,
+                      ),
+                    );
                   },
-                  "削除すると、この当番の割当・交代の履歴・見送りの記録が全年度分すべて消えます。使うのをやめるだけなら、削除ではなく、編集で「使用中」のチェックを外して停止してください。",
-                )}
-            </div>
-          </aside>
-        )}
+                  () => setFormOpen(false),
+                )
+              }
+            >
+              当番を保存
+            </button>
+            <button
+              className="btn"
+              type="button"
+              disabled={busy}
+              onClick={() => setFormOpen(false)}
+            >
+              やめる
+            </button>
+            {editing &&
+              deleteButton(
+                `duty:${editing.id}`,
+                "削除",
+                async () => {
+                  await api.deleteDutyDefinition({ id: editing.id });
+                  setDuties((list) => list.filter((d) => d.id !== editing.id));
+                  setFormOpen(false);
+                },
+                "削除すると、この当番の割当・交代の履歴・見送りの記録が全年度分すべて消えます。使うのをやめるだけなら、削除ではなく、編集で「使用中」のチェックを外して停止してください。",
+              )}
+          </div>
+        </section>
       </div>
-      {!formOpen && (
-        <p>
-          <button
-            className="btn btn-primary"
-            type="button"
+    );
+  }
+
+  return (
+    <div>
+      <h2>当番と順番</h2>
+      <div className="settings-table-wrap">
+        <div className="settings-table-tools">
+          <ReorderToggle
+            active={reordering}
+            onToggle={() => setReordering((r) => !r)}
             disabled={busy}
-            onClick={() => openForm(null)}
-          >
-            当番を追加
-          </button>
-        </p>
-      )}
+          />
+        </div>
+        <table className="settings-table">
+          <thead>
+            <tr>
+              <th>名前</th>
+              <th>書く単位</th>
+              <th>適用期間</th>
+              <th>順番に回す</th>
+              <th>状態</th>
+              {reordering && <th>並び</th>}
+              <th aria-label="操作" />
+            </tr>
+          </thead>
+          <tbody>
+            {duties.map((duty, index) => (
+              <tr
+                key={duty.id}
+                aria-selected={formOpen && form?.id === duty.id}
+                draggable={reordering}
+                onDragStart={() => setDragId(duty.id)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (dragId) move(dragId, duty.id);
+                  setDragId(null);
+                }}
+                onClick={() => openForm(duty)}
+              >
+                <td>{duty.name}</td>
+                <td className="settings-nowrap">
+                  {GRANULARITY_LABELS[duty.granularity] ?? duty.granularity}
+                </td>
+                <td className="settings-nowrap">
+                  {DUTY_PERIOD_LABELS[duty.applicablePeriod] ?? duty.applicablePeriod}
+                </td>
+                <td>
+                  {duty.rotation
+                    ? duty.rotation.personIds
+                        .map((id) => staff.find((s) => s.id === id)?.name ?? id)
+                        .join(" → ")
+                    : "設定なし"}
+                </td>
+                <td className="settings-nowrap">{duty.isActive === false ? "停止中" : "使用中"}</td>
+                {reordering && (
+                  <td>
+                    <OrderButtons
+                      name={duty.name}
+                      index={index}
+                      count={duties.length}
+                      disabled={busy}
+                      onStep={(dir) => stepDuty(duty, dir)}
+                    />
+                  </td>
+                )}
+                <td>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={busy}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openForm(duty);
+                    }}
+                  >
+                    編集
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p>
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={busy}
+          onClick={() => openForm(null)}
+        >
+          当番を追加
+        </button>
+      </p>
     </div>
   );
 }
@@ -607,6 +705,7 @@ function DutyPeriodEditor({
   onRemove: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const moveInRoster = (fromId: string, toId: string): string[] => {
     const fromIndex = period.personIds.indexOf(fromId);
     const toIndex = period.personIds.indexOf(toId);
@@ -622,6 +721,10 @@ function DutyPeriodEditor({
       !period.personIds.includes(s.id) &&
       (query.trim() === "" || (s.name ?? "").includes(query.trim())),
   );
+  // The candidates stand hidden until a name is typed or
+  // 全員から選ぶ is pressed, as in the rotation's roster
+  // (Issue #238, 論点3).
+  const showCandidates = query.trim() !== "" || showAll;
   return (
     <div className="settings-subeditor">
       <label>
@@ -699,21 +802,40 @@ function DutyPeriodEditor({
           onChange={(e) => setQuery(e.target.value)}
         />
       </label>
-      {candidates.map((s) => (
-        <div key={s.id} className="settings-row">
-          <span className="dim">{s.name}</span>
-          <button
-            className="btn btn-small"
-            type="button"
-            onClick={() => onChange({ ...period, personIds: [...period.personIds, s.id] })}
-          >
-            この期間に追加
+      {showCandidates ? (
+        <>
+          {candidates.map((s) => (
+            <div key={s.id} className="settings-row">
+              <span className="dim">{s.name}</span>
+              <button
+                className="btn btn-small"
+                type="button"
+                onClick={() => onChange({ ...period, personIds: [...period.personIds, s.id] })}
+              >
+                この期間に追加
+              </button>
+            </div>
+          ))}
+          {candidates.length === 0 && (
+            <p className="dim">
+              {query.trim() !== ""
+                ? "その名前の教職員は、この期間の順番の外にはいません。"
+                : "この期間の順番に入っていない教職員はいません。"}
+            </p>
+          )}
+        </>
+      ) : (
+        <div>
+          <button className="btn btn-small" type="button" onClick={() => setShowAll(true)}>
+            全員から選ぶ
           </button>
         </div>
-      ))}
-      <button className="btn btn-small btn-quiet" type="button" onClick={onRemove}>
-        この期間を消す
-      </button>
+      )}
+      <div>
+        <button className="btn btn-small btn-quiet" type="button" onClick={onRemove}>
+          この期間を消す
+        </button>
+      </div>
     </div>
   );
 }
