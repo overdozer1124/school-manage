@@ -545,6 +545,50 @@ describe("the folded sidebar rail (Issue #227)", () => {
     localStorage.clear();
   });
 
+  it("closes the fly-out's period list first on Escape, and returns the focus in steps", async () => {
+    await openApp();
+    await fold();
+    const railPeriod = screen.getByRole("button", { name: "期間" });
+    fireEvent.click(railPeriod);
+    const flyout = document.querySelector(".sidebar-flyout") as HTMLElement;
+    expect(flyout).not.toBeNull();
+    const monthToggle = within(flyout).getByRole("button", {
+      name: "11月、表示する月を選ぶ",
+    });
+    fireEvent.click(monthToggle);
+    const list = within(flyout).getByRole("group", { name: "表示する月を選ぶ" });
+    expect(list).toBeTruthy();
+    // The first Escape closes the list alone: the fly-out
+    // stands, and the focus is back on the list's button.
+    fireEvent.keyDown(within(list).getByRole("button", { name: "4月" }), { key: "Escape" });
+    expect(within(flyout).queryByRole("group", { name: "表示する月を選ぶ" })).toBeNull();
+    expect(document.querySelector(".sidebar-flyout")).not.toBeNull();
+    expect(document.activeElement).toBe(monthToggle);
+    // The second Escape closes the fly-out itself, and the
+    // focus goes back to the rail's period button.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    expect(document.activeElement).toBe(railPeriod);
+    localStorage.clear();
+  });
+
+  it("returns the focus to the rail's period button after a pick in the fly-out", async () => {
+    await openApp();
+    await fold();
+    const railPeriod = screen.getByRole("button", { name: "期間" });
+    fireEvent.click(railPeriod);
+    const flyout = document.querySelector(".sidebar-flyout") as HTMLElement;
+    fireEvent.click(within(flyout).getByRole("button", { name: "11月、表示する月を選ぶ" }));
+    fireEvent.click(
+      within(within(flyout).getByRole("group", { name: "表示する月を選ぶ" })).getByRole("button", {
+        name: "12月",
+      }),
+    );
+    expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    expect(document.activeElement).toBe(railPeriod);
+    localStorage.clear();
+  });
+
   it("opens the reorder panel from the rail, and the saved order rules the rail too", async () => {
     await openApp();
     await fold();

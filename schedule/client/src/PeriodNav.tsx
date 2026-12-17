@@ -54,17 +54,53 @@ export interface PeriodNavContext {
   onToday(): void;
 }
 
+/**
+ * A period list's place, pulled back inside the screen: past
+ * the right edge it slides left to the margin; past the
+ * bottom it opens above its button when the whole list fits
+ * there, and otherwise sits against the bottom margin (the
+ * stylesheet's height cap and inner scroll keep its entries
+ * reachable). Inside the screen it stands where it opened.
+ */
+export function pickerPanelPosition(
+  pos: { top: number; left: number },
+  panel: { width: number; height: number },
+  button: { top: number } | null,
+  viewport: { width: number; height: number },
+): { top: number; left: number } {
+  const margin = 8;
+  let { top, left } = pos;
+  if (left + panel.width > viewport.width - margin) {
+    left = Math.max(margin, viewport.width - margin - panel.width);
+  }
+  if (top + panel.height > viewport.height - margin) {
+    const above = button ? button.top - 4 - panel.height : Number.NEGATIVE_INFINITY;
+    top = above >= margin ? above : Math.max(margin, viewport.height - margin - panel.height);
+  }
+  return { top, left };
+}
+
 interface PickerState {
   open: boolean;
   pos: { top: number; left: number } | null;
   toggle(): void;
   close(): void;
+  /** Close and give the focus back to the button that opened
+   *  the list: the pick buttons themselves unmount with the
+   *  panel, so without this the focus falls to the page. */
+  closeRestoringFocus(): void;
   buttonRef: RefObject<HTMLButtonElement | null>;
   panelRef: RefObject<HTMLDivElement | null>;
 }
 
 /** One period list's open state and its panel's place: under
- *  the button that opened it, measured as the list opens. */
+ *  the button that opened it, measured as the list opens,
+ *  then pulled back inside the screen — a list that ran past
+ *  the right or bottom edge would leave months and years no
+ *  one could press. When there is no room below, the list
+ *  opens above its button; the stylesheet caps its height
+ *  and lets it scroll inside itself, so every entry stays
+ *  reachable either way. */
 function usePicker(): PickerState {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -81,6 +117,28 @@ function usePicker(): PickerState {
     setOpen(true);
   };
   const close = () => setOpen(false);
+  const closeRestoringFocus = () => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  };
+
+  // Pull the opened panel back inside the screen (see the
+  // note above): measured once it stands, and again only if
+  // the correction moved it.
+  useEffect(() => {
+    if (!open || !pos) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const rect = panel.getBoundingClientRect();
+    const button = buttonRef.current?.getBoundingClientRect();
+    const next = pickerPanelPosition(
+      pos,
+      { width: rect.width, height: rect.height },
+      button ? { top: button.top } : null,
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    if (next.top !== pos.top || next.left !== pos.left) setPos(next);
+  }, [open, pos]);
 
   useEffect(() => {
     if (!open) return;
@@ -91,6 +149,13 @@ function usePicker(): PickerState {
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // The list is the frontmost layer: Escape closes it
+      // alone. Heard in the capture phase and stopped here,
+      // so a layer behind it — the rail's fly-out this list
+      // may stand in — does not take the same press as its
+      // own close and take the button the focus returns to
+      // away with it.
+      e.stopPropagation();
       setOpen(false);
       buttonRef.current?.focus();
     };
@@ -99,16 +164,16 @@ function usePicker(): PickerState {
       setOpen(false);
     };
     document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", onScroll, true);
     return () => {
       document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [open]);
 
-  return { open, pos, toggle, close, buttonRef, panelRef };
+  return { open, pos, toggle, close, closeRestoringFocus, buttonRef, panelRef };
 }
 
 /** The month list: the anchor's school year's twelve months.
@@ -148,8 +213,13 @@ function MonthsPanel({
               className={`period-pick${current ? " current" : ""}`}
               aria-current={current || undefined}
               onClick={() => {
-                nav.onPickMonth(year, month);
+                // Close first, pick second: closing gives the
+                // focus back to this list's button, and the
+                // pick — which may close a fly-out around the
+                // whole move — has the last word on where the
+                // focus stands.
                 onClose();
+                nav.onPickMonth(year, month);
               }}
             >
               {month}月
@@ -194,8 +264,10 @@ function YearsPanel({
               className={`period-pick${current ? " current" : ""}`}
               aria-current={current || undefined}
               onClick={() => {
-                nav.onPickYear(year);
+                // Close first, pick second, as in the month
+                // list: the pick has the last word on focus.
                 onClose();
+                nav.onPickYear(year);
               }}
             >
               {year}年度
@@ -239,6 +311,22 @@ export function PeriodNav({
   const stepClass = side ? "btn period-step" : "period-step";
   const wordClass = side ? "btn btn-quiet period-word" : "period-word";
   const yearWordClass = side ? "btn btn-quiet period-year-word" : "period-year-word";
+  // In the dated head cell the word stands between the two
+  // step buttons inside the pinned date column, and an
+  // out-of-year word (「2027年12月」) cannot stand on one
+  // line there: its year rides on a small line of its own
+  // above the month (Issue #252 review). The bar and the
+  // sidebar have the room and keep the word whole.
+  const yearSplit =
+    !bar && !side && nav.picker === "months" ? /^(\d+)年(.+)$/.exec(nav.label) : null;
+  const wordContent = yearSplit ? (
+    <span className="period-word-stack">
+      <span className="period-word-year">{yearSplit[1]}年</span>
+      <span>{yearSplit[2]}</span>
+    </span>
+  ) : (
+    nav.label
+  );
   return (
     <div
       className={`period-head-nav${bar ? " period-head-bar" : ""}${side ? " period-side-nav" : ""}`}
@@ -250,7 +338,7 @@ export function PeriodNav({
           ref={yearPicker.buttonRef}
           aria-haspopup="true"
           aria-expanded={yearPicker.open}
-          aria-label="表示する年度を選ぶ"
+          aria-label={`${nav.yearWord}、表示する年度を選ぶ`}
           onClick={toggleYears}
         >
           {nav.yearWord}
@@ -273,10 +361,14 @@ export function PeriodNav({
           ref={nav.picker === "years" ? yearPicker.buttonRef : monthPicker.buttonRef}
           aria-haspopup="true"
           aria-expanded={nav.picker === "years" ? yearPicker.open : monthPicker.open}
-          aria-label={nav.picker === "years" ? "表示する年度を選ぶ" : "表示する月を選ぶ"}
+          aria-label={
+            nav.picker === "years"
+              ? `${nav.label}、表示する年度を選ぶ`
+              : `${nav.label}、表示する月を選ぶ`
+          }
           onClick={nav.picker === "years" ? toggleYears : toggleMonths}
         >
-          {nav.label}
+          {wordContent}
         </button>
         <button
           type="button"
@@ -305,7 +397,7 @@ export function PeriodNav({
           nav={nav}
           pos={monthPicker.pos}
           panelRef={monthPicker.panelRef}
-          onClose={monthPicker.close}
+          onClose={monthPicker.closeRestoringFocus}
         />
       )}
       {yearPicker.open && yearPicker.pos && (
@@ -313,7 +405,7 @@ export function PeriodNav({
           nav={nav}
           pos={yearPicker.pos}
           panelRef={yearPicker.panelRef}
-          onClose={yearPicker.close}
+          onClose={yearPicker.closeRestoringFocus}
         />
       )}
     </div>

@@ -184,6 +184,12 @@ export interface EventStore {
    *  in this school — or when the audience may not see it (the two
    *  are indistinguishable on purpose). */
   get(schoolId: string, id: string, audience: Audience): Promise<CalendarEventRecord | undefined>;
+  /** The earliest dated event's start in this school, or null
+   *  when the school has no dated event. Undated events (no
+   *  startsOn) do not count. The schedule's year list takes its
+   *  lower bound from the oldest record anywhere (Issue #252
+   *  review), so the platform answers for its own records. */
+  earliestDate(schoolId: string): Promise<string | null>;
   create(input: CalendarEventInput, actor: Actor): Promise<CalendarEventRecord>;
   update(
     input: CalendarEventInput & { revision: number },
@@ -539,6 +545,14 @@ export function createEventStore(db: Db): EventStore {
       const record = records[0];
       if (!record || !isVisibleTo(record.visibility, audience)) return undefined;
       return forAudience(record, audience);
+    },
+
+    async earliestDate(schoolId) {
+      const rows = await db
+        .select({ earliest: sql<string | null>`min(${events.startsOn})` })
+        .from(events)
+        .where(eq(events.schoolId, schoolId));
+      return rows[0]?.earliest ?? null;
     },
 
     async create(input, actor) {

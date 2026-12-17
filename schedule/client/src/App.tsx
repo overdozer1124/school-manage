@@ -436,9 +436,15 @@ export function App({
     setRailTip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
   }, []);
   const hideRailTip = useCallback(() => setRailTip(null), []);
+  // The rail button that opened the fly-out standing now:
+  // closing the fly-out — by Escape, or by a pick inside it —
+  // gives the focus back to it, as a closed list gives the
+  // focus back to its own button (Issue #252 review).
+  const railPanelButtonRef = useRef<HTMLElement | null>(null);
   const toggleRailPanel = useCallback(
     (kind: "view" | "period" | "user", event: { currentTarget: HTMLElement }) => {
       const rect = event.currentTarget.getBoundingClientRect();
+      railPanelButtonRef.current = event.currentTarget;
       setRailPanel((current) =>
         current?.kind === kind ? null : { kind, top: rect.top, left: rect.right + 8 },
       );
@@ -459,7 +465,9 @@ export function App({
       setRailPanel(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setRailPanel(null);
+      if (event.key !== "Escape") return;
+      setRailPanel(null);
+      railPanelButtonRef.current?.focus();
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -927,6 +935,17 @@ export function App({
   const form = periodFormOf(view);
   const yearForm = form === "year";
   const weekForm = form === "week";
+  // A pick made inside the rail's fly-out closes it (the
+  // callbacks below, and the view fly-out's own picks); the
+  // focus then goes back to the rail button that opened it,
+  // instead of falling to the page with the unmounted panel.
+  // A pick in a head or the wide sidebar closes no fly-out
+  // and moves no focus.
+  const closeRailPanelFromPick = () => {
+    if (!railPanel) return;
+    setRailPanel(null);
+    railPanelButtonRef.current?.focus();
+  };
   const periodNav: PeriodNavContext = {
     label:
       view.layout === "week_timeline"
@@ -949,19 +968,24 @@ export function App({
     schoolYear: schoolYearOf(anchor),
     currentMonth: yearForm ? null : anchor.slice(0, 7),
     years: schoolYearListRange(bootstrap.firstSchoolYear, localToday()),
+    // The year range above bounds the year LIST only: the
+    // step arrows move without it, a month or a week at a
+    // time, into years the list does not offer (Issue #252
+    // review, made explicit rather than changed — the list
+    // is where years are chosen from, the arrows only move).
     onStep: (dir) => setAnchor((a) => stepAnchor(view, a, dir)),
     onPickMonth: (year, month) => {
-      setRailPanel(null);
+      closeRailPanelFromPick();
       setAnchor(anchorForPickedMonth(year, month));
     },
     // A picked year keeps the month (Issue #252 論点4): the
     // anchor moves by whole years in the view's own shape.
     onPickYear: (schoolYear) => {
-      setRailPanel(null);
+      closeRailPanelFromPick();
       setAnchor((a) => anchorForYearSwitch(view, a, schoolYear));
     },
     onToday: () => {
-      setRailPanel(null);
+      closeRailPanelFromPick();
       setAnchor(todayText());
     },
   };
@@ -1541,7 +1565,7 @@ export function App({
                       aria-current={v.id === view.id || undefined}
                       onClick={() => {
                         setViewId(v.id);
-                        setRailPanel(null);
+                        closeRailPanelFromPick();
                       }}
                     >
                       {v.name}

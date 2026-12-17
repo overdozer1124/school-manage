@@ -48,6 +48,7 @@ const ABSENCES_PATH = "/platform/api/v1/calendar/absences";
 const ME_PATH = "/platform/api/v1/auth/me";
 const MASTERS_PATH = "/platform/api/v1/masters";
 const SUBDIVISIONS_PATH = "/platform/api/v1/calendar/absence-subdivisions";
+const EARLIEST_PATH = "/platform/api/v1/calendar/earliest";
 
 /** The `items` of a platform list answer, as opaque records: the
  *  platform validated them against the shared schemas at its own
@@ -72,6 +73,20 @@ export async function platformItems(
   cookie: string,
 ): Promise<Record<string, unknown>[]> {
   return itemsOf(unwrapPlatformResult(await platformClient.getJson(path, cookie)));
+}
+
+/** The platform's oldest dated record's date — its events'
+ *  and absences' — or null when it has none (the year list's
+ *  lower end counts them, Issue #252 review). The answer's
+ *  shape is the platform's own; a missing or mistyped date
+ *  reads as none rather than breaking the bootstrap. */
+async function platformEarliestDate(
+  platformClient: PlatformApiClient,
+  cookie: string,
+): Promise<string | null> {
+  const body = unwrapPlatformResult(await platformClient.getJson(EARLIEST_PATH, cookie));
+  const earliest = (body as { earliest?: unknown } | null)?.earliest;
+  return typeof earliest === "string" ? earliest : null;
 }
 
 /**
@@ -588,12 +603,21 @@ export function createRangeActions(
         roleAssignments,
         inputOpener: definitionSet.settings?.inputOpener ?? "popover",
         masters: { staff, grades, dayPatterns },
-        // The oldest school year this product holds a dated
-        // record in (Issue #252 論点3): the year list in the
-        // period move starts there. Read after the standard
-        // setup's automatic application, so a fresh school's
-        // answer is its own (empty) one.
-        firstSchoolYear: await getFirstSchoolYear(db, auth.schoolId),
+        // The oldest school year with a dated record anywhere
+        // (Issue #252 論点3): the year list in the period move
+        // starts there. This product's own tables are half of
+        // it; the platform's events and absences count too
+        // (ODN's decision on the Issue #252 review, 2026-12-17:
+        // 「(a) 行事・不在も含めて最も古い年度から出す
+        // （決定どおりに直す）」), and the platform answers
+        // their oldest date through /calendar/earliest. Read
+        // after the standard setup's automatic application, so
+        // a fresh school's answer is its own (empty) one.
+        firstSchoolYear: await getFirstSchoolYear(
+          db,
+          auth.schoolId,
+          await platformEarliestDate(platformClient, input.cookie),
+        ),
       };
     }),
   });

@@ -26,9 +26,11 @@ import {
   rangeFor,
   roleHoldersOn,
   schoolYearListRange,
+  schoolYearOf,
   showEventTimeOf,
   stepAnchor,
   timelineNavLabel,
+  timelineRange,
   undecidedForMonth,
   weekNavLabel,
   weekSpanOf,
@@ -116,6 +118,11 @@ describe("the head's school-year move (Issue #252)", () => {
     // year: 2026年度's January is January 2027, 2025年度's is
     // January 2026.
     expect(anchorForYearSwitch(monthView, "2027-01-15", 2025)).toBe("2026-01-01");
+    // A month-end anchor never rolls the month over: the
+    // month tables land on the picked month's 1st, from a
+    // January 31st and from a leap year's February 29th alike.
+    expect(anchorForYearSwitch(monthView, "2027-01-31", 2025)).toBe("2026-01-01");
+    expect(anchorForYearSwitch(monthView, "2028-02-29", 2026)).toBe("2027-02-01");
   });
 
   it("keeps the week's place in the month, on the week tables (論点4)", () => {
@@ -125,6 +132,47 @@ describe("the head's school-year move (Issue #252)", () => {
     // third such week starts Monday 2025-12-15.
     expect(anchorForYearSwitch(weekView, "2026-12-14", 2025)).toBe("2025-12-15");
     expect(rangeFor(weekView, "2025-12-15")).toEqual({ from: "2025-12-15", to: "2025-12-28" });
+  });
+
+  it("keeps the anchor inside the picked month, at April's first week and March's end", () => {
+    // April 2027's first week starts on Monday 2027-03-29, in
+    // the previous month: the anchor lands on the 1st instead,
+    // so the shown school year and month are the picked ones,
+    // and the range still opens on that first week.
+    const april = anchorForYearSwitch(weekView, "2026-04-01", 2027);
+    expect(april).toBe("2027-04-01");
+    expect(schoolYearOf(april)).toBe(2027);
+    expect(rangeFor(weekView, april)).toEqual({ from: "2027-03-29", to: "2027-04-11" });
+    // March 2026's anchor week is its sixth; March 2027 has
+    // five, so the anchor lands on its last day — a day of its
+    // final week — instead of running on into April.
+    const march = anchorForYearSwitch(weekView, "2026-03-31", 2026);
+    expect(march).toBe("2027-03-31");
+    expect(schoolYearOf(march)).toBe(2026);
+    expect(rangeFor(weekView, march)).toEqual({ from: "2027-03-29", to: "2027-04-11" });
+  });
+
+  it("counts the timeline's weeks from its own week-start weekday", () => {
+    const timeline = DEV_BOOTSTRAP.views.find((v) => v.layout === "week_timeline");
+    if (!timeline) throw new Error("the fixture has no timeline view");
+    const sundayTimeline: ViewDefinitionData = {
+      ...timeline,
+      layoutParams: { weekStart: "sun" },
+    };
+    // Sunday-start weeks: the week of Sunday 2026-04-05 is
+    // April's second (its first starts Sunday 2026-03-29), so
+    // the switch lands on Sunday 2027-04-04 — where the Monday
+    // reckoning would have put the anchor in March.
+    const switched = anchorForYearSwitch(sundayTimeline, "2026-04-05", 2027);
+    expect(switched).toBe("2027-04-04");
+    expect(timelineRange(sundayTimeline, switched)).toEqual({
+      from: "2027-04-04",
+      to: "2027-04-10",
+    });
+    // And a December switch under the same start: the third
+    // Sunday-week of December 2026 lands on Sunday 2025-12-14
+    // a year back, not on the Monday the rows would name.
+    expect(anchorForYearSwitch(sundayTimeline, "2026-12-14", 2025)).toBe("2025-12-14");
   });
 
   it("opens the picked year from its April, on the year tables", () => {

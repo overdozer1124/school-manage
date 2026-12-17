@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CalendarGrid } from "../src/CalendarGrid";
-import { PeriodNav, type PeriodNavContext } from "../src/PeriodNav";
+import { PeriodNav, pickerPanelPosition, type PeriodNavContext } from "../src/PeriodNav";
 import { RowsTable } from "../src/RowsTable";
 import { TwoColumnTable } from "../src/TwoColumnTable";
 import type {
@@ -148,14 +148,14 @@ describe("the rows table's head (Issues #242 / #252)", () => {
     const head = document.querySelector("th.date-col") as HTMLElement;
     expect(within(head).getByRole("button", { name: "前の月" })).toBeTruthy();
     expect(within(head).getByRole("button", { name: "次の月" })).toBeTruthy();
-    expect(within(head).getByRole("button", { name: "表示する月を選ぶ" })).toHaveTextContent(
+    expect(within(head).getByRole("button", { name: "12月、表示する月を選ぶ" })).toHaveTextContent(
       "12月",
     );
     // The school-year word stands as its own button (Issue
     // #252 論点1).
-    expect(within(head).getByRole("button", { name: "表示する年度を選ぶ" })).toHaveTextContent(
-      "2026年度",
-    );
+    expect(
+      within(head).getByRole("button", { name: "2026年度、表示する年度を選ぶ" }),
+    ).toHaveTextContent("2026年度");
     expect(head.textContent).not.toMatch(/^日$/);
     fireEvent.click(within(head).getByRole("button", { name: "次の月" }));
     expect(nav.onStep).toHaveBeenCalledWith(1);
@@ -180,7 +180,7 @@ describe("the month list (Issue #242 論点2)", () => {
   it("opens a school year's twelve months, April to March, the shown month marked", () => {
     const nav = monthNav();
     render(<PeriodNav nav={nav} />);
-    fireEvent.click(screen.getByRole("button", { name: "表示する月を選ぶ" }));
+    fireEvent.click(screen.getByRole("button", { name: "12月、表示する月を選ぶ" }));
     const list = screen.getByRole("group", { name: "表示する月を選ぶ" });
     const picks = within(list).getAllByRole("button");
     // The twelve months alone, April first: another year's
@@ -215,7 +215,7 @@ describe("the month list (Issue #242 論点2)", () => {
   it("opens the year list from the year word, over the recorded years' range", () => {
     const nav = monthNav();
     render(<PeriodNav nav={nav} />);
-    fireEvent.click(screen.getByRole("button", { name: "表示する年度を選ぶ" }));
+    fireEvent.click(screen.getByRole("button", { name: "2026年度、表示する年度を選ぶ" }));
     const list = screen.getByRole("group", { name: "表示する年度を選ぶ" });
     // The context's range stands as the list: the oldest year
     // with records through the year after the current one
@@ -236,10 +236,94 @@ describe("the month list (Issue #242 論点2)", () => {
 
   it("closes on Escape", () => {
     render(<PeriodNav nav={monthNav()} />);
-    fireEvent.click(screen.getByRole("button", { name: "表示する月を選ぶ" }));
+    fireEvent.click(screen.getByRole("button", { name: "12月、表示する月を選ぶ" }));
     expect(screen.getByRole("group", { name: "表示する月を選ぶ" })).toBeTruthy();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("group", { name: "表示する月を選ぶ" })).toBeNull();
+  });
+
+  it("gives the focus back to its button on Escape and on a pick", () => {
+    render(<PeriodNav nav={monthNav()} />);
+    const toggle = screen.getByRole("button", { name: "12月、表示する月を選ぶ" });
+    toggle.focus();
+    fireEvent.click(toggle);
+    const list = screen.getByRole("group", { name: "表示する月を選ぶ" });
+    // Escape from inside the list: the list alone closes,
+    // and the focus stands on the button that opened it.
+    fireEvent.keyDown(within(list).getByRole("button", { name: "4月" }), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "表示する月を選ぶ" })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+    // A pick closes the list the same way: the pressed
+    // button unmounts with the panel, so the focus returns
+    // to the toggle instead of falling to the page.
+    fireEvent.click(toggle);
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "表示する月を選ぶ" })).getByRole("button", {
+        name: "5月",
+      }),
+    );
+    expect(screen.queryByRole("group", { name: "表示する月を選ぶ" })).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
+});
+
+describe("the list's place on the screen (Issue #252 review)", () => {
+  it("stands where it opened, inside the screen", () => {
+    expect(
+      pickerPanelPosition(
+        { top: 100, left: 40 },
+        { width: 242, height: 190 },
+        { top: 72 },
+        {
+          width: 1024,
+          height: 768,
+        },
+      ),
+    ).toEqual({ top: 100, left: 40 });
+  });
+
+  it("slides left when it would run past the right edge", () => {
+    // A 320px screen and a button at left 100: the month
+    // list's right end would leave the screen.
+    expect(
+      pickerPanelPosition(
+        { top: 100, left: 100 },
+        { width: 242, height: 190 },
+        { top: 72 },
+        {
+          width: 320,
+          height: 568,
+        },
+      ),
+    ).toEqual({ top: 100, left: 70 });
+  });
+
+  it("opens above its button when the bottom has no room and above does", () => {
+    expect(
+      pickerPanelPosition(
+        { top: 720, left: 40 },
+        { width: 242, height: 190 },
+        { top: 692 },
+        {
+          width: 1024,
+          height: 768,
+        },
+      ),
+    ).toEqual({ top: 498, left: 40 });
+  });
+
+  it("sits against the bottom margin when above has no room either", () => {
+    expect(
+      pickerPanelPosition(
+        { top: 300, left: 40 },
+        { width: 242, height: 500 },
+        { top: 272 },
+        {
+          width: 1024,
+          height: 400,
+        },
+      ),
+    ).toEqual({ top: 8, left: 40 });
   });
 });
 
@@ -255,8 +339,8 @@ describe("the year list (Issues #242 / #252)", () => {
     render(<PeriodNav nav={nav} />);
     expect(screen.getByRole("button", { name: "前の年度" })).toBeTruthy();
     // No second year word: the period word is the year itself.
-    expect(screen.getAllByRole("button", { name: "表示する年度を選ぶ" })).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "表示する年度を選ぶ" }));
+    expect(screen.getAllByRole("button", { name: "2026年度、表示する年度を選ぶ" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "2026年度、表示する年度を選ぶ" }));
     const list = screen.getByRole("group", { name: "表示する年度を選ぶ" });
     expect(within(list).getByRole("button", { name: "2026年度" })).toHaveAttribute(
       "aria-current",
@@ -297,7 +381,9 @@ describe("the headless tables' bars (Issue #242 論点4)", () => {
     );
     const bar = document.querySelector(".period-head-bar") as HTMLElement;
     expect(bar).toBeTruthy();
-    expect(within(bar).getByRole("button", { name: "表示する月を選ぶ" })).toHaveTextContent("12月");
+    expect(within(bar).getByRole("button", { name: "12月、表示する月を選ぶ" })).toHaveTextContent(
+      "12月",
+    );
   });
 
   it("stands the two-column table's move once, above both halves", () => {
@@ -309,7 +395,7 @@ describe("the headless tables' bars (Issue #242 論点4)", () => {
         periodNav={monthNav()}
       />,
     );
-    expect(screen.getAllByRole("button", { name: "表示する月を選ぶ" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "12月、表示する月を選ぶ" })).toHaveLength(1);
     // The halves' own heads keep the plain 「日」.
     for (const head of document.querySelectorAll("th.date-col")) {
       expect(head).toHaveTextContent("日");

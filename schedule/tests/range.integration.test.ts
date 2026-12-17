@@ -186,6 +186,20 @@ class FakePlatform {
         roles: this.meRoles,
       });
     }
+    if (method === "GET" && path === "/platform/api/v1/calendar/earliest") {
+      // The platform's oldest dated record (Issue #252
+      // review): the events' earliest start and the absences'
+      // earliest first day, as the real route answers.
+      const dated = [
+        ...[...this.events.values()]
+          .map((e) => e.startsOn)
+          .filter((d): d is string => typeof d === "string"),
+        ...[...this.absences.values()]
+          .map((a) => a.fromDate)
+          .filter((d): d is string => typeof d === "string"),
+      ].sort();
+      return jsonResponse(200, { earliest: dated[0] ?? null });
+    }
     if (method === "GET" && path === "/platform/api/v1/calendar/absence-subdivisions") {
       return jsonResponse(200, { items: this.subdivisions });
     }

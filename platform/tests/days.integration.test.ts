@@ -4,12 +4,23 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadAuthConfig, type AuthConfig } from "../src/auth/config.js";
 import { signSessionToken } from "../src/auth/tokens.js";
+import { createAbsenceStore } from "../src/db/absences.js";
 import { createAuthStore } from "../src/db/authStore.js";
 import { createChangeStore, type ChangeStore } from "../src/db/changes.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { createDayStore, createHolidayStore } from "../src/db/days.js";
+import { createEventStore } from "../src/db/events.js";
 import { runMigrations } from "../src/db/migrate.js";
-import { dayPatterns, memberships, persons, productRoles, schools } from "../src/db/schema.js";
+import {
+  absences,
+  dayPatterns,
+  events,
+  memberships,
+  persons,
+  productRoles,
+  schools,
+  staffMembers,
+} from "../src/db/schema.js";
 
 // School calendar days and holidays tests (Issue #23): CRUD with
 // the revision lock, two-school isolation, refusal of another
@@ -23,6 +34,7 @@ const B = "school-b";
 const SECRET = "days-test-secret";
 const DAYS = "/platform/api/v1/calendar/days";
 const HOLIDAYS = "/platform/api/v1/calendar/holidays";
+const EARLIEST = "/platform/api/v1/calendar/earliest";
 const NOVEMBER = "from=2026-11-01&to=2026-11-30";
 
 function dayInput(id: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -208,6 +220,8 @@ describe.skipIf(!url)("calendar days and holidays", () => {
         authStore: createAuthStore(db),
         dayStore: createDayStore(db),
         holidayStore: createHolidayStore(db),
+        eventStore: createEventStore(db),
+        absenceStore: createAbsenceStore(db),
       },
     });
     server = await new Promise<Server>((resolve) => {
@@ -618,5 +632,86 @@ describe.skipIf(!url)("calendar days and holidays", () => {
     expect(dupUpdate.status).toBe(409);
     const after = await api("GET", `${HOLIDAYS}/hol-dup-3`, { cookie: editorA() });
     expect(after.json).toMatchObject({ kind: "school_closed_day", revision: 1 });
+  });
+
+  describe("the earliest dated record (Issue #252 review)", () => {
+    const eventRow = (schoolId: string, id: string, startsOn: string | null) => ({
+      schoolId,
+      id,
+      title: "古い行事",
+      kind: "event",
+      datePrecision: "day",
+      startsOn,
+      certainty: "tentative",
+      visibility: "staff_only",
+      revision: 1,
+      createdBy: "person-editor",
+      updatedBy: "person-editor",
+      updatedVia: "platform" as const,
+    });
+
+    it("answers null while the school has no events or absences", async () => {
+      const res = await api("GET", EARLIEST, { cookie: viewerA() });
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual({ earliest: null });
+    });
+
+    it("takes the oldest event's start, and ignores undated events", async () => {
+      await db
+        .insert(events)
+        .values([
+          eventRow(A, "ev-old", "2024-06-01"),
+          eventRow(A, "ev-newer", "2025-04-01"),
+          eventRow(A, "ev-undated", null),
+        ]);
+      const res = await api("GET", EARLIEST, { cookie: viewerA() });
+      expect(res.json).toEqual({ earliest: "2024-06-01" });
+    });
+
+    it("takes an absence's first day when it is older still", async () => {
+      await db.insert(staffMembers).values([
+        {
+          schoolId: A,
+          id: "staff-old",
+          name: "旧 教員",
+          shortName: "旧",
+          sortOrder: 1,
+          revision: 1,
+          updatedBy: "person-editor",
+          updatedVia: "platform",
+        },
+      ]);
+      await db.insert(absences).values([
+        {
+          schoolId: A,
+          id: "abs-old",
+          staffId: "staff-old",
+          fromDate: "2023-04-10",
+          toDate: "2023-04-10",
+          time: { kind: "all_day" },
+          kind: "leave",
+          certainty: "tentative",
+          createdBy: "person-editor",
+          revision: 1,
+          updatedBy: "person-editor",
+          updatedVia: "platform",
+        },
+      ]);
+      const res = await api("GET", EARLIEST, { cookie: viewerA() });
+      expect(res.json).toEqual({ earliest: "2023-04-10" });
+    });
+
+    it("never counts another school's records", async () => {
+      await db.insert(events).values([eventRow(B, "ev-b-old", "2020-01-01")]);
+      const forA = await api("GET", EARLIEST, { cookie: viewerA() });
+      expect(forA.json).toEqual({ earliest: "2023-04-10" });
+      const forB = await api("GET", EARLIEST, { cookie: memberB() });
+      expect(forB.json).toEqual({ earliest: "2020-01-01" });
+    });
+
+    it("refuses a caller with no session", async () => {
+      const res = await api("GET", EARLIEST);
+      expect(res.status).toBe(401);
+    });
   });
 });

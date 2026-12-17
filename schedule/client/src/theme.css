@@ -559,6 +559,21 @@ button.transposed-event:focus-visible,
   font-weight: 700;
 }
 
+/* An out-of-year word in the dated head cell stacks its
+   year over the month (PeriodNav), so the step line fits
+   the pinned date column (Issue #252 review). */
+.period-word-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+
+.period-word-year {
+  font-size: 10px;
+  font-weight: 400;
+}
+
 .period-head-nav .period-step:hover,
 .period-head-nav .period-word:hover,
 .period-head-nav .period-year-word:hover,
@@ -647,6 +662,13 @@ button.transposed-event:focus-visible,
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
   padding: 10px;
   box-sizing: border-box;
+  /* The panel's place is pulled back inside the screen
+     (PeriodNav's usePicker); a list longer than the screen —
+     many recorded years, a short window — scrolls inside
+     itself instead of running off the bottom. */
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
 }
 
 .period-picker-head {
@@ -969,6 +991,15 @@ button.transposed-event:focus-visible,
   letter-spacing: 0.04em;
   padding-top: 8px;
   padding-bottom: 8px;
+}
+
+/* The dated head cell carries the period move (Issue #242):
+   its side padding narrows so the step line and the stacked
+   out-of-year word fit the pinned date column's content
+   (columnWidth's DATE_COLUMN_WIDTH; Issue #252 review). */
+.rows-table thead th.date-col {
+  padding-left: 6px;
+  padding-right: 6px;
 }
 
 .rows-table thead .date-weekday,

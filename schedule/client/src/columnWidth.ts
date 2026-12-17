@@ -61,9 +61,15 @@ export const EVENT_COLUMN_WIDTH_FLOOR_WITH_TIME = 150;
  *  Issue #252 adds the school-year word to it: the head stands
  *  in two lines — 「2026年度」 over 「◀ 12月 ▶」 — whose
  *  wider line, the two step buttons and the month word, needs
- *  about 96px plus the cell's padding, so the column stands
- *  at 112 and the content at 92. */
-export const DATE_COLUMN_WIDTH = 112;
+ *  about 96px plus the cell's padding, so the column stood
+ *  at 112 and the content at 92. An out-of-year month word
+ *  (「2027年12月」) did not fit those 92px even with its
+ *  year stacked on its own line inside the word button
+ *  (PeriodNav), and on coarse pointers the step buttons grow
+ *  to 32px: the column now stands at 128, and the head cell's
+ *  side padding narrows to 6px (theme.css), so the content
+ *  holds 116px (Issue #252 review). */
+export const DATE_COLUMN_WIDTH = 128;
 
 /** The week rows table's dated column: its head's second line
  *  carries the week's span (「◀ 12/14〜12/20 ▶」), wider than

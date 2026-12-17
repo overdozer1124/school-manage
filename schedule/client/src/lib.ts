@@ -406,6 +406,16 @@ export function periodFormOf(view: ViewDefinitionData): "month" | "week" | "year
  * week's position within the month (the nth week from the week
  * containing the month's first day); year-shaped tables open the
  * picked year from its April.
+ *
+ * The anchor itself always lands inside the picked month: the
+ * screens read the shown school year and month back off the
+ * anchor, so a week start spilling into the neighbouring month
+ * would name the wrong year and month in the head. Any day of
+ * the intended week that lies in the month names the same week
+ * to the range, so the week's start is clamped into the month —
+ * a first week starting in the previous month lands on the 1st,
+ * and a sixth week the picked month has not got lands on its
+ * last day, a day of its final week.
  */
 export function anchorForYearSwitch(
   view: ViewDefinitionData,
@@ -421,10 +431,19 @@ export function anchorForYearSwitch(
   const calendarYear = month >= 4 ? schoolYear : schoolYear + 1;
   const first = `${calendarYear}-${String(month).padStart(2, "0")}-01`;
   if (form === "month") return first;
-  const anchorWeek = weekStartOf(anchor);
-  const firstWeek = weekStartOf(monthStartOf(anchor));
+  // The week's start weekday is the one the view's own range
+  // reads: the timeline's setting (gridWeekStart), Monday for
+  // the week rows and the transposed week scopes, whose ranges
+  // stand on the local weekStartOf.
+  const start: Weekday = view.layout === "week_timeline" ? gridWeekStart(view) : "mon";
+  const anchorWeek = firstDayOfWeek(anchor, start);
+  const firstWeek = firstDayOfWeek(monthStartOf(anchor), start);
   const weekIndex = Math.round((Date.parse(anchorWeek) - Date.parse(firstWeek)) / 604_800_000);
-  return addDays(weekStartOf(first), weekIndex * 7);
+  const candidate = addDays(firstDayOfWeek(first, start), weekIndex * 7);
+  if (candidate < first) return first;
+  const last = monthEndOf(first);
+  if (candidate > last) return last;
+  return candidate;
 }
 
 /**

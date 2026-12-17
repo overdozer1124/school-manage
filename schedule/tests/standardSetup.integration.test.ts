@@ -94,6 +94,9 @@ class FakePlatform {
       }
       return jsonResponse(201, { items: this.subdivisions });
     }
+    if (method === "GET" && path === "/platform/api/v1/calendar/earliest") {
+      return jsonResponse(200, { earliest: null });
+    }
     if (method === "GET" && path.startsWith("/platform/api/v1/calendar/")) {
       return jsonResponse(200, { items: [] });
     }

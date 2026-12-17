@@ -63,7 +63,14 @@ const app = createApp({
   changes: { config: authConfig, authStore: store, changeStore, ...loadChangesServiceConfig() },
   masters: { config: authConfig, authStore: store, masterStore },
   events: { config: authConfig, authStore: store, eventStore },
-  calendar: { config: authConfig, authStore: store, dayStore, holidayStore },
+  calendar: {
+    config: authConfig,
+    authStore: store,
+    dayStore,
+    holidayStore,
+    eventStore,
+    absenceStore,
+  },
   absences: { config: authConfig, authStore: store, absenceStore, subdivisionStore },
   members: { config: authConfig, authStore: store, membershipStore },
   publicRead: {
