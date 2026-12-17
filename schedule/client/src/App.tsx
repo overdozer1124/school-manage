@@ -75,6 +75,7 @@ const SIDEBAR_RAIL_KEY = "schedule.sidebarRail";
 const SIDEBAR_ITEM_IDS = [
   "view",
   "period",
+  "undo",
   "duties",
   "pending",
   "publish",
@@ -86,6 +87,7 @@ type SidebarItemId = (typeof SIDEBAR_ITEM_IDS)[number];
 const SIDEBAR_ITEM_LABELS: Record<SidebarItemId, string> = {
   view: "表の切り替え",
   period: "期間の移動",
+  undo: "元に戻す・やり直す",
   duties: "当番・競合",
   pending: "確認待ち",
   publish: "発行・印刷",
@@ -110,7 +112,13 @@ function writeLocal(key: string, value: string): void {
 }
 
 /** The saved order, cleaned: unknown ids dropped, ids the save
- * predates appended, so a stored order can never hide a button. */
+ * predates appended, so a stored order can never hide a button.
+ * One exception (Issue #243): the undo pair joined the items
+ * after some devices had already saved an order without it.
+ * A save that lacks the pair gets it once, in its standard
+ * place — right after the period move — and the result is
+ * written back, so the insert happens only this once and a
+ * place the reader later chooses for the pair is kept. */
 function readSidebarOrder(): SidebarItemId[] {
   try {
     const raw = readLocal(SIDEBAR_ORDER_KEY);
@@ -123,7 +131,15 @@ function readSidebarOrder(): SidebarItemId[] {
     );
     const deduped = [...new Set(known)];
     const missing = SIDEBAR_ITEM_IDS.filter((id) => !deduped.includes(id));
-    return [...deduped, ...missing];
+    const order = [...deduped, ...missing];
+    if (!known.includes("undo")) {
+      const rest: SidebarItemId[] = order.filter((id) => id !== "undo");
+      const periodAt = rest.indexOf("period");
+      rest.splice(periodAt >= 0 ? periodAt + 1 : 2, 0, "undo");
+      writeLocal(SIDEBAR_ORDER_KEY, JSON.stringify(rest));
+      return rest;
+    }
+    return order;
   } catch {
     return [...SIDEBAR_ITEM_IDS];
   }
@@ -924,6 +940,10 @@ export function App({
   const availableItems: Record<SidebarItemId, boolean> = {
     view: true,
     period: true,
+    // The undo pair (Issue #243) is offered to the people who
+    // can edit, like the confirmation queue below: a reader
+    // who only views never makes a change to walk back.
+    undo: bootstrap.role === "Editor" || bootstrap.role === "Admin",
     duties: Boolean(rowsLayout && range && view.audience === "staff"),
     pending: bootstrap.role === "Editor" || bootstrap.role === "Admin",
     publish: Boolean(
@@ -1002,6 +1022,38 @@ export function App({
                 onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
               >
                 次 →
+              </button>
+            </div>
+          </div>
+        );
+      case "undo":
+        // The undo pair (Issue #224) stands in the saved order
+        // like the other items now (Issue #243): one row of the
+        // list, the two buttons side by side, each naming what
+        // it would walk back or forward, dimmed while its
+        // stack is empty.
+        return (
+          <div className="sidebar-item" key={id}>
+            <div className="sidebar-undo-pair">
+              <button
+                type="button"
+                className="btn btn-quiet sidebar-tool"
+                disabled={!undoable.canUndo()}
+                title={undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す"}
+                onClick={() => void runUndo()}
+              >
+                <NavIcon name="undo" />
+                <span>元に戻す</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-quiet sidebar-tool"
+                disabled={!undoable.canRedo()}
+                title={undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す"}
+                onClick={() => void runRedo()}
+              >
+                <NavIcon name="redo" />
+                <span>やり直す</span>
               </button>
             </div>
           </div>
@@ -1165,6 +1217,39 @@ export function App({
               {...railTipProps("次へ")}
             >
               {"›"}
+            </button>
+          </div>
+        );
+      case "undo":
+        // The pair folds as two icon buttons, one above the
+        // other (Issue #243): their names and tooltips say
+        // what they would walk back or forward, dimmed while
+        // their stack is empty, as in the foot before.
+        return (
+          <div className="sidebar-item rail-item" key={id}>
+            <button
+              type="button"
+              className="btn rail-btn"
+              disabled={!undoable.canUndo()}
+              aria-label={undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す"}
+              onClick={() => void runUndo()}
+              {...railTipProps(
+                undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す",
+              )}
+            >
+              <NavIcon name="undo" />
+            </button>
+            <button
+              type="button"
+              className="btn rail-btn"
+              disabled={!undoable.canRedo()}
+              aria-label={undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す"}
+              onClick={() => void runRedo()}
+              {...railTipProps(
+                undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す",
+              )}
+            >
+              <NavIcon name="redo" />
             </button>
           </div>
         );
@@ -1342,38 +1427,7 @@ export function App({
                 {/* The foot's tools fold with the rest (Issue
                     #227 論点4): the pin and the reorder stand as
                     icons, and the reader's own mark opens the
-                    session menu (論点6). Undo / redo fold too
-                    (Issue #224, 論点8): icon buttons whose name
-                    and tooltip say what they would walk back or
-                    forward, dimmed while their stack is empty. */}
-                <button
-                  type="button"
-                  className="btn rail-btn"
-                  disabled={!undoable.canUndo()}
-                  aria-label={
-                    undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す"
-                  }
-                  onClick={() => void runUndo()}
-                  {...railTipProps(
-                    undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す",
-                  )}
-                >
-                  <NavIcon name="undo" />
-                </button>
-                <button
-                  type="button"
-                  className="btn rail-btn"
-                  disabled={!undoable.canRedo()}
-                  aria-label={
-                    undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す"
-                  }
-                  onClick={() => void runRedo()}
-                  {...railTipProps(
-                    undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す",
-                  )}
-                >
-                  <NavIcon name="redo" />
-                </button>
+                    session menu (論点6). */}
                 {!narrowScreen && (
                   <button
                     type="button"
@@ -1417,29 +1471,6 @@ export function App({
               </>
             ) : (
               <>
-                {/* Undo / redo (Issue #224, 論点8): the buttons name
-                    what they would walk back or forward, and stand
-                    dimmed while their stack is empty. */}
-                <button
-                  type="button"
-                  className="btn btn-quiet sidebar-tool"
-                  disabled={!undoable.canUndo()}
-                  title={undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す"}
-                  onClick={() => void runUndo()}
-                >
-                  <NavIcon name="undo" />
-                  <span>元に戻す</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-quiet sidebar-tool"
-                  disabled={!undoable.canRedo()}
-                  title={undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す"}
-                  onClick={() => void runRedo()}
-                >
-                  <NavIcon name="redo" />
-                  <span>やり直す</span>
-                </button>
                 {!narrowScreen && (
                   <button
                     type="button"

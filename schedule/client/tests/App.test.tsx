@@ -296,7 +296,7 @@ describe("the left sidebar (Issue #176)", () => {
     }
     expect(screen.getByRole("button", { name: /^当番・競合/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "所属の管理" })).toBeInTheDocument();
-    expect(sidebarItemTexts()).toHaveLength(7);
+    expect(sidebarItemTexts()).toHaveLength(8);
     localStorage.clear();
   });
 
@@ -313,6 +313,7 @@ describe("the left sidebar (Issue #176)", () => {
     expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
       "period",
       "view",
+      "undo",
       "duties",
       "pending",
       "publish",
@@ -334,11 +335,109 @@ describe("the left sidebar (Issue #176)", () => {
     localStorage.setItem("schedule.sidebarOrder", JSON.stringify(["settings", "bogus", "view"]));
     await openApp();
     const texts = sidebarItemTexts();
-    expect(texts).toHaveLength(7);
+    expect(texts).toHaveLength(8);
     expect(texts[0]).toContain("設定");
     expect(texts[1]).toContain("表");
-    // The ids the save predates stand after the saved ones.
-    expect(texts[6]).toContain("所属の管理");
+    // The ids the save predates stand after the saved ones —
+    // except the undo pair, which a save without it gets in
+    // its standard place, after the period move (Issue #243).
+    expect(texts[2]).toContain("期間");
+    expect(texts[3]).toContain("元に戻す");
+    expect(texts[7]).toContain("所属の管理");
+    // The insert is written back, so it happens only once.
+    expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
+      "settings",
+      "view",
+      "period",
+      "undo",
+      "duties",
+      "pending",
+      "publish",
+      "members",
+    ]);
+    localStorage.clear();
+  });
+
+  it("stands the undo pair in the order panel as one row, and moves it as one (Issue #243)", async () => {
+    await openApp();
+    // The pair stands third in the standard order, right
+    // after the period move, in the items themselves.
+    const before = sidebarItemTexts();
+    expect(before[2]).toContain("元に戻す");
+    expect(before[2]).toContain("やり直す");
+    fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
+    const rowLabels = [...document.querySelectorAll(".sidebar-order-label")].map(
+      (el) => el.textContent,
+    );
+    expect(rowLabels).toEqual([
+      "表の切り替え",
+      "期間の移動",
+      "元に戻す・やり直す",
+      "当番・競合",
+      "確認待ち",
+      "発行・印刷",
+      "設定",
+      "所属の管理",
+    ]);
+    // Moving the one row moves both buttons together.
+    fireEvent.click(screen.getByRole("button", { name: "元に戻す・やり直すを下へ" }));
+    const after = sidebarItemTexts();
+    expect(after[2]).toContain("当番");
+    expect(after[3]).toContain("元に戻す");
+    expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
+      "view",
+      "period",
+      "duties",
+      "undo",
+      "pending",
+      "publish",
+      "settings",
+      "members",
+    ]);
+    localStorage.clear();
+  });
+
+  it("keeps the place a reader chose for the pair on the next open (Issue #243)", async () => {
+    // A save that already carries the pair — here at the end —
+    // is the reader's own choice: no second insert moves it.
+    localStorage.setItem(
+      "schedule.sidebarOrder",
+      JSON.stringify([
+        "view",
+        "period",
+        "duties",
+        "pending",
+        "publish",
+        "settings",
+        "members",
+        "undo",
+      ]),
+    );
+    await openApp();
+    const texts = sidebarItemTexts();
+    expect(texts).toHaveLength(8);
+    expect(texts[7]).toContain("元に戻す");
+    localStorage.clear();
+  });
+
+  it("offers a Viewer no undo pair, in the items or the order panel (Issue #243)", async () => {
+    const base = createDevApi();
+    const api: ScheduleApi = {
+      ...base,
+      getBootstrap: async () => {
+        const bootstrap = await base.getBootstrap();
+        return { ...bootstrap, role: "Viewer", permissions: ["view.read"] };
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    expect(screen.queryByRole("button", { name: "元に戻す" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "やり直す" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
+    const rowLabels = [...document.querySelectorAll(".sidebar-order-label")].map(
+      (el) => el.textContent,
+    );
+    expect(rowLabels).not.toContain("元に戻す・やり直す");
     localStorage.clear();
   });
 
@@ -445,7 +544,16 @@ describe("the folded sidebar rail (Issue #227)", () => {
   it("names every rail item, and says the name in a tooltip on hover and on focus", async () => {
     await openApp();
     await fold();
-    for (const name of ["表の切り替え", "期間", "確認待ち", "発行・印刷", "設定", "並びを変える"]) {
+    for (const name of [
+      "表の切り替え",
+      "期間",
+      "元に戻す",
+      "やり直す",
+      "確認待ち",
+      "発行・印刷",
+      "設定",
+      "並びを変える",
+    ]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
     expect(screen.getByRole("link", { name: "所属の管理" })).toBeInTheDocument();
