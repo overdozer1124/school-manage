@@ -1,6 +1,15 @@
 import { useState } from "react";
 import type { AbsenceSubdivisionData } from "../types";
-import { ABSENCE_KINDS, OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+import type { SettingsScreenId } from "./HomeScreen";
+import {
+  ABSENCE_KINDS,
+  DetailsNote,
+  OrderButtons,
+  SharedMasterNote,
+  autoKey,
+  newRowId,
+  type SectionCtx,
+} from "./shared";
 
 /**
  * The absence subdivisions screen (Issue #84, rebuilt in
@@ -29,8 +38,14 @@ import { ABSENCE_KINDS, OrderButtons, SharedMasterNote, newRowId, type SectionCt
  * still uses is the platform's call to refuse; the refusal
  * arrives as a wording the page's error line can show as-is.
  */
-export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
-  const { subdivisions, setSubdivisions, api, run, busy, deleteButton, setNotice } = ctx;
+export function SubdivisionsSection({
+  ctx,
+  go,
+}: {
+  ctx: SectionCtx;
+  go: (screen: SettingsScreenId) => void;
+}) {
+  const { subdivisions, setSubdivisions, api, run, busy, deleteButton } = ctx;
   // The screen opens on 休暇： it is the kind with the school's
   // own classifications in daily use, and the one the default
   // classifications belong to.
@@ -140,8 +155,11 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
       <h2>休暇の分類</h2>
       <SharedMasterNote />
       <p className="dim">
-        並びは種類ごとに付けた順番で決まり、モーダルの選択肢もこの順に出ます。行をつまんで動かすか、「上へ」「下へ」で順番を変えられます。キーは追加のときに決めるもので、あとから変更はできません（名前は変更できます）。
+        分類は、不在の種別（出張・研修・休暇・その他）の中で学校が分ける、細かい分け方です（例：休暇の中の年休・特休）。時間帯で分ける区分は「年休の区分」で登録します。
       </p>
+      <DetailsNote summary="並びは、種類ごとに付けた順番で決まります。">
+        入力の画面の選択肢もこの順に出ます。行をつまんで動かすか、「上へ」「下へ」で順番を変えられます。キーは「詳しい設定」の中で決めるもので、あとから変更はできません（名前は変更できます）。
+      </DetailsNote>
       {tab === "leave" && (
         <p className="dim">
           休暇を時間帯で分ける区分（年休①など）は、左の目次の「年休の区分」で登録します。区分ごとに、使える分類をここで登録した分類から選べます。
@@ -170,7 +188,6 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
             <thead>
               <tr>
                 <th>名前</th>
-                <th>キー</th>
                 <th>並び</th>
                 <th aria-label="操作" />
               </tr>
@@ -189,10 +206,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
                   }}
                   onClick={() => openForm(activeKind.code, record)}
                 >
-                  <td>
-                    {record.label}（キー：{record.key}）
-                  </td>
-                  <td>{record.key}</td>
+                  <td>{record.label}</td>
                   <td>
                     <OrderButtons
                       name={record.label}
@@ -222,7 +236,7 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
         </div>
         {form && (
           <aside className="settings-editor settings-form" aria-label="分類の編集">
-            <h3>{editing ? `${editing.label}を直す` : "分類を足す"}</h3>
+            <h3>{editing ? `${editing.label}を直す` : "分類を追加"}</h3>
             <label>
               名前{" "}
               <input
@@ -231,18 +245,25 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
                 onChange={(e) => setForm({ ...form, label: e.target.value })}
               />
             </label>
-            <label>
-              キー{" "}
-              <input
-                aria-label="分類のキー"
-                value={form.key}
-                disabled={form.id !== null}
-                onChange={(e) => setForm({ ...form, key: e.target.value })}
-              />
-            </label>
-            {form.id !== null && (
-              <p className="dim">キーは追加のときに決めるもので、あとから変更はできません。</p>
-            )}
+            <details>
+              <summary>詳しい設定</summary>
+              <div className="settings-detail-fields">
+                <label>
+                  キー（英数字）{" "}
+                  <input
+                    aria-label="分類のキー"
+                    value={form.key}
+                    disabled={form.id !== null}
+                    onChange={(e) => setForm({ ...form, key: e.target.value })}
+                  />
+                </label>
+                {form.id !== null ? (
+                  <p className="dim">キーは追加のときに決めるもので、あとから変更はできません。</p>
+                ) : (
+                  <p className="dim">空欄なら、名前から自動で付けます。</p>
+                )}
+              </div>
+            </details>
             <label>
               <input
                 type="checkbox"
@@ -271,7 +292,15 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
                           record: {
                             id: newRowId("subdiv"),
                             code: form.code,
-                            key: form.key,
+                            // No key typed: one is made from
+                            // the name (Issue #236 論点1).
+                            key:
+                              form.key.trim() ||
+                              autoKey(
+                                form.label,
+                                (subdivisions ?? []).map((s) => s.key),
+                                "classification",
+                              ),
                             label: form.label,
                             visibleToStaff: form.visibleToStaff,
                           },
@@ -327,24 +356,17 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
           </button>
         )}
         {activeKind.code === "leave" && (
-          <button
-            className="btn btn-small"
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const { items } = await api.applyDefaultSubdivisions();
-                await refresh();
-                setNotice(
-                  items.length > 0
-                    ? `既定の休暇分類を${items.length}件入れました`
-                    : "既定の休暇分類はすでに入っています",
-                );
-              })
-            }
-          >
-            既定の休暇分類を入れる
-          </button>
+          <>
+            <span className="dim">既定の休暇分類は、標準の構成から入れます。</span>
+            <button
+              className="btn btn-small"
+              type="button"
+              disabled={busy}
+              onClick={() => go("standard")}
+            >
+              標準の構成を開く
+            </button>
+          </>
         )}
       </div>
     </div>

@@ -477,9 +477,16 @@ export function TableBodyCell({
   // review: a note reading 保護者／職員 is one value).
   const renderDailyReadOnly = () => {
     const text = dailyCellText(day, column, bootstrap);
-    if (!column.verticalWriting) return <SegmentedText text={text} />;
+    if (!column.verticalWriting)
+      return <SegmentedText text={text} lineBreak={column.lineBreakParts} />;
     const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
-    return <VerticalSegmentedText text={text} prose={item?.valueType === "text"} />;
+    return (
+      <VerticalSegmentedText
+        text={text}
+        prose={item?.valueType === "text"}
+        lineBreak={column.lineBreakParts}
+      />
+    );
   };
 
   const renderCell = () => {

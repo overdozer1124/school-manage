@@ -75,6 +75,7 @@ function makeBootstrap(inputOpener: "popover" | "modal" = "popover"): BootstrapD
     dutyDefinitionId: null,
     targetGroupId: null,
     groupSameValues: true,
+    lineBreakParts: false,
     widthHint: null,
     sort,
   });

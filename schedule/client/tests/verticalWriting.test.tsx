@@ -44,6 +44,7 @@ function column(
     targetGroupId: null,
     groupSameValues: true,
     verticalWriting: false,
+    lineBreakParts: false,
     widthHint: null,
     sort,
     ...extra,
@@ -339,6 +340,37 @@ describe("vertical writing on the rows table (Issue #241)", () => {
     const cell = document.querySelector("td.col-vertical") as HTMLElement;
     const strips = [...cell.querySelectorAll(".v-strip")].map((s) => s.textContent);
     expect(strips).toEqual(["①便 14:50", "②便 15:50"]);
+  });
+});
+
+describe("vertical writing with line-break parts (Issue #240 × #241)", () => {
+  it("stands the parts as strips of their own when both settings are on", () => {
+    const view = viewWith([
+      column("col-bus", "daily_item", 1, {
+        itemDefinitionId: "item-bus",
+        verticalWriting: true,
+        lineBreakParts: true,
+      }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    const cell = document.querySelector("td.col-vertical") as HTMLElement;
+    const strips = [...cell.querySelectorAll(".v-strip")].map((s) => s.textContent);
+    // The parts arrive newline-joined (the line-break join)
+    // and stand as strips side by side (Issue #241 論点4) —
+    // not as one strip holding both parts and the newline
+    // between them.
+    expect(strips).toEqual(["①便 14:50", "②便 15:50"]);
+  });
+
+  it("stands the parts one per line when only the line break is on", () => {
+    const view = viewWith([
+      column("col-bus", "daily_item", 1, { itemDefinitionId: "item-bus", lineBreakParts: true }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    const cell = document.querySelector("tbody td") as HTMLElement;
+    const lines = [...cell.querySelectorAll(".seg-line")].map((s) => s.textContent);
+    expect(lines).toEqual(["①便 14:50", "②便 15:50"]);
+    expect(cell.querySelector(".v-strip")).toBeNull();
   });
 });
 

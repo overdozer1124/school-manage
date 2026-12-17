@@ -1,5 +1,5 @@
 {
-  "id": "a154e162-268d-4f31-94ff-f558fe832aac",
+  "id": "ec535c22-8d20-4243-b357-101d53e580d5",
   "prevId": "a7cb3c3d-654c-4e82-a265-c943cd23597a",
   "version": "7",
   "dialect": "postgresql",
@@ -1924,8 +1924,8 @@
           "notNull": true,
           "default": true
         },
-        "vertical_writing": {
-          "name": "vertical_writing",
+        "line_break_parts": {
+          "name": "line_break_parts",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

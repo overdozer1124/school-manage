@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { ClockPicker } from "../ClockPicker";
 import type { MasterEntry } from "../types";
-import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+import { DetailsNote, OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
 
 /**
  * The leave slots screen (Issue #202): the school's divisions
  * of a leave day — 年休① 8:10〜12:55 and its kin — kept as a
  * platform master beside the leave classifications, in the
- * 学校の情報 group right after them. A slot carries its name,
+ * 休暇と不在 group right after them (Issue #237). A slot
+ * carries its name,
  * the short mark the table display appends to the
  * classification's name, the clock span it covers, the day
  * types and the classifications it may be taken under, its
@@ -156,10 +157,9 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
     <div>
       <h2>年休の区分</h2>
       <SharedMasterNote />
-      <p className="dim">
-        休暇を時間帯で分ける区分です（例：年休①
-        8:10〜12:55）。休暇の入力で分類と一緒に選べるようになり、表には「年休②③」のように分類の名前と印で出ます。並び順は、印の並ぶ順と入力で出る順を決めます。区分の初期値は入っていません。お住まいの自治体の区分をここで登録してください。
-      </p>
+      <DetailsNote summary="区分は、休暇を時間帯で分けるものです（例：年休① 8:10〜12:55）。">
+        休暇の入力で分類と一緒に選べるようになり、表には「年休②③」のように分類の名前と印で出ます。並び順は、印の並ぶ順と入力で出る順を決めます。区分の初期値は入っていません。お住まいの自治体の区分をここで登録してください。
+      </DetailsNote>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
           <table className="settings-table">
@@ -239,7 +239,7 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
         </div>
         {form && (
           <aside className="settings-editor settings-form" aria-label="区分の編集">
-            <h3>{editing ? `${text(editing, "name")}を直す` : "区分を足す"}</h3>
+            <h3>{editing ? `${text(editing, "name")}を直す` : "区分を追加"}</h3>
             <label>
               名前{" "}
               <input

@@ -43,6 +43,7 @@ export const viewColumnInputSchema = z
     /** Vertical writing for this column's heading and values
      *  (Issue #241); absent reads as the horizontal default. */
     verticalWriting: z.boolean().optional(),
+    lineBreakParts: z.boolean().optional(),
     widthHint: columnWidthHintSchema.nullable().optional(),
     sort: z.number().int().optional(),
   })

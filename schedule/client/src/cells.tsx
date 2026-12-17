@@ -52,16 +52,24 @@ import type {
 
 /** A daily value's display text in the column's own writing
  *  (Issue #241): a column in vertical writing stands its
- *  "／" parts as upright strips; any other column joins them
- *  the long-standing way. Free text is never split: its own
- *  "／" belong to the prose (Issue #241 review). The editors
- *  themselves never stand vertical — this is the display
- *  the cell rests at. */
+ *  parts as upright strips; any other column joins them the
+ *  long-standing way, or stands them one per line in a
+ *  line-break column (Issue #240). The parts arrive joined
+ *  the way dailyCellText joined them — by "／", or by
+ *  newlines in a line-break column — and each drawing splits
+ *  them at the join it was given. Free text is never split:
+ *  its own "／" belong to the prose (Issue #241 review). The
+ *  editors themselves never stand vertical — this is the
+ *  display the cell rests at. */
 function dailyDisplayText(column: ViewColumnData, text: string, item?: ItemDefinitionData) {
   return column.verticalWriting ? (
-    <VerticalSegmentedText text={text} prose={item?.valueType === "text"} />
+    <VerticalSegmentedText
+      text={text}
+      prose={item?.valueType === "text"}
+      lineBreak={column.lineBreakParts}
+    />
   ) : (
-    <SegmentedText text={text} />
+    <SegmentedText text={text} lineBreak={column.lineBreakParts} />
   );
 }
 

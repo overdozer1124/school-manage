@@ -100,6 +100,7 @@ export async function upsertViewDefinition(
               targetGroupId: c.targetGroupId ?? null,
               groupSameValues: c.groupSameValues ?? true,
               verticalWriting: c.verticalWriting ?? false,
+              lineBreakParts: c.lineBreakParts ?? false,
               widthHint: c.widthHint ?? null,
               sort: c.sort ?? 0,
             })),

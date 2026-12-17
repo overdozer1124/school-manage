@@ -21,6 +21,9 @@ export interface ViewColumnData {
    *  them upright in vertical strips. Absent on older payloads,
    *  where it reads as the horizontal default. */
   verticalWriting?: boolean;
+  /** A daily_item column's parts stand one per line instead
+   *  of the one-line "／" join (Issue #240). */
+  lineBreakParts: boolean;
   widthHint: number | null;
   sort: number;
 }

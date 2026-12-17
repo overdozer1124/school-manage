@@ -72,7 +72,13 @@ export function EntryText({ text }: { text: string }) {
 }
 
 /** A part longer than this may still break inside itself, so a
- *  long free text never forces its column wide. */
+ *  long free text never forces its column wide. It carries the
+ *  seg-long class instead: no one-line stand of its own, but a
+ *  rows table (theme.css) treats it as it treats a short part
+ *  in a fixed layout — whole while it fits the column, breaking
+ *  inside only when it is wider (Issue #240). A line of the
+ *  one-per-line drawing over the limit carries seg-line-long
+ *  the same way. */
 const SEGMENT_MAX = 20;
 
 /**
@@ -81,8 +87,39 @@ const SEGMENT_MAX = 20;
  * keeps itself on one line and a narrow column breaks after a
  * "／", never inside a time or a grade; the "／" itself is drawn
  * quieter, so the parts stand apart.
+ *
+ * A value whose parts stand one per line instead (a column
+ * with lineBreakParts, Issue #240) arrives joined by newlines
+ * and is called with lineBreak: each part becomes a line of
+ * its own, with no "／" between them, and a short line keeps
+ * the one-line stand of a joined part — an automatic column
+ * grows to the line's width instead of shrinking until the
+ * line breaks inside itself, at the space between a grade
+ * and its time. The newline itself stays in the markup
+ * between the lines, so the cell's text is the text as it
+ * came.
+ *
+ * The split follows the column's setting, not the text: a
+ * value that carries a newline of its own (a note written
+ * over two lines, say) in a joined column keeps the joined
+ * drawing, the newline standing inside its part.
  */
-export function SegmentedText({ text }: { text: string }) {
+export function SegmentedText({ text, lineBreak = false }: { text: string; lineBreak?: boolean }) {
+  if (lineBreak) {
+    const lines = text.split("\n");
+    return (
+      <span className="seg-lines">
+        {lines.map((line, i) => (
+          <Fragment key={i}>
+            {i > 0 && "\n"}
+            <span className={line.length <= SEGMENT_MAX ? "seg-line" : "seg-line-long"}>
+              {line}
+            </span>
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
   const parts = text.split("／");
   if (parts.length < 2) return <>{text}</>;
   return (
@@ -90,7 +127,7 @@ export function SegmentedText({ text }: { text: string }) {
       {parts.map((part, i) => (
         <Fragment key={i}>
           {i > 0 && <wbr />}
-          <span className={part.length <= SEGMENT_MAX ? "seg" : undefined}>
+          <span className={part.length <= SEGMENT_MAX ? "seg" : "seg-long"}>
             {part}
             {i < parts.length - 1 && <span className="seg-sep">／</span>}
           </span>
@@ -127,14 +164,27 @@ export function VerticalParts({ parts, tight }: { parts: string[]; tight?: boole
   );
 }
 
-/** A "／"-joined value in vertical writing: one strip a part.
- *  Free text is the exception (Issue #241 review): a prose
- *  value's own "／" belong to the sentence — a note reading
- *  保護者／職員 is one value, not two parts — so a prose text
- *  stands as one strip whole and keeps its characters. */
-export function VerticalSegmentedText({ text, prose }: { text: string; prose?: boolean }) {
+/** A part-joined value in vertical writing: one strip a part.
+ *  The parts arrive joined the way the column's settings had
+ *  them joined — by "／", or by newlines in a line-break
+ *  column (Issue #240) — and are split at the join they came
+ *  with, so a column with both settings stands its parts as
+ *  strips side by side (Issue #241 論点4). Free text is the
+ *  exception (Issue #241 review): a prose value's own "／"
+ *  belong to the sentence — a note reading 保護者／職員 is
+ *  one value, not two parts — so a prose text stands as one
+ *  strip whole and keeps its characters. */
+export function VerticalSegmentedText({
+  text,
+  prose,
+  lineBreak = false,
+}: {
+  text: string;
+  prose?: boolean;
+  lineBreak?: boolean;
+}) {
   if (prose) return text === "" ? <>{text}</> : <VerticalParts parts={[text]} />;
-  const parts = text.split("／").filter((part) => part !== "");
+  const parts = text.split(lineBreak ? "\n" : "／").filter((part) => part !== "");
   if (parts.length === 0) return <>{text}</>;
   return <VerticalParts parts={parts} />;
 }

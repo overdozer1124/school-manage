@@ -627,6 +627,10 @@ export type ViewDefinitionRow = typeof viewDefinitions.$inferSelect;
  * upright in vertical strips on the rows tables and the
  * publications (Issue #241; default off, the long-standing
  * horizontal text).
+ * line_break_parts switches a daily_item column's parts (one
+ * per target group, DESIGN 4.8.2) from the one-line "／" join
+ * to one part per line (Issue #240, default off — the joined
+ * form is the look existing views have always had).
  */
 export const viewColumns = pgTable(
   "view_columns",
@@ -640,6 +644,7 @@ export const viewColumns = pgTable(
     targetGroupId: text("target_group_id"),
     groupSameValues: boolean("group_same_values").default(true).notNull(),
     verticalWriting: boolean("vertical_writing").default(false).notNull(),
+    lineBreakParts: boolean("line_break_parts").default(false).notNull(),
     widthHint: integer("width_hint"),
     sort: integer("sort").default(0).notNull(),
   },

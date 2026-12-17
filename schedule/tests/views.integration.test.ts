@@ -122,12 +122,48 @@ describe.skipIf(!url)("schedule views", () => {
     ]);
     // group_same_values defaults to on (DESIGN 4.8.2).
     expect(view.columns.every((c) => c.groupSameValues)).toBe(true);
+    // line_break_parts defaults to off (Issue #240): the
+    // one-line join is the look existing views have.
+    expect(view.columns.every((c) => !c.lineBreakParts)).toBe(true);
 
     const read = await views.getViews.run(auth(A, "Viewer"), null);
     expect(read.map((v) => v.id)).toEqual(["view-staff-month"]);
     expect(read[0]?.columns).toHaveLength(4);
     // School B sees none of A's views.
     expect(await views.getViews.run(auth(B, "Admin"), null)).toEqual([]);
+  });
+
+  it("stores a column's line-break-parts choice and reads it back (Issue #240)", async () => {
+    const admin = auth(A, "Admin");
+    const view = await views.upsertViewDefinition.run(admin, {
+      id: "view-line-break",
+      name: "改行の表",
+      layout: "month_rows",
+      audience: "staff",
+      periodScope: "month",
+      columns: [
+        {
+          id: "col-dismissal-break",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-dismissal-a",
+          targetGroupId: "tg-grade-a",
+          lineBreakParts: true,
+          sort: 1,
+        },
+        {
+          id: "col-dismissal-joined",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-dismissal-a",
+          targetGroupId: "tg-grade-a",
+          sort: 2,
+        },
+      ],
+    });
+    expect(view.columns.find((c) => c.id === "col-dismissal-break")?.lineBreakParts).toBe(true);
+    expect(view.columns.find((c) => c.id === "col-dismissal-joined")?.lineBreakParts).toBe(false);
+    const read = await views.getViews.run(auth(A, "Viewer"), null);
+    const stored = read.find((v) => v.id === "view-line-break");
+    expect(stored?.columns.find((c) => c.id === "col-dismissal-break")?.lineBreakParts).toBe(true);
   });
 
   it("accepts Phase 2 layouts in definitions", async () => {

@@ -167,14 +167,44 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
   });
 
   it("lets the parts of a segmented value wrap inside a fixed table", () => {
-    const seg = /\.rows-table\.cols-fixed \.seg\s*\{([^}]*)\}/.exec(themeCss);
+    // Issue #240: a part stands as its own box, capped at the
+    // column's width — whole while it fits, wrapping inside
+    // its box only when wider — so the rule names inline-block
+    // and the cap alongside the normal white-space.
+    const seg =
+      /\.rows-table\.cols-fixed \.seg,\s*\.rows-table\.cols-fixed \.seg-long,\s*\.rows-table \.seg-long\s*\{([^}]*)\}/.exec(
+        themeCss,
+      );
     expect(seg).not.toBeNull();
+    expect(seg?.[1]).toMatch(/display\s*:\s*inline-block/);
+    expect(seg?.[1]).toMatch(/max-width\s*:\s*100%/);
     expect(seg?.[1]).toMatch(/white-space\s*:\s*normal/);
     // The one-line stand itself stays for the automatic
     // layout, where the column grows to fit the part.
     const plain = /^\.seg\s*\{([^}]*)\}/m.exec(themeCss);
     expect(plain).not.toBeNull();
     expect(plain?.[1]).toMatch(/white-space\s*:\s*nowrap/);
+  });
+
+  it("stands a long part as its own box in an automatic table too", () => {
+    // Issue #240, re-review: the box treatment reached a long
+    // part (.seg-long) only inside a fixed table, so in an
+    // automatic table a part over the stand's limit stayed a
+    // plain run of text — it began at the first line's
+    // leftover width and broke inside itself, though it would
+    // have fit the column whole on a line of its own. The
+    // shared rule above names .rows-table .seg-long without
+    // the cols-fixed scoping, so the part moves whole to the
+    // next line there too; a short part (.seg) is not named
+    // outside the fixed table, and keeps its one-line stand,
+    // the column growing to fit it.
+    const seg =
+      /\.rows-table\.cols-fixed \.seg,\s*\.rows-table\.cols-fixed \.seg-long,\s*\.rows-table \.seg-long\s*\{([^}]*)\}/.exec(
+        themeCss,
+      );
+    expect(seg).not.toBeNull();
+    expect(seg?.[1]).toMatch(/overflow-wrap\s*:\s*anywhere/);
+    expect(themeCss).not.toMatch(/\.rows-table \.seg\s*[,{]/);
   });
 
   it("lets the duty warning badge wrap inside a fixed table", () => {
@@ -194,15 +224,41 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
   });
 });
 
-// A narrow column's editor (Issue #241 re-review): at the
-// 24px floor the usual editing padding (10px a side) left
-// the editor 4px, so a choice's select could not show its
-// value and a target's name spilled over the next cell.
-// The active narrow cell keeps its narrow padding, and the
-// editor itself floats as a card over the cells beside it.
-// jsdom computes no layout, so — like the checks above —
-// this reads the stylesheet itself; the browser check
-// measures the editor at work.
+// Issue #240: a column that asks for it stands a daily item's
+// parts one per line (.seg-line in cellText.tsx). The line is
+// a block, so the parts stack; the stylesheet check is the
+// shape of the rule, as above — the browser check in the PR
+// reads the stacked lines themselves.
+describe("one part per line (Issue #240)", () => {
+  it("stands each part on its own line", () => {
+    const line = /^\.seg-line\s*\{([^}]*)\}/m.exec(themeCss);
+    expect(line).not.toBeNull();
+    expect(line?.[1]).toMatch(/display\s*:\s*block/);
+  });
+
+  it("keeps a short line whole, so an automatic column grows to fit it", () => {
+    // The review's must-fix: .seg-line was a plain block, so
+    // an automatic table shrank the column until the line
+    // broke inside itself — "1～3年" and "14:30" on separate
+    // lines. A short line now takes the one-line stand of a
+    // joined part (.seg), so the column grows to the line's
+    // width; a long line (.seg-line-long) gives the stand up,
+    // and a fixed table takes it from a short line too, as
+    // it does from the parts — whole while it fits, breaking
+    // inside only when wider than the column.
+    const line = /^\.seg-line\s*\{([^}]*)\}/m.exec(themeCss);
+    expect(line).not.toBeNull();
+    expect(line?.[1]).toMatch(/white-space\s*:\s*nowrap/);
+    const long = /^\.seg-line-long\s*\{([^}]*)\}/m.exec(themeCss);
+    expect(long).not.toBeNull();
+    expect(long?.[1]).toMatch(/display\s*:\s*block/);
+    expect(long?.[1]).not.toMatch(/white-space\s*:\s*nowrap/);
+    const fixed = /\.rows-table\.cols-fixed \.seg-line\s*\{([^}]*)\}/.exec(themeCss);
+    expect(fixed).not.toBeNull();
+    expect(fixed?.[1]).toMatch(/white-space\s*:\s*normal/);
+  });
+});
+
 // A duty's holders standing tight (Issue #241 re-review):
 // at the 24px floor the two holders' strips together are
 // wider than the cell, and .cell-vertical's wrap stacked
@@ -235,6 +291,15 @@ describe("a duty's holders standing tight (Issue #241 re-review)", () => {
   });
 });
 
+// A narrow column's editor (Issue #241 re-review): at the
+// 24px floor the usual editing padding (10px a side) left
+// the editor 4px, so a choice's select could not show its
+// value and a target's name spilled over the next cell.
+// The active narrow cell keeps its narrow padding, and the
+// editor itself floats as a card over the cells beside it.
+// jsdom computes no layout, so — like the checks above —
+// this reads the stylesheet itself; the browser check
+// measures the editor at work.
 describe("a narrow column's editor (Issue #241 re-review)", () => {
   it("keeps the narrow padding on the active narrow cell", () => {
     const active = /\.rows-table td\.col-narrow\.cell-active\s*\{([^}]*)\}/.exec(themeCss);

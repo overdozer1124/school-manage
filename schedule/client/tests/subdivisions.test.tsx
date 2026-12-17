@@ -39,7 +39,7 @@ async function openSettings(api: ScheduleApi = createDevApi()) {
   const inDialog = within(page);
   fireEvent.click(inDialog.getByRole("button", { name: "休暇の分類" }));
   // The section's rows land with the page's loads.
-  await waitFor(() => expect(inDialog.queryByText("年休（キー：annual）")).toBeInTheDocument(), {
+  await waitFor(() => expect(inDialog.queryByText("年休")).toBeInTheDocument(), {
     timeout: 5000,
   });
   return { dialog: page, inDialog };
@@ -80,25 +80,19 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     fireEvent.change(inDialog.getByLabelText("分類の名前"), { target: { value: "介護休暇" } });
     fireEvent.change(inDialog.getByLabelText("分類のキー"), { target: { value: "care" } });
     fireEvent.click(inDialog.getByRole("button", { name: "分類を保存" }));
-    await waitFor(
-      () => expect(inDialog.queryByText("介護休暇（キー：care）")).toBeInTheDocument(),
-      {
-        timeout: 5000,
-      },
-    );
+    await waitFor(() => expect(inDialog.queryByText("介護休暇")).toBeInTheDocument(), {
+      timeout: 5000,
+    });
 
     // Rename it: the modal will offer the school's new word.
-    fireEvent.click(
-      within(rowOf(inDialog, "介護休暇（キー：care）")).getByRole("button", { name: "編集" }),
-    );
+    fireEvent.click(within(rowOf(inDialog, "介護休暇")).getByRole("button", { name: "編集" }));
     fireEvent.change(inDialog.getByLabelText("分類の名前"), {
       target: { value: "介護休暇（家族）" },
     });
     fireEvent.click(inDialog.getByRole("button", { name: "分類を保存" }));
-    await waitFor(
-      () => expect(inDialog.queryByText("介護休暇（家族）（キー：care）")).toBeInTheDocument(),
-      { timeout: 5000 },
-    );
+    await waitFor(() => expect(inDialog.queryByText("介護休暇（家族）")).toBeInTheDocument(), {
+      timeout: 5000,
+    });
 
     fireEvent.click(inDialog.getByRole("button", { name: "← 表に戻る" }));
     await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
@@ -118,17 +112,16 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     const { inDialog } = await openSettings();
 
     // 病休 is named by no absence in the fixture: it deletes.
-    const sickEditor = await deleteViaEditor(inDialog, "病休（キー：sick）");
+    const sickEditor = await deleteViaEditor(inDialog, "病休");
     fireEvent.click(within(sickEditor).getByRole("button", { name: "本当に削除" }));
-    await waitFor(
-      () => expect(inDialog.queryByText("病休（キー：sick）")).not.toBeInTheDocument(),
-      { timeout: 5000 },
-    );
+    await waitFor(() => expect(inDialog.queryByText("病休")).not.toBeInTheDocument(), {
+      timeout: 5000,
+    });
 
     // 年休 is the leave on 11/13's classification: arming the
     // delete in its editor says so, and confirming is refused
     // with the reason in the page's error line — the row stays.
-    const annualEditor = await deleteViaEditor(inDialog, "年休（キー：annual）");
+    const annualEditor = await deleteViaEditor(inDialog, "年休");
     expect(
       within(annualEditor).getByText("使っている不在がある分類は削除できません。"),
     ).toBeInTheDocument();
@@ -140,16 +133,14 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
         ).toBeInTheDocument(),
       { timeout: 5000 },
     );
-    expect(inDialog.queryByText("年休（キー：annual）")).toBeInTheDocument();
+    expect(inDialog.queryByText("年休")).toBeInTheDocument();
   }, 20000);
 
   it("the staff-visibility toggle saves with the classification, with the word about existing absences (Issue #203)", async () => {
     const api = createDevApi();
     const { inDialog } = await openSettings(api);
 
-    fireEvent.click(
-      within(rowOf(inDialog, "年休（キー：annual）")).getByRole("button", { name: "編集" }),
-    );
+    fireEvent.click(within(rowOf(inDialog, "年休")).getByRole("button", { name: "編集" }));
     const toggle = inDialog.getByLabelText("ほかの職員にもこの分類を見せる") as HTMLInputElement;
     // The shipped classifications start hidden.
     expect(toggle.checked).toBe(false);
@@ -172,9 +163,7 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     });
 
     // Reopening the editor shows the stored setting.
-    fireEvent.click(
-      within(rowOf(inDialog, "年休（キー：annual）")).getByRole("button", { name: "編集" }),
-    );
+    fireEvent.click(within(rowOf(inDialog, "年休")).getByRole("button", { name: "編集" }));
     expect(
       (inDialog.getByLabelText("ほかの職員にもこの分類を見せる") as HTMLInputElement).checked,
     ).toBe(true);
@@ -187,9 +176,7 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
   it("an existing classification's key cannot be changed in the edit form", async () => {
     const { inDialog } = await openSettings();
 
-    fireEvent.click(
-      within(rowOf(inDialog, "年休（キー：annual）")).getByRole("button", { name: "編集" }),
-    );
+    fireEvent.click(within(rowOf(inDialog, "年休")).getByRole("button", { name: "編集" }));
     const keyInput = inDialog.getByLabelText("分類のキー") as HTMLInputElement;
     expect(keyInput).toBeDisabled();
     expect(keyInput.value).toBe("annual");
@@ -199,10 +186,9 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
       target: { value: "年次休暇" },
     });
     fireEvent.click(inDialog.getByRole("button", { name: "分類を保存" }));
-    await waitFor(
-      () => expect(inDialog.queryByText("年次休暇（キー：annual）")).toBeInTheDocument(),
-      { timeout: 5000 },
-    );
+    await waitFor(() => expect(inDialog.queryByText("年次休暇")).toBeInTheDocument(), {
+      timeout: 5000,
+    });
   }, 20000);
 
   it("the development adapter refuses a key change on an existing classification", async () => {
@@ -233,23 +219,23 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     // The shipped order is the school's reading order, not the
     // key's: その他 is last.
     expect(rowLabels()).toEqual([
-      "年休（キー：annual）",
-      "特休（キー：special）",
-      "夏特（キー：summer_special）",
-      "病休（キー：sick）",
-      "看護（キー：nursing）",
-      "振休（キー：compensatory）",
-      "職専免（キー：duty_exempt）",
-      "その他（キー：other）",
+      "年休",
+      "特休",
+      "夏特",
+      "病休",
+      "看護",
+      "振休",
+      "職専免",
+      "その他",
     ]);
 
     // The first row cannot move up; moving 年休 down swaps it
     // with 特休.
-    const annualRow = rowOf(inDialog, "年休（キー：annual）");
+    const annualRow = rowOf(inDialog, "年休");
     expect(within(annualRow).getByRole("button", { name: "年休を上へ" })).toBeDisabled();
     fireEvent.click(within(annualRow).getByRole("button", { name: "年休を下へ" }));
-    await waitFor(() => expect(rowLabels()[0]).toBe("特休（キー：special）"), { timeout: 5000 });
-    expect(rowLabels()[1]).toBe("年休（キー：annual）");
+    await waitFor(() => expect(rowLabels()[0]).toBe("特休"), { timeout: 5000 });
+    expect(rowLabels()[1]).toBe("年休");
 
     fireEvent.click(inDialog.getByRole("button", { name: "← 表に戻る" }));
     await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
@@ -293,19 +279,23 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
   it("applying the defaults brings back a deleted default classification", async () => {
     const { inDialog } = await openSettings();
 
-    const compensatoryEditor = await deleteViaEditor(inDialog, "振休（キー：compensatory）");
+    const compensatoryEditor = await deleteViaEditor(inDialog, "振休");
     fireEvent.click(within(compensatoryEditor).getByRole("button", { name: "本当に削除" }));
-    await waitFor(
-      () => expect(inDialog.queryByText("振休（キー：compensatory）")).not.toBeInTheDocument(),
-      { timeout: 5000 },
-    );
+    await waitFor(() => expect(inDialog.queryByText("振休")).not.toBeInTheDocument(), {
+      timeout: 5000,
+    });
 
+    // The defaults are applied from the 標準の構成 screen
+    // alone (Issue #237): this screen only points there.
+    expect(
+      inDialog.queryByRole("button", { name: "既定の休暇分類を入れる" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(inDialog.getByRole("button", { name: "標準の構成を開く" }));
+    await inDialog.findByRole("heading", { name: "標準の構成" });
     fireEvent.click(inDialog.getByRole("button", { name: "既定の休暇分類を入れる" }));
-    await waitFor(
-      () => expect(inDialog.queryByText("振休（キー：compensatory）")).toBeInTheDocument(),
-      { timeout: 5000 },
-    );
-    expect(inDialog.getByText("既定の休暇分類を1件入れました")).toBeInTheDocument();
+    expect(
+      await inDialog.findByText("既定の休暇分類を1件入れました", undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     // And with every default in place, the same button says so.
     fireEvent.click(inDialog.getByRole("button", { name: "既定の休暇分類を入れる" }));
@@ -313,6 +303,12 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
       () => expect(inDialog.queryByText("既定の休暇分類はすでに入っています")).toBeInTheDocument(),
       { timeout: 5000 },
     );
+
+    // Back on this screen, the restored classification stands.
+    fireEvent.click(inDialog.getByRole("button", { name: "休暇の分類" }));
+    await waitFor(() => expect(inDialog.queryByText("振休")).toBeInTheDocument(), {
+      timeout: 5000,
+    });
   }, 20000);
 });
 
@@ -386,9 +382,7 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
 
     // 病休 down: 看護 is saved first with its new number 40,
     // then 病休's save is refused — its revision has moved on.
-    fireEvent.click(
-      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "病休を下へ" }),
-    );
+    fireEvent.click(within(rowOf(inDialog, "病休")).getByRole("button", { name: "病休を下へ" }));
     await waitFor(
       () => expect(inDialog.queryByText(/ほかの人が先に変更しました/)).toBeInTheDocument(),
       { timeout: 5000 },
@@ -401,14 +395,14 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
     await waitFor(
       () =>
         expect(leaveRowLabels(inDialog)).toEqual([
-          "年休（キー：annual）",
-          "特休（キー：special）",
-          "夏特（キー：summer_special）",
-          "看護（キー：nursing）",
-          "病休（キー：sick）",
-          "振休（キー：compensatory）",
-          "職専免（キー：duty_exempt）",
-          "その他（キー：other）",
+          "年休",
+          "特休",
+          "夏特",
+          "看護",
+          "病休",
+          "振休",
+          "職専免",
+          "その他",
         ]),
       { timeout: 5000 },
     );
@@ -421,14 +415,12 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
     const api = apiWithConcurrentSave();
     const { inDialog } = await openSettings(api);
 
-    fireEvent.click(
-      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "病休を下へ" }),
-    );
+    fireEvent.click(within(rowOf(inDialog, "病休")).getByRole("button", { name: "病休を下へ" }));
     await waitFor(
       () => expect(inDialog.queryByText(/ほかの人が先に変更しました/)).toBeInTheDocument(),
       { timeout: 5000 },
     );
-    await waitFor(() => expect(leaveRowLabels(inDialog)[3]).toBe("看護（キー：nursing）"), {
+    await waitFor(() => expect(leaveRowLabels(inDialog)[3]).toBe("看護"), {
       timeout: 5000,
     });
 
@@ -436,13 +428,11 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
     // revision the re-read brought in, so it goes through —
     // on the stale revision the section held before the
     // re-read, it would be refused the same way again.
-    fireEvent.click(
-      within(rowOf(inDialog, "看護（キー：nursing）")).getByRole("button", { name: "看護を下へ" }),
-    );
-    await waitFor(() => expect(leaveRowLabels(inDialog)[3]).toBe("病休（キー：sick）"), {
+    fireEvent.click(within(rowOf(inDialog, "看護")).getByRole("button", { name: "看護を下へ" }));
+    await waitFor(() => expect(leaveRowLabels(inDialog)[3]).toBe("病休"), {
       timeout: 5000,
     });
-    expect(leaveRowLabels(inDialog)[4]).toBe("看護（キー：nursing）");
+    expect(leaveRowLabels(inDialog)[4]).toBe("看護");
     expect(inDialog.queryByText(/ほかの人が先に変更しました/)).not.toBeInTheDocument();
   }, 20000);
 
@@ -450,9 +440,7 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
     const api = apiWithFailingSaveAndRead();
     const { inDialog } = await openSettings(api);
 
-    fireEvent.click(
-      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "病休を下へ" }),
-    );
+    fireEvent.click(within(rowOf(inDialog, "病休")).getByRole("button", { name: "病休を下へ" }));
     await waitFor(
       () =>
         expect(
@@ -478,9 +466,7 @@ describe("a reorder save that fails part-way, behind the panel (Issue #108)", ()
 
     // 病休 down: 看護's save lands with its new number, then
     // 病休's is refused — the same failure as Issue #98's.
-    fireEvent.click(
-      within(rowOf(inDialog, "病休（キー：sick）")).getByRole("button", { name: "病休を下へ" }),
-    );
+    fireEvent.click(within(rowOf(inDialog, "病休")).getByRole("button", { name: "病休を下へ" }));
     await waitFor(
       () =>
         expect(

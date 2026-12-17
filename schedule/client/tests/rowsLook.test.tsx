@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import type { ScheduleApi } from "../src/api";
+import { SegmentedText } from "../src/cellText";
 import { createDevApi } from "../src/devAdapter";
 
 // The rows table's reading aids: today's row is marked (for the
@@ -143,6 +144,47 @@ describe("the rows table's look for a long month", () => {
     expect(value).toHaveTextContent(/^1～3年 14:30／4～6年 15:20$/);
     expect(value?.querySelectorAll(".seg")).toHaveLength(2);
     expect(value?.querySelectorAll(".seg-sep")).toHaveLength(1);
+  });
+
+  it("stands a column's parts one per line when the column asks for it (Issue #240)", async () => {
+    // The dismissal column of the shown view asks for one
+    // part per line; the range's view is the columns' carrier,
+    // so the wrapped API rewrites it there.
+    const base = createDevApi();
+    const api: ScheduleApi = {
+      ...base,
+      getRange: async (input) => {
+        const range = await base.getRange(input);
+        return {
+          ...range,
+          view: {
+            ...range.view,
+            columns: range.view.columns.map((c) =>
+              c.itemDefinitionId === "item-dismissal" ? { ...c, lineBreakParts: true } : c,
+            ),
+          },
+        };
+      },
+    };
+    await renderNovember(api);
+    const row = document.querySelector('tr[data-date="2026-11-02"]');
+    const value = row?.querySelector(".seg-lines");
+    expect(value).not.toBeNull();
+    const lines = value?.querySelectorAll(".seg-line");
+    expect(lines).toHaveLength(2);
+    expect(lines?.[0]).toHaveTextContent(/^1～3年 14:30$/);
+    expect(lines?.[1]).toHaveTextContent(/^4～6年 15:20$/);
+    // Each line is short, so each carries the one-line stand
+    // (the .seg-line class of theme.css, whose nowrap keeps
+    // an automatic column from shrinking until the line
+    // breaks inside itself — Issue #240, review).
+    expect(lines?.[0]).toHaveClass("seg-line");
+    expect(lines?.[0]).not.toHaveClass("seg-line-long");
+    expect(lines?.[1]).toHaveClass("seg-line");
+    expect(lines?.[1]).not.toHaveClass("seg-line-long");
+    // The cell's text is the parts on their own lines, with
+    // no "／" left between them.
+    expect(value?.textContent).toBe("1～3年 14:30\n4～6年 15:20");
   });
 
   it("draws an unassigned slot as a quiet note, apart from the overlap badge", async () => {
@@ -318,5 +360,42 @@ describe("the time column (Issue #191)", () => {
       expect(el?.querySelector(".entry-time-end")).toBeNull();
       expect(el?.querySelector(".entry-time")?.textContent).toBe(time);
     }
+  });
+});
+
+describe("segmented cell text (Issue #240)", () => {
+  it("gives a short line the one-line stand and a long line none", () => {
+    // The stand is the .seg-line class (theme.css gives it
+    // nowrap, so an automatic column grows to the line's
+    // width instead of breaking inside it); a line over the
+    // limit takes .seg-line-long, so a long free text never
+    // forces its column wide — the joined drawing's rule for
+    // .seg / .seg-long, carried to the lines.
+    render(
+      <SegmentedText
+        text={"1～3年 14:30\nスクールバス運休のため全学年いっせい下校 13:00"}
+        lineBreak
+      />,
+    );
+    const lines = document.querySelectorAll(".seg-lines > span");
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveClass("seg-line");
+    expect(lines[0]).not.toHaveClass("seg-line-long");
+    expect(lines[0]).toHaveTextContent(/^1～3年 14:30$/);
+    expect(lines[1]).toHaveClass("seg-line-long");
+    expect(lines[1]).not.toHaveClass("seg-line");
+  });
+
+  it("follows the column's setting, not a newline inside the value", () => {
+    // A joined column whose value carries a newline of its
+    // own (a note written over two lines) keeps the joined
+    // drawing: the split is by "／", and the newline stands
+    // inside its part (Issue #240, review).
+    render(<SegmentedText text={"メモ\n2行目／2年 15:20"} />);
+    expect(document.querySelector(".seg-lines")).toBeNull();
+    const parts = document.querySelectorAll(".seg-text .seg");
+    expect(parts).toHaveLength(2);
+    expect(parts[0]?.textContent).toBe("メモ\n2行目／");
+    expect(parts[1]?.textContent).toBe("2年 15:20");
   });
 });
