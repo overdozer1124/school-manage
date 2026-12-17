@@ -469,6 +469,23 @@ button.transposed-event:focus-visible,
   text-align: left;
 }
 
+/* The undo pair (Issue #243): one sidebar item whose two
+   buttons share the row between them. */
+.sidebar-undo-pair {
+  display: flex;
+  gap: 8px;
+}
+
+.sidebar-undo-pair .sidebar-tool {
+  flex: 1;
+  width: auto;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 /* The session area (Issue #131): who is signed in, the school
    switch for people at several schools, and the logout. */
 .sidebar-session {
