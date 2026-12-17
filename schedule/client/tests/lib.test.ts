@@ -438,6 +438,140 @@ describe("roles (Issue #204)", () => {
   });
 });
 
+describe("absence grouping by content (Issue #226)", () => {
+  const boot = DEV_BOOTSTRAP;
+
+  // The production shape that raised the Issue: three trips to
+  // one event, imported one by one, so no groupId anywhere.
+  const fes = (over: Record<string, unknown> = {}) => ({
+    id: "abs-1",
+    staffId: "teacher-1",
+    fromDate: "2026-12-06",
+    toDate: "2026-12-06",
+    time: { kind: "clock", startsAt: "10:00", endsAt: "12:00" },
+    kind: "business_trip",
+    subdivisionKey: null,
+    purpose: "KAGA STEAM FES",
+    location: "スポーツセンター",
+    note: null,
+    roleId: null,
+    groupId: null,
+    certainty: "confirmed",
+    ...over,
+  });
+
+  it("gathers groupId-less absences of one content into one line, names joined", () => {
+    const entries = absenceDisplayEntries(
+      [
+        fes({ id: "abs-3", staffId: "teacher-3" }),
+        fes(),
+        fes({ id: "abs-2", staffId: "teacher-2" }),
+      ],
+      boot,
+      "2026-12-06",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.members).toHaveLength(3);
+    expect(entries[0]?.text).toBe(
+      "田中先生・佐藤先生・鈴木先生 KAGA STEAM FES（スポーツセンター）",
+    );
+  });
+
+  it("compares the text fields with the surrounding blanks trimmed", () => {
+    const entries = absenceDisplayEntries(
+      [fes(), fes({ id: "abs-2", staffId: "teacher-2", purpose: " KAGA STEAM FES " })],
+      boot,
+      "2026-12-06",
+    );
+    expect(entries).toHaveLength(1);
+  });
+
+  it("any one content field differing keeps the lines apart", () => {
+    const differing: Record<string, unknown>[] = [
+      { purpose: "別の用務" },
+      { location: "市民会館" },
+      { time: { kind: "clock", startsAt: "10:00", endsAt: "13:00" } },
+      { time: { kind: "all_day" } },
+      { kind: "training" },
+      { subdivisionKey: "official" },
+      { certainty: "tentative" },
+    ];
+    for (const over of differing) {
+      const entries = absenceDisplayEntries(
+        [fes(), fes({ id: "abs-2", staffId: "teacher-2", ...over })],
+        boot,
+        "2026-12-06",
+      );
+      expect(entries).toHaveLength(2);
+    }
+  });
+
+  it("never gathers absences without a purpose", () => {
+    for (const purpose of [null, "", "  "]) {
+      const entries = absenceDisplayEntries(
+        [fes({ purpose }), fes({ id: "abs-2", staffId: "teacher-2", purpose })],
+        boot,
+        "2026-12-06",
+      );
+      expect(entries).toHaveLength(2);
+      expect(entries.every((e) => e.members.length === 1)).toBe(true);
+    }
+  });
+
+  it("never gathers a leave, even when a purpose stands on it", () => {
+    const leave = (over: Record<string, unknown> = {}) =>
+      fes({
+        kind: "leave",
+        subdivisionKey: "annual",
+        purpose: "私用",
+        location: null,
+        time: { kind: "all_day" },
+        ...over,
+      });
+    const entries = absenceDisplayEntries(
+      [leave(), leave({ id: "abs-2", staffId: "teacher-2" })],
+      boot,
+      "2026-12-06",
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries.every((e) => e.members.length === 1)).toBe(true);
+  });
+
+  it("orders a content group's names holders-first, then by the roster", () => {
+    // On 2026-11-16 teacher-2 and teacher-3 hold role-2; the
+    // holder stands first even in a group nobody entered
+    // together, as with a group entered under the role.
+    const entries = absenceDisplayEntries(
+      [
+        fes({ fromDate: "2026-11-16", toDate: "2026-11-16" }),
+        fes({
+          id: "abs-3",
+          staffId: "teacher-3",
+          roleId: "role-2",
+          fromDate: "2026-11-16",
+          toDate: "2026-11-16",
+        }),
+      ],
+      boot,
+      "2026-11-16",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.text).toBe("鈴木先生・田中先生 KAGA STEAM FES（スポーツセンター）");
+  });
+
+  it("judges day by day: a multi-day absence joins only where a colleague shares the day", () => {
+    const multi = fes({ toDate: "2026-12-07" });
+    const single = fes({ id: "abs-2", staffId: "teacher-2" });
+    const dayOne = absenceDisplayEntries([multi, single], boot, "2026-12-06");
+    expect(dayOne).toHaveLength(1);
+    expect(dayOne[0]?.members).toHaveLength(2);
+    const dayTwo = absenceDisplayEntries([multi], boot, "2026-12-07");
+    expect(dayTwo).toHaveLength(1);
+    expect(dayTwo[0]?.members).toHaveLength(1);
+    expect(dayTwo[0]?.text).toBe("田中先生 KAGA STEAM FES（スポーツセンター）");
+  });
+});
+
 describe("event time text (Issue #191)", () => {
   const range = { time: { kind: "clock", startsAt: "09:00", endsAt: "10:00" } };
   const startOnly = { time: { kind: "clock", startsAt: "16:00" } };
