@@ -116,7 +116,8 @@ interface CellProps {
    *  every target at once, as the rows tables draw it. */
   targetId?: string | null;
   /** The view's showEventTime (Issue #191): false drops the
-   *  events' time prefixes from the cell's lines, titles only.
+   *  time prefixes from the cell's lines — the events' and,
+   *  since Issue #225, the absences' alike — titles only.
    *  Undefined — a caller that does not speak for a view — keeps
    *  the times, as every view that never said does. */
   showEventTime?: boolean;
@@ -572,14 +573,17 @@ export function EntryCell({
                   : eventTitle(event)
               }`,
             })),
-            ...absenceDisplayEntries(plan.absences, bootstrap, day.date).map(
-              (entry): CellEntry => ({
-                kind: "absence",
-                record: entry.record,
-                text: entry.text,
-                members: entry.members,
-              }),
-            ),
+            ...absenceDisplayEntries(
+              plan.absences,
+              bootstrap,
+              day.date,
+              showEventTime !== false,
+            ).map((entry): CellEntry => ({
+              kind: "absence",
+              record: entry.record,
+              text: entry.text,
+              members: entry.members,
+            })),
           ],
           (entry) => ({
             kind: entry.kind,
@@ -1204,7 +1208,7 @@ export function EntryCell({
                       openDetail("absence", member);
                     }}
                   >
-                    {absenceLineText(member, bootstrap)}
+                    {absenceLineText(member, bootstrap, showEventTime !== false)}
                   </button>
                 </li>
               ))}

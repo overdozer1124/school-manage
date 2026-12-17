@@ -520,6 +520,174 @@ describe("entry lines in the issued document: column separation (Issue #217)", (
   });
 });
 
+describe("absence lines carry their times (Issue #225)", () => {
+  const template = (
+    key: string,
+    name: string,
+    personLabel: string,
+    displaySource: "person" | "person_title",
+    sort: number,
+  ) => ({
+    id: `tpl-${key}`,
+    key,
+    name,
+    subjectKind: "absence",
+    kindCode: key,
+    personLabel,
+    displaySource,
+    steps: [{ kind: "person" }, { kind: "time" }],
+    itemDefinitionIds: [],
+    sort,
+  });
+  const ctx = (over: Record<string, unknown> = {}) =>
+    ({
+      itemDefinitions: [],
+      targetGroups: [],
+      kindTemplates: [
+        template("business_trip", "出張", "出張者", "person_title", 2),
+        template("leave", "休暇", "取得者", "person", 4),
+      ],
+      dutyDefinitions: [],
+      absenceSubdivisions: [{ code: "leave", key: "annual", label: "年休" }],
+      leaveSlots: [],
+      roles: [],
+      roleAssignments: [],
+      locations: [],
+      staff: [
+        { id: "staff-1", name: "田中一郎" },
+        { id: "staff-2", name: "佐藤花" },
+      ],
+      grades: [],
+      dayPatterns: [],
+      ...over,
+    }) as unknown as PrintContext;
+
+  const trip = (time: Record<string, unknown>) => ({
+    id: "ab-trip",
+    staffId: "staff-1",
+    kind: "business_trip",
+    subdivisionKey: null,
+    purpose: "県教研大会",
+    location: "県庁",
+    time,
+  });
+  const clock = { kind: "clock", startsAt: "09:00", endsAt: "14:00" };
+
+  it("leads a trip's line with its clock range, as the screen does", () => {
+    const d = day("2026-11-16");
+    d.absences = [trip(clock) as never];
+    expect(calendarDayText(d, [], ctx())).toContain("09:00〜14:00 田中一郎 県教研大会（県庁）");
+  });
+
+  it("reads a half day as 午前・午後 and a span of periods as 2〜4限", () => {
+    const half = day("2026-11-16");
+    half.absences = [trip({ kind: "half_day", half: "pm" }) as never];
+    expect(calendarDayText(half, [], ctx())).toContain("午後 田中一郎 県教研大会（県庁）");
+    const periods = day("2026-11-16");
+    periods.absences = [trip({ kind: "periods", from: 2, to: 4 }) as never];
+    expect(calendarDayText(periods, [], ctx())).toContain("2〜4限 田中一郎 県教研大会（県庁）");
+  });
+
+  it("an all-day absence carries no time, and a leave's line is led too", () => {
+    const d = day("2026-11-16");
+    d.absences = [
+      trip({ kind: "all_day" }) as never,
+      {
+        id: "ab-leave",
+        staffId: "staff-2",
+        kind: "leave",
+        subdivisionKey: "annual",
+        purpose: null,
+        time: { kind: "clock", startsAt: "13:25", endsAt: "16:40" },
+      } as never,
+    ];
+    const text = calendarDayText(d, [], ctx());
+    expect(text).toContain("田中一郎 県教研大会（県庁）");
+    expect(text).toContain("13:25〜16:40 佐藤花（年休）");
+  });
+
+  it("the view's showEventTime off drops the absence's time with the event's", () => {
+    const d = day("2026-11-16");
+    d.absences = [trip(clock) as never];
+    const text = calendarDayText(d, [], ctx({ showEventTime: false }));
+    expect(text).toContain("田中一郎 県教研大会（県庁）");
+    expect(text).not.toContain("09:00");
+  });
+
+  it("a gathered line shows the time its members share", () => {
+    const d = day("2026-11-16");
+    const member = (id: string, staffId: string) => ({
+      ...trip(clock),
+      id,
+      staffId,
+      roleId: "role-1",
+      groupId: "grp-1",
+    });
+    d.absences = [member("ab-1", "staff-1") as never, member("ab-2", "staff-2") as never];
+    const text = calendarDayText(d, [], ctx());
+    expect(text).toContain("09:00〜14:00 田中一郎・佐藤花 県教研大会（県庁）");
+  });
+
+  it("prints the absence's time in the document's time column, periods as one box", () => {
+    const base = input("month_rows", [
+      (() => {
+        const d = day("2026-11-16");
+        d.absences = [
+          trip(clock) as never,
+          {
+            ...trip({ kind: "periods", from: 2, to: 4 }),
+            id: "ab-periods",
+            staffId: "staff-2",
+          } as never,
+        ];
+        return d;
+      })(),
+    ]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-movement",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-staff_movement",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          widthHint: null,
+          sort: 1,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...ctx(),
+      itemDefinitions: [
+        {
+          id: "item-staff_movement",
+          key: "staff_movement",
+          name: "職員動静",
+          valueType: "event_list",
+          targetGroupId: null,
+          targetPlatformAxis: null,
+          granularity: "day",
+          defaultVisibility: "staff_only",
+          isAggregatable: false,
+          sort: 1,
+          isActive: true,
+          options: [],
+        },
+      ],
+    } as unknown as PrintContext;
+    const html = renderPublicationDocument(base);
+    expect(html).toContain(
+      '<span class="entry-time"><span class="entry-time-start">09:00〜</span><span class="entry-time-end">14:00</span></span>',
+    );
+    expect(html).toContain(
+      '<span class="entry-time"><span class="entry-time-start">2〜4限</span></span>',
+    );
+    expect(html).toContain("田中一郎 県教研大会（県庁）");
+  });
+});
+
 describe("entry lines in the issued document: grouping by content (Issue #226)", () => {
   const trip = (over: Record<string, unknown> = {}) => ({
     id: "ab-1",

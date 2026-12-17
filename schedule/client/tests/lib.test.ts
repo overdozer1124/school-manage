@@ -4,6 +4,7 @@ import { periodChoicesOf } from "../src/detail/TimeEditor";
 import {
   absenceDisplayEntries,
   absenceLineText,
+  absenceTimeText,
   dailyCellText,
   dayMark,
   dayPeriodBands,
@@ -353,6 +354,124 @@ describe("leave slots lines (Issue #202)", () => {
   });
 });
 
+describe("absence line times (Issue #225)", () => {
+  const trip = (time: Record<string, unknown>) => ({
+    staffId: "teacher-1",
+    kind: "business_trip",
+    subdivisionKey: null,
+    purpose: "県教研大会",
+    location: "県庁",
+    time,
+  });
+  const leave = (time: Record<string, unknown>) => ({
+    staffId: "teacher-1",
+    kind: "leave",
+    subdivisionKey: "annual",
+    purpose: null,
+    time,
+  });
+  const clock = { kind: "clock", startsAt: "09:00", endsAt: "14:00" };
+
+  it("leads a trip's line with its clock range, as an event's line is led", () => {
+    expect(absenceLineText(trip(clock), DEV_BOOTSTRAP)).toBe(
+      "09:00〜14:00 田中先生 県教研大会（県庁）",
+    );
+  });
+
+  it("a start-only clock time ends in the wave dash alone", () => {
+    expect(
+      absenceLineText(trip({ kind: "clock", startsAt: "09:00", endsAt: null }), DEV_BOOTSTRAP),
+    ).toBe("09:00〜 田中先生 県教研大会（県庁）");
+  });
+
+  it("a half day reads 午前・午後, an all-day absence carries no time", () => {
+    expect(absenceLineText(trip({ kind: "half_day", half: "pm" }), DEV_BOOTSTRAP)).toBe(
+      "午後 田中先生 県教研大会（県庁）",
+    );
+    expect(absenceLineText(trip({ kind: "all_day" }), DEV_BOOTSTRAP)).toBe(
+      "田中先生 県教研大会（県庁）",
+    );
+  });
+
+  it("a span of periods reads in the time column's words, a single period too", () => {
+    expect(absenceLineText(trip({ kind: "periods", from: 2, to: 4 }), DEV_BOOTSTRAP)).toBe(
+      "2〜4限 田中先生 県教研大会（県庁）",
+    );
+    expect(absenceTimeText(trip({ kind: "periods", from: 3, to: 3 }))).toBe("3限 ");
+  });
+
+  it("leads a leave's line too, before the name and its classification", () => {
+    expect(
+      absenceLineText(leave({ kind: "clock", startsAt: "13:25", endsAt: "16:40" }), DEV_BOOTSTRAP),
+    ).toBe("13:25〜16:40 田中先生（年休）");
+  });
+
+  it("an absence kind without a template is led the same way", () => {
+    const other = {
+      staffId: "teacher-1",
+      kind: "training",
+      subdivisionKey: null,
+      purpose: "研修",
+      time: { kind: "clock", startsAt: "10:00", endsAt: "12:00" },
+    };
+    expect(absenceLineText(other, DEV_BOOTSTRAP)).toBe("10:00〜12:00 研修");
+  });
+
+  it("a leave taken by slots keeps its marks and gains no clock time", () => {
+    const bySlots = {
+      staffId: "teacher-1",
+      kind: "leave",
+      subdivisionKey: "annual",
+      purpose: null,
+      time: {
+        kind: "leave_slots",
+        slotIds: ["slot-3", "slot-2"],
+        hoursBefore: 1,
+        hoursAfter: null,
+        startsBefore: null,
+        startsAfter: null,
+      },
+    };
+    expect(absenceTimeText(bySlots)).toBe("");
+    expect(absenceLineText(bySlots, DEV_BOOTSTRAP)).toBe("田中先生 1h＋年休②③");
+  });
+
+  it("the view's 時刻を表示する off drops the absence's time with the event's", () => {
+    expect(absenceLineText(trip(clock), DEV_BOOTSTRAP, false)).toBe("田中先生 県教研大会（県庁）");
+    expect(absenceTimeText(trip(clock), false)).toBe("");
+    const entries = absenceDisplayEntries(
+      [{ id: "abs-t", fromDate: "2026-11-16", toDate: "2026-11-16", ...trip(clock) }],
+      DEV_BOOTSTRAP,
+      "2026-11-16",
+      false,
+    );
+    expect(entries[0]?.text).toBe("田中先生 県教研大会（県庁）");
+  });
+
+  it("a gathered line shows the time its members share", () => {
+    const grouped = (id: string, staffId: string) => ({
+      id,
+      staffId,
+      fromDate: "2026-11-16",
+      toDate: "2026-11-16",
+      kind: "business_trip",
+      subdivisionKey: null,
+      purpose: "県教研大会",
+      location: "県庁",
+      roleId: "role-1",
+      groupId: "grp-1",
+      time: clock,
+    });
+    const entries = absenceDisplayEntries(
+      [grouped("abs-1", "teacher-1"), grouped("abs-2", "teacher-2")],
+      DEV_BOOTSTRAP,
+      "2026-11-16",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.text).toBe("09:00〜14:00 田中先生・佐藤先生 県教研大会（県庁）");
+  });
+});
+
 describe("roles (Issue #204)", () => {
   const boot = DEV_BOOTSTRAP;
 
@@ -473,7 +592,7 @@ describe("absence grouping by content (Issue #226)", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]?.members).toHaveLength(3);
     expect(entries[0]?.text).toBe(
-      "田中先生・佐藤先生・鈴木先生 KAGA STEAM FES（スポーツセンター）",
+      "10:00〜12:00 田中先生・佐藤先生・鈴木先生 KAGA STEAM FES（スポーツセンター）",
     );
   });
 
@@ -556,7 +675,9 @@ describe("absence grouping by content (Issue #226)", () => {
       "2026-11-16",
     );
     expect(entries).toHaveLength(1);
-    expect(entries[0]?.text).toBe("鈴木先生・田中先生 KAGA STEAM FES（スポーツセンター）");
+    expect(entries[0]?.text).toBe(
+      "10:00〜12:00 鈴木先生・田中先生 KAGA STEAM FES（スポーツセンター）",
+    );
   });
 
   it("judges day by day: a multi-day absence joins only where a colleague shares the day", () => {
@@ -568,7 +689,7 @@ describe("absence grouping by content (Issue #226)", () => {
     const dayTwo = absenceDisplayEntries([multi], boot, "2026-12-07");
     expect(dayTwo).toHaveLength(1);
     expect(dayTwo[0]?.members).toHaveLength(1);
-    expect(dayTwo[0]?.text).toBe("田中先生 KAGA STEAM FES（スポーツセンター）");
+    expect(dayTwo[0]?.text).toBe("10:00〜12:00 田中先生 KAGA STEAM FES（スポーツセンター）");
   });
 });
 

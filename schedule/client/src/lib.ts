@@ -441,10 +441,38 @@ export function eventTimeText(event: Record<string, unknown>, showTime = true): 
 }
 
 /**
- * Whether a view shows events' times (Issue #191): the view's
+ * The leading time of one absence's line (Issue #225): the
+ * events' rule (eventTimeText) carried over to absences — a
+ * clock time or range, a half day as 「午前」「午後」 — and, for
+ * absences only, a span of periods as 「2〜4限」 (a single period
+ * as 「3限」), because which lessons a person misses is the
+ * point of the line. An all-day absence carries no prefix, and
+ * neither does a leave taken by slots (Issue #202): its marks
+ * already say the hours, so no clock time is added. One record
+ * holds one time for its whole span of days, so a multi-day
+ * absence reads with the same time on every day.
+ */
+export function absenceTimeText(absence: Record<string, unknown>, showTime = true): string {
+  if (!showTime) return "";
+  const time = recordTime(absence);
+  if (!time) return "";
+  if (time.kind === "clock") {
+    return time.endsAt ? `${time.startsAt}〜${time.endsAt} ` : `${time.startsAt}〜 `;
+  }
+  if (time.kind === "half_day") return time.half === "pm" ? "午後 " : "午前 ";
+  if (time.kind === "periods") {
+    return time.from === time.to ? `${time.from}限 ` : `${time.from}〜${time.to}限 `;
+  }
+  return "";
+}
+
+/**
+ * Whether a view shows entries' times (Issue #191): the view's
  * layout_params.showEventTime, a per-view choice made on the
- * settings 表 screen. A view that never said — every view made
- * before the setting existed — shows them, as it always has.
+ * settings 表 screen. It governs the absences' times as well
+ * as the events' (Issue #225). A view that never said — every
+ * view made before the setting existed — shows them, as it
+ * always has.
  */
 export function showEventTimeOf(view: ViewDefinitionData): boolean {
   return view.layoutParams?.["showEventTime"] !== false;
@@ -1336,25 +1364,34 @@ export function provisionalLineText(
 export function absenceLineText(
   absence: Record<string, unknown>,
   bootstrap: BootstrapData,
+  showTime = true,
 ): string {
   const staffId = stringField(absence, "staffId");
   const name = staffId ? staffNameOf(bootstrap, staffId) : "（不明）";
-  return absenceLineTextWithName(absence, bootstrap, name);
+  return absenceLineTextWithName(absence, bootstrap, name, showTime);
 }
 
 /** The cell line of one absence under a name the caller supplies:
  *  a group of absences entered together under one role reads
  *  with the participants' names joined (Issue #204, Araki's
  *  decision F), composed exactly as a single absence's line is
- *  composed around its one name. */
+ *  composed around its one name. The line is led by the
+ *  absence's time when the view shows times (Issue #225), the
+ *  way an event's line is led by its own: the time stands in
+ *  the time column and the names line up under each other. A
+ *  group's members share one group key, which carries the
+ *  time itself, so a gathered line's time is every member's
+ *  time — the time shows exactly when all members share it. */
 export function absenceLineTextWithName(
   absence: Record<string, unknown>,
   bootstrap: BootstrapData,
   name: string,
+  showTime = true,
 ): string {
   const kind = stringField(absence, "kind") ?? "";
   const template = templateForKind(bootstrap, "absence", kind);
   const purpose = stringField(absence, "purpose");
+  const prefix = absenceTimeText(absence, showTime);
   if (template?.displaySource === "person") {
     const subdivision = stringField(absence, "subdivisionKey");
     // A leave taken by slots (Issue #202) reads as the name and
@@ -1365,29 +1402,31 @@ export function absenceLineTextWithName(
     // unchanged — 「山田 1h＋休暇②③」 (Issue #203 論点6).
     const time = recordTime(absence);
     if (time?.kind === "leave_slots") {
+      // No time prefix here (Issue #225, 論点2): the slots'
+      // marks already say the hours taken.
       const label = subdivision
         ? (bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)
             ?.label ?? subdivision)
         : "休暇";
       return `${name} ${leaveSlotsDisplayText(time, bootstrap.leaveSlots, label)}`;
     }
-    if (!subdivision) return name;
+    if (!subdivision) return `${prefix}${name}`;
     // The bracket shows the school's word for the classification,
     // not the stored key (Issue #36): the platform's subdivision
     // definitions ride along in the bootstrap for exactly this.
     const label =
       bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)?.label ??
       subdivision;
-    return `${name}（${label}）`;
+    return `${prefix}${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {
     // Name, purpose, and the place in brackets (Issue #177):
     // 田中先生 県教研大会（県庁）. Either text may be missing.
     const location = stringField(absence, "location");
     const head = purpose ? `${name} ${purpose}` : name;
-    return location ? `${head}（${location}）` : head;
+    return location ? `${prefix}${head}（${location}）` : `${prefix}${head}`;
   }
-  return purpose ?? name;
+  return `${prefix}${purpose ?? name}`;
 }
 
 // ---- roles (Issue #204) --------------------------------------------
@@ -1569,6 +1608,7 @@ export function absenceDisplayEntries(
   absences: Record<string, unknown>[],
   bootstrap: BootstrapData,
   date: string,
+  showTime = true,
 ): AbsenceDisplayEntry[] {
   const staffOrder = new Map(bootstrap.masters.staff.map((s, i) => [s.id, i]));
   const memberOrder = (absence: Record<string, unknown>): number => {
@@ -1596,7 +1636,7 @@ export function absenceDisplayEntries(
       entries.push({
         record: absence,
         members: [absence],
-        text: absenceLineText(absence, bootstrap),
+        text: absenceLineText(absence, bootstrap, showTime),
       });
       continue;
     }
@@ -1613,7 +1653,7 @@ export function absenceDisplayEntries(
     entries.push({
       record: first,
       members: ordered,
-      text: absenceLineTextWithName(first, bootstrap, names),
+      text: absenceLineTextWithName(first, bootstrap, names, showTime),
     });
   }
   return entries;

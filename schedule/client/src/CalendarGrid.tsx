@@ -109,7 +109,7 @@ function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
       add({
         subjectKind: "absence",
         record: absence,
-        text: absenceLineText(absence, bootstrap),
+        text: absenceLineText(absence, bootstrap, showTime),
         start: span.start,
         end: span.end,
         multi: span.end > span.start,
@@ -152,6 +152,7 @@ function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
       members.map((m) => m.record),
       bootstrap,
       entry.start,
+      showTime,
     );
     for (const d of display) {
       out.push({ ...entry, record: d.record, text: d.text });
@@ -183,7 +184,7 @@ function dayLines(day: RangeDayData, bootstrap: BootstrapData, showTime = true):
     const span = absenceSpan(absence);
     return span !== null && span.end <= span.start;
   });
-  for (const entry of absenceDisplayEntries(singleDayAbsences, bootstrap, day.date)) {
+  for (const entry of absenceDisplayEntries(singleDayAbsences, bootstrap, day.date, showTime)) {
     const span = absenceSpan(entry.record);
     if (!span) continue;
     lines.push({

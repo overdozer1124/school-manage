@@ -989,6 +989,7 @@ function devCellLines(input: {
                 leave ? day.absences.filter((a) => a["kind"] !== leave.kindCode) : day.absences,
                 bootstrap,
                 day.date,
+                showEventTime,
               ).map((e) => e.text)
             : []),
         ];
@@ -1005,6 +1006,7 @@ function devCellLines(input: {
                 day.absences.filter((a) => a["kind"] === bound.kindCode),
                 bootstrap,
                 day.date,
+                showEventTime,
               ).map((e) => e.text)
             : []),
         ];
@@ -1060,7 +1062,7 @@ function devCalendarLines(input: {
         : `${eventTimeText(event, showEventTime)}${eventTitle(event)}`,
     );
   }
-  for (const entry of absenceDisplayEntries(day.absences, bootstrap, day.date)) {
+  for (const entry of absenceDisplayEntries(day.absences, bootstrap, day.date, showEventTime)) {
     lines.push(entry.text);
   }
   for (const column of columns) {

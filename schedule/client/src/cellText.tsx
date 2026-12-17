@@ -9,8 +9,11 @@ import { Fragment } from "react";
 /** A leading time on an entry line: a clock time or range
  *  ("9:00〜 ", "15:30〜17:00 ") or a half day ("午前 ", "午後 "),
  *  as eventTimeText (lib.ts) writes it before the title. A
- *  start-only time ends in the wave dash alone (Issue #191). */
-const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後) (?=\S)/;
+ *  start-only time ends in the wave dash alone (Issue #191).
+ *  An absence's span of periods ("2〜4限 ", "3限 "), as
+ *  absenceTimeText writes it, stands in the time column too
+ *  (Issue #225). */
+const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後|\d+〜\d+限|\d+限) (?=\S)/;
 
 /** A range's time split at the wave dash: the start carries
  *  the dash, the end stands alone, so the stylesheet can stack
