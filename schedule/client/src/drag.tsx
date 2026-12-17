@@ -1,19 +1,25 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { ApiError, ForbiddenError, UnauthorizedError } from "./api";
 import type { CellEditorContext } from "./cells";
-import { movedEventRecord } from "./lib";
+import { eventSpan, eventTitle, movedEventRecord, weekdayLabel } from "./lib";
+import { useDialogFocus } from "./useDialogFocus";
 
 /**
  * Drag & drop moving of event objects (Issue #50; DESIGN
  * schedule 6.2-4.1), ported from the prototype's pointer drag
- * (school-schedule client/src/App.tsx). One pointer path serves
- * mouse, pen and touch: a press on a changeable event records a
+ * (school-schedule client/src/App.tsx). Only the mouse drags
+ * (Issue #222, decision 1): a press with any other pointer —
+ * a finger, a pen — never records a candidate, so a swipe
+ * that starts on an entry scrolls the page instead of
+ * carrying the entry to another day, the accident this Issue
+ * is about. A mouse press on a changeable event records a
  * drag candidate, and the drag itself begins only after the
  * pointer moves past a small threshold — so a plain click keeps
  * its meaning (the detail modal opens) — while a ghost chip
@@ -21,6 +27,13 @@ import { movedEventRecord } from "./lib";
  * through its `data-drop-date`. The click that trails a real
  * drag is suppressed once, so dropping an entry never also
  * opens what it was dropped on.
+ *
+ * A drop no longer saves at once (Issue #222, decision 2):
+ * it asks first, in the confirmation the app renders from
+ * `pendingMove`, and only the reader's ［移す］ runs the
+ * save; ［やめる］ drops the move unsaved. A drop on the
+ * day the event already stands on, or off every day, asks
+ * nothing and saves nothing, as before.
  *
  * The move itself is an ordinary event update through the
  * relay (Issue #29): only the dates change (lib's
@@ -31,7 +44,11 @@ import { movedEventRecord } from "./lib";
  * app renders it). The notice stands until the reader closes
  * it, the view or period changes, or a move lands (Issue
  * #125). A landed move marks the entry briefly
- * (justMovedId), the visual feedback the design asks for.
+ * (justMovedId), the visual feedback the design asks for,
+ * and leaves a notice of its own saying what moved, from
+ * where, to where (Issue #222, decision 3), standing under
+ * the same rule as the failure notice. The notice carries
+ * no undo button: undo arrives with Issue #224.
  *
  * Only event records are draggable: absences and daily values
  * stay with their own editors, and an entry with no platform
@@ -49,8 +66,20 @@ export interface EventDragContext {
   ghost: { label: string; x: number; y: number } | null;
   /** The notice the last failed move left, or null. */
   notice: string | null;
-  /** Dismiss the failed move's notice (Issue #125). */
+  /** The notice the last landed move left — what moved,
+   *  from where, to where (Issue #222, decision 3) — or null. */
+  movedNotice: string | null;
+  /** Dismiss the move notices (Issue #125). */
   clearNotice(): void;
+  /** The move a drop is asking the reader to confirm
+   *  (Issue #222, decision 2), or null. Nothing is saved
+   *  while this stands. */
+  pendingMove: PendingMove | null;
+  /** Save the pending move (the confirmation's ［移す］). */
+  confirmMove(): void;
+  /** Drop the pending move unsaved (the confirmation's
+   *  ［やめる］, Esc, or a press on the overlay). */
+  cancelMove(): void;
   /** pointerdown on a draggable event element. */
   startDrag(
     record: Record<string, unknown>,
@@ -77,6 +106,76 @@ interface DragCandidate {
   active: boolean;
 }
 
+/** A dropped move waiting on the reader's confirmation
+ *  (Issue #222, decision 2): the event's title and the
+ *  sentence the confirmation shows. The record and the two
+ *  dates stay in a ref inside the hook; only what the
+ *  dialog renders rides in state. */
+export interface PendingMove {
+  title: string;
+  message: string;
+}
+
+interface PendingMoveSave {
+  record: Record<string, unknown>;
+  grabDate: string;
+  targetDate: string;
+}
+
+/** One day as the confirmation names it: 12月2日（水）. */
+function dateWithWeekday(date: string): string {
+  return `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日（${weekdayLabel(date)}）`;
+}
+
+/** A span as the confirmation names it: one day, or the
+ *  range's two ends joined. */
+function spanWithWeekday(start: string, end: string): string {
+  return start === end
+    ? dateWithWeekday(start)
+    : `${dateWithWeekday(start)}〜${dateWithWeekday(end)}`;
+}
+
+/** One day as the landed notice names it: 12月2日. */
+function datePlain(date: string): string {
+  return `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`;
+}
+
+/** A span as the landed notice names it. */
+function spanPlain(start: string, end: string): string {
+  return start === end ? datePlain(start) : `${datePlain(start)}〜${datePlain(end)}`;
+}
+
+/** The confirmation's sentence for one move, or null when
+ *  the move is no move at all (a same-day drop, a record
+ *  with no usable span): those ask nothing, as a drop off
+ *  every day asks nothing. */
+function moveConfirmMessage(
+  record: Record<string, unknown>,
+  grabDate: string,
+  targetDate: string,
+): string | null {
+  const span = eventSpan(record);
+  const next = movedEventRecord(record, grabDate, targetDate);
+  if (!span || !next) return null;
+  const toStart = stringField(next, "startsOn");
+  const toEnd = stringField(next, "endsOn");
+  if (!toStart || !toEnd) return null;
+  return `『${eventTitle(record)}』を ${spanWithWeekday(span.start, span.end)}から${spanWithWeekday(toStart, toEnd)}へ移します。よろしいですか？`;
+}
+
+/** The landed notice's sentence for one move: what moved,
+ *  from where, to where (Issue #222, decision 3). */
+function moveDoneMessage(
+  record: Record<string, unknown>,
+  next: Record<string, unknown>,
+): string | null {
+  const span = eventSpan(record);
+  const toStart = stringField(next, "startsOn");
+  const toEnd = stringField(next, "endsOn");
+  if (!span || !toStart || !toEnd) return null;
+  return `『${eventTitle(record)}』を ${spanPlain(span.start, span.end)} → ${spanPlain(toStart, toEnd)} に移しました`;
+}
+
 /** How far the pointer must travel before a press becomes a
  *  drag (the prototype's threshold). */
 const DRAG_THRESHOLD_PX = 8;
@@ -99,6 +198,9 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
   const [justMovedId, setJustMovedId] = useState<string | null>(null);
   const [ghost, setGhost] = useState<{ label: string; x: number; y: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [movedNotice, setMovedNotice] = useState<string | null>(null);
+  const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
+  const pendingRef = useRef<PendingMoveSave | null>(null);
   const candidateRef = useRef<DragCandidate | null>(null);
   const dropDateRef = useRef<string | null>(null);
   const suppressClickRef = useRef(false);
@@ -140,6 +242,10 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
         if (!mountedRef.current) return;
         ed.onSaved();
         setNotice(null);
+        // The landed move tells what it did (Issue #222,
+        // decision 3); the sentence is built from the record
+        // as it stood and the dates it was saved with.
+        setMovedNotice(moveDoneMessage(record, next));
         setJustMovedId(id);
         if (movedTimerRef.current !== null) window.clearTimeout(movedTimerRef.current);
         movedTimerRef.current = window.setTimeout(() => {
@@ -155,6 +261,7 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
         // The display goes back to what the server holds: the
         // range is re-read, and the failure is told.
         ed.onSaved();
+        setMovedNotice(null);
         if (cause instanceof ApiError && cause.status === 409) {
           setNotice(
             "他の人がこの予定を変更したため、移動できませんでした。最新の内容に戻しました。",
@@ -202,7 +309,16 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
       setDraggingId(null);
       if (!commit || !cur.active) return;
       suppressClickRef.current = true;
-      if (target) void moveEventRef.current(cur.record, cur.grabDate, target);
+      if (!target) return;
+      // The drop asks before it saves (Issue #222, decision
+      // 2): the move waits in the pending slot until the
+      // reader confirms it. A drop that is no move at all —
+      // the same day, a record with no usable span — asks
+      // nothing and leaves nothing pending.
+      const message = moveConfirmMessage(cur.record, cur.grabDate, target);
+      if (!message) return;
+      pendingRef.current = { record: cur.record, grabDate: cur.grabDate, targetDate: target };
+      setPendingMove({ title: eventTitle(cur.record), message });
     };
     const onUp = () => finish(true);
     const onCancel = () => finish(false);
@@ -226,7 +342,12 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
 
   const startDrag = useCallback(
     (record: Record<string, unknown>, grabDate: string, label: string, e: ReactPointerEvent) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
+      // Only the mouse drags (Issue #222, decision 1): a
+      // touch or pen press records no candidate, so the
+      // gesture stays the page's own — a swipe scrolls, a
+      // tap still opens the entry's detail.
+      if (e.pointerType !== "mouse") return;
+      if (e.button !== 0) return;
       candidateRef.current = {
         record,
         grabDate,
@@ -239,13 +360,28 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
     [],
   );
 
+  const confirmMove = useCallback(() => {
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    setPendingMove(null);
+    if (pending) void moveEventRef.current(pending.record, pending.grabDate, pending.targetDate);
+  }, []);
+
+  const cancelMove = useCallback(() => {
+    pendingRef.current = null;
+    setPendingMove(null);
+  }, []);
+
   const shouldSuppressClick = useCallback(() => {
     if (!suppressClickRef.current) return false;
     suppressClickRef.current = false;
     return true;
   }, []);
 
-  const clearNotice = useCallback(() => setNotice(null), []);
+  const clearNotice = useCallback(() => {
+    setNotice(null);
+    setMovedNotice(null);
+  }, []);
 
   const dropTargetProps = useCallback((date: string) => ({ "data-drop-date": date }), []);
 
@@ -255,9 +391,65 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
     justMovedId,
     ghost,
     notice,
+    movedNotice,
     clearNotice,
+    pendingMove,
+    confirmMove,
+    cancelMove,
     startDrag,
     shouldSuppressClick,
     dropTargetProps,
   };
+}
+
+/**
+ * The confirmation a drop leaves standing (Issue #222,
+ * decision 2): the move's sentence and the two answers,
+ * ［移す］ and ［やめる］. It follows the screens' shared
+ * dialog discipline (useDialogFocus: focus in, Tab cycles,
+ * Esc closes — here, cancels) and the panels' overlay
+ * shape. A press on the dimmed surround cancels, as the
+ * other dialogs close there; a press inside does not.
+ */
+export function MoveConfirmDialog({
+  pending,
+  onConfirm,
+  onCancel,
+}: {
+  pending: PendingMove;
+  onConfirm(): void;
+  onCancel(): void;
+}) {
+  const dialogRef = useDialogFocus<HTMLDivElement>(onCancel);
+  const headingId = useId();
+  return (
+    <div
+      className="duty-panel-overlay"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        className="duty-panel move-confirm"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        tabIndex={-1}
+      >
+        <div className="duty-panel-head">
+          <h2 id={headingId}>移動の確認</h2>
+        </div>
+        <p className="move-confirm-message">{pending.message}</p>
+        <div className="move-confirm-actions">
+          <button type="button" className="btn" onClick={onCancel}>
+            やめる
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onConfirm}>
+            移す
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }

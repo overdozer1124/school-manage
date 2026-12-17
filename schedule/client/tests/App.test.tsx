@@ -115,44 +115,132 @@ describe("schedule screen with the development adapter", () => {
   });
 });
 
-describe("day entry order (Issue #178)", () => {
+describe("day entry order (Issues #178 and #228)", () => {
   const cellLines = (date: string): string[] => {
     const row = document.querySelector(`tbody tr[data-date="${date}"]`);
     const cell = row?.querySelector(".entry-cell");
     return [...(cell?.querySelectorAll(".entry-line") ?? [])].map((li) => li.textContent ?? "");
   };
 
-  it("reorders a cell's lines in the panel and reads the new order back", async () => {
-    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+  const openPanel = async (date: string): Promise<void> => {
+    const row = document.querySelector(`tbody tr[data-date="${date}"]`);
+    const cell = row?.querySelector(".entry-cell");
+    fireEvent.click(cell?.closest("td") as HTMLElement);
+    fireEvent.click(await screen.findByRole("button", { name: "並べ替え" }));
+    expect(screen.getByRole("dialog", { name: "行の並び順" })).toBeInTheDocument();
+  };
+
+  it("keeps clock-timed lines in start-time order, ahead of the saved order, and unmovable in the panel", async () => {
+    const api = createDevApi();
+    // 2026-11-10 holds two clock-timed events. Seed a saved
+    // order naming them in reverse time order: the clock
+    // still wins (Issue #228).
+    const range = await api.getRange({
+      from: "2026-11-10",
+      to: "2026-11-10",
+      viewId: "view-month-staff",
+    });
+    const events = range.days[0]?.events ?? [];
+    const idOf = (title: string): string =>
+      events.find((event) => event["title"] === title)?.["id"] as string;
+    await api.setDayEntryOrder({
+      date: "2026-11-10",
+      entries: [
+        { kind: "event", id: idOf("学年会議") },
+        { kind: "event", id: idOf("研究授業") },
+      ],
+    });
+    render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    // 2026-11-10 holds two timed events, in time order.
     await waitFor(() => {
       expect(cellLines("2026-11-10")).toEqual(["09:00〜10:30 研究授業", "10:00〜11:00 学年会議"]);
     });
-    // Activate the cell and open the reorder panel.
-    const row = document.querySelector(`tbody tr[data-date="2026-11-10"]`);
-    const cell = row?.querySelector(".entry-cell");
-    fireEvent.click(cell?.closest("td") as HTMLElement);
-    const openButton = await screen.findByRole("button", { name: "並べ替え" });
-    fireEvent.click(openButton);
-    expect(screen.getByRole("dialog", { name: "行の並び順" })).toBeInTheDocument();
+    // In the panel the timed lines stand dimmed at the head,
+    // their move buttons disabled, under the note that timed
+    // entries stand in time order.
+    await openPanel("2026-11-10");
+    expect(screen.getByText(/時刻つきの予定は、時刻の順に並びます/)).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "行の並び順" });
+    expect(dialog.querySelectorAll(".sidebar-order-row.timed")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "10:00〜11:00 学年会議を上へ" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "09:00〜10:30 研究授業を下へ" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "行の並び順" })).not.toBeInTheDocument();
+    });
+    // The re-read range still shows the time order.
+    await waitFor(() => {
+      expect(cellLines("2026-11-10")).toEqual(["09:00〜10:30 研究授業", "10:00〜11:00 学年会議"]);
+    });
+  });
+
+  it("reorders untimed lines in the panel and reads the new order back", async () => {
+    const api = createDevApi();
+    const untimed = (id: string, title: string) => ({
+      event: {
+        id,
+        kind: "event",
+        kindLabel: null,
+        title,
+        datePrecision: "day",
+        startsOn: "2026-11-20",
+        endsOn: "2026-11-20",
+        time: null,
+        locationId: null,
+        locationText: null,
+        description: null,
+        certainty: "confirmed",
+        visibility: "staff_only",
+        targets: [],
+        impacts: [],
+        assignees: [],
+      },
+    });
+    await api.createEvent(untimed("ev-order-a", "準備A"));
+    await api.createEvent(untimed("ev-order-b", "準備B"));
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    await waitFor(() => {
+      expect(cellLines("2026-11-20")).toEqual(["準備A", "準備B"]);
+    });
+    await openPanel("2026-11-20");
     // Move the second line up, then save.
-    fireEvent.click(screen.getByRole("button", { name: "10:00〜11:00 学年会議を上へ" }));
+    fireEvent.click(screen.getByRole("button", { name: "準備Bを上へ" }));
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "行の並び順" })).not.toBeInTheDocument();
     });
     // The re-read range shows the saved order.
     await waitFor(() => {
-      expect(cellLines("2026-11-10")).toEqual(["10:00〜11:00 学年会議", "09:00〜10:30 研究授業"]);
+      expect(cellLines("2026-11-20")).toEqual(["準備B", "準備A"]);
     });
   });
 
-  it("moves a line added after the day was ordered to the front", async () => {
+  it("stands an untimed line below the timed ones, whatever the saved order says", async () => {
     const api = createDevApi();
-    // 2026-11-16 holds three events in its cell. Seed a saved
-    // order naming only the first two — the third stands for a
-    // line added after the day was ordered.
+    // 2026-11-16 holds three clock-timed events; add one
+    // untimed event and seed a saved order that names the
+    // untimed one first and the timed ones reversed.
+    await api.createEvent({
+      event: {
+        id: "ev-order-memo",
+        kind: "event",
+        kindLabel: null,
+        title: "連絡メモ",
+        datePrecision: "day",
+        startsOn: "2026-11-16",
+        endsOn: "2026-11-16",
+        time: null,
+        locationId: null,
+        locationText: null,
+        description: null,
+        certainty: "confirmed",
+        visibility: "staff_only",
+        targets: [],
+        impacts: [],
+        assignees: [],
+      },
+    });
     const range = await api.getRange({
       from: "2026-11-16",
       to: "2026-11-16",
@@ -164,38 +252,20 @@ describe("day entry order (Issue #178)", () => {
     await api.setDayEntryOrder({
       date: "2026-11-16",
       entries: [
+        { kind: "event", id: idOf("連絡メモ") },
+        { kind: "event", id: idOf("職員会議") },
         { kind: "event", id: idOf("朝会") },
         { kind: "event", id: idOf("打ち合わせ") },
       ],
     });
     render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    // The unsaved line shows last, behind the saved two.
     await waitFor(() => {
       expect(cellLines("2026-11-16")).toEqual([
         "08:30〜08:50 朝会",
         "08:40〜09:30 打ち合わせ",
         "15:30〜16:30 職員会議",
-      ]);
-    });
-    const row = document.querySelector(`tbody tr[data-date="2026-11-16"]`);
-    const cell = row?.querySelector(".entry-cell");
-    fireEvent.click(cell?.closest("td") as HTMLElement);
-    fireEvent.click(await screen.findByRole("button", { name: "並べ替え" }));
-    // Move the added line to the very front and save.
-    fireEvent.click(screen.getByRole("button", { name: "15:30〜16:30 職員会議を上へ" }));
-    fireEvent.click(screen.getByRole("button", { name: "15:30〜16:30 職員会議を上へ" }));
-    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "行の並び順" })).not.toBeInTheDocument();
-    });
-    // The added line stays at the front after the re-read: the
-    // save was not pinned back to the end.
-    await waitFor(() => {
-      expect(cellLines("2026-11-16")).toEqual([
-        "15:30〜16:30 職員会議",
-        "08:30〜08:50 朝会",
-        "08:40〜09:30 打ち合わせ",
+        "連絡メモ",
       ]);
     });
   });
@@ -323,6 +393,199 @@ describe("the left sidebar (Issue #176)", () => {
     } finally {
       window.matchMedia = original;
     }
+  });
+});
+
+describe("the folded sidebar rail (Issue #227)", () => {
+  afterEach(() => localStorage.clear());
+
+  const openApp = async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    await waitFor(() => {
+      expect(document.querySelectorAll("tbody tr")).toHaveLength(30);
+    });
+  };
+
+  const fold = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "メニューを折りたたむ" }));
+    await waitFor(() => {
+      expect(document.querySelector(".app-sidebar")?.classList.contains("is-rail")).toBe(true);
+    });
+  };
+
+  it("folds and unfolds from the button at the top, and keeps the choice", async () => {
+    await openApp();
+    expect(localStorage.getItem("schedule.sidebarRail")).toBeNull();
+    await fold();
+    expect(localStorage.getItem("schedule.sidebarRail")).toBe("rail");
+    // The school name gives its place to its first letter's disc,
+    // and the same place now offers the way back.
+    expect(document.querySelector(".sidebar-school")).toBeNull();
+    expect(screen.getByRole("img", { name: "開発用小学校" })).toHaveTextContent("開");
+    expect(screen.getByRole("button", { name: "メニューを展開する" })).toBeInTheDocument();
+    // A fresh mount opens folded, as the device saved: the
+    // school name is the mark's name there, not a text.
+    cleanup();
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByRole("img", { name: "開発用小学校" });
+    await waitFor(() => {
+      expect(document.querySelectorAll("tbody tr")).toHaveLength(30);
+    });
+    expect(document.querySelector(".app-sidebar")?.classList.contains("is-rail")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "メニューを展開する" }));
+    await waitFor(() => {
+      expect(document.querySelector(".app-sidebar")?.classList.contains("is-rail")).toBe(false);
+    });
+    expect(localStorage.getItem("schedule.sidebarRail")).toBe("full");
+    expect(screen.getByText("開発用小学校")).toBeInTheDocument();
+    localStorage.clear();
+  });
+
+  it("names every rail item, and says the name in a tooltip on hover and on focus", async () => {
+    await openApp();
+    await fold();
+    for (const name of ["表の切り替え", "期間", "確認待ち", "発行・印刷", "設定", "並びを変える"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("link", { name: "所属の管理" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^当番・競合/ })).toBeInTheDocument();
+    // The words are gone from the rail itself: nothing but the
+    // period's short word is text there.
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    // Hover names the item at once, in the app's own tooltip.
+    const publish = screen.getByRole("button", { name: "発行・印刷" });
+    fireEvent.mouseEnter(publish);
+    expect(document.querySelector(".sidebar-tooltip")?.textContent).toBe("発行・印刷");
+    fireEvent.mouseLeave(publish);
+    expect(document.querySelector(".sidebar-tooltip")).toBeNull();
+    // Focus names it too, for the keyboard reader.
+    fireEvent.focus(screen.getByRole("button", { name: "設定" }));
+    expect(document.querySelector(".sidebar-tooltip")?.textContent).toBe("設定");
+    fireEvent.blur(screen.getByRole("button", { name: "設定" }));
+    expect(document.querySelector(".sidebar-tooltip")).toBeNull();
+    localStorage.clear();
+  });
+
+  it("carries the duty warning count on the icon's corner", async () => {
+    await openApp();
+    await fold();
+    const duties = screen.getByRole("button", { name: /^当番・競合/ });
+    const named = duties.getAttribute("aria-label")?.match(/警告(\d+)件/);
+    if (named) {
+      expect(document.querySelector(".rail-count")?.textContent).toBe(named[1]);
+    } else {
+      expect(document.querySelector(".rail-count")).toBeNull();
+    }
+    localStorage.clear();
+  });
+
+  it("switches the view from the fly-out and closes it", async () => {
+    await openApp();
+    await fold();
+    fireEvent.click(screen.getByRole("button", { name: "表の切り替え" }));
+    const flyout = document.querySelector(".sidebar-flyout");
+    expect(flyout).not.toBeNull();
+    expect(flyout?.getAttribute("aria-label")).toBe("表の切り替え");
+    fireEvent.click(screen.getByRole("button", { name: "職員用週表（2週間）" }));
+    await waitFor(() => {
+      expect(document.querySelectorAll("tbody tr")).toHaveLength(14);
+    });
+    expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    localStorage.clear();
+  });
+
+  it("steps the period from the rail, and shows the full label in its fly-out", async () => {
+    await openApp();
+    await fold();
+    expect(document.querySelector(".rail-period-text")?.textContent).toBe("11月");
+    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
+    await waitFor(() => {
+      expect(document.querySelector(".rail-period-text")?.textContent).toBe("12月");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "期間" }));
+    const flyout = document.querySelector(".sidebar-flyout");
+    expect(flyout?.querySelector(".period-label")?.textContent).toBe("2026年12月");
+    // The fly-out's own stepper moves the same period.
+    const flyoutNext = [...(flyout?.querySelectorAll("button") ?? [])].find(
+      (b) => b.getAttribute("aria-label") === "次へ",
+    );
+    fireEvent.click(flyoutNext as HTMLElement);
+    await waitFor(() => {
+      expect(flyout?.querySelector(".period-label")?.textContent).toBe("2027年1月");
+    });
+    // Escape closes the fly-out.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    localStorage.clear();
+  });
+
+  it("opens the reorder panel from the rail, and the saved order rules the rail too", async () => {
+    await openApp();
+    await fold();
+    const railLabels = () =>
+      [...document.querySelectorAll(".sidebar-items .rail-btn")].map((el) =>
+        el.getAttribute("aria-label"),
+      );
+    expect(railLabels()[0]).toBe("表の切り替え");
+    fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
+    fireEvent.click(screen.getByRole("button", { name: "表の切り替えを下へ" }));
+    expect(railLabels()[0]).toBe("期間");
+    expect(railLabels()[1]).toBe("表の切り替え");
+    localStorage.clear();
+  });
+
+  it("logs out from the user menu at the rail's foot", async () => {
+    const base = createDevApi();
+    const logout = vi.fn(async () => {});
+    const onLogout = vi.fn();
+    render(<App api={{ ...base, logout }} initialAnchor="2026-11-15" onLogout={onLogout} />);
+    await screen.findByText("開発用小学校");
+    await fold();
+    // The reader's mark stands at the foot, initial letter first.
+    fireEvent.click(screen.getByRole("button", { name: "利用者メニュー" }));
+    const flyout = document.querySelector(".sidebar-flyout");
+    expect(flyout?.querySelector(".flyout-user")?.textContent).toBe("田中先生 さん");
+    // One school only: no school switch is offered.
+    expect(flyout?.textContent).not.toContain("学校を選び直す");
+    fireEvent.click(screen.getByRole("button", { name: "ログアウト" }));
+    await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
+    localStorage.clear();
+  });
+
+  it("keeps the pin toggle's work in the rail", async () => {
+    await openApp();
+    await fold();
+    fireEvent.click(screen.getByRole("button", { name: "常に出す" }));
+    expect(localStorage.getItem("schedule.sidebarMode")).toBe("auto");
+    const sidebar = document.querySelector(".app-sidebar");
+    expect(sidebar?.classList.contains("is-overlay")).toBe(true);
+    expect(sidebar?.classList.contains("is-rail")).toBe(true);
+    localStorage.clear();
+  });
+
+  it("never folds on a narrow screen, whatever the device saved", async () => {
+    localStorage.setItem("schedule.sidebarRail", "rail");
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("767px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      await openApp();
+      expect(document.querySelector(".app-sidebar")?.classList.contains("is-rail")).toBe(false);
+      expect(
+        screen.queryByRole("button", { name: /メニューを折りたたむ|メニューを展開する/ }),
+      ).not.toBeInTheDocument();
+      // The saved fold itself is untouched, for the wide screen.
+      expect(localStorage.getItem("schedule.sidebarRail")).toBe("rail");
+    } finally {
+      window.matchMedia = original;
+    }
+    localStorage.clear();
   });
 });
 

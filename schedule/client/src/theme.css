@@ -308,6 +308,10 @@ button.transposed-event:focus-visible,
 .app-sidebar {
   flex: none;
   width: 208px;
+  /* Folding and unfolding (Issue #227) animates the width
+     briefly; the overlay form's own transform transition
+     below replaces this one there. */
+  transition: width 0.15s ease-out;
   position: sticky;
   top: 16px;
   display: flex;
@@ -521,6 +525,192 @@ button.transposed-event:focus-visible,
   flex: 1;
 }
 
+/* The sidebar's head (Issue #227): the school name and the
+   fold button stand together at the top, in both forms, so
+   the button is always in the same place. */
+.sidebar-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sidebar-head .sidebar-school {
+  flex: 1;
+  min-width: 0;
+}
+
+.rail-toggle {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+/* The folded rail (Issue #227): the sidebar as a 56px strip
+   of icons. The items, their order and their work are the
+   wide sidebar's own; only the dress changes. A narrow
+   screen never takes this form (the app keeps it the
+   overlay there), whatever the device saved. */
+.app-sidebar.is-rail {
+  width: 56px;
+  padding: 12px 6px;
+  align-items: center;
+}
+
+.app-sidebar.is-rail .sidebar-head {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-sidebar.is-rail .sidebar-items {
+  align-items: center;
+  width: 100%;
+}
+
+.app-sidebar.is-rail .sidebar-foot {
+  align-items: center;
+  width: 100%;
+}
+
+.rail-item {
+  align-items: center;
+}
+
+/* A letter in a navy disc: the school's mark at the rail's
+   top and the reader's own mark at its foot (Issue #227
+   論点5・6). The full names ride the tooltip. */
+.rail-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  flex: none;
+}
+
+.rail-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  text-decoration: none;
+}
+
+.rail-btn .nav-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.rail-btn .rail-mark {
+  width: 26px;
+  height: 26px;
+  font-size: 13px;
+}
+
+.rail-step {
+  width: 40px;
+  min-height: 22px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.rail-period-text {
+  font-size: 11px;
+  color: var(--dim);
+  text-align: center;
+  line-height: 1.35;
+}
+
+/* The duty count rides on the icon's corner in the rail
+   (Issue #227 論点4): the wide button's end has no room,
+   and the button's name carries the count in words. */
+.rail-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  margin: 0;
+  min-width: 1.3em;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+/* The rail's tooltip and fly-outs stand fixed at the icon's
+   side (Issue #227 論点4〜6): the sidebar scrolls its own
+   overflow, so anything placed inside it would be clipped
+   by its edge. */
+.sidebar-tooltip {
+  position: fixed;
+  transform: translateY(-50%);
+  z-index: 60;
+  background: var(--text);
+  color: var(--surface);
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-md);
+}
+
+.sidebar-flyout {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 184px;
+  max-width: 260px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.flyout-title {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.flyout-item {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+  text-decoration: none;
+  gap: 6px;
+}
+
+.flyout-item[aria-current="true"] {
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.flyout-user {
+  font-weight: 600;
+  padding: 0 2px;
+}
+
+/* No folding animation for a reader who asks the device for
+   stillness (Issue #227 論点8). */
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar,
+  .app-sidebar.is-overlay {
+    transition: none;
+  }
+}
+
 /* The tables stand on the page as white cards (the rows table,
    the year and transposed tables and the day detail share these
    rules). The lines inside are lighter than the card's edge, and
@@ -675,6 +865,27 @@ button.transposed-event:focus-visible,
    auto, under which a fixed layout never takes hold. */
 .rows-table.cols-fixed {
   table-layout: fixed;
+}
+
+/* A fixed table's cells wrap their text instead of spilling
+   it (Issue #223, re-review): the fixed layout never looks at
+   a cell's own minimum, so a value wider than its column — a
+   dismissal hour's parts ("1～3年 14:30／4～6年 15:20"), a
+   bus's runs — stood in one line and painted over the next
+   cell's text, at every screen width. Inside a fixed table
+   the cell's text wraps within the cell (overflow-wrap:
+   anywhere, the entry title's own rule), and the parts of a
+   "／" value give up their one-line stand (.seg) here for
+   the same reason; an automatic table keeps it, because
+   there the column itself grows to fit the part. The dated
+   column's own nowrap is untouched: its width is named to
+   fit its content. */
+.rows-table.cols-fixed td {
+  overflow-wrap: anywhere;
+}
+
+.rows-table.cols-fixed .seg {
+  white-space: normal;
 }
 
 /* The drag edge on a resizable heading: a grip standing on
@@ -2570,7 +2781,9 @@ span.timeline-block {
      and the session area (the logout among them) stay off the
      printed sheet. */
   .app-sidebar,
-  .sidebar-edge {
+  .sidebar-edge,
+  .sidebar-flyout,
+  .sidebar-tooltip {
     display: none;
   }
   .schedule-app {
@@ -3235,14 +3448,15 @@ span.timeline-block {
 }
 
 /* Drag & drop moving (Issue #50; DESIGN schedule 6.2-4.1): a
-   grabbable entry takes the grab cursor and gives up touch
-   scrolling, so a touch drag moves the entry instead of the
-   page. The day under the drag highlights as one day — the
-   inset accent frame — and the landed entry flashes once, so
-   the move is noticed where it landed. */
+   grabbable entry takes the grab cursor. Touch scrolling is
+   NOT given up (Issue #222, decision 1): only the mouse
+   drags, so a swipe that starts on an entry scrolls the page
+   as it does anywhere else. The day under the drag
+   highlights as one day — the inset accent frame — and the
+   landed entry flashes once, so the move is noticed where
+   it landed. */
 .drag-grabbable {
   cursor: grab;
-  touch-action: none;
 }
 
 .drag-grabbable:active {
@@ -3292,6 +3506,30 @@ span.timeline-block {
   margin: 8px 0;
   font-size: 13px;
   color: var(--sun);
+}
+
+/* The landed move's notice (Issue #222, decision 3) stands
+   where the failure notice stands, in the reading colour:
+   it reports a thing done, not a thing gone wrong. */
+.move-notice-done {
+  color: var(--text);
+}
+
+/* The move confirmation (Issue #222, decision 2): the duty
+   panel's shell, narrowed to its sentence and two answers. */
+.move-confirm {
+  max-width: 480px;
+}
+
+.move-confirm-message {
+  margin: 0 0 16px;
+  line-height: 1.6;
+}
+
+.move-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* The publishing panel (Issue #40): the duty panel's shell, a
@@ -3456,6 +3694,15 @@ span.timeline-block {
 }
 .entry-order-panel .sidebar-order-row.dragging {
   opacity: 0.55;
+}
+/* A clock-timed row in the order panel stands in start-time
+   order and cannot be moved by hand (Issue #228): it reads
+   dimmed, and its drag handle offers no grab. */
+.entry-order-panel .sidebar-order-row.timed {
+  opacity: 0.55;
+}
+.entry-order-panel .sidebar-order-row.timed .settings-drag-handle {
+  cursor: default;
 }
 .entry-order-panel .sidebar-order-label {
   flex: 1;

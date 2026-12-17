@@ -145,3 +145,35 @@ describe("the entry title's minimum width (Issue #214)", () => {
     expect(title?.[1]).toContain("overflow-wrap: anywhere");
   });
 });
+
+// Issue #223, re-review: a fixed-layout table never looks at
+// a cell's own minimum, so a value wider than its column (a
+// dismissal hour's parts, a bus's runs) stood in one line and
+// painted over the next cell — the "／" parts (.seg) hold
+// themselves to one line each, and at the unsized columns'
+// 80px floor a part alone is wider than the column. Inside a
+// fixed table the cells wrap their text instead, and the
+// parts give up their one-line stand; an automatic table
+// keeps both, because there the column grows to fit. jsdom
+// computes no layout, so, like the checks above, this reads
+// the stylesheet itself; the browser check in the PR counts
+// the cells whose content runs past their box, at several
+// screen widths, before and after.
+describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
+  it("lets a fixed table's cell text break inside a run when it must", () => {
+    const cells = /\.rows-table\.cols-fixed td\s*\{([^}]*)\}/.exec(themeCss);
+    expect(cells).not.toBeNull();
+    expect(cells?.[1]).toContain("overflow-wrap: anywhere");
+  });
+
+  it("lets the parts of a segmented value wrap inside a fixed table", () => {
+    const seg = /\.rows-table\.cols-fixed \.seg\s*\{([^}]*)\}/.exec(themeCss);
+    expect(seg).not.toBeNull();
+    expect(seg?.[1]).toMatch(/white-space\s*:\s*normal/);
+    // The one-line stand itself stays for the automatic
+    // layout, where the column grows to fit the part.
+    const plain = /^\.seg\s*\{([^}]*)\}/m.exec(themeCss);
+    expect(plain).not.toBeNull();
+    expect(plain?.[1]).toMatch(/white-space\s*:\s*nowrap/);
+  });
+});
