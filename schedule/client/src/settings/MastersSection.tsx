@@ -345,13 +345,13 @@ function MasterEditor({ ctx, masters }: { ctx: SectionCtx; masters: MasterFormAp
       <h3>
         {editing
           ? `${masterText(editing, "name") || MASTER_KIND_LABELS[kind]}を直す`
-          : `${MASTER_KIND_LABELS[kind]}を足す`}
+          : `${MASTER_KIND_LABELS[kind]}を追加`}
       </h3>
       {kind === "day_pattern" && (
         <label>
-          コード{" "}
+          記号（コード）{" "}
           <input
-            aria-label="日課のコード"
+            aria-label="日課の記号（コード）"
             value={String(form.fields.code ?? "")}
             onChange={(e) => setField("code", e.target.value)}
           />
@@ -395,7 +395,7 @@ function MasterEditor({ ctx, masters }: { ctx: SectionCtx; masters: MasterFormAp
       )}
       {kind === "grade" && (
         <label>
-          課程（任意）{" "}
+          課程（全日制・定時制など、任意）{" "}
           <input
             aria-label="課程"
             value={String(form.fields.stage ?? "")}
@@ -502,7 +502,7 @@ function MasterEditor({ ctx, masters }: { ctx: SectionCtx; masters: MasterFormAp
                 setForm({ ...form, periods: [...form.periods, nextPeriodDraft(form.periods)] })
               }
             >
-              時限を足す
+              時限を追加
             </button>
           </fieldset>
         </>

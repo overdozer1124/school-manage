@@ -38,11 +38,11 @@ export const VALUE_TYPE_LABELS: Record<string, string> = {
   time: "時刻",
   time_range: "時間帯",
   symbol: "記号（選択）",
-  code: "コード",
+  code: "記号で書く（コード）",
   person: "人（1人）",
   persons: "人（複数）",
   number: "数値",
-  boolean: "真偽（○×）",
+  boolean: "○×で書く",
   target_time_map: "対象別の時刻",
 };
 export const GRANULARITY_LABELS: Record<string, string> = {
@@ -61,9 +61,9 @@ export const LAYOUT_LABELS: Record<string, string> = {
   month_rows: "月表（行）",
   week_rows: "週表（行）",
   year_columns: "年間表（列）",
-  calendar_grid: "カレンダー格子",
+  calendar_grid: "カレンダー",
   week_timeline: "週タイムライン",
-  transposed: "転置表",
+  transposed: "人ごとの表（行と列を入れ替えた表）",
   two_column: "2段組み（生徒用）",
 };
 export const PERIOD_SCOPE_LABELS: Record<string, string> = {
@@ -96,6 +96,7 @@ export const WEEKDAYS: { code: string; label: string }[] = [
 ];
 export const STEP_KIND_LABELS: Record<string, string> = {
   person: "担当者",
+  purpose: "件名（用務）",
   location: "場所",
   time: "時間",
   subdivision: "分類",
@@ -232,16 +233,61 @@ export function OrderButtons({
   );
 }
 
-/** The one line the school-information screens carry at
- *  their head (Issue #168): those masters belong to the
- *  platform, so what is changed here is shared with the
- *  school's other apps. */
+/** The mark the school-information screens carry at their
+ *  head (Issue #168's note, shortened in Issue #236): those
+ *  masters belong to the platform, so what is changed here
+ *  is shared with the school's other apps. The everyday face
+ *  is only the small 共有 mark; the whole sentence stands
+ *  behind くわしく. */
 export function SharedMasterNote() {
   return (
-    <p className="dim">
-      この画面の内容は学校の情報で、ほかのアプリと共有しています。ここでの変更は、ほかのアプリにも届きます。
-    </p>
+    <div className="settings-shared-note">
+      <span className="shared-badge">共有</span>
+      <details className="settings-more">
+        <summary>くわしく</summary>
+        <p className="dim">
+          この画面の内容は学校の情報で、ほかのアプリと共有しています。ここでの変更は、ほかのアプリにも届きます。
+        </p>
+      </details>
+    </div>
   );
+}
+
+/** A screen's explanation in the shape Issue #236 settled:
+ *  a summary of at most two lines stands open, and the rest
+ *  waits behind くわしく, so a screen's head stays short and
+ *  every screen explains itself the same way. */
+export function DetailsNote({ summary, children }: { summary: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="dim">{summary}</p>
+      <details className="settings-more">
+        <summary>くわしく</summary>
+        <p className="dim">{children}</p>
+      </details>
+    </div>
+  );
+}
+
+/** A key made from a name, for the making forms that no
+ *  longer ask for one (Issue #236 論点1): the name's ASCII
+ *  letters and digits, lowercased and joined with _, or the
+ *  fallback when the name carries none (the usual Japanese
+ *  name), made unique against the keys already taken by
+ *  appending _2, _3, … The key itself never shows outside
+ *  詳しい設定； this only has to be stable and unique. */
+export function autoKey(name: string, taken: Iterable<string>, fallback: string): string {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "") || fallback;
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  for (let n = 2; ; n += 1) {
+    const candidate = `${base}_${n}`;
+    if (!used.has(candidate)) return candidate;
+  }
 }
 
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {

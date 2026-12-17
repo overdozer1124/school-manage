@@ -119,7 +119,7 @@ describe("leave slots in the settings (Issue #202)", () => {
     const { inPage } = await openSettings(api);
     fireEvent.click(inPage.getByRole("button", { name: "休暇の分類" }));
     await waitFor(
-      () => expect(inPage.queryByText(/「年休の区分」で登録します/)).toBeInTheDocument(),
+      () => expect(inPage.queryByText(/左の目次の「年休の区分」で登録します/)).toBeInTheDocument(),
       { timeout: 5000 },
     );
     fireEvent.click(inPage.getByRole("button", { name: "標準の構成" }));

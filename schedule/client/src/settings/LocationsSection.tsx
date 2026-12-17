@@ -86,6 +86,7 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
   return (
     <div>
       <h2>場所</h2>
+      <p className="dim">場所は、出張や行事の行き先として選べる候補です（例：体育館、市役所）。</p>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
           <table className="settings-table">
@@ -144,7 +145,7 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
         </div>
         {formOpen && form && (
           <aside className="settings-editor" aria-label="場所の編集">
-            <h3>{editing ? `${editing.name}を直す` : "場所を足す"}</h3>
+            <h3>{editing ? `${editing.name}を直す` : "場所を追加"}</h3>
             <label>
               場所の名前{" "}
               <input
