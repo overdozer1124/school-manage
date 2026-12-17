@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 afterEach(cleanup);
@@ -17,7 +17,11 @@ describe("schedule screen with the development adapter", () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     // The month's rows: one per day, in date order.
     expect(await screen.findByText("開発用小学校")).toBeInTheDocument();
-    expect(screen.getByText("2026年11月")).toBeInTheDocument();
+    // The sidebar's period names the school year and the
+    // month as two words (Issues #242 / #252).
+    const sidebar0 = document.querySelector(".app-sidebar");
+    expect(sidebar0?.querySelector(".period-year-word")?.textContent).toBe("2026年度");
+    expect(sidebar0?.querySelector(".period-word")?.textContent).toBe("11月");
     await waitFor(() => {
       expect(document.querySelectorAll("tbody tr")).toHaveLength(30);
     });
@@ -51,10 +55,12 @@ describe("schedule screen with the development adapter", () => {
     await waitFor(() => {
       expect(document.querySelectorAll("tbody tr")).toHaveLength(14);
     });
-    expect(screen.getByText("2026-11-09 〜 2026-11-22")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
+    // The period word names the week's span (Issues #242 /
+    // #252), in the sidebar as in the head.
+    expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("11/9〜11/22");
+    fireEvent.click(screen.getAllByRole("button", { name: "次の週" })[0] as HTMLElement);
     await waitFor(() => {
-      expect(screen.getByText("2026-11-23 〜 2026-12-06")).toBeInTheDocument();
+      expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("11/23〜12/6");
     });
     expect(document.querySelectorAll("tbody tr")).toHaveLength(14);
   });
@@ -85,8 +91,10 @@ describe("schedule screen with the development adapter", () => {
   it("moves by months in the L1 view", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
-    expect(await screen.findByText("2026年12月")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "次の月" })[0] as HTMLElement);
+    await waitFor(() => {
+      expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("12月");
+    });
     expect(document.querySelectorAll("tbody tr")).toHaveLength(31);
   });
 
@@ -99,7 +107,13 @@ describe("schedule screen with the development adapter", () => {
     });
     // The sidebar's buttons all carry .btn; the table screen
     // has no primary button, and the logout is the quiet kind.
-    for (const name of ["前へ", "次へ", "確認待ち", "設定", "発行・印刷"]) {
+    // The period's steps stand in the head too, so they are
+    // read within the sidebar.
+    const sidebar0 = document.querySelector(".app-sidebar") as HTMLElement;
+    for (const name of ["前の月", "次の月"]) {
+      expect(within(sidebar0).getByRole("button", { name })).toHaveClass("btn");
+    }
+    for (const name of ["確認待ち", "設定", "発行・印刷"]) {
       expect(screen.getByRole("button", { name })).toHaveClass("btn");
     }
     expect(screen.getByRole("button", { name: /^当番・競合/ })).toHaveClass("btn");
@@ -289,10 +303,18 @@ describe("the left sidebar (Issue #176)", () => {
     const sidebar = document.querySelector(".app-sidebar");
     expect(sidebar).not.toBeNull();
     expect(sidebar?.querySelector(".sidebar-school")?.textContent).toBe("開発用小学校");
-    // The period stands in the sidebar now, not above the table.
-    expect(sidebar?.querySelector(".period-label")?.textContent).toBe("2026年11月");
-    for (const name of ["前へ", "次へ", "確認待ち", "設定", "発行・印刷", "ログアウト"]) {
+    // The period stands in the sidebar now, not above the table:
+    // the school-year word and the month word (Issues #242/#252).
+    expect(sidebar?.querySelector(".period-year-word")?.textContent).toBe("2026年度");
+    expect(sidebar?.querySelector(".period-word")?.textContent).toBe("11月");
+    for (const name of ["確認待ち", "設定", "発行・印刷", "ログアウト"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    // The sidebar's period carries the head move's own buttons
+    // (the table's head carries them too, so these are read
+    // within the sidebar).
+    for (const name of ["前の月", "次の月", "今日"]) {
+      expect(within(sidebar as HTMLElement).getByRole("button", { name })).toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: /^当番・競合/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "所属の管理" })).toBeInTheDocument();
@@ -520,6 +542,54 @@ describe("the left sidebar (Issue #176)", () => {
       window.matchMedia = original;
     }
   });
+
+  it("keeps the overlay sidebar open while its own period list is pressed (Issue #242 review)", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("767px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      await openApp();
+      fireEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
+      const sidebar = document.querySelector(".app-sidebar") as HTMLElement;
+      expect(sidebar.classList.contains("is-open")).toBe(true);
+      // The sidebar's own period move: open its month list.
+      // The list stands at the document root (PeriodNav's
+      // portal), not inside the sidebar.
+      fireEvent.click(within(sidebar).getByRole("button", { name: "11月、表示する月を選ぶ" }));
+      const list = screen.getByRole("group", { name: "表示する月を選ぶ" });
+      // A press on the list's head — no button there — is a
+      // press inside the sidebar's own business: the
+      // sidebar's outside-press close once read it as a
+      // press outside, closed the sidebar, and left the
+      // list floating alone on the screen.
+      fireEvent.pointerDown(list.querySelector(".period-picker-year") as Element);
+      expect(sidebar.classList.contains("is-open")).toBe(true);
+      expect(screen.getByRole("group", { name: "表示する月を選ぶ" })).toBeTruthy();
+      // Nor does the pointer resting on the list — outside
+      // the sidebar's own box, the list standing at the
+      // document root — run the sidebar's leave-and-close
+      // timer out from under it.
+      fireEvent.mouseLeave(sidebar);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(sidebar.classList.contains("is-open")).toBe(true);
+      expect(screen.getByRole("group", { name: "表示する月を選ぶ" })).toBeTruthy();
+      // A press on a month itself, pointer down first as a
+      // real press goes, picks it, and the sidebar stands.
+      const pick = within(list).getByRole("button", { name: "7月" });
+      fireEvent.pointerDown(pick);
+      fireEvent.click(pick);
+      expect(screen.queryByRole("group", { name: "表示する月を選ぶ" })).toBeNull();
+      expect(sidebar.classList.contains("is-open")).toBe(true);
+      expect(within(sidebar).getByRole("button", { name: "7月、表示する月を選ぶ" })).toBeTruthy();
+    } finally {
+      window.matchMedia = original;
+    }
+    localStorage.clear();
+  });
 });
 
 describe("the folded sidebar rail (Issue #227)", () => {
@@ -640,18 +710,99 @@ describe("the folded sidebar rail (Issue #227)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "期間" }));
     const flyout = document.querySelector(".sidebar-flyout");
-    expect(flyout?.querySelector(".period-label")?.textContent).toBe("2026年12月");
+    expect(flyout?.querySelector(".period-year-word")?.textContent).toBe("2026年度");
+    expect(flyout?.querySelector(".period-word")?.textContent).toBe("12月");
     // The fly-out's own stepper moves the same period.
     const flyoutNext = [...(flyout?.querySelectorAll("button") ?? [])].find(
-      (b) => b.getAttribute("aria-label") === "次へ",
+      (b) => b.getAttribute("aria-label") === "次の月",
     );
     fireEvent.click(flyoutNext as HTMLElement);
     await waitFor(() => {
-      expect(flyout?.querySelector(".period-label")?.textContent).toBe("2027年1月");
+      expect(flyout?.querySelector(".period-word")?.textContent).toBe("1月");
     });
+    // January 2027 still stands in the 2026 school year.
+    expect(flyout?.querySelector(".period-year-word")?.textContent).toBe("2026年度");
     // Escape closes the fly-out.
     fireEvent.keyDown(document, { key: "Escape" });
     expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    localStorage.clear();
+  });
+
+  it("closes the fly-out's period list first on Escape, and returns the focus in steps", async () => {
+    await openApp();
+    await fold();
+    const railPeriod = screen.getByRole("button", { name: "期間" });
+    fireEvent.click(railPeriod);
+    const flyout = document.querySelector(".sidebar-flyout") as HTMLElement;
+    expect(flyout).not.toBeNull();
+    const monthToggle = within(flyout).getByRole("button", {
+      name: "11月、表示する月を選ぶ",
+    });
+    fireEvent.click(monthToggle);
+    // The list stands at the document root, not inside the
+    // fly-out (PeriodNav's portal, Issue #242 review), so it
+    // is looked up on the screen, not within the fly-out.
+    const list = screen.getByRole("group", { name: "表示する月を選ぶ" });
+    expect(list).toBeTruthy();
+    // The first Escape closes the list alone: the fly-out
+    // stands, and the focus is back on the list's button.
+    fireEvent.keyDown(within(list).getByRole("button", { name: "4月" }), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "表示する月を選ぶ" })).toBeNull();
+    expect(document.querySelector(".sidebar-flyout")).not.toBeNull();
+    expect(document.activeElement).toBe(monthToggle);
+    // The second Escape closes the fly-out itself, and the
+    // focus goes back to the rail's period button.
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    expect(document.activeElement).toBe(railPeriod);
+    localStorage.clear();
+  });
+
+  it("returns the focus to the rail's period button after a pick in the fly-out", async () => {
+    await openApp();
+    await fold();
+    const railPeriod = screen.getByRole("button", { name: "期間" });
+    fireEvent.click(railPeriod);
+    const flyout = document.querySelector(".sidebar-flyout") as HTMLElement;
+    fireEvent.click(within(flyout).getByRole("button", { name: "11月、表示する月を選ぶ" }));
+    fireEvent.click(
+      // The list stands at the document root (PeriodNav's
+      // portal, Issue #242 review), not inside the fly-out.
+      within(screen.getByRole("group", { name: "表示する月を選ぶ" })).getByRole("button", {
+        name: "12月",
+      }),
+    );
+    expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    expect(document.activeElement).toBe(railPeriod);
+    localStorage.clear();
+  });
+
+  it("picks a month in the fly-out's list under a real press, pointer down first", async () => {
+    await openApp();
+    await fold();
+    const railPeriod = screen.getByRole("button", { name: "期間" });
+    fireEvent.click(railPeriod);
+    const flyout = document.querySelector(".sidebar-flyout") as HTMLElement;
+    fireEvent.click(within(flyout).getByRole("button", { name: "11月、表示する月を選ぶ" }));
+    const pick = within(screen.getByRole("group", { name: "表示する月を選ぶ" })).getByRole(
+      "button",
+      { name: "12月" },
+    );
+    // A real press begins with pointerdown: the fly-out's
+    // outside-press close once read the list — standing at
+    // the document root, outside the fly-out — as a press
+    // outside, and closed the fly-out and the list before
+    // the click could land, so the pick never happened
+    // (Issue #242 review). fireEvent.click alone, sending
+    // no pointerdown, never showed it.
+    fireEvent.pointerDown(pick);
+    expect(document.querySelector(".sidebar-flyout")).not.toBeNull();
+    expect(screen.getByRole("group", { name: "表示する月を選ぶ" })).toBeTruthy();
+    fireEvent.click(pick);
+    // The pick lands, and closes the fly-out as a pick does.
+    expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    expect(document.querySelector(".rail-period-text")?.textContent).toBe("12月");
+    expect(document.activeElement).toBe(railPeriod);
     localStorage.clear();
   });
 

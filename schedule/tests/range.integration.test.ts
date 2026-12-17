@@ -14,6 +14,7 @@ import { createDailyValueActions } from "../src/dailyValues/actions.js";
 import { createDutyActions } from "../src/duties/actions.js";
 import type { DutyAbsenceEntry, DutyPlatformSource } from "../src/duties/platformSource.js";
 import { createEventActions } from "../src/events/actions.js";
+import { getFirstSchoolYear } from "../src/db/firstSchoolYear.js";
 import { createRangeActions } from "../src/range/actions.js";
 import { createViewActions } from "../src/views/actions.js";
 import { createPlatformApiClient } from "../src/platformClient.js";
@@ -56,6 +57,10 @@ class FakePlatform {
   /** The roles the fake /auth/me reports (Issue #130): the
    *  bootstrap's isSchoolAdmin follows Admin in either product. */
   meRoles: { product: string; role: string }[] = [{ product: "schedule", role: "Editor" }];
+  /** When set, the earliest-date read answers 404, as the
+   *  platform would before it grew the route (Issue #242
+   *  review): the bootstrap must still answer. */
+  failEarliest = false;
   days: Record_[] = [
     {
       ...meta,
@@ -185,6 +190,21 @@ class FakePlatform {
         teacherId: "teacher-a1",
         roles: this.meRoles,
       });
+    }
+    if (method === "GET" && path === "/platform/api/v1/calendar/earliest") {
+      if (this.failEarliest) return jsonResponse(404, { error: "見つかりません" });
+      // The platform's oldest dated record (Issue #252
+      // review): the events' earliest start and the absences'
+      // earliest first day, as the real route answers.
+      const dated = [
+        ...[...this.events.values()]
+          .map((e) => e.startsOn)
+          .filter((d): d is string => typeof d === "string"),
+        ...[...this.absences.values()]
+          .map((a) => a.fromDate)
+          .filter((d): d is string => typeof d === "string"),
+      ].sort();
+      return jsonResponse(200, { earliest: dated[0] ?? null });
     }
     if (method === "GET" && path === "/platform/api/v1/calendar/absence-subdivisions") {
       return jsonResponse(200, { items: this.subdivisions });
@@ -678,6 +698,41 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     expect(result.locations.map((l) => l.id)).toEqual(["loc-gym"]);
     expect(result.absenceSubdivisions.map((s) => s.key)).toEqual(["annual", "sick"]);
     expect(result.inputOpener).toBe("popover");
+  });
+
+  it("bootstrap's first school year follows the platform's oldest record (Issue #252 review)", async () => {
+    // An old platform event, older than anything this
+    // database holds: the year list's lower end follows it,
+    // through the bootstrap's own wiring.
+    fakePlatform.events.set("ev-old", {
+      ...meta,
+      schoolId: A,
+      id: "ev-old",
+      startsOn: "2023-05-10",
+    });
+    try {
+      const result = await range.getBootstrap.run(auth(A, "Editor", "teacher-a1"), {
+        cookie: COOKIE,
+      });
+      expect(result.firstSchoolYear).toBe(2023);
+    } finally {
+      fakePlatform.events.delete("ev-old");
+    }
+  });
+
+  it("bootstrap still answers when the platform's earliest read fails (Issue #242 review)", async () => {
+    // The platform an older build (no earliest route) answers
+    // 404: the bootstrap reads that as no platform date and
+    // answers with this database's own lower end alone.
+    fakePlatform.failEarliest = true;
+    try {
+      const result = await range.getBootstrap.run(auth(A, "Editor", "teacher-a1"), {
+        cookie: COOKIE,
+      });
+      expect(result.firstSchoolYear).toBe(await getFirstSchoolYear(dbHandle, A, null));
+    } finally {
+      fakePlatform.failEarliest = false;
+    }
   });
 
   it("bootstrap marks a school administrator from either product's Admin (Issue #130)", async () => {

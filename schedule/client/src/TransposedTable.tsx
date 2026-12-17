@@ -11,6 +11,7 @@ import {
   type CellEditorContext,
 } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
+import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import {
   dailyValueForTarget,
   dailyValueText,
@@ -61,10 +62,15 @@ export function TransposedTable({
   bootstrap,
   range,
   editor,
+  periodNav,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
   editor?: CellEditorContext;
+  /** The period move (Issue #242): the head's left cell is the
+   *  axis name's; the move stands in it, with the axis name
+   *  kept small under it so the column still names itself. */
+  periodNav?: PeriodNavContext;
 }) {
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -226,7 +232,14 @@ export function TransposedTable({
         <thead>
           <tr>
             <th scope="col" className="target-col">
-              {model.axisLabel}
+              {periodNav ? (
+                <>
+                  <PeriodNav nav={periodNav} />
+                  <span className="target-axis-label">{model.axisLabel}</span>
+                </>
+              ) : (
+                model.axisLabel
+              )}
             </th>
             {range.days.map((day, index) => {
               const mark = marks.get(day.date) ?? { kind: "", closed: false, sub: "" };

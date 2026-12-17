@@ -11,8 +11,10 @@ import {
 import type { AuthConfig } from "../auth/config.js";
 import { AuthError } from "../auth/errors.js";
 import { requireMember, requireWriter } from "../auth/guards.js";
+import type { AbsenceStore } from "../db/absences.js";
 import type { AuthStore } from "../db/authStore.js";
 import { RevisionConflictError } from "../db/changes.js";
+import type { EventStore } from "../db/events.js";
 import {
   CalendarEntryConflictError,
   CalendarEntryNotFoundError,
@@ -40,6 +42,8 @@ export interface CalendarRouterDeps {
   authStore: AuthStore;
   dayStore: DayStore;
   holidayStore: HolidayStore;
+  eventStore: EventStore;
+  absenceStore: AbsenceStore;
 }
 
 function bodyObject(req: Request): Record<string, unknown> {
@@ -215,6 +219,28 @@ function mountEntries<RecordT, InputT>(
 
 export function createCalendarRouter(deps: CalendarRouterDeps): Router {
   const router = Router();
+  // The oldest dated record this school has on the platform
+  // side — an event's start or an absence's first day, whichever
+  // is earlier. The schedule's year list takes its lower bound
+  // from the oldest record anywhere (Issue #252 review), and
+  // its own tables are only half of that; a member of the
+  // session's school reads its own school's bound and no one
+  // else's. Null when the school has neither.
+  router.get("/calendar/earliest", async (req, res) => {
+    try {
+      const { claims } = await requireMember(deps, req);
+      const [eventEarliest, absenceEarliest] = await Promise.all([
+        deps.eventStore.earliestDate(claims.schoolId),
+        deps.absenceStore.earliestDate(claims.schoolId),
+      ]);
+      const dated = [eventEarliest, absenceEarliest].filter(
+        (date): date is string => date !== null,
+      );
+      res.json({ earliest: dated.length > 0 ? dated.sort()[0] : null });
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
   mountEntries(router, deps, "/calendar/days", "day", deps.dayStore, parseDayInput, (item) =>
     calendarDaySchema.parse(item),
   );

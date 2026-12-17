@@ -5,6 +5,9 @@ import {
   absenceDisplayEntries,
   absenceLineText,
   absenceTimeText,
+  anchorForPickedMonth,
+  anchorForPickedYear,
+  anchorForYearSwitch,
   dailyCellParts,
   dailyCellText,
   dayMark,
@@ -17,13 +20,20 @@ import {
   localToday,
   matchRoleByName,
   monthEndOf,
+  monthNavLabel,
   participantCandidates,
+  periodFormOf,
   provisionalLineText,
   rangeFor,
   roleHoldersOn,
+  schoolYearListRange,
+  schoolYearOf,
   showEventTimeOf,
   stepAnchor,
+  timelineNavLabel,
+  timelineRange,
   undecidedForMonth,
+  weekNavLabel,
   weekSpanOf,
 } from "../src/lib";
 import type { RangeDayData, ViewDefinitionData } from "../src/types";
@@ -52,6 +62,137 @@ describe("period ranges", () => {
     expect(stepAnchor(monthView, "2026-11-01", -1)).toBe("2026-10-01");
     expect(stepAnchor(weekView, "2026-11-09", 1)).toBe("2026-11-23");
     expect(stepAnchor(weekView, "2026-11-09", -1)).toBe("2026-10-26");
+  });
+});
+
+describe("the head's period move (Issue #242)", () => {
+  // The reader stands in December 2026 — school year 2026,
+  // which runs to March 2027.
+  const today = "2026-12-17";
+
+  it("names a month of the current school year by the month alone, January to March included", () => {
+    expect(monthNavLabel("2026-12-01", today)).toBe("12月");
+    expect(monthNavLabel("2027-01-01", today)).toBe("1月");
+    expect(monthNavLabel("2027-03-01", today)).toBe("3月");
+    expect(monthNavLabel("2026-04-01", today)).toBe("4月");
+  });
+
+  it("names a month of another school year with its calendar year", () => {
+    expect(monthNavLabel("2027-04-01", today)).toBe("2027年4月");
+    expect(monthNavLabel("2025-12-01", today)).toBe("2025年12月");
+    expect(monthNavLabel("2028-01-01", today)).toBe("2028年1月");
+  });
+
+  it("names the week forms by their spans' ends", () => {
+    expect(weekNavLabel("2026-12-14", "2026-12-20")).toBe("12/14〜12/20");
+    expect(weekNavLabel("2026-12-28", "2027-01-10")).toBe("12/28〜1/10");
+    expect(timelineNavLabel("2026-12-14")).toBe("12/14〜");
+  });
+
+  it("lands a picked month on its first day: the month table shows that month", () => {
+    const anchor = anchorForPickedMonth(2027, 1);
+    expect(anchor).toBe("2027-01-01");
+    expect(rangeFor(monthView, anchor)).toEqual({ from: "2027-01-01", to: "2027-01-31" });
+  });
+
+  it("lands a picked month on its first day: the week table shows the month's first week", () => {
+    // January 2027 starts on a Friday; its first week is the
+    // week holding the 1st, from Monday 2026-12-28.
+    const anchor = anchorForPickedMonth(2027, 1);
+    expect(rangeFor(weekView, anchor)).toEqual({ from: "2026-12-28", to: "2027-01-10" });
+  });
+
+  it("lands a picked school year on its April 1", () => {
+    expect(anchorForPickedYear(2027)).toBe("2027-04-01");
+  });
+});
+
+describe("the head's school-year move (Issue #252)", () => {
+  const yearView = DEV_BOOTSTRAP.views.find(
+    (v) => v.layout === "year_columns",
+  ) as ViewDefinitionData;
+
+  it("keeps the month and changes only the year, on the month tables (論点4)", () => {
+    expect(anchorForYearSwitch(monthView, "2026-12-15", 2025)).toBe("2025-12-01");
+    expect(anchorForYearSwitch(monthView, "2026-12-15", 2027)).toBe("2027-12-01");
+    // January stands in the next calendar year of its school
+    // year: 2026年度's January is January 2027, 2025年度's is
+    // January 2026.
+    expect(anchorForYearSwitch(monthView, "2027-01-15", 2025)).toBe("2026-01-01");
+    // A month-end anchor never rolls the month over: the
+    // month tables land on the picked month's 1st, from a
+    // January 31st and from a leap year's February 29th alike.
+    expect(anchorForYearSwitch(monthView, "2027-01-31", 2025)).toBe("2026-01-01");
+    expect(anchorForYearSwitch(monthView, "2028-02-29", 2026)).toBe("2027-02-01");
+  });
+
+  it("keeps the week's place in the month, on the week tables (論点4)", () => {
+    // The week from Monday 2026-12-14 is the third week counted
+    // from the week holding December's 1st (which starts Monday
+    // 11/30). December 2025's 1st is itself a Monday, so the
+    // third such week starts Monday 2025-12-15.
+    expect(anchorForYearSwitch(weekView, "2026-12-14", 2025)).toBe("2025-12-15");
+    expect(rangeFor(weekView, "2025-12-15")).toEqual({ from: "2025-12-15", to: "2025-12-28" });
+  });
+
+  it("keeps the anchor inside the picked month, at April's first week and March's end", () => {
+    // April 2027's first week starts on Monday 2027-03-29, in
+    // the previous month: the anchor lands on the 1st instead,
+    // so the shown school year and month are the picked ones,
+    // and the range still opens on that first week.
+    const april = anchorForYearSwitch(weekView, "2026-04-01", 2027);
+    expect(april).toBe("2027-04-01");
+    expect(schoolYearOf(april)).toBe(2027);
+    expect(rangeFor(weekView, april)).toEqual({ from: "2027-03-29", to: "2027-04-11" });
+    // March 2026's anchor week is its sixth; March 2027 has
+    // five, so the anchor lands on its last day — a day of its
+    // final week — instead of running on into April.
+    const march = anchorForYearSwitch(weekView, "2026-03-31", 2026);
+    expect(march).toBe("2027-03-31");
+    expect(schoolYearOf(march)).toBe(2026);
+    expect(rangeFor(weekView, march)).toEqual({ from: "2027-03-29", to: "2027-04-11" });
+  });
+
+  it("counts the timeline's weeks from its own week-start weekday", () => {
+    const timeline = DEV_BOOTSTRAP.views.find((v) => v.layout === "week_timeline");
+    if (!timeline) throw new Error("the fixture has no timeline view");
+    const sundayTimeline: ViewDefinitionData = {
+      ...timeline,
+      layoutParams: { weekStart: "sun" },
+    };
+    // Sunday-start weeks: the week of Sunday 2026-04-05 is
+    // April's second (its first starts Sunday 2026-03-29), so
+    // the switch lands on Sunday 2027-04-04 — where the Monday
+    // reckoning would have put the anchor in March.
+    const switched = anchorForYearSwitch(sundayTimeline, "2026-04-05", 2027);
+    expect(switched).toBe("2027-04-04");
+    expect(timelineRange(sundayTimeline, switched)).toEqual({
+      from: "2027-04-04",
+      to: "2027-04-10",
+    });
+    // And a December switch under the same start: the third
+    // Sunday-week of December 2026 lands on Sunday 2025-12-14
+    // a year back, not on the Monday the rows would name.
+    expect(anchorForYearSwitch(sundayTimeline, "2026-12-14", 2025)).toBe("2025-12-14");
+  });
+
+  it("opens the picked year from its April, on the year tables", () => {
+    expect(anchorForYearSwitch(yearView, "2026-12-15", 2027)).toBe("2027-04-01");
+  });
+
+  it("ranges the year list from the oldest recorded year to the year after the current one (論点3)", () => {
+    expect(schoolYearListRange(2024, "2026-12-17")).toEqual({ from: 2024, to: 2027 });
+    expect(schoolYearListRange(null, "2026-12-17")).toEqual({ from: 2026, to: 2027 });
+    expect(schoolYearListRange(2026, "2026-12-17")).toEqual({ from: 2026, to: 2027 });
+    // January 2027 stands in school year 2026, whose next year
+    // is 2027.
+    expect(schoolYearListRange(2025, "2027-01-10")).toEqual({ from: 2025, to: 2027 });
+  });
+
+  it("reads each view's period form from its layout", () => {
+    expect(periodFormOf(monthView)).toBe("month");
+    expect(periodFormOf(weekView)).toBe("week");
+    expect(periodFormOf(yearView)).toBe("year");
   });
 });
 

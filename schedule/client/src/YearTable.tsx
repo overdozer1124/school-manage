@@ -18,6 +18,7 @@ import {
   showEventTimeOf,
   weekdayLabel,
 } from "./lib";
+import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import { TableBodyCell, useCellActivation } from "./RowsTable";
 import type { BootstrapData, RangeData } from "./types";
 
@@ -51,6 +52,7 @@ export function YearTable({
   range,
   editor,
   drag,
+  periodNav,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
@@ -58,6 +60,10 @@ export function YearTable({
   /** Drag & drop moving (Issue #50): the shared cells carry
    *  it, so the year table moves events the rows tables' way. */
   drag?: EventDragContext;
+  /** The period move (Issue #242): the months are the table's
+   *  own columns, so the move — stepping a whole year, and the
+   *  year list — stands in a bar above the table. */
+  periodNav?: PeriodNavContext;
 }) {
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const activation = useCellActivation();
@@ -100,143 +106,146 @@ export function YearTable({
     : null;
 
   return (
-    <div className="rows-table-wrap year-table-wrap">
-      <table
-        className={`rows-table year-table${fixed ? " cols-fixed" : ""}`}
-        style={
-          fixed
-            ? { width: months.length * blockMinWidth, minWidth: months.length * blockMinWidth }
-            : undefined
-        }
-      >
-        {fixed && colWidths && (
-          <colgroup>
-            {months.map(({ year, month }) => (
-              <Fragment key={`${year}-${month}`}>
-                <col style={{ width: DATE_COLUMN_WIDTH }} />
-                {columns.map((column, i) => (
-                  <col key={column.id} style={{ width: colWidths[i] }} />
-                ))}
-              </Fragment>
-            ))}
-          </colgroup>
-        )}
-        <thead>
-          <tr>
-            {months.map(({ year, month }) => (
-              <th
-                key={`${year}-${month}`}
-                scope="col"
-                colSpan={columns.length + 1}
-                className="year-month-head"
-              >
-                {month}月
-              </th>
-            ))}
-          </tr>
-          <tr>
-            {months.map(({ year, month }) => (
-              <Fragment key={`${year}-${month}`}>
-                <th scope="col" className="date-col">
-                  日
+    <>
+      {periodNav && <PeriodNav nav={periodNav} bar />}
+      <div className="rows-table-wrap year-table-wrap">
+        <table
+          className={`rows-table year-table${fixed ? " cols-fixed" : ""}`}
+          style={
+            fixed
+              ? { width: months.length * blockMinWidth, minWidth: months.length * blockMinWidth }
+              : undefined
+          }
+        >
+          {fixed && colWidths && (
+            <colgroup>
+              {months.map(({ year, month }) => (
+                <Fragment key={`${year}-${month}`}>
+                  <col style={{ width: DATE_COLUMN_WIDTH }} />
+                  {columns.map((column, i) => (
+                    <col key={column.id} style={{ width: colWidths[i] }} />
+                  ))}
+                </Fragment>
+              ))}
+            </colgroup>
+          )}
+          <thead>
+            <tr>
+              {months.map(({ year, month }) => (
+                <th
+                  key={`${year}-${month}`}
+                  scope="col"
+                  colSpan={columns.length + 1}
+                  className="year-month-head"
+                >
+                  {month}月
                 </th>
-                {columns.map((column, i) => {
-                  const width = effectiveColumnWidth(
-                    column,
-                    showEventTimeOf(range.view),
-                    bootstrap.itemDefinitions,
-                  );
-                  return (
-                    <th
-                      key={column.id}
-                      scope="col"
-                      className={
-                        [
-                          columnMayStandNarrow(column, bootstrap.itemDefinitions)
-                            ? "col-narrow"
-                            : "",
-                          column.verticalWriting ? "col-vertical" : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" ") || undefined
-                      }
-                      style={width != null ? { width } : undefined}
-                    >
-                      {headingStandsVertical(
-                        column,
-                        // Judged by the width the column stands
-                        // at in the block — its distributed
-                        // width — as on the rows tables (Issue
-                        // #241 re-review).
-                        fixed && colWidths ? (colWidths[i] ?? width) : width,
-                        bootstrap.itemDefinitions,
-                      ) ? (
-                        <span className="v-head">{columnLabel(column, bootstrap)}</span>
-                      ) : (
-                        columnLabel(column, bootstrap)
-                      )}
-                    </th>
-                  );
-                })}
-              </Fragment>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {dayNumbers.map((dayNum) => (
-            <tr key={dayNum} data-day={dayNum}>
-              {months.map(({ year, month }) => {
-                const date = `${year}-${String(month).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
-                const day = byDate.get(date);
-                if (!day) {
-                  // A date this month does not have: the row
-                  // still stands (the days line up across the
-                  // year), with every cell of the block empty.
+              ))}
+            </tr>
+            <tr>
+              {months.map(({ year, month }) => (
+                <Fragment key={`${year}-${month}`}>
+                  <th scope="col" className="date-col">
+                    日
+                  </th>
+                  {columns.map((column, i) => {
+                    const width = effectiveColumnWidth(
+                      column,
+                      showEventTimeOf(range.view),
+                      bootstrap.itemDefinitions,
+                    );
+                    return (
+                      <th
+                        key={column.id}
+                        scope="col"
+                        className={
+                          [
+                            columnMayStandNarrow(column, bootstrap.itemDefinitions)
+                              ? "col-narrow"
+                              : "",
+                            column.verticalWriting ? "col-vertical" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" ") || undefined
+                        }
+                        style={width != null ? { width } : undefined}
+                      >
+                        {headingStandsVertical(
+                          column,
+                          // Judged by the width the column stands
+                          // at in the block — its distributed
+                          // width — as on the rows tables (Issue
+                          // #241 re-review).
+                          fixed && colWidths ? (colWidths[i] ?? width) : width,
+                          bootstrap.itemDefinitions,
+                        ) ? (
+                          <span className="v-head">{columnLabel(column, bootstrap)}</span>
+                        ) : (
+                          columnLabel(column, bootstrap)
+                        )}
+                      </th>
+                    );
+                  })}
+                </Fragment>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {dayNumbers.map((dayNum) => (
+              <tr key={dayNum} data-day={dayNum}>
+                {months.map(({ year, month }) => {
+                  const date = `${year}-${String(month).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+                  const day = byDate.get(date);
+                  if (!day) {
+                    // A date this month does not have: the row
+                    // still stands (the days line up across the
+                    // year), with every cell of the block empty.
+                    return (
+                      <Fragment key={`${year}-${month}`}>
+                        <th scope="row" className="date-cell no-date" />
+                        {columns.map((column) => (
+                          <td key={column.id} className="no-date" />
+                        ))}
+                      </Fragment>
+                    );
+                  }
+                  const mark = dayMark(day, bootstrap.masters.dayPatterns);
                   return (
                     <Fragment key={`${year}-${month}`}>
-                      <th scope="row" className="date-cell no-date" />
-                      {columns.map((column) => (
-                        <td key={column.id} className="no-date" />
+                      <th
+                        scope="row"
+                        data-date={date}
+                        {...(drag ? drag.dropTargetProps(date) : {})}
+                        className={`date-cell kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
+                      >
+                        <span className="date-num">{dayNum}</span>{" "}
+                        <span className="date-weekday">{weekdayLabel(date)}</span>
+                        {mark.sub && <span className="date-sub">{mark.sub}</span>}
+                      </th>
+                      {columns.map((column, i) => (
+                        <TableBodyCell
+                          key={column.id}
+                          day={day}
+                          column={column}
+                          bootstrap={bootstrap}
+                          conflicts={range.conflicts}
+                          editor={editor}
+                          drag={drag}
+                          showEventTime={showEventTimeOf(range.view)}
+                          columnWidth={
+                            fixed && colWidths ? (colWidths[i] ?? widthOf(column)) : widthOf(column)
+                          }
+                          {...activation.cellProps(day, column)}
+                        />
                       ))}
                     </Fragment>
                   );
-                }
-                const mark = dayMark(day, bootstrap.masters.dayPatterns);
-                return (
-                  <Fragment key={`${year}-${month}`}>
-                    <th
-                      scope="row"
-                      data-date={date}
-                      {...(drag ? drag.dropTargetProps(date) : {})}
-                      className={`date-cell kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
-                    >
-                      <span className="date-num">{dayNum}</span>{" "}
-                      <span className="date-weekday">{weekdayLabel(date)}</span>
-                      {mark.sub && <span className="date-sub">{mark.sub}</span>}
-                    </th>
-                    {columns.map((column, i) => (
-                      <TableBodyCell
-                        key={column.id}
-                        day={day}
-                        column={column}
-                        bootstrap={bootstrap}
-                        conflicts={range.conflicts}
-                        editor={editor}
-                        drag={drag}
-                        showEventTime={showEventTimeOf(range.view)}
-                        columnWidth={
-                          fixed && colWidths ? (colWidths[i] ?? widthOf(column)) : widthOf(column)
-                        }
-                        {...activation.cellProps(day, column)}
-                      />
-                    ))}
-                  </Fragment>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

@@ -19,6 +19,7 @@ import * as dutiesStore from "../db/duties.js";
 import * as eventValuesStore from "../db/eventValues.js";
 import * as templatesStore from "../db/kindTemplates.js";
 import * as viewsStore from "../db/views.js";
+import { getFirstSchoolYear } from "../db/firstSchoolYear.js";
 import { tenantDb } from "../db/tenant.js";
 import { deriveDutyConflictsForRange, deriveDutyWarningsForRange } from "../duties/conflicts.js";
 import type { DutyPlatformSource } from "../duties/platformSource.js";
@@ -47,6 +48,7 @@ const ABSENCES_PATH = "/platform/api/v1/calendar/absences";
 const ME_PATH = "/platform/api/v1/auth/me";
 const MASTERS_PATH = "/platform/api/v1/masters";
 const SUBDIVISIONS_PATH = "/platform/api/v1/calendar/absence-subdivisions";
+const EARLIEST_PATH = "/platform/api/v1/calendar/earliest";
 
 /** The `items` of a platform list answer, as opaque records: the
  *  platform validated them against the shared schemas at its own
@@ -71,6 +73,30 @@ export async function platformItems(
   cookie: string,
 ): Promise<Record<string, unknown>[]> {
   return itemsOf(unwrapPlatformResult(await platformClient.getJson(path, cookie)));
+}
+
+/** The platform's oldest dated record's date — its events'
+ *  and absences' — or null when it has none (the year list's
+ *  lower end counts them, Issue #252 review). The answer's
+ *  shape is the platform's own; a missing or mistyped date
+ *  reads as none rather than breaking the bootstrap. A
+ *  failed read reads as none too (Issue #242 review): the
+ *  lower end is a value the bootstrap can do without —
+ *  unlike the masters, whose failure the caller should hear
+ *  about — and while a release rolls out, this product can
+ *  be newer than the platform for a few seconds and meet a
+ *  404 here. */
+async function platformEarliestDate(
+  platformClient: PlatformApiClient,
+  cookie: string,
+): Promise<string | null> {
+  try {
+    const body = unwrapPlatformResult(await platformClient.getJson(EARLIEST_PATH, cookie));
+    const earliest = (body as { earliest?: unknown } | null)?.earliest;
+    return typeof earliest === "string" ? earliest : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -481,6 +507,7 @@ export function createRangeActions(
         definitionSet,
         kindTemplates,
         dutyDefinitions,
+        earliestDate,
       ] = await Promise.all([
         unwrapPlatformResult(await platformClient.getJson(ME_PATH, input.cookie)),
         platformItems(platformClient, `${MASTERS_PATH}/staff`, input.cookie),
@@ -511,6 +538,11 @@ export function createRangeActions(
         // staff screens, and getBootstrap serves staff only
         // (view.read, DESIGN-AUTH-TENANCY 4.5).
         dutiesStore.getDutyDefinitions(db, auth.schoolId),
+        // The platform's oldest dated record, for the year
+        // list's lower end (see firstSchoolYear below): read
+        // alongside the rest — it never fails the bootstrap
+        // (platformEarliestDate reads a failed read as none).
+        platformEarliestDate(platformClient, input.cookie),
       ]);
       const school = (me as { school?: { name?: unknown } } | null)?.school;
       // The header's session area (Issue #131): the signed-in
@@ -587,6 +619,17 @@ export function createRangeActions(
         roleAssignments,
         inputOpener: definitionSet.settings?.inputOpener ?? "popover",
         masters: { staff, grades, dayPatterns },
+        // The oldest school year with a dated record anywhere
+        // (Issue #252 論点3): the year list in the period move
+        // starts there. This product's own tables are half of
+        // it; the platform's events and absences count too
+        // (ODN's decision on the Issue #252 review, 2026-12-17:
+        // 「(a) 行事・不在も含めて最も古い年度から出す
+        // （決定どおりに直す）」), and the platform answers
+        // their oldest date through /calendar/earliest. Read
+        // after the standard setup's automatic application, so
+        // a fresh school's answer is its own (empty) one.
+        firstSchoolYear: await getFirstSchoolYear(db, auth.schoolId, earliestDate),
       };
     }),
   });

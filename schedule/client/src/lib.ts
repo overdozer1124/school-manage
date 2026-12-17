@@ -331,6 +331,139 @@ export function publicationPeriodOf(pub: {
   return { from: `${pub.targetMonth}-01`, to: monthEndOf(`${pub.targetMonth}-01`) };
 }
 
+// ---- the period move in the tables' heads (Issue #242) ----------
+
+/**
+ * The month word of the head's period move: the month alone
+ * inside the school year the reader stands in, and with its
+ * calendar year outside it (Issue #242 論点1) — a month of the
+ * current school year needs no year to be told from any other,
+ * and a month of another year carries one so it is not mistaken
+ * for this year's.
+ */
+export function monthNavLabel(anchor: string, today: string): string {
+  const month = Number(anchor.slice(5, 7));
+  return schoolYearOf(anchor) === schoolYearOf(today)
+    ? `${month}月`
+    : `${anchor.slice(0, 4)}年${month}月`;
+}
+
+/** The week forms' head word (Issue #242): the span's two ends
+ *  as M/D — "12/14〜12/20". */
+export function weekNavLabel(from: string, to: string): string {
+  const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+  return `${md(from)}〜${md(to)}`;
+}
+
+/** The timeline's head word (Issue #242): its week's first day
+ *  — "12/14〜". */
+export function timelineNavLabel(from: string): string {
+  return `${Number(from.slice(5, 7))}/${Number(from.slice(8, 10))}〜`;
+}
+
+/** The anchor a month picked in the head's list moves the
+ *  display to: the month's first day. A month-shaped table
+ *  shows that month; a week-shaped one shows the week holding
+ *  its first day — the month's first week (Issue #242 論点2). */
+export function anchorForPickedMonth(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, "0")}-01`;
+}
+
+/** The anchor a school year picked in the head's list moves
+ *  the display to: the year's first day, April 1. */
+export function anchorForPickedYear(schoolYear: number): string {
+  return `${schoolYear}-04-01`;
+}
+
+/**
+ * Which period shape a view's head navigation works in (Issues
+ * #242 / #252): month-shaped tables step and pick by month,
+ * week-shaped ones by week, year-shaped ones by school year. The
+ * transposed table follows its period scope, as its range does.
+ */
+export function periodFormOf(view: ViewDefinitionData): "month" | "week" | "year" {
+  if (view.layout === "transposed") {
+    // The transposed table's axis is its period scope, the
+    // same reading transposedRange makes.
+    if (view.periodScope === "week" || view.periodScope === "two_weeks") return "week";
+    if (view.periodScope === "year") return "year";
+    return "month";
+  }
+  switch (view.layout) {
+    case "week_rows":
+    case "week_timeline":
+      return "week";
+    case "year_columns":
+      return "year";
+    default:
+      return "month";
+  }
+}
+
+/**
+ * The anchor after switching only the school year (Issue #252
+ * 論点4): the month stays the same. Month-shaped tables go to the
+ * same month of the picked year; week-shaped tables keep their
+ * week's position within the month (the nth week from the week
+ * containing the month's first day); year-shaped tables open the
+ * picked year from its April.
+ *
+ * The anchor itself always lands inside the picked month: the
+ * screens read the shown school year and month back off the
+ * anchor, so a week start spilling into the neighbouring month
+ * would name the wrong year and month in the head. Any day of
+ * the intended week that lies in the month names the same week
+ * to the range, so the week's start is clamped into the month —
+ * a first week starting in the previous month lands on the 1st,
+ * and a sixth week the picked month has not got lands on its
+ * last day, a day of its final week.
+ */
+export function anchorForYearSwitch(
+  view: ViewDefinitionData,
+  anchor: string,
+  schoolYear: number,
+): string {
+  const form = periodFormOf(view);
+  if (form === "year") return anchorForPickedYear(schoolYear);
+  const month = Number(anchor.slice(5, 7));
+  // The calendar year the month falls in within the picked school
+  // year: April–December of the year itself, January–March of the
+  // next.
+  const calendarYear = month >= 4 ? schoolYear : schoolYear + 1;
+  const first = `${calendarYear}-${String(month).padStart(2, "0")}-01`;
+  if (form === "month") return first;
+  // The week's start weekday is the one the view's own range
+  // reads: the timeline's setting (gridWeekStart), Monday for
+  // the week rows and the transposed week scopes, whose ranges
+  // stand on the local weekStartOf.
+  const start: Weekday = view.layout === "week_timeline" ? gridWeekStart(view) : "mon";
+  const anchorWeek = firstDayOfWeek(anchor, start);
+  const firstWeek = firstDayOfWeek(monthStartOf(anchor), start);
+  const weekIndex = Math.round((Date.parse(anchorWeek) - Date.parse(firstWeek)) / 604_800_000);
+  const candidate = addDays(firstDayOfWeek(first, start), weekIndex * 7);
+  if (candidate < first) return first;
+  const last = monthEndOf(first);
+  if (candidate > last) return last;
+  return candidate;
+}
+
+/**
+ * The school years the year list offers (Issue #252 論点3): from
+ * the oldest school year with records — the bootstrap's
+ * firstSchoolYear, when the school has any — through the school
+ * year after the current one, so next year's events can be
+ * entered during this one. With no records yet, only the current
+ * and next years stand.
+ */
+export function schoolYearListRange(
+  firstSchoolYear: number | null | undefined,
+  today: string,
+): { from: number; to: number } {
+  const current = schoolYearOf(today);
+  const from = firstSchoolYear != null && firstSchoolYear < current ? firstSchoolYear : current;
+  return { from, to: current + 1 };
+}
+
 /** Step the anchor by one period of the view's layout. */
 export function stepAnchor(view: ViewDefinitionData, anchor: string, dir: 1 | -1): string {
   if (view.layout === "week_rows") return addDays(anchor, dir * weekSpanOf(view));

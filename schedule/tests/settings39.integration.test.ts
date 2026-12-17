@@ -101,6 +101,15 @@ class FakePlatform {
     if (path.startsWith(`${EVENTS}?`) && method === "GET") {
       return jsonResponse(200, { items: [...this.events.values()] });
     }
+    if (path === "/platform/api/v1/calendar/earliest" && method === "GET") {
+      // The platform's oldest dated record (Issue #252
+      // review): this fake holds events only.
+      const dated = [...this.events.values()]
+        .map((e) => e["startsOn"])
+        .filter((d): d is string => typeof d === "string")
+        .sort();
+      return jsonResponse(200, { earliest: dated[0] ?? null });
+    }
     // The platform's confirm endpoint (Issue #85): it stamps who
     // confirmed the event and when, as the absences' confirm has
     // since Issue #25.

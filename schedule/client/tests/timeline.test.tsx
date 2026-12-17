@@ -732,7 +732,9 @@ describe("the schedule screen with a timeline view", () => {
       },
     };
     render(<App api={api} initialAnchor="2026-11-16" />);
-    expect(await screen.findByText("2026-11-16 〜 2026-11-22")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("11/16〜"),
+    );
     expect(rangeCalls[0]).toEqual({
       from: "2026-11-16",
       to: "2026-11-22",
@@ -743,8 +745,10 @@ describe("the schedule screen with a timeline view", () => {
     // screen-only), as with the year table and the grid.
     expect(screen.queryByRole("button", { name: "発行・印刷" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
-    expect(await screen.findByText("2026-11-23 〜 2026-11-29")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "次の週" })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("11/23〜"),
+    );
     expect(rangeCalls[rangeCalls.length - 1]).toEqual({
       from: "2026-11-23",
       to: "2026-11-29",

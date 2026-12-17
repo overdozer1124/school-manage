@@ -11,16 +11,25 @@ import type { CellEditorContext } from "./cells";
 import { MoveConfirmDialog, useEventDrag } from "./drag";
 import { DutyPanel } from "./DutyPanel";
 import {
-  monthLabel,
+  anchorForPickedMonth,
+  anchorForYearSwitch,
+  localToday,
+  monthNavLabel,
+  periodFormOf,
   publicationPeriodFor,
   publicationPeriodLabel,
   rangeFor,
+  schoolYearListRange,
+  schoolYearOf,
   stepAnchor,
+  timelineNavLabel,
   undecidedForMonth,
+  weekNavLabel,
   yearLabel,
 } from "./lib";
 import { MonthNotesHeader } from "./MonthNotes";
 import { PendingPanel } from "./PendingPanel";
+import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import { PublishPanel } from "./PublishPanel";
 import { RowsTable, UndecidedSection } from "./RowsTable";
 import { SettingsPage } from "./SettingsPage";
@@ -400,11 +409,28 @@ export function App({
   const scheduleSidebarClose = useCallback(() => {
     if (effectiveSidebarMode !== "auto") return;
     cancelSidebarClose();
-    sidebarCloseTimer.current = window.setTimeout(() => setSidebarOpen(false), 500);
+    sidebarCloseTimer.current = window.setTimeout(() => {
+      // A period list opened from the sidebar stands at the
+      // document root (PeriodNav's portal): the pointer or
+      // the focus resting on it reads here as "left the
+      // sidebar", but the list is the sidebar's own business
+      // — closing the sidebar under it would leave the list
+      // floating alone on the screen (Issue #242 review).
+      // The list's own close hands the focus back to the
+      // sidebar's button, and the next real leave or blur
+      // schedules this close again.
+      if (document.querySelector(".period-picker")) return;
+      setSidebarOpen(false);
+    }, 500);
   }, [effectiveSidebarMode, cancelSidebarClose]);
   // In the overlay form, a press anywhere outside the sidebar closes
   // it: touch devices get no mouseleave and no Esc, so without this an
   // opened sidebar could never be dismissed (Issue #176 review).
+  // The period lists stand at the document root (PeriodNav's portal),
+  // not inside the sidebar that opened them: a press on a list is a
+  // press inside the sidebar's own business, and closing the sidebar
+  // under it would leave the list floating alone on the screen
+  // (Issue #242 review).
   useEffect(() => {
     if (effectiveSidebarMode !== "auto" || !sidebarOpen) return;
     const onPointerDown = (event: PointerEvent) => {
@@ -412,6 +438,7 @@ export function App({
       if (!target) return;
       if (asideRef.current?.contains(target)) return;
       if (target instanceof Element && target.closest(".sidebar-edge")) return;
+      if (target instanceof Element && target.closest(".period-picker")) return;
       setSidebarOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -448,9 +475,15 @@ export function App({
     setRailTip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
   }, []);
   const hideRailTip = useCallback(() => setRailTip(null), []);
+  // The rail button that opened the fly-out standing now:
+  // closing the fly-out — by Escape, or by a pick inside it —
+  // gives the focus back to it, as a closed list gives the
+  // focus back to its own button (Issue #252 review).
+  const railPanelButtonRef = useRef<HTMLElement | null>(null);
   const toggleRailPanel = useCallback(
     (kind: "view" | "period" | "user", event: { currentTarget: HTMLElement }) => {
       const rect = event.currentTarget.getBoundingClientRect();
+      railPanelButtonRef.current = event.currentTarget;
       setRailPanel((current) =>
         current?.kind === kind ? null : { kind, top: rect.top, left: rect.right + 8 },
       );
@@ -460,7 +493,13 @@ export function App({
   );
   // A press outside the sidebar closes an open rail panel, as
   // it closes the overlay sidebar (touch has no hover to leave
-  // by); Escape closes it too, wherever the focus stands.
+  // by); Escape closes it too, wherever the focus stands. The
+  // period lists stand at the document root (PeriodNav's
+  // portal), outside the fly-out that opened them: a press on
+  // a list must not read as a press outside, or the panel and
+  // the list would both close on the pointer's way down and
+  // the pick under it would never be clicked (Issue #242
+  // review).
   useEffect(() => {
     if (!railPanel) return;
     const onPointerDown = (event: PointerEvent) => {
@@ -468,10 +507,13 @@ export function App({
       if (!target) return;
       if (asideRef.current?.contains(target)) return;
       if (flyoutRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(".period-picker")) return;
       setRailPanel(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setRailPanel(null);
+      if (event.key !== "Escape") return;
+      setRailPanel(null);
+      railPanelButtonRef.current?.focus();
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -926,17 +968,6 @@ export function App({
     view.layout === "transposed" &&
     (view.periodScope === "week" || view.periodScope === "two_weeks");
 
-  // The sidebar (Issue #176): the period's own label stands with
-  // the period move, as it did in the controls row.
-  const periodText =
-    view.layout === "week_rows" || view.layout === "week_timeline" || transposedWeek
-      ? range
-        ? `${range.from} 〜 ${range.to}`
-        : ""
-      : view.layout === "year_columns" ||
-          (view.layout === "transposed" && view.periodScope === "year")
-        ? yearLabel(anchor)
-        : monthLabel(anchor);
   // The rail's short period word (Issue #227 論点5): the month
   // number alone, the week's first day for the week forms, the
   // school year for the year forms. The full label is one press
@@ -950,6 +981,71 @@ export function App({
           (view.layout === "transposed" && view.periodScope === "year")
         ? yearLabel(anchor)
         : `${Number(anchor.slice(5, 7))}月`;
+  // The period move in the tables' own heads (Issue #242) and
+  // the sidebar's period: one context carried to each table in
+  // the shape its head takes, and to the sidebar whole (論点3 /
+  // Issue #252 論点2). A year-shaped table picks a year, the
+  // rest pick a month of a school year; a picked month lands on
+  // its first day, which a week-shaped table reads as the
+  // month's first week (lib's anchorForPickedMonth). A picked
+  // year keeps the month (Issue #252 論点4).
+  const form = periodFormOf(view);
+  const yearForm = form === "year";
+  const weekForm = form === "week";
+  // A pick made inside the rail's fly-out closes it (the
+  // callbacks below, and the view fly-out's own picks); the
+  // focus then goes back to the rail button that opened it,
+  // instead of falling to the page with the unmounted panel.
+  // A pick in a head or the wide sidebar closes no fly-out
+  // and moves no focus.
+  const closeRailPanelFromPick = () => {
+    if (!railPanel) return;
+    setRailPanel(null);
+    railPanelButtonRef.current?.focus();
+  };
+  const periodNav: PeriodNavContext = {
+    label:
+      view.layout === "week_timeline"
+        ? range
+          ? timelineNavLabel(range.from)
+          : ""
+        : weekForm
+          ? range
+            ? weekNavLabel(range.from, range.to)
+            : ""
+          : yearForm
+            ? yearLabel(anchor)
+            : monthNavLabel(anchor, localToday()),
+    // The school-year word beside the period word (Issue #252
+    // 論点1): the year-shaped tables need no second word, their
+    // period word being the year itself.
+    yearWord: yearForm ? null : `${schoolYearOf(anchor)}年度`,
+    stepUnit: yearForm ? "年度" : weekForm ? "週" : "月",
+    picker: yearForm ? "years" : "months",
+    schoolYear: schoolYearOf(anchor),
+    currentMonth: yearForm ? null : anchor.slice(0, 7),
+    years: schoolYearListRange(bootstrap.firstSchoolYear, localToday()),
+    // The year range above bounds the year LIST only: the
+    // step arrows move without it, a month or a week at a
+    // time, into years the list does not offer (Issue #252
+    // review, made explicit rather than changed — the list
+    // is where years are chosen from, the arrows only move).
+    onStep: (dir) => setAnchor((a) => stepAnchor(view, a, dir)),
+    onPickMonth: (year, month) => {
+      closeRailPanelFromPick();
+      setAnchor(anchorForPickedMonth(year, month));
+    },
+    // A picked year keeps the month (Issue #252 論点4): the
+    // anchor moves by whole years in the view's own shape.
+    onPickYear: (schoolYear) => {
+      closeRailPanelFromPick();
+      setAnchor((a) => anchorForYearSwitch(view, a, schoolYear));
+    },
+    onToday: () => {
+      closeRailPanelFromPick();
+      setAnchor(todayText());
+    },
+  };
   // Which sidebar items this reader and view offer. An item the
   // screen cannot offer is not rendered and not rearranged; the
   // saved order still keeps its place for when it returns.
@@ -1021,25 +1117,11 @@ export function App({
               <NavIcon name="calendar" />
               期間
             </span>
-            <div className="period-label">{periodText}</div>
-            <div className="period-nav">
-              <button
-                type="button"
-                className="btn"
-                aria-label="前へ"
-                onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
-              >
-                ← 前
-              </button>
-              <button
-                type="button"
-                className="btn"
-                aria-label="次へ"
-                onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
-              >
-                次 →
-              </button>
-            </div>
+            {/* The whole head move stands in the sidebar too
+                (Issue #242 論点3, Issue #252 論点2): the year
+                and period words open their lists, ◀▶ step, and
+                ［今日］ returns to today (Issue #252 論点4). */}
+            <PeriodNav nav={periodNav} side />
           </div>
         );
       case "undo":
@@ -1555,7 +1637,7 @@ export function App({
                       aria-current={v.id === view.id || undefined}
                       onClick={() => {
                         setViewId(v.id);
-                        setRailPanel(null);
+                        closeRailPanelFromPick();
                       }}
                     >
                       {v.name}
@@ -1566,25 +1648,9 @@ export function App({
             {railPanel.kind === "period" && (
               <>
                 <div className="flyout-title">期間</div>
-                <div className="period-label">{periodText}</div>
-                <div className="period-nav">
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-label="前へ"
-                    onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
-                  >
-                    ← 前
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-label="次へ"
-                    onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
-                  >
-                    次 →
-                  </button>
-                </div>
+                {/* The fly-out carries the same move as the
+                    sidebar's period (Issue #252 論点2). */}
+                <PeriodNav nav={periodNav} side />
               </>
             )}
             {railPanel.kind === "user" && (
@@ -1672,7 +1738,13 @@ export function App({
             </p>
           )}
           {supported && range && view.layout === "year_columns" && (
-            <YearTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+            <YearTable
+              bootstrap={bootstrap}
+              range={range}
+              editor={editor}
+              drag={drag}
+              periodNav={periodNav}
+            />
           )}
           {supported && range && view.layout === "year_columns" && summary && (
             <SummaryTable summary={summary} />
@@ -1684,13 +1756,25 @@ export function App({
               anchor={anchor}
               editor={editor}
               drag={drag}
+              periodNav={periodNav}
             />
           )}
           {supported && range && view.layout === "week_timeline" && (
-            <WeekTimeline bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+            <WeekTimeline
+              bootstrap={bootstrap}
+              range={range}
+              editor={editor}
+              drag={drag}
+              periodNav={periodNav}
+            />
           )}
           {supported && range && view.layout === "transposed" && (
-            <TransposedTable bootstrap={bootstrap} range={range} editor={editor} />
+            <TransposedTable
+              bootstrap={bootstrap}
+              range={range}
+              editor={editor}
+              periodNav={periodNav}
+            />
           )}
           {rowsLayout && range && (
             <>
@@ -1699,6 +1783,7 @@ export function App({
                 range={range}
                 editor={editor}
                 drag={drag}
+                periodNav={periodNav}
                 columnResize={
                   bootstrap.permissions.includes("view.layout")
                     ? { onSave: saveColumnWidth }
@@ -1721,7 +1806,13 @@ export function App({
                 canEdit={bootstrap.permissions.includes("daily.write")}
                 onSaved={editor.onSaved}
               />
-              <TwoColumnTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+              <TwoColumnTable
+                bootstrap={bootstrap}
+                range={range}
+                editor={editor}
+                drag={drag}
+                periodNav={periodNav}
+              />
               <UndecidedSection events={undecidedForMonth(range, anchor)} />
               {summary && <SummarySection period={summary.months[0] ?? summary.total} />}
             </>

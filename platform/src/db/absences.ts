@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import {
   defaultDayType,
@@ -248,6 +248,11 @@ export interface AbsenceStore {
   listPending(schoolId: string): Promise<Absence[]>;
   /** One absence, or undefined when the school has none by that id. */
   get(schoolId: string, id: string): Promise<Absence | undefined>;
+  /** The earliest absence's first day in this school, or null
+   *  when the school has none. The schedule's year list takes
+   *  its lower bound from the oldest record anywhere (Issue
+   *  #252 review), as the events store's earliestDate. */
+  earliestDate(schoolId: string): Promise<string | null>;
   create(input: AbsenceInput, actor: Actor, certainty: Certainty): Promise<Absence>;
   update(
     input: AbsenceInput & { revision: number },
@@ -457,6 +462,14 @@ export function createAbsenceStore(db: Db): AbsenceStore {
 
     async get(schoolId, id) {
       return loadRecord(db, schoolId, id);
+    },
+
+    async earliestDate(schoolId) {
+      const rows = await db
+        .select({ earliest: sql<string | null>`min(${absences.fromDate})` })
+        .from(absences)
+        .where(eq(absences.schoolId, schoolId));
+      return rows[0]?.earliest ?? null;
     },
 
     async create(input, actor, certainty) {

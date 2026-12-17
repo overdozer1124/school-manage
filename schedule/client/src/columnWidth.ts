@@ -109,10 +109,28 @@ export function columnMayStandNarrow(column: ViewColumnData, items: ItemDefiniti
  *  the automatic layout gives it. A <col>'s width is the
  *  column's whole width, while .date-cell's 68px (Issue #198)
  *  is its content — the cell's 10px-a-side padding stands on
- *  top of it — so the colgroup names the 68 plus the padding:
+ *  top of it — so the colgroup named the 68 plus the padding:
  *  88. At 68 the fixed layout squeezed the content to 48px,
- *  under the ~55px the number and weekday need (Issue #198). */
-export const DATE_COLUMN_WIDTH = 88;
+ *  under the ~55px the number and weekday need (Issue #198).
+ *  Issue #242 puts the period move in this column's head, and
+ *  Issue #252 adds the school-year word to it: the head stands
+ *  in two lines — 「2026年度」 over 「◀ 12月 ▶」 — whose
+ *  wider line, the two step buttons and the month word, needs
+ *  about 96px plus the cell's padding, so the column stood
+ *  at 112 and the content at 92. An out-of-year month word
+ *  (「2027年12月」) did not fit those 92px even with its
+ *  year stacked on its own line inside the word button
+ *  (PeriodNav), and on coarse pointers the step buttons grow
+ *  to 32px: the column now stands at 128, and the head cell's
+ *  side padding narrows to 6px (theme.css), so the content
+ *  holds 116px (Issue #252 review). */
+export const DATE_COLUMN_WIDTH = 128;
+
+/** The week rows table's dated column: its head's second line
+ *  carries the week's span (「◀ 12/14〜12/20 ▶」), wider than
+ *  a month word, so the column stands wider by the span's
+ *  measure (Issues #242 / #252). */
+export const WEEK_DATE_COLUMN_WIDTH = 164;
 
 /** The narrowest width a column may be set to: the narrow
  *  floor for the columns that may stand narrow (Issue #241),
@@ -227,8 +245,9 @@ export function fixedTableMinWidth(
   widthOf: (column: ViewColumnData) => number | null,
   showEventTime: boolean,
   items: ItemDefinitionData[],
+  dateWidth: number = DATE_COLUMN_WIDTH,
 ): number {
-  let total = DATE_COLUMN_WIDTH;
+  let total = dateWidth;
   for (const column of columns) {
     const width = widthOf(column);
     // A handed width stands inside its column's bounds, as
@@ -262,6 +281,7 @@ export function fixedColumnWidths(
   showEventTime: boolean,
   availableWidth: number | null,
   items: ItemDefinitionData[],
+  dateWidth: number = DATE_COLUMN_WIDTH,
 ): number[] {
   // A handed width stands inside its column's bounds, as on
   // every other read (effectiveColumnWidth above).
@@ -271,7 +291,7 @@ export function fixedColumnWidths(
   });
   const unsizedCount = widths.filter((w) => w == null).length;
   if (unsizedCount === 0) return widths as number[];
-  const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime, items);
+  const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime, items, dateWidth);
   const target = availableWidth == null ? minTotal : Math.max(minTotal, Math.round(availableWidth));
   const extra = target - minTotal;
   const share = Math.floor(extra / unsizedCount);
