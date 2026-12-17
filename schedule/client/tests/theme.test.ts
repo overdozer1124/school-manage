@@ -224,6 +224,74 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
   });
 });
 
+// Issue #239: the settings screens' readability — the text
+// stands at 15px with 20px screen headings and no 12px words
+// left in the settings rules, the fields share one look, a
+// short column never folds, and the view form's save bar is
+// held at the form's foot. jsdom computes no layout, so —
+// like the checks above — this reads the stylesheet itself;
+// the browser check in the PR measures the rendered sizes.
+describe("the settings screens' readability (Issue #239)", () => {
+  const ruleBody = (selector: RegExp): string => {
+    const rule = selector.exec(themeCss);
+    expect(rule).not.toBeNull();
+    return rule?.[1] ?? "";
+  };
+
+  it("stands the settings text at 15px and the screen headings at 20px", () => {
+    expect(ruleBody(/\.settings-page\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*15px/);
+    expect(ruleBody(/\.settings-screen h2\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*20px/);
+    expect(ruleBody(/\.settings-table\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*15px/);
+  });
+
+  it("leaves no 12px words in the settings' small-print rules", () => {
+    for (const selector of [
+      /\.settings-index-group\s*\{([^}]*)\}/,
+      /\.settings-checks legend\s*\{([^}]*)\}/,
+      /\.settings-home-counts dt\s*\{([^}]*)\}/,
+      /\.settings-delete-note\s*\{([^}]*)\}/,
+      /\.settings-search-note\s*\{([^}]*)\}/,
+    ]) {
+      expect(ruleBody(selector)).toMatch(/font-size\s*:\s*13px/);
+    }
+  });
+
+  it("gives the settings fields one look, 36px tall", () => {
+    expect(themeCss).toContain('.settings-page input:not([type="checkbox"]):not([type="radio"])');
+    expect(ruleBody(/\.settings-page textarea\s*\{([^}]*)\}/)).toMatch(/min-height\s*:\s*36px/);
+  });
+
+  it("keeps a short column from folding", () => {
+    expect(ruleBody(/\.settings-table th\s*\{([^}]*)\}/)).toContain("white-space: nowrap");
+    expect(ruleBody(/\.settings-table td\.settings-nowrap\s*\{([^}]*)\}/)).toContain(
+      "white-space: nowrap",
+    );
+  });
+
+  it("holds the view form's save bar at the form's foot", () => {
+    const bar = ruleBody(/\.settings-save-bar\s*\{([^}]*)\}/);
+    expect(bar).toContain("position: sticky");
+    expect(bar).toMatch(/bottom\s*:/);
+  });
+
+  it("keeps the save bar inside the form, never hanging below it", () => {
+    expect(ruleBody(/\.settings-save-bar\s*\{([^}]*)\}/)).toMatch(/bottom\s*:\s*0\s*;/);
+  });
+
+  it("keeps the editor's foot inside the panel, never hanging below it", () => {
+    const foot = ruleBody(/\.settings-editor-foot\s*\{([^}]*)\}/);
+    expect(foot).toMatch(/bottom\s*:\s*0\s*;/);
+    expect(foot).toMatch(/margin\s*:\s*auto -12px 0\s*;/);
+  });
+
+  it("gives the clock picker's small words and the cell notice the settings label size", () => {
+    const small = ruleBody(
+      /\.settings-page \.clock-picker-label,\s*\.settings-page \.clock-picker-row button,\s*\.settings-page \.clock-dial-foot button,\s*\.settings-page \.cell-notice\s*\{([^}]*)\}/,
+    );
+    expect(small).toMatch(/font-size\s*:\s*13px/);
+  });
+});
+
 // Issue #240: a column that asks for it stands a daily item's
 // parts one per line (.seg-line in cellText.tsx). The line is
 // a block, so the parts stack; the stylesheet check is the

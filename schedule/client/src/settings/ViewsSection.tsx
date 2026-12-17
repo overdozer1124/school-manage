@@ -221,6 +221,13 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   // #223).
   const formShowEventTime = form?.layoutParams?.["showEventTime"] !== false;
 
+  // Whether the form in hand differs from the stored view
+  // (Issue #239, point 4): the save bar at the form's foot
+  // stands quiet until there is something to save. Both
+  // sides come out of formOf, so the comparison is between
+  // two shapes of the one maker's making.
+  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(formOf(selected));
+
   const setColumnWidth = (index: number, widthHint: number | null) => {
     if (!form) return;
     setForm({
@@ -487,7 +494,9 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       >
                         ⠿
                       </span>
-                      <span>{columnLabel(column, previewBootstrap)}</span>
+                      <span className="settings-column-name">
+                        {columnLabel(column, previewBootstrap)}
+                      </span>
                       {staffOnlyInFamilyView && (
                         <span className="dim">（職員だけの項目です。この表には出ません）</span>
                       )}
@@ -789,8 +798,18 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   </tbody>
                 </table>
               </div>
-              <div className="settings-row">
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
+              {/* The save bar (Issue #239, point 4): held at
+                  the screen's foot, so a long column list never
+                  has to be scrolled past to save; the save
+                  button takes the primary colour only while
+                  the form carries a change. */}
+              <div className="settings-save-bar">
+                <button
+                  type="button"
+                  className={dirty ? "btn btn-primary" : "btn"}
+                  disabled={busy}
+                  onClick={save}
+                >
                   表を保存
                 </button>
                 {selected && (

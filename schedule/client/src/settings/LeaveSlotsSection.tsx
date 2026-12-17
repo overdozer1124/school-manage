@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { ClockPicker } from "../ClockPicker";
 import type { MasterEntry } from "../types";
-import { DetailsNote, OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+import {
+  DetailsNote,
+  OrderButtons,
+  ReorderToggle,
+  SharedMasterNote,
+  newRowId,
+  type SectionCtx,
+} from "./shared";
 
 /**
  * The leave slots screen (Issue #202): the school's divisions
@@ -63,6 +70,7 @@ interface SlotForm {
 export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
   const { masters, setMasters, subdivisions, api, run, busy, deleteButton } = ctx;
   const [dragId, setDragId] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
   const [form, setForm] = useState<SlotForm | null>(null);
 
   const rows: SlotRecord[] = [...((masters?.leave_slot ?? []) as SlotRecord[])].sort(
@@ -162,6 +170,13 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
       </DetailsNote>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
@@ -170,7 +185,7 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
                 <th>時間帯</th>
                 <th>日の種別</th>
                 <th>使える分類</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th>使用中</th>
                 <th aria-label="操作" />
               </tr>
@@ -180,7 +195,7 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={record["id"] as string}
                   aria-selected={form?.id === record["id"]}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(record["id"] as string)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -190,8 +205,8 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
                   onClick={() => openForm(record)}
                 >
                   <td>{text(record, "name")}</td>
-                  <td>{text(record, "mark")}</td>
-                  <td>
+                  <td className="settings-nowrap">{text(record, "mark")}</td>
+                  <td className="settings-nowrap">
                     {text(record, "startsAt")}〜{text(record, "endsAt")}
                   </td>
                   <td>
@@ -204,16 +219,20 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
                       .map((key) => leaveSubdivisions.find((s) => s.key === key)?.label ?? key)
                       .join("・")}
                   </td>
-                  <td>
-                    <OrderButtons
-                      name={text(record, "name")}
-                      index={index}
-                      count={rows.length}
-                      disabled={busy}
-                      onStep={(dir) => move(record, dir)}
-                    />
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={text(record, "name")}
+                        index={index}
+                        count={rows.length}
+                        disabled={busy}
+                        onStep={(dir) => move(record, dir)}
+                      />
+                    </td>
+                  )}
+                  <td className="settings-nowrap">
+                    {record["active"] === false ? "停止中" : "使用中"}
                   </td>
-                  <td>{record["active"] === false ? "停止中" : "使用中"}</td>
                   <td>
                     <button
                       type="button"

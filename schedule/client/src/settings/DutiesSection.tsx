@@ -5,16 +5,92 @@ import {
   DetailsNote,
   GRANULARITY_LABELS,
   OrderButtons,
+  ReorderToggle,
   WEEKDAYS,
   newRowId,
   type SectionCtx,
 } from "./shared";
 
+type DutyForm = {
+  id: string | null;
+  name: string;
+  granularity: string;
+  applicablePeriod: string;
+  startsOn: string;
+  endsOn: string;
+  targetGroupId: string;
+  isActive: boolean;
+  useRotation: boolean;
+  roster: string[];
+  useWeekdays: boolean;
+  weekdays: string[];
+  periods: DutyPeriodData[];
+};
+
+/** The editor's form as it stands for a stored duty (or
+ *  the blank shape for a new one): opening the panel and
+ *  telling whether the form carries a change both read
+ *  the form through here. */
+const formOf = (duty: DutyDefinitionData | null): DutyForm => ({
+  id: duty?.id ?? null,
+  name: duty?.name ?? "",
+  granularity: duty?.granularity ?? "day",
+  applicablePeriod: duty?.applicablePeriod ?? "all_year",
+  startsOn: duty?.applicableStartsOn ?? "",
+  endsOn: duty?.applicableEndsOn ?? "",
+  targetGroupId: duty?.targetGroupId ?? "",
+  isActive: duty?.isActive !== false,
+  useRotation: duty ? duty.rotation !== null : true,
+  roster: duty?.rotation?.personIds ?? [],
+  useWeekdays: duty?.rotation?.changeWeekdays != null,
+  weekdays: duty?.rotation?.changeWeekdays ?? ["mon"],
+  periods: duty?.periods ?? [],
+});
+
+/** The change weekdays as the change check reads them: the
+ *  set of days, with the first day standing first — the
+ *  rest fall into the week's own order, where their order
+ *  carries no meaning. */
+const comparableWeekdays = (weekdays: string[]): string[] => {
+  const [first, ...rest] = weekdays;
+  if (first === undefined) return [];
+  return [
+    first,
+    ...WEEKDAYS.map((day) => day.code).filter((code) => code !== first && rest.includes(code)),
+  ];
+};
+
+/** The form as the change check reads it (Issue #239,
+ *  point 4): what the save would not write cannot make the
+ *  form count as changed — the period's dates go out only
+ *  for a custom range, and the roster and the weekdays go
+ *  out only with a rotation that uses them. The change
+ *  weekdays are read as a set with its first day kept: the
+ *  rotation itself reads the days with `includes`, so their
+ *  order past the first carries no meaning, but a weekly
+ *  duty takes the first day as the start of its week, so a
+ *  different first day is a change. The form keeps the days
+ *  in the order they stand — ticking a day adds it at the
+ *  end and unticking takes it out, so unticking a day and
+ *  ticking it again leaves the stored order, and with it
+ *  the week's start, untouched. The roster and the periods
+ *  keep their order — that order is the order the duty
+ *  turns in. */
+const comparableForm = (value: DutyForm): DutyForm => ({
+  ...value,
+  startsOn: value.applicablePeriod === "custom_range" ? value.startsOn : "",
+  endsOn: value.applicablePeriod === "custom_range" ? value.endsOn : "",
+  roster: value.useRotation ? value.roster : [],
+  useWeekdays: value.useRotation && value.useWeekdays,
+  weekdays: value.useRotation && value.useWeekdays ? comparableWeekdays(value.weekdays) : [],
+});
+
 /** The duties screen (rebuilt in Issue #168): the school's
  *  duties as a table — name, the unit they turn in, their
  *  period, the rotation's faces in order, whether they are in
  *  use. The duties themselves reorder by dragging or by the
- *  up / down buttons; the rotation's order is the order the
+ *  up / down buttons, standing only in the list's reorder
+ *  shape (Issue #239); the rotation's order is the order the
  *  duty turns in, and its faces are added by searching the
  *  staff by name rather than by picking through the whole
  *  roster. The absence kinds that count as duty conflicts
@@ -35,6 +111,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
   const { duties, setDuties, api, run, busy, deleteButton, bootstrap, defs } = ctx;
   const staff = bootstrap.masters.staff;
   const [formOpen, setFormOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [rosterQuery, setRosterQuery] = useState("");
   const [showAllCandidates, setShowAllCandidates] = useState(false);
@@ -43,38 +120,10 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
     periods: false,
   });
   const [dragPersonId, setDragPersonId] = useState<string | null>(null);
-  const [form, setForm] = useState<{
-    id: string | null;
-    name: string;
-    granularity: string;
-    applicablePeriod: string;
-    startsOn: string;
-    endsOn: string;
-    targetGroupId: string;
-    isActive: boolean;
-    useRotation: boolean;
-    roster: string[];
-    useWeekdays: boolean;
-    weekdays: string[];
-    periods: DutyPeriodData[];
-  } | null>(null);
+  const [form, setForm] = useState<DutyForm | null>(null);
 
   const openForm = (duty: DutyDefinitionData | null) => {
-    setForm({
-      id: duty?.id ?? null,
-      name: duty?.name ?? "",
-      granularity: duty?.granularity ?? "day",
-      applicablePeriod: duty?.applicablePeriod ?? "all_year",
-      startsOn: duty?.applicableStartsOn ?? "",
-      endsOn: duty?.applicableEndsOn ?? "",
-      targetGroupId: duty?.targetGroupId ?? "",
-      isActive: duty?.isActive !== false,
-      useRotation: duty ? duty.rotation !== null : true,
-      roster: duty?.rotation?.personIds ?? [],
-      useWeekdays: duty?.rotation?.changeWeekdays != null,
-      weekdays: duty?.rotation?.changeWeekdays ?? ["mon"],
-      periods: duty?.periods ?? [],
-    });
+    setForm(formOf(duty));
     setRosterQuery("");
     setShowAllCandidates(false);
     // A part the duty already uses stands open; a part it
@@ -89,6 +138,13 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
   };
 
   const editing = duties.find((d) => d.id === form?.id) ?? null;
+
+  // The save button takes the primary colour only while
+  // the form carries a change (Issue #239, point 4), in
+  // the view form's shape.
+  const dirty =
+    form !== null &&
+    JSON.stringify(comparableForm(form)) !== JSON.stringify(comparableForm(formOf(editing)));
 
   const upsertDuty = (row: DutyDefinitionData, sort: number) =>
     api.upsertDutyDefinition({
@@ -398,6 +454,15 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                               onChange={(e) =>
                                 setForm({
                                   ...form,
+                                  // The days stand in the order
+                                  // they were ticked in: a tick
+                                  // adds the day at the end, an
+                                  // untick takes it out. The
+                                  // order is not read away — a
+                                  // weekly duty takes the first
+                                  // day as the start of its week,
+                                  // so the stored order stands
+                                  // until a tick truly moves it.
                                   weekdays: e.target.checked
                                     ? [...form.weekdays, day.code]
                                     : form.weekdays.filter((d) => d !== day.code),
@@ -480,7 +545,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
           <div className="settings-editor-foot">
             <button
               type="button"
-              className="btn btn-primary"
+              className={dirty ? "btn btn-primary" : "btn"}
               disabled={busy}
               onClick={() =>
                 void run(
@@ -548,6 +613,13 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
     <div>
       <h2>当番と順番</h2>
       <div className="settings-table-wrap">
+        <div className="settings-table-tools">
+          <ReorderToggle
+            active={reordering}
+            onToggle={() => setReordering((r) => !r)}
+            disabled={busy}
+          />
+        </div>
         <table className="settings-table">
           <thead>
             <tr>
@@ -556,7 +628,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
               <th>適用期間</th>
               <th>順番に回す</th>
               <th>状態</th>
-              <th>並び</th>
+              {reordering && <th>並び</th>}
               <th aria-label="操作" />
             </tr>
           </thead>
@@ -565,7 +637,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
               <tr
                 key={duty.id}
                 aria-selected={formOpen && form?.id === duty.id}
-                draggable
+                draggable={reordering}
                 onDragStart={() => setDragId(duty.id)}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={() => {
@@ -575,8 +647,12 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                 onClick={() => openForm(duty)}
               >
                 <td>{duty.name}</td>
-                <td>{GRANULARITY_LABELS[duty.granularity] ?? duty.granularity}</td>
-                <td>{DUTY_PERIOD_LABELS[duty.applicablePeriod] ?? duty.applicablePeriod}</td>
+                <td className="settings-nowrap">
+                  {GRANULARITY_LABELS[duty.granularity] ?? duty.granularity}
+                </td>
+                <td className="settings-nowrap">
+                  {DUTY_PERIOD_LABELS[duty.applicablePeriod] ?? duty.applicablePeriod}
+                </td>
                 <td>
                   {duty.rotation
                     ? duty.rotation.personIds
@@ -584,16 +660,18 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                         .join(" → ")
                     : "設定なし"}
                 </td>
-                <td>{duty.isActive === false ? "停止中" : "使用中"}</td>
-                <td>
-                  <OrderButtons
-                    name={duty.name}
-                    index={index}
-                    count={duties.length}
-                    disabled={busy}
-                    onStep={(dir) => stepDuty(duty, dir)}
-                  />
-                </td>
+                <td className="settings-nowrap">{duty.isActive === false ? "停止中" : "使用中"}</td>
+                {reordering && (
+                  <td>
+                    <OrderButtons
+                      name={duty.name}
+                      index={index}
+                      count={duties.length}
+                      disabled={busy}
+                      onStep={(dir) => stepDuty(duty, dir)}
+                    />
+                  </td>
+                )}
                 <td>
                   <button
                     type="button"

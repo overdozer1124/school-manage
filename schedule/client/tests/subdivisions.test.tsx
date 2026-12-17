@@ -229,6 +229,10 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
       "その他",
     ]);
 
+    // The move buttons stand only in the list's reorder
+    // shape (Issue #239).
+    fireEvent.click(inDialog.getByRole("button", { name: "並べ替える" }));
+
     // The first row cannot move up; moving 年休 down swaps it
     // with 特休.
     const annualRow = rowOf(inDialog, "年休");
@@ -379,6 +383,7 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
   it("a move whose second save fails leaves the list showing the saved state, with the error", async () => {
     const api = apiWithConcurrentSave();
     const { inDialog } = await openSettings(api);
+    fireEvent.click(inDialog.getByRole("button", { name: "並べ替える" }));
 
     // 病休 down: 看護 is saved first with its new number 40,
     // then 病休's save is refused — its revision has moved on.
@@ -414,6 +419,7 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
   it("moving again after the failed move works, on the refreshed revisions", async () => {
     const api = apiWithConcurrentSave();
     const { inDialog } = await openSettings(api);
+    fireEvent.click(inDialog.getByRole("button", { name: "並べ替える" }));
 
     fireEvent.click(within(rowOf(inDialog, "病休")).getByRole("button", { name: "病休を下へ" }));
     await waitFor(
@@ -439,6 +445,7 @@ describe("a reorder save that fails part-way (Issue #98)", () => {
   it("a re-read that fails after the failed save still shows the save's error", async () => {
     const api = apiWithFailingSaveAndRead();
     const { inDialog } = await openSettings(api);
+    fireEvent.click(inDialog.getByRole("button", { name: "並べ替える" }));
 
     fireEvent.click(within(rowOf(inDialog, "病休")).getByRole("button", { name: "病休を下へ" }));
     await waitFor(
@@ -466,6 +473,7 @@ describe("a reorder save that fails part-way, behind the panel (Issue #108)", ()
 
     // 病休 down: 看護's save lands with its new number, then
     // 病休's is refused — the same failure as Issue #98's.
+    fireEvent.click(inDialog.getByRole("button", { name: "並べ替える" }));
     fireEvent.click(within(rowOf(inDialog, "病休")).getByRole("button", { name: "病休を下へ" }));
     await waitFor(
       () =>

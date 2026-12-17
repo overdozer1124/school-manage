@@ -5,6 +5,7 @@ import {
   ABSENCE_KINDS,
   DetailsNote,
   OrderButtons,
+  ReorderToggle,
   SharedMasterNote,
   autoKey,
   newRowId,
@@ -28,7 +29,8 @@ import {
  * its kind (Issue #91): the platform returns the definitions
  * by kind, then that order, and the modal offers them in it.
  * A row moves within its kind by dragging or by the up /
- * down buttons, and the kind's orders are rewritten as steps
+ * down buttons — standing only in the list's reorder shape
+ * (Issue #239) — and the kind's orders are rewritten as steps
  * of ten, so a move is one save per row whose number
  * changed. A key is chosen only when a classification is
  * added: absences name their classification by its key, so
@@ -50,6 +52,7 @@ export function SubdivisionsSection({
   // own classifications in daily use, and the one the default
   // classifications belong to.
   const [tab, setTab] = useState("leave");
+  const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [form, setForm] = useState<{
     id: string | null;
@@ -184,11 +187,18 @@ export function SubdivisionsSection({
       </div>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
                 <th>名前</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -197,7 +207,7 @@ export function SubdivisionsSection({
                 <tr
                   key={record.id}
                   aria-selected={form?.id === record.id}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(record.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -207,15 +217,17 @@ export function SubdivisionsSection({
                   onClick={() => openForm(activeKind.code, record)}
                 >
                   <td>{record.label}</td>
-                  <td>
-                    <OrderButtons
-                      name={record.label}
-                      index={index}
-                      count={rows.length}
-                      disabled={busy}
-                      onStep={(dir) => move(rows, record, dir)}
-                    />
-                  </td>
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={record.label}
+                        index={index}
+                        count={rows.length}
+                        disabled={busy}
+                        onStep={(dir) => move(rows, record, dir)}
+                      />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"

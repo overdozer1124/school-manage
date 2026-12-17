@@ -1,16 +1,20 @@
 import { useState } from "react";
 import type { TargetData, TargetGroupData } from "../types";
-import { OrderButtons, autoKey, newRowId, type SectionCtx } from "./shared";
+import { OrderButtons, ReorderToggle, autoKey, newRowId, type SectionCtx } from "./shared";
 
 /** The target groups screen (rebuilt in Issue #168): the
  *  app's own groupings — grades and clubs that are not the
  *  platform's masters live here — in two columns: the groups
  *  on the left, the chosen group's members on the right, each
  *  with its editing in a panel beside its list. Order within
- *  a group is by the up / down buttons; no number is typed. */
+ *  a group is by dragging or by the up / down buttons —
+ *  standing only in the list's reorder shape (Issue #239);
+ *  no number is typed. */
 export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
   const { defs, api, run, busy, deleteButton, setDefs } = ctx;
   const groups = defs?.targetGroups ?? [];
+  const [reordering, setReordering] = useState(false);
+  const [dragTargetId, setDragTargetId] = useState<string | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const selected = groups.find((g) => g.id === selectedGroupId) ?? groups[0] ?? null;
   const [groupForm, setGroupForm] = useState<{
@@ -50,15 +54,20 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
         : current,
     );
 
-  const moveTarget = (group: TargetGroupData, target: TargetData, dir: -1 | 1) => {
+  /** Move a target to another target's place — across the
+   *  rows between, for a drag, where the buttons step one
+   *  place: the moved target takes the place and the rows
+   *  in between shift along, in the items screen's shape
+   *  (Issue #239, point 2). */
+  const moveTargetTo = (group: TargetGroupData, fromId: string, toId: string) => {
     const rows = group.targets;
-    const index = rows.findIndex((t) => t.id === target.id);
-    const neighbour = rows[index + dir];
-    if (index < 0 || !neighbour) return;
+    const fromIndex = rows.findIndex((t) => t.id === fromId);
+    const toIndex = rows.findIndex((t) => t.id === toId);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
     const reordered = [...rows];
-    const [moved] = reordered.splice(index, 1);
+    const [moved] = reordered.splice(fromIndex, 1);
     if (!moved) return;
-    reordered.splice(index + dir, 0, moved);
+    reordered.splice(toIndex, 0, moved);
     void run(
       async () => {
         const savedById = new Map<string, TargetData>();
@@ -86,6 +95,11 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
       "save",
       { reloadOnFailure: true },
     );
+  };
+
+  const moveTarget = (group: TargetGroupData, target: TargetData, dir: -1 | 1) => {
+    const neighbour = group.targets[group.targets.findIndex((t) => t.id === target.id) + dir];
+    if (neighbour) moveTargetTo(group, target.id, neighbour.id);
   };
 
   return (
@@ -236,11 +250,18 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
           {selected ? (
             <>
               <h3>{selected.name}の中身</h3>
+              <div className="settings-table-tools">
+                <ReorderToggle
+                  active={reordering}
+                  onToggle={() => setReordering((r) => !r)}
+                  disabled={busy}
+                />
+              </div>
               <table className="settings-table" aria-label="対象の一覧">
                 <thead>
                   <tr>
                     <th>名前</th>
-                    <th>並び</th>
+                    {reordering && <th>並び</th>}
                     <th aria-label="操作" />
                   </tr>
                 </thead>
@@ -249,6 +270,13 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
                     <tr
                       key={target.id}
                       aria-selected={targetForm?.id === target.id}
+                      draggable={reordering}
+                      onDragStart={() => setDragTargetId(target.id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => {
+                        if (dragTargetId) moveTargetTo(selected, dragTargetId, target.id);
+                        setDragTargetId(null);
+                      }}
                       onClick={() =>
                         setTargetForm({
                           groupId: selected.id,
@@ -260,15 +288,17 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
                       }
                     >
                       <td>{target.name}</td>
-                      <td>
-                        <OrderButtons
-                          name={target.name}
-                          index={index}
-                          count={selected.targets.length}
-                          disabled={busy}
-                          onStep={(dir) => moveTarget(selected, target, dir)}
-                        />
-                      </td>
+                      {reordering && (
+                        <td>
+                          <OrderButtons
+                            name={target.name}
+                            index={index}
+                            count={selected.targets.length}
+                            disabled={busy}
+                            onStep={(dir) => moveTarget(selected, target, dir)}
+                          />
+                        </td>
+                      )}
                       <td>
                         <button
                           type="button"

@@ -2,7 +2,59 @@ import { useState } from "react";
 import type { KindTemplateData } from "../types";
 import type { SettingsScreenId } from "./HomeScreen";
 import { InputSettingsSection } from "./PresetSection";
-import { OrderButtons, STEP_KIND_LABELS, autoKey, newRowId, type SectionCtx } from "./shared";
+import {
+  OrderButtons,
+  ReorderToggle,
+  STEP_KIND_LABELS,
+  autoKey,
+  newRowId,
+  type SectionCtx,
+} from "./shared";
+
+type TemplateForm = {
+  id: string | null;
+  key: string;
+  name: string;
+  subjectKind: "event" | "absence";
+  kindCode: string;
+  personLabel: string;
+  displaySource: string;
+  steps: { kind: string; itemDefinitionId: string | null }[];
+  itemDefinitionIds: string[];
+};
+
+/** The editor's form as it stands for a stored template
+ *  (or the blank shape for a new one): opening the panel
+ *  and telling whether the form carries a change both
+ *  read the form through here. */
+const formOf = (template: KindTemplateData | null): TemplateForm => ({
+  id: template?.id ?? null,
+  key: template?.key ?? "",
+  name: template?.name ?? "",
+  subjectKind: template?.subjectKind ?? "event",
+  kindCode: template?.kindCode ?? "event",
+  personLabel: template?.personLabel ?? "担当者",
+  displaySource: template?.displaySource ?? "title",
+  steps: template
+    ? template.steps.map((s) => ({
+        kind: s.kind,
+        itemDefinitionId: s.itemDefinitionId ?? null,
+      }))
+    : [{ kind: "person", itemDefinitionId: null }],
+  itemDefinitionIds: template?.itemDefinitionIds ?? [],
+});
+
+/** The form as the change check reads it (Issue #239,
+ *  point 4): the additional items are a set of ticks, so
+ *  both sides are read in sorted order before they are
+ *  compared — unticking an item and ticking it again
+ *  restores the stored shape, instead of leaving the save
+ *  lit on the order of the ticking. The steps keep their
+ *  order: that order is the order the input asks in. */
+const comparableForm = (value: TemplateForm): TemplateForm => ({
+  ...value,
+  itemDefinitionIds: [...value.itemDefinitionIds].sort(),
+});
 
 /** The input templates screen (Issues #29 / #36, rebuilt in
  *  #168): one kind of entry's shape — which platform record it
@@ -29,40 +81,23 @@ export function TemplatesSection({
   const { templates, setTemplates, api, run, busy, deleteButton, defs } = ctx;
   const items = defs?.itemDefinitions ?? [];
   const [formOpen, setFormOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
-  const [form, setForm] = useState<{
-    id: string | null;
-    key: string;
-    name: string;
-    subjectKind: "event" | "absence";
-    kindCode: string;
-    personLabel: string;
-    displaySource: string;
-    steps: { kind: string; itemDefinitionId: string | null }[];
-    itemDefinitionIds: string[];
-  } | null>(null);
+  const [form, setForm] = useState<TemplateForm | null>(null);
 
   const openForm = (template: KindTemplateData | null) => {
-    setForm({
-      id: template?.id ?? null,
-      key: template?.key ?? "",
-      name: template?.name ?? "",
-      subjectKind: template?.subjectKind ?? "event",
-      kindCode: template?.kindCode ?? "event",
-      personLabel: template?.personLabel ?? "担当者",
-      displaySource: template?.displaySource ?? "title",
-      steps: template
-        ? template.steps.map((s) => ({
-            kind: s.kind,
-            itemDefinitionId: s.itemDefinitionId ?? null,
-          }))
-        : [{ kind: "person", itemDefinitionId: null }],
-      itemDefinitionIds: template?.itemDefinitionIds ?? [],
-    });
+    setForm(formOf(template));
     setFormOpen(true);
   };
 
   const editing = templates.find((t) => t.id === form?.id) ?? null;
+
+  // The save button takes the primary colour only while
+  // the form carries a change (Issue #239, point 4), in
+  // the view form's shape.
+  const dirty =
+    form !== null &&
+    JSON.stringify(comparableForm(form)) !== JSON.stringify(comparableForm(formOf(editing)));
 
   const upsertTemplate = (row: KindTemplateData, sort: number) =>
     api.upsertKindTemplate({
@@ -128,13 +163,20 @@ export function TemplatesSection({
       </p>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
                 <th>名前</th>
                 <th>保存先</th>
                 <th>入力の順番</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -143,7 +185,7 @@ export function TemplatesSection({
                 <tr
                   key={template.id}
                   aria-selected={formOpen && form?.id === template.id}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(template.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -153,17 +195,21 @@ export function TemplatesSection({
                   onClick={() => openForm(template)}
                 >
                   <td>{template.name}</td>
-                  <td>{template.subjectKind === "absence" ? "不在" : "行事"}</td>
-                  <td>{template.steps.map(stepLabel).join(" → ")}</td>
-                  <td>
-                    <OrderButtons
-                      name={template.name}
-                      index={index}
-                      count={templates.length}
-                      disabled={busy}
-                      onStep={(dir) => step(template, dir)}
-                    />
+                  <td className="settings-nowrap">
+                    {template.subjectKind === "absence" ? "不在" : "行事"}
                   </td>
+                  <td>{template.steps.map(stepLabel).join(" → ")}</td>
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={template.name}
+                        index={index}
+                        count={templates.length}
+                        disabled={busy}
+                        onStep={(dir) => step(template, dir)}
+                      />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"
@@ -382,7 +428,7 @@ export function TemplatesSection({
             <div className="settings-editor-foot">
               <button
                 type="button"
-                className="btn btn-primary"
+                className={dirty ? "btn btn-primary" : "btn"}
                 disabled={busy}
                 onClick={() =>
                   void run(
