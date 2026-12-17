@@ -3,6 +3,7 @@ import {
   applyEntryOrder,
   clockStartMinutes,
   formatGroupedValues,
+  groupSameValues,
   leaveSlotsDisplayText,
   weekStartOf,
   weekdayOf,
@@ -658,13 +659,14 @@ function axisEntries(item: ItemDefinitionRow, ctx: PrintContext): { id: string; 
   return [];
 }
 
-/** One daily_item cell's text, with the 4.8.2 grouping — the
- *  screen's dailyCellText rule, unchanged. */
-function dailyCellText(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
+/** One daily_item cell's parts, with the 4.8.2 grouping — the
+ *  screen's dailyCellText rule, unchanged: the values without
+ *  a target first, then one part per target group. */
+function dailyCellParts(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string[] {
   const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
-  if (!item) return "";
+  if (!item) return [];
   const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
-  if (values.length === 0) return "";
+  if (values.length === 0) return [];
   const plain = values.filter((v) => targetNameOf(v, ctx) === null);
   const targeted = values.filter((v) => targetNameOf(v, ctx) !== null);
   const parts: string[] = plain.map((v) => dailyValueText(v, item));
@@ -681,9 +683,26 @@ function dailyCellText(day: RangeDay, column: ViewColumnRow, ctx: PrintContext):
     for (const [name, text] of byTarget) {
       if (!known.has(name)) entries.push({ name, value: text });
     }
-    parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
+    if (column.lineBreakParts) {
+      // One part per group (Issue #240): the groups stand as
+      // their own parts, so the join below puts each on its
+      // own line and no "／" appears.
+      for (const g of groupSameValues(entries, { groupSameValues: column.groupSameValues })) {
+        parts.push(`${g.label} ${g.value}`);
+      }
+    } else {
+      parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
+    }
   }
-  return parts.filter((p) => p !== "").join("／");
+  return parts.filter((p) => p !== "");
+}
+
+/** One daily_item cell's text: the parts joined by "／", or —
+ *  a column that asks for it (Issue #240) — one part per line,
+ *  joined by newlines so the printed lines and the snapshot's
+ *  text tell the same story. */
+function dailyCellText(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
+  return dailyCellParts(day, column, ctx).join(column.lineBreakParts ? "\n" : "／");
 }
 
 /** One duty cell's lines: the holders by slot, with the （交代）
@@ -737,6 +756,14 @@ function cellHtml(
     if (item?.valueType === "event_list") {
       return entryLines(day, column, columns, ctx)
         .map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`)
+        .join("");
+    }
+    if (column.lineBreakParts) {
+      // One part per line (Issue #240), the way dutyLines
+      // stands its lines: each part in its own block, and no
+      // "／" between them.
+      return dailyCellParts(day, column, ctx)
+        .map((part) => `<div>${esc(part)}</div>`)
         .join("");
     }
     return esc(dailyCellText(day, column, ctx));

@@ -874,18 +874,33 @@ button.transposed-event:focus-visible,
    bus's runs — stood in one line and painted over the next
    cell's text, at every screen width. Inside a fixed table
    the cell's text wraps within the cell (overflow-wrap:
-   anywhere, the entry title's own rule), and the parts of a
-   "／" value give up their one-line stand (.seg) here for
-   the same reason; an automatic table keeps it, because
-   there the column itself grows to fit the part. The dated
-   column's own nowrap is untouched: its width is named to
-   fit its content. */
+   anywhere, the entry title's own rule). The dated column's
+   own nowrap is untouched: its width is named to fit its
+   content. */
 .rows-table.cols-fixed td {
   overflow-wrap: anywhere;
 }
 
-.rows-table.cols-fixed .seg {
+/* The parts of a "／" value inside a fixed table (Issue #240,
+   on the #223 rule above): a part stands as its own box,
+   capped at the column's width. A part that fits the column
+   keeps itself whole — the line breaks before it, never
+   inside it, so "2～6年" no longer splits after "2～" — and
+   a part wider than the column wraps inside its own box
+   instead of painting over the next cell. Long parts
+   (.seg-long, over the one-line stand's limit) take the same
+   treatment. An automatic table keeps the plain one-line
+   stand (.seg), because there the column itself grows to fit
+   the part. A part standing on its own line (a column with
+   lineBreakParts) is a block here as everywhere: it wraps
+   inside its line by the cell's rule above. */
+.rows-table.cols-fixed .seg,
+.rows-table.cols-fixed .seg-long {
+  display: inline-block;
+  max-width: 100%;
   white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
 }
 
 /* The duty warning badge likewise gives up its one-line
@@ -1847,6 +1862,13 @@ span.timeline-block {
 
 .seg-sep {
   color: var(--dim);
+}
+
+/* A value whose parts stand one per line (cellText.tsx, a
+   column with lineBreakParts — Issue #240): each part is a
+   line of its own, and no "／" stands between them. */
+.seg-line {
+  display: block;
 }
 
 .kind-chips .chip {

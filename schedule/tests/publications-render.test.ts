@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ViewDefinitionWithColumns } from "../src/db/views.js";
 import {
   calendarDayText,
+  cellText,
   renderPublicationDocument,
   type PrintContext,
   type RenderPublicationInput,
@@ -837,5 +838,95 @@ describe("calendarDayText: the entry order (Issue #228)", () => {
       "15:30〜16:30 午後の行事",
       "時刻なし行事",
     ]);
+  });
+});
+
+describe("a daily item's parts in the issued document (Issue #240)", () => {
+  const grades = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `grade-${n}`, name: `${n}年` }));
+  const dismissalItem = {
+    id: "item-dismissal",
+    key: "dismissal",
+    name: "下校時刻",
+    valueType: "time",
+    targetGroupId: null,
+    targetPlatformAxis: "grade",
+    granularity: "day",
+    defaultVisibility: "staff",
+    isAggregatable: false,
+    sort: 9,
+    isActive: true,
+    options: [],
+  };
+  const value = (grade: number, time: string) => ({
+    id: `dv-${grade}`,
+    schoolId: "school-1",
+    date: "2026-11-02",
+    itemDefinitionId: "item-dismissal",
+    targetId: null,
+    targetRef: { axis: "grade", id: `grade-${grade}` },
+    targetKey: `grade-${grade}`,
+    slot: "all_day",
+    valueText: null,
+    valueTime: time,
+    valueTimeEnd: null,
+    valueNumber: null,
+    valueBoolean: null,
+    valueOptionId: null,
+    valuePersonId: null,
+    valueJson: null,
+    createdBy: "user-1",
+    updatedBy: "user-1",
+    updatedAt: new Date("2026-11-01T00:00:00+09:00"),
+  });
+  const docInput = (lineBreakParts: boolean): RenderPublicationInput => {
+    const d = day("2026-11-02");
+    d.dailyValues = [
+      ...[1, 2, 3].map((g) => value(g, "14:30")),
+      ...[4, 5, 6].map((g) => value(g, "15:20")),
+    ] as never;
+    const base = input("month_rows", [d]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-dismissal",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-dismissal",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: true,
+          lineBreakParts,
+          widthHint: null,
+          sort: 1,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...base.context,
+      itemDefinitions: [dismissalItem],
+      grades,
+    } as unknown as PrintContext;
+    return base;
+  };
+
+  it("stands the parts one per line when the column asks for it, with no ／", () => {
+    const base = docInput(true);
+    const html = renderPublicationDocument(base);
+    expect(html).toContain("<div>1～3年 14:30</div>");
+    expect(html).toContain("<div>4～6年 15:20</div>");
+    expect(html).not.toContain("14:30／");
+    // The snapshot's text tells the same story: one part per line.
+    const column = base.range.view.columns[0] as NonNullable<
+      typeof base.range.view.columns
+    >[number];
+    expect(
+      cellText(base.range.days[0] as RangeDay, column, base.range.view.columns, base.context),
+    ).toBe("1～3年 14:30\n4～6年 15:20");
+  });
+
+  it("keeps the one-line join when the column does not ask for it", () => {
+    const html = renderPublicationDocument(docInput(false));
+    expect(html).toContain("1～3年 14:30／4～6年 15:20");
+    expect(html).not.toContain("<div>1～3年 14:30</div>");
   });
 });

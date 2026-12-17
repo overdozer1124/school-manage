@@ -482,6 +482,7 @@ const col = (
   dutyDefinitionId: null,
   targetGroupId: null,
   groupSameValues: true,
+  lineBreakParts: false,
   widthHint: null,
   sort,
   ...extra,
@@ -1017,7 +1018,10 @@ function devCellLines(input: {
         .map((e) => `${eventTimeText(e, showEventTime)}${eventTitle(e)}`);
     }
     const text = dailyCellText(day, column, bootstrap);
-    return text === "" ? [] : [text];
+    // A column whose parts stand one per line (Issue #240)
+    // hands the document one line per part, as the server's
+    // renderer wraps each part in its own block.
+    return text === "" ? [] : text.split("\n");
   }
   if (column.sourceKind === "duty") {
     if (!staffView) return [];

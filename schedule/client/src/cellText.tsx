@@ -72,7 +72,11 @@ export function EntryText({ text }: { text: string }) {
 }
 
 /** A part longer than this may still break inside itself, so a
- *  long free text never forces its column wide. */
+ *  long free text never forces its column wide. It carries the
+ *  seg-long class instead: no one-line stand of its own, but a
+ *  fixed-layout table (theme.css) treats it as it treats a
+ *  short part — whole while it fits the column, breaking inside
+ *  only when it is wider (Issue #240). */
 const SEGMENT_MAX = 20;
 
 /**
@@ -81,8 +85,27 @@ const SEGMENT_MAX = 20;
  * keeps itself on one line and a narrow column breaks after a
  * "／", never inside a time or a grade; the "／" itself is drawn
  * quieter, so the parts stand apart.
+ *
+ * A value whose parts stand one per line instead (a column
+ * with lineBreakParts, Issue #240) arrives joined by newlines:
+ * each part becomes a line of its own, with no "／" between
+ * them. The newline itself stays in the markup between the
+ * lines, so the cell's text is the text as it came.
  */
 export function SegmentedText({ text }: { text: string }) {
+  if (text.includes("\n")) {
+    const lines = text.split("\n");
+    return (
+      <span className="seg-lines">
+        {lines.map((line, i) => (
+          <Fragment key={i}>
+            {i > 0 && "\n"}
+            <span className="seg-line">{line}</span>
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
   const parts = text.split("／");
   if (parts.length < 2) return <>{text}</>;
   return (
@@ -90,7 +113,7 @@ export function SegmentedText({ text }: { text: string }) {
       {parts.map((part, i) => (
         <Fragment key={i}>
           {i > 0 && <wbr />}
-          <span className={part.length <= SEGMENT_MAX ? "seg" : undefined}>
+          <span className={part.length <= SEGMENT_MAX ? "seg" : "seg-long"}>
             {part}
             {i < parts.length - 1 && <span className="seg-sep">／</span>}
           </span>

@@ -5,6 +5,7 @@ import {
   absenceDisplayEntries,
   absenceLineText,
   absenceTimeText,
+  dailyCellParts,
   dailyCellText,
   dayMark,
   dayPeriodBands,
@@ -218,6 +219,50 @@ describe("same-value grouping in a cell (Issue #32's pure function)", () => {
     const off = { ...(dismissal as NonNullable<typeof dismissal>), groupSameValues: false };
     expect(dailyCellText(monday, off, DEV_BOOTSTRAP)).toBe(
       "1年 14:30／2年 14:30／3年 14:30／4年 15:20／5年 15:20／6年 15:20",
+    );
+  });
+
+  it("stands the parts one per line when the column asks for it (Issue #240)", async () => {
+    const api = createDevApi();
+    const range = await api.getRange({
+      from: "2026-11-02",
+      to: "2026-11-02",
+      viewId: "view-month-staff",
+    });
+    const monday = range.days[0] as RangeDayData;
+    const dismissal = DEV_BOOTSTRAP.views[0]?.columns.find(
+      (c) => c.itemDefinitionId === "item-dismissal",
+    );
+    const breaking = {
+      ...(dismissal as NonNullable<typeof dismissal>),
+      lineBreakParts: true,
+    };
+    // One grouped part per line, and no "／" anywhere.
+    expect(dailyCellText(monday, breaking, DEV_BOOTSTRAP)).toBe("1～3年 14:30\n4～6年 15:20");
+    expect(dailyCellParts(monday, breaking, DEV_BOOTSTRAP)).toEqual([
+      "1～3年 14:30",
+      "4～6年 15:20",
+    ]);
+  });
+
+  it("stands every target on its own line when grouping is off and lines break (Issue #240)", async () => {
+    const api = createDevApi();
+    const range = await api.getRange({
+      from: "2026-11-02",
+      to: "2026-11-02",
+      viewId: "view-month-staff",
+    });
+    const monday = range.days[0] as RangeDayData;
+    const dismissal = DEV_BOOTSTRAP.views[0]?.columns.find(
+      (c) => c.itemDefinitionId === "item-dismissal",
+    );
+    const both = {
+      ...(dismissal as NonNullable<typeof dismissal>),
+      groupSameValues: false,
+      lineBreakParts: true,
+    };
+    expect(dailyCellText(monday, both, DEV_BOOTSTRAP)).toBe(
+      "1年 14:30\n2年 14:30\n3年 14:30\n4年 15:20\n5年 15:20\n6年 15:20",
     );
   });
 });

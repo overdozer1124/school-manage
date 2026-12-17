@@ -145,6 +145,39 @@ describe("the rows table's look for a long month", () => {
     expect(value?.querySelectorAll(".seg-sep")).toHaveLength(1);
   });
 
+  it("stands a column's parts one per line when the column asks for it (Issue #240)", async () => {
+    // The dismissal column of the shown view asks for one
+    // part per line; the range's view is the columns' carrier,
+    // so the wrapped API rewrites it there.
+    const base = createDevApi();
+    const api: ScheduleApi = {
+      ...base,
+      getRange: async (input) => {
+        const range = await base.getRange(input);
+        return {
+          ...range,
+          view: {
+            ...range.view,
+            columns: range.view.columns.map((c) =>
+              c.itemDefinitionId === "item-dismissal" ? { ...c, lineBreakParts: true } : c,
+            ),
+          },
+        };
+      },
+    };
+    await renderNovember(api);
+    const row = document.querySelector('tr[data-date="2026-11-02"]');
+    const value = row?.querySelector(".seg-lines");
+    expect(value).not.toBeNull();
+    const lines = value?.querySelectorAll(".seg-line");
+    expect(lines).toHaveLength(2);
+    expect(lines?.[0]).toHaveTextContent(/^1～3年 14:30$/);
+    expect(lines?.[1]).toHaveTextContent(/^4～6年 15:20$/);
+    // The cell's text is the parts on their own lines, with
+    // no "／" left between them.
+    expect(value?.textContent).toBe("1～3年 14:30\n4～6年 15:20");
+  });
+
   it("draws an unassigned slot as a quiet note, apart from the overlap badge", async () => {
     // The fixture world keeps every class day assigned, so the
     // range is read with one day's 日番 taken away and its

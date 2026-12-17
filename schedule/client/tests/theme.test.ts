@@ -167,8 +167,17 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
   });
 
   it("lets the parts of a segmented value wrap inside a fixed table", () => {
-    const seg = /\.rows-table\.cols-fixed \.seg\s*\{([^}]*)\}/.exec(themeCss);
+    // Issue #240: a part stands as its own box, capped at the
+    // column's width — whole while it fits, wrapping inside
+    // its box only when wider — so the rule names inline-block
+    // and the cap alongside the normal white-space.
+    const seg =
+      /\.rows-table\.cols-fixed \.seg,\s*\.rows-table\.cols-fixed \.seg-long\s*\{([^}]*)\}/.exec(
+        themeCss,
+      );
     expect(seg).not.toBeNull();
+    expect(seg?.[1]).toMatch(/display\s*:\s*inline-block/);
+    expect(seg?.[1]).toMatch(/max-width\s*:\s*100%/);
     expect(seg?.[1]).toMatch(/white-space\s*:\s*normal/);
     // The one-line stand itself stays for the automatic
     // layout, where the column grows to fit the part.
@@ -191,5 +200,18 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
     const plain = /^\.duty-warning\s*\{([^}]*)\}/m.exec(themeCss);
     expect(plain).not.toBeNull();
     expect(plain?.[1]).toMatch(/white-space\s*:\s*nowrap/);
+  });
+});
+
+// Issue #240: a column that asks for it stands a daily item's
+// parts one per line (.seg-line in cellText.tsx). The line is
+// a block, so the parts stack; the stylesheet check is the
+// shape of the rule, as above — the browser check in the PR
+// reads the stacked lines themselves.
+describe("one part per line (Issue #240)", () => {
+  it("stands each part on its own line", () => {
+    const line = /^\.seg-line\s*\{([^}]*)\}/m.exec(themeCss);
+    expect(line).not.toBeNull();
+    expect(line?.[1]).toMatch(/display\s*:\s*block/);
   });
 });
