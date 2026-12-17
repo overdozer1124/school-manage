@@ -116,7 +116,7 @@ describe("settings index (Issue #237)", () => {
     goTo(inPage, "当番の競合として数える種別");
     await inPage.findByRole("heading", { name: "当番の競合として数える種別" });
     fireEvent.click(inPage.getByRole("button", { name: "競合の種別を保存" }));
-    expect(await inPage.findByText("学校設定を保存しました")).toBeInTheDocument();
+    expect(await inPage.findByText("競合の種別を保存しました")).toBeInTheDocument();
   }, 20000);
 
   it("the input setting stands on the templates screen, and the defaults are the standard setup's alone", async () => {
@@ -163,7 +163,7 @@ describe("settings index (Issue #237)", () => {
     // Adding and duplicating stand below the list, not in it.
     expect(list.textContent).not.toContain("表を足す");
     fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
-    expect(inPage.getByRole("button", { name: "この表を複製して足す" })).toBeInTheDocument();
+    expect(inPage.getByRole("button", { name: "この表を複製して追加" })).toBeInTheDocument();
   }, 20000);
 
   it("the print settings open from the views screen", async () => {
