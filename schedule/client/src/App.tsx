@@ -134,7 +134,12 @@ function readSidebarOrder(): SidebarItemId[] {
     const order = [...deduped, ...missing];
     if (!known.includes("undo")) {
       const rest: SidebarItemId[] = order.filter((id) => id !== "undo");
-      const periodAt = rest.indexOf("period");
+      // The period's place is read off the save itself, before
+      // the missing ids are appended: a save that lacks the
+      // period move has nothing for the pair to follow, so the
+      // pair takes its standard place, third from the top,
+      // instead of landing after the appended period move.
+      const periodAt = deduped.indexOf("period");
       rest.splice(periodAt >= 0 ? periodAt + 1 : 2, 0, "undo");
       writeLocal(SIDEBAR_ORDER_KEY, JSON.stringify(rest));
       return rest;

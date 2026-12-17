@@ -340,11 +340,38 @@ describe("the left sidebar (Issue #176)", () => {
     expect(texts[1]).toContain("表");
     // The ids the save predates stand after the saved ones —
     // except the undo pair, which a save without it gets in
-    // its standard place, after the period move (Issue #243).
-    expect(texts[2]).toContain("期間");
-    expect(texts[3]).toContain("元に戻す");
+    // its standard place, third from the top. This save has
+    // no period move to follow, so the pair stands ahead of
+    // the appended period move (Issue #243).
+    expect(texts[2]).toContain("元に戻す");
+    expect(texts[3]).toContain("期間");
     expect(texts[7]).toContain("所属の管理");
     // The insert is written back, so it happens only once.
+    expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
+      "settings",
+      "view",
+      "undo",
+      "period",
+      "duties",
+      "pending",
+      "publish",
+      "members",
+    ]);
+    localStorage.clear();
+  });
+
+  it("puts the pair right after a period move saved away from its standard place (Issue #243)", async () => {
+    // The save carries the period move, but last among the
+    // saved ids rather than second: the pair follows the
+    // period move where the save actually put it.
+    localStorage.setItem("schedule.sidebarOrder", JSON.stringify(["settings", "view", "period"]));
+    await openApp();
+    const texts = sidebarItemTexts();
+    expect(texts).toHaveLength(8);
+    expect(texts[0]).toContain("設定");
+    expect(texts[1]).toContain("表");
+    expect(texts[2]).toContain("期間");
+    expect(texts[3]).toContain("元に戻す");
     expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
       "settings",
       "view",
