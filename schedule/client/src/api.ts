@@ -29,6 +29,7 @@ import type {
   SummaryData,
   TargetGroupData,
   TargetRefData,
+  ViewColumnData,
   ViewDefinitionData,
   ViewMonthNoteData,
 } from "./types";
@@ -200,6 +201,15 @@ export interface ScheduleApi {
   // server checks school.admin.
   applyStandardSetup(): Promise<StandardSetupSummaryData>;
   upsertViewDefinition(input: Record<string, unknown>): Promise<ViewDefinitionData>;
+  // Issue #223: one column's width, from the rows table's
+  // heading drag and read back with the view; the server
+  // judges it view.layout (Admin and Editor), as it does the
+  // definition's other layout.
+  updateViewColumnWidth(input: {
+    viewId: string;
+    columnId: string;
+    widthHint: number | null;
+  }): Promise<ViewColumnData>;
   deleteViewDefinition(input: { id: string }): Promise<{ deleted: true }>;
   setViewArchived(input: { id: string; archived: boolean }): Promise<ViewDefinitionData>;
   // Issue #46: a view's monthly accompanying notes （生活目標・
@@ -456,6 +466,7 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     applyPreset: (input) => call<unknown>("applyPreset", input),
     applyStandardSetup: () => call<StandardSetupSummaryData>("applyStandardSetup", {}),
     upsertViewDefinition: (input) => call<ViewDefinitionData>("upsertViewDefinition", input),
+    updateViewColumnWidth: (input) => call<ViewColumnData>("updateViewColumnWidth", input),
     deleteViewDefinition: (input) => call<{ deleted: true }>("deleteViewDefinition", input),
     setViewArchived: (input) => call<ViewDefinitionData>("setViewArchived", input),
     setViewMonthNote: (input) => call<ViewMonthNoteData>("setViewMonthNote", input),

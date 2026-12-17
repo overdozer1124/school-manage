@@ -1,5 +1,11 @@
 import { Fragment } from "react";
 import type { CellEditorContext } from "./cells";
+import {
+  DATE_COLUMN_WIDTH,
+  columnsUseFixedLayout,
+  fixedColumnWidths,
+  fixedTableMinWidth,
+} from "./columnWidth";
 import type { EventDragContext } from "./drag";
 import {
   columnLabel,
@@ -55,10 +61,52 @@ export function YearTable({
   const byDate = new Map(range.days.map((day) => [day.date, day]));
   const months = schoolYearMonths(schoolYearOf(range.from));
   const dayNumbers = Array.from({ length: 31 }, (_, i) => i + 1);
+  // The view's column widths stand here as on the rows table
+  // (Issue #223): once any column has one, the layout is
+  // fixed and each month block repeats the same widths. The
+  // year table's own width is auto in the stylesheet, under
+  // which a fixed layout never takes hold, so the table names
+  // its width outright: twelve blocks of the one-block
+  // minimum (the dated column, the sized widths, the unsized
+  // columns' floors), which is its min-width too.
+  const fixed = columnsUseFixedLayout(columns);
+  const blockMinWidth = fixedTableMinWidth(
+    columns,
+    (c) => c.widthHint,
+    showEventTimeOf(range.view),
+  );
+  // Each block names every column's width, as the rows tables
+  // do: a block is exactly its minimum wide, so the unsized
+  // columns stand at their floors — the fixed layout's own
+  // sharing would otherwise hand the event column the common
+  // share and let it fall under its floor (Issue #223,
+  // re-review).
+  const colWidths = fixed
+    ? fixedColumnWidths(columns, (c) => c.widthHint, showEventTimeOf(range.view), blockMinWidth)
+    : null;
 
   return (
     <div className="rows-table-wrap year-table-wrap">
-      <table className="rows-table year-table">
+      <table
+        className={`rows-table year-table${fixed ? " cols-fixed" : ""}`}
+        style={
+          fixed
+            ? { width: months.length * blockMinWidth, minWidth: months.length * blockMinWidth }
+            : undefined
+        }
+      >
+        {fixed && colWidths && (
+          <colgroup>
+            {months.map(({ year, month }) => (
+              <Fragment key={`${year}-${month}`}>
+                <col style={{ width: DATE_COLUMN_WIDTH }} />
+                {columns.map((column, i) => (
+                  <col key={column.id} style={{ width: colWidths[i] }} />
+                ))}
+              </Fragment>
+            ))}
+          </colgroup>
+        )}
         <thead>
           <tr>
             {months.map(({ year, month }) => (

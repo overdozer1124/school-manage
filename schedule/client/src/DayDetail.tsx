@@ -1,5 +1,12 @@
 import { useEffect, useId, useRef } from "react";
 import type { CellEditorContext } from "./cells";
+import {
+  DATE_COLUMN_WIDTH,
+  columnsUseFixedLayout,
+  fixedColumnWidths,
+  fixedTableMinWidth,
+  useWrapperWidth,
+} from "./columnWidth";
 import type { EventDragContext } from "./drag";
 import { columnLabel, dayLabel, dayMark, showEventTimeOf, weekdayLabel } from "./lib";
 import { TableBodyCell, useCellActivation } from "./RowsTable";
@@ -40,6 +47,18 @@ export function DayDetail({
   const dialogRef = useDialogFocus<HTMLDivElement>(onClose);
   const headingId = useId();
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
+  // The day's table lays out fixed under the same rule as the
+  // rows tables (Issue #223), min-width and all, so a sized
+  // column never crushes the rest inside the dialog either.
+  // The unsized columns' shares are named from the wrapper's
+  // measured width, as on the rows tables, so each keeps its
+  // floor here too.
+  const fixed = columnsUseFixedLayout(columns);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const wrapWidth = useWrapperWidth(wrapRef);
+  const colWidths = fixed
+    ? fixedColumnWidths(columns, (c) => c.widthHint, showEventTimeOf(range.view), wrapWidth)
+    : null;
   const activation = useCellActivation();
   const mark = dayMark(day, bootstrap.masters.dayPatterns);
 
@@ -83,8 +102,29 @@ export function DayDetail({
             閉じる
           </button>
         </div>
-        <div className="rows-table-wrap">
-          <table className="rows-table">
+        <div ref={wrapRef} className="rows-table-wrap">
+          <table
+            className={`rows-table${fixed ? " cols-fixed" : ""}`}
+            style={
+              fixed
+                ? {
+                    minWidth: fixedTableMinWidth(
+                      columns,
+                      (c) => c.widthHint,
+                      showEventTimeOf(range.view),
+                    ),
+                  }
+                : undefined
+            }
+          >
+            {fixed && colWidths && (
+              <colgroup>
+                <col style={{ width: DATE_COLUMN_WIDTH }} />
+                {columns.map((column, i) => (
+                  <col key={column.id} style={{ width: colWidths[i] }} />
+                ))}
+              </colgroup>
+            )}
             <thead>
               <tr>
                 <th scope="col" className="date-col">
