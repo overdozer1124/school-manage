@@ -265,19 +265,33 @@ describe.skipIf(!url)("schedule views", () => {
     const widened = await views.updateViewColumnWidth.run(editor, {
       viewId: "view-roles",
       columnId: "col-width",
-      widthHint: 24,
+      widthHint: 240,
     });
-    expect(widened.widthHint).toBe(24);
+    expect(widened.widthHint).toBe(240);
     const after = await views.getViews.run(admin, null);
     const roles = after.find((v) => v.id === "view-roles");
     expect(roles?.name).toBe("役割テスト");
-    expect(roles?.columns[0]?.widthHint).toBe(24);
+    expect(roles?.columns[0]?.widthHint).toBe(240);
+
+    // A width outside the screens' bounds is an input error,
+    // not a stored value (Issue #223 review): 0 read two ways
+    // on the client, and a negative or a stray huge value is
+    // no width at all.
+    for (const bad of [0, -5, 1201]) {
+      await expect(
+        views.updateViewColumnWidth.run(editor, {
+          viewId: "view-roles",
+          columnId: "col-width",
+          widthHint: bad,
+        }),
+      ).rejects.toMatchObject({ name: "ZodError" });
+    }
 
     await expect(
       views.updateViewColumnWidth.run(viewer, {
         viewId: "view-roles",
         columnId: "col-width",
-        widthHint: 10,
+        widthHint: 100,
       }),
     ).rejects.toMatchObject({ status: 403 });
     // Another school's column is not found, not leaked.
@@ -285,7 +299,7 @@ describe.skipIf(!url)("schedule views", () => {
       views.updateViewColumnWidth.run(auth(B, "Admin"), {
         viewId: "view-roles",
         columnId: "col-width",
-        widthHint: 10,
+        widthHint: 100,
       }),
     ).rejects.toThrow(/view column not found/);
   });

@@ -623,6 +623,36 @@ export function App({
   // clears them, so they never trail the reader onto an
   // unrelated table. The reader can also close them where
   // they stand.
+
+  // Column widths (Issue #223): the rows table's heading drag
+  // saves through the view.layout action, and the range is
+  // read again so the stored width is what stands. A width is
+  // part of the view's definition, so the bootstrap is read
+  // again too (as after a settings save, Issue #39): the
+  // settings screen seeds its form from it, and a form opened
+  // after a drag must show the dragged width, not the one the
+  // screen first loaded. The table is offered the drag only
+  // when the person's permissions carry view.layout, as the
+  // server judges it.
+  const saveColumnWidth = useCallback(
+    async (columnId: string, width: number) => {
+      if (!view) return;
+      try {
+        await api.updateViewColumnWidth({
+          viewId: view.id,
+          columnId,
+          widthHint: width,
+        });
+        setReloadTick((t) => t + 1);
+        setBootstrapTick((t) => t + 1);
+      } catch (e) {
+        handleError(e);
+        throw e;
+      }
+    },
+    [api, view, handleError],
+  );
+
   const clearDragNotice = drag.clearNotice;
   useEffect(() => {
     clearDragNotice();
@@ -1426,7 +1456,17 @@ export function App({
           )}
           {rowsLayout && range && (
             <>
-              <RowsTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+              <RowsTable
+                bootstrap={bootstrap}
+                range={range}
+                editor={editor}
+                drag={drag}
+                columnResize={
+                  bootstrap.permissions.includes("view.layout")
+                    ? { onSave: saveColumnWidth }
+                    : undefined
+                }
+              />
               <UndecidedSection events={undecidedForMonth(range, anchor)} />
               {view.layout === "month_rows" && summary && (
                 <SummarySection period={summary.months[0] ?? summary.total} />

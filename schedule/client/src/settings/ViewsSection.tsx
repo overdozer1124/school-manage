@@ -1,4 +1,10 @@
 import { useEffect, useState, type DragEvent as ReactDragEvent } from "react";
+import {
+  COLUMN_WIDTH_MAX,
+  DATE_COLUMN_WIDTH,
+  clampColumnWidth,
+  minColumnWidth,
+} from "../columnWidth";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
   BootstrapData,
@@ -193,6 +199,20 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     return cls;
   };
 
+  // Whether this form's table shows the event times, as the
+  // table itself reads it (Issue #191): an event column's
+  // width floor is wider while the times stand in it (Issue
+  // #223).
+  const formShowEventTime = form?.layoutParams?.["showEventTime"] !== false;
+
+  const setColumnWidth = (index: number, widthHint: number | null) => {
+    if (!form) return;
+    setForm({
+      ...form,
+      columns: form.columns.map((c, j) => (j === index ? { ...c, widthHint } : c)),
+    });
+  };
+
   const save = () => {
     if (!form) return;
     void run(async () => {
@@ -211,7 +231,10 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
           dutyDefinitionId: c.dutyDefinitionId,
           targetGroupId: c.targetGroupId,
           groupSameValues: c.groupSameValues,
-          widthHint: c.widthHint,
+          // A width typed here is stored inside its column's
+          // bounds, as the table's drag keeps it (Issue #223).
+          widthHint:
+            c.widthHint == null ? null : clampColumnWidth(c, c.widthHint, formShowEventTime),
           sort: i + 1,
         })),
       });
@@ -416,6 +439,55 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       {staffOnlyInFamilyView && (
                         <span className="dim">（職員だけの項目です。この表には出ません）</span>
                       )}
+                      {/* The column's width in px (Issue #223):
+                          empty is the automatic width, and
+                          自動に戻す clears a set one. The drag
+                          on the row itself is for reordering, so
+                          these controls keep it from starting. */}
+                      <span
+                        className="settings-column-width"
+                        onDragStart={(e) => e.stopPropagation()}
+                      >
+                        <label>
+                          幅{" "}
+                          <input
+                            type="number"
+                            aria-label={`${columnLabel(column, previewBootstrap)}の幅（px）`}
+                            placeholder="自動"
+                            min={minColumnWidth(column, formShowEventTime)}
+                            max={COLUMN_WIDTH_MAX}
+                            step={10}
+                            value={column.widthHint ?? ""}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const parsed = raw === "" ? null : Number.parseInt(raw, 10);
+                              setColumnWidth(
+                                i,
+                                parsed === null || Number.isNaN(parsed) ? null : parsed,
+                              );
+                            }}
+                            onBlur={() => {
+                              if (column.widthHint == null) return;
+                              const clamped = clampColumnWidth(
+                                column,
+                                column.widthHint,
+                                formShowEventTime,
+                              );
+                              if (clamped !== column.widthHint) setColumnWidth(i, clamped);
+                            }}
+                          />{" "}
+                          px
+                        </label>
+                        {column.widthHint != null && (
+                          <button
+                            type="button"
+                            className="btn btn-small btn-quiet"
+                            onClick={() => setColumnWidth(i, null)}
+                          >
+                            自動に戻す
+                          </button>
+                        )}
+                      </span>
                       <button
                         type="button"
                         className="btn btn-small"
@@ -531,7 +603,32 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
               </fieldset>
               <div>
                 <p className="dim">仕上がりの見本</p>
-                <table className="rows-table settings-preview">
+                <table
+                  className={`rows-table settings-preview${
+                    form.columns.some((c) => c.widthHint != null) ? " cols-fixed" : ""
+                  }`}
+                >
+                  {form.columns.some((c) => c.widthHint != null) && (
+                    <colgroup>
+                      <col style={{ width: DATE_COLUMN_WIDTH }} />
+                      {form.columns.map((column) => (
+                        <col
+                          key={column.id}
+                          style={
+                            column.widthHint != null
+                              ? {
+                                  width: clampColumnWidth(
+                                    column,
+                                    column.widthHint,
+                                    formShowEventTime,
+                                  ),
+                                }
+                              : undefined
+                          }
+                        />
+                      ))}
+                    </colgroup>
+                  )}
                   <thead>
                     <tr>
                       <th>日付</th>
