@@ -227,6 +227,14 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     });
   };
 
+  const setColumnLineBreakParts = (index: number, lineBreakParts: boolean) => {
+    if (!form) return;
+    setForm({
+      ...form,
+      columns: form.columns.map((c, j) => (j === index ? { ...c, lineBreakParts } : c)),
+    });
+  };
+
   const save = () => {
     if (!form) return;
     void run(async () => {
@@ -245,6 +253,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
           dutyDefinitionId: c.dutyDefinitionId,
           targetGroupId: c.targetGroupId,
           groupSameValues: c.groupSameValues,
+          lineBreakParts: c.lineBreakParts,
           // A width typed here is stored inside its column's
           // bounds, as the table's drag keeps it (Issue #223).
           widthHint:
@@ -520,6 +529,29 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                           </button>
                         )}
                       </span>
+                      {/* A daily item's parts — one per target
+                          group, "1年 14:40／6年 15:35" — stand
+                          one per line instead of the one-line
+                          join (Issue #240). Only a daily item's
+                          column has parts to break; a duty
+                          column keeps its joined form, as the
+                          Issue decided. An event_list item's
+                          column draws entry lines, not parts,
+                          so the switch would change nothing
+                          there and is not offered (Issue #240,
+                          review). */}
+                      {column.sourceKind === "daily_item" &&
+                        columnItem?.valueType !== "event_list" && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              aria-label={`${columnLabel(column, previewBootstrap)}をパートごとに改行する`}
+                              checked={column.lineBreakParts}
+                              onChange={(e) => setColumnLineBreakParts(i, e.target.checked)}
+                            />{" "}
+                            パートごとに改行する
+                          </label>
+                        )}
                       <button
                         type="button"
                         className="btn btn-small"
@@ -621,6 +653,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                             dutyDefinitionId: addKind === "duty" ? addRef : null,
                             targetGroupId: null,
                             groupSameValues: true,
+                            lineBreakParts: false,
                             widthHint: null,
                             sort: form.columns.length + 1,
                           },

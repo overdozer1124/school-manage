@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ViewDefinitionWithColumns } from "../src/db/views.js";
 import {
   calendarDayText,
+  cellText,
   renderPublicationDocument,
   type PrintContext,
   type RenderPublicationInput,
@@ -837,5 +838,396 @@ describe("calendarDayText: the entry order (Issue #228)", () => {
       "15:30〜16:30 午後の行事",
       "時刻なし行事",
     ]);
+  });
+});
+
+describe("a daily item's parts in the issued document (Issue #240)", () => {
+  const grades = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `grade-${n}`, name: `${n}年` }));
+  const dismissalItem = {
+    id: "item-dismissal",
+    key: "dismissal",
+    name: "下校時刻",
+    valueType: "time",
+    targetGroupId: null,
+    targetPlatformAxis: "grade",
+    granularity: "day",
+    defaultVisibility: "staff",
+    isAggregatable: false,
+    sort: 9,
+    isActive: true,
+    options: [],
+  };
+  const value = (grade: number, time: string) => ({
+    id: `dv-${grade}`,
+    schoolId: "school-1",
+    date: "2026-11-02",
+    itemDefinitionId: "item-dismissal",
+    targetId: null,
+    targetRef: { axis: "grade", id: `grade-${grade}` },
+    targetKey: `grade-${grade}`,
+    slot: "all_day",
+    valueText: null,
+    valueTime: time,
+    valueTimeEnd: null,
+    valueNumber: null,
+    valueBoolean: null,
+    valueOptionId: null,
+    valuePersonId: null,
+    valueJson: null,
+    createdBy: "user-1",
+    updatedBy: "user-1",
+    updatedAt: new Date("2026-11-01T00:00:00+09:00"),
+  });
+  const docInput = (lineBreakParts: boolean): RenderPublicationInput => {
+    const d = day("2026-11-02");
+    d.dailyValues = [
+      ...[1, 2, 3].map((g) => value(g, "14:30")),
+      ...[4, 5, 6].map((g) => value(g, "15:20")),
+    ] as never;
+    const base = input("month_rows", [d]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-dismissal",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-dismissal",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: true,
+          lineBreakParts,
+          widthHint: null,
+          sort: 1,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...base.context,
+      itemDefinitions: [dismissalItem],
+      grades,
+    } as unknown as PrintContext;
+    return base;
+  };
+
+  const plainValue = (text: string) => ({
+    id: `dv-plain-${text}`,
+    schoolId: "school-1",
+    date: "2026-11-02",
+    itemDefinitionId: "item-dismissal",
+    targetId: null,
+    targetRef: null,
+    targetKey: null,
+    slot: "all_day",
+    valueText: text,
+    valueTime: null,
+    valueTimeEnd: null,
+    valueNumber: null,
+    valueBoolean: null,
+    valueOptionId: null,
+    valuePersonId: null,
+    valueJson: null,
+    createdBy: "user-1",
+    updatedBy: "user-1",
+    updatedAt: new Date("2026-11-01T00:00:00+09:00"),
+  });
+  const docInputWithPlain = (text: string): RenderPublicationInput => {
+    const base = docInput(true);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [...d.dailyValues, plainValue(text) as never];
+    return base;
+  };
+  const docInputJoinedWithPlain = (text: string): RenderPublicationInput => {
+    const base = docInput(false);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [...d.dailyValues, plainValue(text) as never];
+    return base;
+  };
+
+  it("stands the parts one per line when the column asks for it, with no ／", () => {
+    const base = docInput(true);
+    const html = renderPublicationDocument(base);
+    expect(html).toContain('<div class="part-line">1～3年 14:30</div>');
+    expect(html).toContain('<div class="part-line">4～6年 15:20</div>');
+    expect(html).not.toContain("14:30／");
+    // The document's own stylesheet carries the line's rule:
+    // the screen's fixed-table treatment of a .seg-line (Issue
+    // #240, re-review) — no one-line stand, so the printed
+    // column is never forced wide by a line, and a line wider
+    // than the column wraps inside itself.
+    expect(html).toContain(".part-line { overflow-wrap: anywhere; }");
+    expect(html).not.toContain(".part-line { white-space: nowrap; }");
+    // The snapshot's text tells the same story: one part per line.
+    const column = base.range.view.columns[0] as NonNullable<
+      typeof base.range.view.columns
+    >[number];
+    expect(
+      cellText(base.range.days[0] as RangeDay, column, base.range.view.columns, base.context),
+    ).toBe("1～3年 14:30\n4～6年 15:20");
+  });
+
+  it("stands a value without a target ahead of the grouped parts, each on its own line", () => {
+    const base = docInputWithPlain("臨時 12:50");
+    const html = renderPublicationDocument(base);
+    expect(html).toContain('<div class="part-line">臨時 12:50</div>');
+    expect(html).toContain('<div class="part-line">1～3年 14:30</div>');
+    const column = base.range.view.columns[0] as NonNullable<
+      typeof base.range.view.columns
+    >[number];
+    expect(
+      cellText(base.range.days[0] as RangeDay, column, base.range.view.columns, base.context),
+    ).toBe("臨時 12:50\n1～3年 14:30\n4～6年 15:20");
+  });
+
+  it("stands a part over the stand's limit on its own line too, under the same rule", () => {
+    const html = renderPublicationDocument(
+      docInputWithPlain("スクールバス運休のため全学年いっせい下校 13:00"),
+    );
+    // A long line carries part-line as the short ones do
+    // (Issue #240, re-review): the class no longer turns on
+    // the character count, and its overflow-wrap rule is
+    // what lets the line break inside itself when it is
+    // wider than the printed column.
+    expect(html).toContain(
+      '<div class="part-line">スクールバス運休のため全学年いっせい下校 13:00</div>',
+    );
+    expect(html).toContain('<div class="part-line">1～3年 14:30</div>');
+  });
+
+  it("escapes a part's characters in the document", () => {
+    const html = renderPublicationDocument(docInputWithPlain("A<B便 14:00"));
+    expect(html).toContain('<div class="part-line">A&lt;B便 14:00</div>');
+    expect(html).not.toContain("A<B便");
+  });
+
+  it("keeps the one-line join when the column does not ask for it", () => {
+    const base = docInput(false);
+    const html = renderPublicationDocument(base);
+    expect(html).not.toContain('<div class="part-line">1～3年 14:30</div>');
+    // The snapshot's text still joins the parts with "／".
+    const column = base.range.view.columns[0] as NonNullable<
+      typeof base.range.view.columns
+    >[number];
+    expect(
+      cellText(base.range.days[0] as RangeDay, column, base.range.view.columns, base.context),
+    ).toBe("1～3年 14:30／4～6年 15:20");
+  });
+
+  it("stands each joined part in its own span, so a part never breaks inside itself", () => {
+    const html = renderPublicationDocument(docInput(false));
+    // The screen's SegmentedText drawn the same way (Issue
+    // #240, decision 5): the "／" stands inside the part before
+    // it, a <wbr> before the next part is the one place the
+    // printed line may break, and the stylesheet stands each
+    // part as its own box, so a part that fits the column
+    // moves whole to the next line.
+    expect(html).toContain(
+      '<span class="part">1～3年 14:30<span class="part-sep">／</span></span><wbr><span class="part">4～6年 15:20</span>',
+    );
+    expect(html).toContain(
+      ".part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }",
+    );
+  });
+
+  it("lets a joined part over the stand's limit break, without the part class", () => {
+    const html = renderPublicationDocument(
+      docInputJoinedWithPlain("スクールバス運休のため全学年いっせい下校 13:00"),
+    );
+    expect(html).toContain(
+      '<span class="part-long">スクールバス運休のため全学年いっせい下校 13:00<span class="part-sep">／</span></span>',
+    );
+    expect(html).toContain(
+      '<span class="part">1～3年 14:30<span class="part-sep">／</span></span>',
+    );
+  });
+
+  it("gives the part class at the stand's limit and part-long above it", () => {
+    const base = docInput(false);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [
+      ...d.dailyValues,
+      plainValue("12345678901234567890") as never,
+      plainValue("123456789012345678901") as never,
+    ];
+    const html = renderPublicationDocument(base);
+    expect(html).toContain(
+      '<span class="part">12345678901234567890<span class="part-sep">／</span></span>',
+    );
+    expect(html).toContain(
+      '<span class="part-long">123456789012345678901<span class="part-sep">／</span></span>',
+    );
+  });
+
+  it("escapes a joined part's characters in the document", () => {
+    const html = renderPublicationDocument(docInputJoinedWithPlain("A<B便 14:00"));
+    expect(html).toContain(
+      '<span class="part">A&lt;B便 14:00<span class="part-sep">／</span></span>',
+    );
+    expect(html).not.toContain("A<B便");
+  });
+
+  it("stands a joined value of a single part in its span too", () => {
+    // A single part takes the part span as one among several
+    // does (Issue #240, re-review): the stylesheet's wrap
+    // rule is what keeps a long unbroken run in a cell of its
+    // own from holding the printed table past the paper's
+    // width, and without the span the rule never reaches it.
+    const base = docInput(false);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [plainValue("臨時 12:50") as never];
+    const html = renderPublicationDocument(base);
+    expect(html).toContain('<span class="part">臨時 12:50</span>');
+  });
+
+  it("lets a single part of a long unbroken run break inside itself", () => {
+    // The re-review's case (Issue #240): five printed columns
+    // each holding one part of forty digits, line-break off —
+    // the part stands as a part-long box, whose overflow-wrap
+    // lets it break inside itself instead of forcing the
+    // table wide on its least width.
+    const base = docInput(false);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [plainValue("1234567890123456789012345678901234567890") as never];
+    const html = renderPublicationDocument(base);
+    expect(html).toContain(
+      '<span class="part-long">1234567890123456789012345678901234567890</span>',
+    );
+    expect(html).toContain(
+      ".part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }",
+    );
+  });
+
+  it("gives a single part the part class at the stand's limit and part-long above it", () => {
+    const atLimit = docInput(false);
+    const d1 = atLimit.range.days[0] as RangeDay;
+    d1.dailyValues = [plainValue("12345678901234567890") as never];
+    expect(renderPublicationDocument(atLimit)).toContain(
+      '<span class="part">12345678901234567890</span>',
+    );
+    const overLimit = docInput(false);
+    const d2 = overLimit.range.days[0] as RangeDay;
+    d2.dailyValues = [plainValue("123456789012345678901") as never];
+    expect(renderPublicationDocument(overLimit)).toContain(
+      '<span class="part-long">123456789012345678901</span>',
+    );
+  });
+
+  it("wraps the parts by the printed column's width, not by their length", () => {
+    // The re-review's cases (Issue #240): a part over the
+    // stand's limit that fits the column on its own line
+    // must still move whole to the next line instead of
+    // breaking at the leftover width, and a part that
+    // cannot fit — a long unbroken run of digits, say —
+    // must be able to break inside itself, so the printed
+    // table never runs past the paper. The stylesheet
+    // therefore gives every part, short or long, joined or
+    // one per line, the screen's fixed-table treatment
+    // (theme.css: a part stands as its own box, capped at
+    // the column's width, wrapping inside only when wider),
+    // and no part rule turns on the character count.
+    const joined = renderPublicationDocument(
+      docInputJoinedWithPlain("1234567890123456789012345678901234567890"),
+    );
+    expect(joined).toContain(
+      '<span class="part-long">1234567890123456789012345678901234567890<span class="part-sep">／</span></span>',
+    );
+    expect(joined).toContain(
+      ".part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }",
+    );
+    expect(joined).not.toContain(".part { white-space: nowrap; }");
+
+    // Several daily columns, each holding a part of twenty
+    // full-width characters on its own line: under the old
+    // nowrap rule their least widths summed past the
+    // paper's. Every line now stands under the part-line
+    // rule, whose overflow-wrap lets a line give way.
+    const base = docInput(true);
+    const wide = "あいうえおかきくけこさしすせそたちつてと";
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [plainValue(wide) as never];
+    base.range.view = {
+      ...base.range.view,
+      columns: [0, 1, 2, 3].map((n) => ({
+        id: `col-wide-${n}`,
+        sourceKind: "daily_item",
+        itemDefinitionId: "item-dismissal",
+        dutyDefinitionId: null,
+        targetGroupId: null,
+        groupSameValues: true,
+        lineBreakParts: true,
+        widthHint: null,
+        sort: n + 1,
+      })),
+    } as unknown as ViewDefinitionWithColumns;
+    const lined = renderPublicationDocument(base);
+    expect(lined).toContain(`<div class="part-line">${wide}</div>`);
+    expect(lined).toContain(".part-line { overflow-wrap: anywhere; }");
+    expect(lined).not.toContain(".part-line { white-space: nowrap; }");
+  });
+});
+
+describe("calendarDayText: a daily item's compact line (Issue #240, review)", () => {
+  const lunchItem = {
+    id: "item-lunch",
+    key: "lunch",
+    name: "給食",
+    valueType: "symbol",
+    targetGroupId: null,
+    targetPlatformAxis: "grade",
+    granularity: "day",
+    defaultVisibility: "staff",
+    isAggregatable: false,
+    sort: 2,
+    isActive: true,
+    options: [
+      { id: "opt-yes", code: "yes", label: "○", sort: 1 },
+      { id: "opt-no", code: "no", label: "×", sort: 2 },
+    ],
+  };
+  const ctx = {
+    ...input("calendar_grid", []).context,
+    itemDefinitions: [lunchItem],
+    grades: [1, 2].map((n) => ({ id: `grade-${n}`, name: `${n}年` })),
+  } as unknown as PrintContext;
+  const column = {
+    id: "col-lunch",
+    sourceKind: "daily_item",
+    itemDefinitionId: "item-lunch",
+    dutyDefinitionId: null,
+    targetGroupId: null,
+    groupSameValues: true,
+    lineBreakParts: true,
+    widthHint: null,
+    sort: 1,
+  };
+  const lunchValue = (grade: number, optionId: string) => ({
+    id: `dv-lunch-${grade}`,
+    schoolId: "school-1",
+    date: "2026-11-02",
+    itemDefinitionId: "item-lunch",
+    targetId: null,
+    targetRef: { axis: "grade", id: `grade-${grade}` },
+    targetKey: `grade-${grade}`,
+    slot: "all_day",
+    valueText: null,
+    valueTime: null,
+    valueTimeEnd: null,
+    valueNumber: null,
+    valueBoolean: null,
+    valueOptionId: optionId,
+    valuePersonId: null,
+    valueJson: null,
+    createdBy: "user-1",
+    updatedBy: "user-1",
+    updatedAt: new Date("2026-11-01T00:00:00+09:00"),
+  });
+
+  it("joins the parts with ／ on the calendar's one line, even when the column breaks them in the tables", () => {
+    const d = day("2026-11-02");
+    d.dailyValues = [lunchValue(1, "opt-yes"), lunchValue(2, "opt-no")] as never;
+    // The column asks for one part per line in the tables;
+    // the calendar's compact line is a one-liner, so the
+    // parts join with "／" and none stands as a line of its
+    // own without the item's name before it.
+    expect(calendarDayText(d, [column] as never, ctx)).toBe("給食：1年 ○／2年 ×");
   });
 });

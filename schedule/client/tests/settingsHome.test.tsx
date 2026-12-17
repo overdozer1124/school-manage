@@ -38,6 +38,7 @@ function view(
       dutyDefinitionId: null,
       targetGroupId: null,
       groupSameValues: true,
+      lineBreakParts: false,
       widthHint: null,
       sort: i + 1,
     })),
