@@ -561,7 +561,13 @@ function compactDailyLinesFor(
     if (column.sourceKind !== "daily_item") continue;
     const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (!item || (item.valueType !== "symbol" && item.valueType !== "boolean")) continue;
-    const text = dailyCellText(day, column, bootstrap);
+    // The grid's line is a compact one-liner: a column that
+    // stands its parts one per line in the tables joins them
+    // here with "／" instead, so the parts never run together
+    // without a separator on the grid (Issue #240, review).
+    // The day detail draws the column itself, with its own
+    // setting.
+    const text = dailyCellText(day, { ...column, lineBreakParts: false }, bootstrap);
     if (text) out.push({ columnId: column.id, text: `${item.name}：${text}` });
   }
   return out;

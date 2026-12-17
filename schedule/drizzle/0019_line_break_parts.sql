@@ -1,0 +1,1 @@
+ALTER TABLE "view_columns" ADD COLUMN "line_break_parts" boolean DEFAULT false NOT NULL;

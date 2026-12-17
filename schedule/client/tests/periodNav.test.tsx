@@ -39,6 +39,7 @@ function column(
     dutyDefinitionId: null,
     targetGroupId: null,
     groupSameValues: true,
+    lineBreakParts: false,
     widthHint: null,
     sort,
     ...extra,

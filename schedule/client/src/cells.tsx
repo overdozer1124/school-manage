@@ -743,7 +743,13 @@ export function EntryCell({
     }
   }, [active, template?.key, inputMode]);
 
-  if (!plan) return <SegmentedText text={dailyCellText(day, column, bootstrap)} />;
+  if (!plan)
+    return (
+      <SegmentedText
+        text={dailyCellText(day, column, bootstrap)}
+        lineBreak={column.lineBreakParts}
+      />
+    );
 
   const fail = (cause: unknown) => {
     if (cause instanceof UnauthorizedError) {
@@ -1396,7 +1402,13 @@ export function DailyCell({
       if (activeLeaveGuard === combined) activeLeaveGuard = null;
     };
   }, [editorShown]);
-  if (!item) return <SegmentedText text={dailyCellText(day, column, bootstrap)} />;
+  if (!item)
+    return (
+      <SegmentedText
+        text={dailyCellText(day, column, bootstrap)}
+        lineBreak={column.lineBreakParts}
+      />
+    );
   // The transposed table's slice (Issue #45): this cell is one
   // row — one target — of the item, so it reads and writes only
   // that target's value; the data underneath is the same
@@ -1415,7 +1427,12 @@ export function DailyCell({
       const value = singleValue();
       return <>{value ? dailyValueText(value, item) : ""}</>;
     }
-    return <SegmentedText text={dailyCellText(day, column, bootstrap)} />;
+    return (
+      <SegmentedText
+        text={dailyCellText(day, column, bootstrap)}
+        lineBreak={column.lineBreakParts}
+      />
+    );
   }
 
   /** Runs one write; true when it landed. A failure leaves the

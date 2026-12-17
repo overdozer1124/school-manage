@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { schoolYearMonths } from "./lib";
 
 /**
@@ -20,7 +21,14 @@ import { schoolYearMonths } from "./lib";
  * A list is a fixed panel under its button, in the rail
  * fly-outs' manner (Issue #227): it closes on an outside
  * press, on Escape (focus returning to its button), and when
- * the screen scrolls under it. The buttons name what they do
+ * the screen scrolls under it. The panel is drawn at the
+ * document root (a portal): a fixed panel answers to the
+ * nearest transformed ancestor, and the narrow screen's
+ * overlay sidebar is transformed open, which once left the
+ * sidebar's own list clipped to the sidebar's width, its
+ * right-hand months out of reach (Issue #242 review). Only
+ * one list stands open at a time, wherever it was opened
+ * from. The buttons name what they do
  * — 前の月 / 次の月, 前の週, 前の年度, 表示する月を選ぶ,
  * 表示する年度を選ぶ — so a screen reader hears the move
  * plainly (#242 終わりの条件）.
@@ -83,6 +91,8 @@ export function pickerPanelPosition(
 interface PickerState {
   open: boolean;
   pos: { top: number; left: number } | null;
+  /** The panel's element id, for its button's aria-controls. */
+  panelId: string;
   toggle(): void;
   close(): void;
   /** Close and give the focus back to the button that opened
@@ -101,11 +111,20 @@ interface PickerState {
  *  opens above its button; the stylesheet caps its height
  *  and lets it scroll inside itself, so every entry stays
  *  reachable either way. */
+/** Opening one period list closes every other (the head's
+ *  and the sidebar's are separate components): two lists
+ *  standing open together took one Escape for both and left
+ *  the focus rule unclear (Issue #242 review). The opening
+ *  list announces itself on the document; the open ones
+ *  whose id is not announced step aside. */
+const PICKER_OPEN_EVENT = "school-manage:period-picker-open";
+
 function usePicker(): PickerState {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const panelId = `period-picker-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const toggle = () => {
     if (open) {
@@ -115,6 +134,7 @@ function usePicker(): PickerState {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (rect) setPos({ top: rect.bottom + 4, left: rect.left });
     setOpen(true);
+    document.dispatchEvent(new CustomEvent(PICKER_OPEN_EVENT, { detail: panelId }));
   };
   const close = () => setOpen(false);
   const closeRestoringFocus = () => {
@@ -124,8 +144,10 @@ function usePicker(): PickerState {
 
   // Pull the opened panel back inside the screen (see the
   // note above): measured once it stands, and again only if
-  // the correction moved it.
-  useEffect(() => {
+  // the correction moved it. A layout effect, so the panel
+  // never paints once at the uncorrected place (Issue #242
+  // review).
+  useLayoutEffect(() => {
     if (!open || !pos) return;
     const panel = panelRef.current;
     if (!panel) return;
@@ -163,17 +185,28 @@ function usePicker(): PickerState {
       if (e.target instanceof Node && panelRef.current?.contains(e.target)) return;
       setOpen(false);
     };
+    // The measured place belongs to the window's size as it
+    // stood when the list opened; a resize leaves it stale,
+    // so the list closes instead (Issue #242 review).
+    const onResize = () => setOpen(false);
+    const onOtherOpen = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== panelId) setOpen(false);
+    };
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey, true);
     window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+    document.addEventListener(PICKER_OPEN_EVENT, onOtherOpen);
     return () => {
       document.removeEventListener("pointerdown", onPointer);
       document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener(PICKER_OPEN_EVENT, onOtherOpen);
     };
-  }, [open]);
+  }, [open, panelId]);
 
-  return { open, pos, toggle, close, closeRestoringFocus, buttonRef, panelRef };
+  return { open, pos, panelId, toggle, close, closeRestoringFocus, buttonRef, panelRef };
 }
 
 /** The month list: the anchor's school year's twelve months.
@@ -184,16 +217,19 @@ function MonthsPanel({
   nav,
   pos,
   panelRef,
+  panelId,
   onClose,
 }: {
   nav: PeriodNavContext;
   pos: { top: number; left: number };
   panelRef: RefObject<HTMLDivElement | null>;
+  panelId: string;
   onClose(): void;
 }) {
   return (
     <div
       ref={panelRef}
+      id={panelId}
       className="period-picker"
       role="group"
       aria-label="表示する月を選ぶ"
@@ -237,11 +273,13 @@ function YearsPanel({
   nav,
   pos,
   panelRef,
+  panelId,
   onClose,
 }: {
   nav: PeriodNavContext;
   pos: { top: number; left: number };
   panelRef: RefObject<HTMLDivElement | null>;
+  panelId: string;
   onClose(): void;
 }) {
   const years: number[] = [];
@@ -249,6 +287,7 @@ function YearsPanel({
   return (
     <div
       ref={panelRef}
+      id={panelId}
       className="period-picker"
       role="group"
       aria-label="表示する年度を選ぶ"
@@ -336,7 +375,7 @@ export function PeriodNav({
           type="button"
           className={yearWordClass}
           ref={yearPicker.buttonRef}
-          aria-haspopup="true"
+          aria-controls={yearPicker.panelId}
           aria-expanded={yearPicker.open}
           aria-label={`${nav.yearWord}、表示する年度を選ぶ`}
           onClick={toggleYears}
@@ -359,7 +398,7 @@ export function PeriodNav({
           type="button"
           className={wordClass}
           ref={nav.picker === "years" ? yearPicker.buttonRef : monthPicker.buttonRef}
-          aria-haspopup="true"
+          aria-controls={nav.picker === "years" ? yearPicker.panelId : monthPicker.panelId}
           aria-expanded={nav.picker === "years" ? yearPicker.open : monthPicker.open}
           aria-label={
             nav.picker === "years"
@@ -392,22 +431,35 @@ export function PeriodNav({
           今日
         </button>
       )}
-      {monthPicker.open && monthPicker.pos && (
-        <MonthsPanel
-          nav={nav}
-          pos={monthPicker.pos}
-          panelRef={monthPicker.panelRef}
-          onClose={monthPicker.closeRestoringFocus}
-        />
-      )}
-      {yearPicker.open && yearPicker.pos && (
-        <YearsPanel
-          nav={nav}
-          pos={yearPicker.pos}
-          panelRef={yearPicker.panelRef}
-          onClose={yearPicker.closeRestoringFocus}
-        />
-      )}
+      {/* The lists stand at the document root, not inside
+          whatever holds the buttons: a transformed ancestor
+          (the narrow screen's open overlay sidebar) would
+          become a fixed panel's frame and clip it to that
+          ancestor's box (Issue #242 review). */}
+      {monthPicker.open &&
+        monthPicker.pos &&
+        createPortal(
+          <MonthsPanel
+            nav={nav}
+            pos={monthPicker.pos}
+            panelRef={monthPicker.panelRef}
+            panelId={monthPicker.panelId}
+            onClose={monthPicker.closeRestoringFocus}
+          />,
+          document.body,
+        )}
+      {yearPicker.open &&
+        yearPicker.pos &&
+        createPortal(
+          <YearsPanel
+            nav={nav}
+            pos={yearPicker.pos}
+            panelRef={yearPicker.panelRef}
+            panelId={yearPicker.panelId}
+            onClose={yearPicker.closeRestoringFocus}
+          />,
+          document.body,
+        )}
     </div>
   );
 }

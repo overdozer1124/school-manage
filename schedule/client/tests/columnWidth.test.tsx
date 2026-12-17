@@ -48,6 +48,7 @@ function column(
     dutyDefinitionId: null,
     targetGroupId: null,
     groupSameValues: true,
+    lineBreakParts: false,
     widthHint: null,
     sort,
     ...extra,
@@ -460,5 +461,55 @@ describe("the settings screen's column width (Issue #223)", () => {
     fireEvent.change(width, { target: { value: "50" } });
     fireEvent.blur(width);
     expect(width.value).toBe("150");
+  }, 20000);
+});
+
+describe("the settings screen's line-break-parts switch (Issue #240)", () => {
+  async function openViews() {
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    const page = (await screen.findByRole("heading", { name: "設定" })).closest(
+      ".settings-page",
+    ) as HTMLElement;
+    const inPage = within(page);
+    fireEvent.click(inPage.getByRole("button", { name: "表" }));
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    return inPage;
+  }
+
+  it("offers the switch on daily item columns only, and saves the choice", async () => {
+    const api = createDevApi();
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openViews();
+
+    // Daily item columns carry the switch; the event and duty
+    // columns do not (a duty column keeps its joined form).
+    const dismissal = inPage.getByLabelText("下校時刻をパートごとに改行する") as HTMLInputElement;
+    expect(dismissal.checked).toBe(false);
+    expect(inPage.getByLabelText("スクールバスをパートごとに改行する")).toBeDefined();
+    expect(inPage.queryByLabelText("行事をパートごとに改行する")).toBeNull();
+    expect(inPage.queryByLabelText("日番をパートごとに改行する")).toBeNull();
+    // An event_list item's column draws entry lines, not
+    // parts, so the switch would change nothing there and is
+    // not offered (Issue #240, review): 〆切・職員動静・休暇
+    // are the event_list columns of this view.
+    expect(inPage.queryByLabelText("〆切をパートごとに改行する")).toBeNull();
+    expect(inPage.queryByLabelText("職員動静をパートごとに改行する")).toBeNull();
+    expect(inPage.queryByLabelText("休暇をパートごとに改行する")).toBeNull();
+
+    fireEvent.click(dismissal);
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(async () => {
+      const boot = await api.getBootstrap();
+      const view = boot.views.find((v) => v.id === "view-month-staff");
+      const column = view?.columns.find((c) => c.itemDefinitionId === "item-dismissal");
+      expect(column?.lineBreakParts).toBe(true);
+      const bus = view?.columns.find((c) => c.itemDefinitionId === "item-bus");
+      expect(bus?.lineBreakParts).toBe(false);
+    });
+    // The saved form shows the switch on.
+    expect(
+      (inPage.getByLabelText("下校時刻をパートごとに改行する") as HTMLInputElement).checked,
+    ).toBe(true);
   }, 20000);
 });

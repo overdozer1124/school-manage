@@ -709,6 +709,46 @@ describe.skipIf(!url)("calendar days and holidays", () => {
       expect(forB.json).toEqual({ earliest: "2020-01-01" });
     });
 
+    it("never counts another school's absences either", async () => {
+      await db.insert(staffMembers).values([
+        {
+          schoolId: B,
+          id: "staff-b-old",
+          name: "旧 教員B",
+          shortName: "旧B",
+          sortOrder: 1,
+          revision: 1,
+          updatedBy: "person-editor",
+          updatedVia: "platform",
+        },
+      ]);
+      await db.insert(absences).values([
+        {
+          schoolId: B,
+          id: "abs-b-old",
+          staffId: "staff-b-old",
+          fromDate: "2019-04-01",
+          toDate: "2019-04-01",
+          time: { kind: "all_day" },
+          kind: "leave",
+          certainty: "tentative",
+          createdBy: "person-editor",
+          revision: 1,
+          updatedBy: "person-editor",
+          updatedVia: "platform",
+        },
+      ]);
+      const forA = await api("GET", EARLIEST, { cookie: viewerA() });
+      expect(forA.json).toEqual({ earliest: "2023-04-10" });
+      const forB = await api("GET", EARLIEST, { cookie: memberB() });
+      expect(forB.json).toEqual({ earliest: "2019-04-01" });
+    });
+
+    it("refuses a signed-in person who belongs to no school", async () => {
+      const res = await api("GET", EARLIEST, { cookie: sessionCookie("person-outsider", A) });
+      expect(res.status).toBe(403);
+    });
+
     it("refuses a caller with no session", async () => {
       const res = await api("GET", EARLIEST);
       expect(res.status).toBe(401);

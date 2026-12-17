@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { DutyDefinitionData, DutyPeriodData } from "../types";
-import { DutyConflictKindsEditor } from "./PresetSection";
 import {
   DUTY_PERIOD_LABELS,
+  DetailsNote,
   GRANULARITY_LABELS,
   OrderButtons,
   WEEKDAYS,
@@ -17,10 +17,10 @@ import {
  *  themselves reorder by dragging or by the up / down
  *  buttons; the rotation's order is the order the duty turns
  *  in, and its faces are added by searching the staff by name
- *  rather than by picking through the whole roster. At the
- *  foot of the screen stand the absence kinds that count as
- *  duty conflicts, moved here from the school settings
- *  (Issue #168). */
+ *  rather than by picking through the whole roster. The
+ *  absence kinds that count as duty conflicts stood at the
+ *  foot of this screen from Issue #168; Issue #237 gives them
+ *  a screen of their own in the 休暇と不在 group. */
 export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
   const { duties, setDuties, api, run, busy, deleteButton, bootstrap, defs } = ctx;
   const staff = bootstrap.masters.staff;
@@ -147,7 +147,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                 <th>名前</th>
                 <th>書く単位</th>
                 <th>適用期間</th>
-                <th>輪番</th>
+                <th>順番に回す</th>
                 <th>状態</th>
                 <th>並び</th>
                 <th aria-label="操作" />
@@ -175,7 +175,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                       ? duty.rotation.personIds
                           .map((id) => staff.find((s) => s.id === id)?.name ?? id)
                           .join(" → ")
-                      : "輪番なし"}
+                      : "設定なし"}
                   </td>
                   <td>{duty.isActive === false ? "停止中" : "使用中"}</td>
                   <td>
@@ -207,7 +207,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
         </div>
         {formOpen && form && (
           <aside className="settings-editor" aria-label="当番の編集">
-            <h3>{editing ? `${editing.name}を直す` : "当番を足す"}</h3>
+            <h3>{editing ? `${editing.name}を直す` : "当番を追加"}</h3>
             <label>
               当番の名前{" "}
               <input
@@ -295,12 +295,12 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                 checked={form.useRotation}
                 onChange={(e) => setForm({ ...form, useRotation: e.target.checked })}
               />{" "}
-              輪番で自動的に割り当てる
+              順番に回して自動的に割り当てる
             </label>
             {form.useRotation && (
               <>
                 <fieldset className="settings-checks">
-                  <legend>輪番の顔ぶれ（この順に回ります）</legend>
+                  <legend>順番に回る顔ぶれ（この順に回ります）</legend>
                   {form.roster.map((personId, i) => (
                     <div
                       key={personId}
@@ -344,9 +344,9 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                     </div>
                   ))}
                   <label>
-                    名前で探して足す{" "}
+                    名前で探して追加{" "}
                     <input
-                      aria-label="輪番に足す人を探す"
+                      aria-label="順番に追加する人を探す"
                       type="search"
                       value={rosterQuery}
                       onChange={(e) => setRosterQuery(e.target.value)}
@@ -360,12 +360,12 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                         type="button"
                         onClick={() => setForm({ ...form, roster: [...form.roster, s.id] })}
                       >
-                        輪番に足す
+                        順番に追加
                       </button>
                     </div>
                   ))}
                   {rosterQuery.trim() !== "" && candidates.length === 0 && (
-                    <p className="dim">その名前の教職員は、輪番の外にはいません。</p>
+                    <p className="dim">その名前の教職員は、順番の候補にいません。</p>
                   )}
                 </fieldset>
                 <label>
@@ -374,7 +374,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                     checked={form.useWeekdays}
                     onChange={(e) => setForm({ ...form, useWeekdays: e.target.checked })}
                   />{" "}
-                  交代する曜日を決める（決めない場合はマスごとに進みます）
+                  交代する曜日を決める（決めない場合は、当番のある日ごとに1人ずつ進みます）
                 </label>
                 {form.useWeekdays && (
                   <fieldset className="settings-checks">
@@ -403,11 +403,9 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
             {form.targetGroupId === "" && (
               <fieldset className="settings-checks">
                 <legend>期間ごとの順番（長期休業など）</legend>
-                <p className="dim">
-                  夏休みなど、期間ごとに別の順番（くじ引きの順）で回すときに使います。期間の初日は
-                  その順番の1番から始まり、期間が終わると通常の輪番は休みの前の続きから再開します。
-                  期間の中でも土日・祝日・閉庁日には置きません。
-                </p>
+                <DetailsNote summary="夏休みなど、期間ごとに別の順番（くじ引きの順）で回すときに使います。">
+                  期間の初日はその順番の1番から始まり、期間が終わると通常の順番は休みの前の続きから再開します。期間の中でも土日・祝日・閉庁日には置きません。
+                </DetailsNote>
                 {form.periods.map((period, index) => (
                   <DutyPeriodEditor
                     key={period.id}
@@ -445,7 +443,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                     })
                   }
                 >
-                  期間を足す
+                  期間を追加
                 </button>
               </fieldset>
             )}
@@ -526,7 +524,6 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
           </button>
         </p>
       )}
-      <DutyConflictKindsEditor ctx={ctx} />
     </div>
   );
 }
@@ -633,9 +630,9 @@ function DutyPeriodEditor({
         </div>
       ))}
       <label>
-        名前で探して足す{" "}
+        名前で探して追加{" "}
         <input
-          aria-label="期間の順番に足す人を探す"
+          aria-label="期間の順番に追加する人を探す"
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -649,7 +646,7 @@ function DutyPeriodEditor({
             type="button"
             onClick={() => onChange({ ...period, personIds: [...period.personIds, s.id] })}
           >
-            この期間に足す
+            この期間に追加
           </button>
         </div>
       ))}

@@ -31,8 +31,22 @@ import {
  *  rows, not only the headings, so the shape of the finished
  *  table is visible before saving. A staff-only item is dimmed
  *  in the column picker while the view is shown to families —
- *  it could never appear there. */
+ *  it could never appear there.
+ *
+ *  Issue #237: the views are chosen from a vertical list —
+ *  name, shape and who it is shown to on each row — with
+ *  表を足す and 複製 standing apart below it, and the print
+ *  settings (the paper and its kin, kept on the table screen's
+ *  発行・印刷） are one press away from here. */
 type ViewTab = "columns" | "public" | "archive";
+
+/** Who a view is shown to, in the audience buttons' own
+ *  words (shared.tsx's ViewAudienceButtons). */
+const VIEW_AUDIENCE_LABELS: Record<string, string> = {
+  staff: "職員だけ",
+  family: "保護者・生徒まで",
+  public: "公開",
+};
 
 interface ViewForm {
   id: string | null;
@@ -213,6 +227,14 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     });
   };
 
+  const setColumnLineBreakParts = (index: number, lineBreakParts: boolean) => {
+    if (!form) return;
+    setForm({
+      ...form,
+      columns: form.columns.map((c, j) => (j === index ? { ...c, lineBreakParts } : c)),
+    });
+  };
+
   const save = () => {
     if (!form) return;
     void run(async () => {
@@ -231,6 +253,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
           dutyDefinitionId: c.dutyDefinitionId,
           targetGroupId: c.targetGroupId,
           groupSameValues: c.groupSameValues,
+          lineBreakParts: c.lineBreakParts,
           // A width typed here is stored inside its column's
           // bounds, as the table's drag keeps it (Issue #223).
           widthHint:
@@ -247,25 +270,43 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   return (
     <div>
       <h2>表</h2>
-      <div className="settings-view-switcher" role="group" aria-label="表の切り替え">
-        {listed.map((view) => (
-          <button
-            key={view.id}
-            type="button"
-            className="btn btn-small"
-            aria-pressed={selectedId === view.id}
-            disabled={busy}
-            onClick={() => select(view)}
-          >
-            {view.name}
+      {ctx.openPublish && (
+        <p className="settings-print-link">
+          <span className="dim">紙の大きさ・向きなどの印刷の設定は、こちらから開けます。</span>
+          <button type="button" className="btn btn-small" onClick={ctx.openPublish}>
+            印刷の設定を開く
           </button>
+        </p>
+      )}
+      <ul className="settings-view-list">
+        {listed.map((view) => (
+          <li
+            key={view.id}
+            className={
+              selectedId === view.id ? "settings-view-row is-selected" : "settings-view-row"
+            }
+          >
+            <button
+              type="button"
+              className="settings-view-name"
+              aria-current={selectedId === view.id || undefined}
+              disabled={busy}
+              onClick={() => select(view)}
+            >
+              {view.name}
+            </button>
+            <span className="dim">{LAYOUT_LABELS[view.layout] ?? view.layout}</span>
+            <span className="dim">{VIEW_AUDIENCE_LABELS[view.audience] ?? view.audience}</span>
+          </li>
         ))}
+      </ul>
+      <div className="settings-row">
         <button type="button" className="btn btn-small" disabled={busy} onClick={startNew}>
-          表を足す
+          表を追加
         </button>
         {selected && (
           <button type="button" className="btn btn-small" disabled={busy} onClick={startDuplicate}>
-            この表を複製して足す
+            この表を複製して追加
           </button>
         )}
       </div>
@@ -488,6 +529,29 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                           </button>
                         )}
                       </span>
+                      {/* A daily item's parts — one per target
+                          group, "1年 14:40／6年 15:35" — stand
+                          one per line instead of the one-line
+                          join (Issue #240). Only a daily item's
+                          column has parts to break; a duty
+                          column keeps its joined form, as the
+                          Issue decided. An event_list item's
+                          column draws entry lines, not parts,
+                          so the switch would change nothing
+                          there and is not offered (Issue #240,
+                          review). */}
+                      {column.sourceKind === "daily_item" &&
+                        columnItem?.valueType !== "event_list" && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              aria-label={`${columnLabel(column, previewBootstrap)}をパートごとに改行する`}
+                              checked={column.lineBreakParts}
+                              onChange={(e) => setColumnLineBreakParts(i, e.target.checked)}
+                            />{" "}
+                            パートごとに改行する
+                          </label>
+                        )}
                       <button
                         type="button"
                         className="btn btn-small"
@@ -589,6 +653,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                             dutyDefinitionId: addKind === "duty" ? addRef : null,
                             targetGroupId: null,
                             groupSameValues: true,
+                            lineBreakParts: false,
                             widthHint: null,
                             sort: form.columns.length + 1,
                           },
@@ -597,7 +662,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       setAddRef("");
                     }}
                   >
-                    列を足す
+                    列を追加
                   </button>
                 </div>
               </fieldset>
@@ -728,7 +793,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
         </>
       )}
       {form === null && listed.length === 0 && archivedViews.length === 0 && (
-        <p className="dim">まだ表がありません。「表を足す」から作れます。</p>
+        <p className="dim">まだ表がありません。「表を追加」から作れます。</p>
       )}
     </div>
   );

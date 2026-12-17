@@ -89,7 +89,7 @@ describe("roles in the settings (Issue #204)", () => {
     const row = inPage.getByText("教務主任").closest("tr") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "編集" }));
     const editor = within(editorOf());
-    fireEvent.click(editor.getByRole("button", { name: "担当者を足す" }));
+    fireEvent.click(editor.getByRole("button", { name: "担当者を追加" }));
     fireEvent.change(editor.getByLabelText("担当する人"), { target: { value: "teacher-2" } });
     fireEvent.change(editor.getByLabelText("開始日"), { target: { value: "2027-04-01" } });
     fireEvent.change(editor.getByLabelText("終了日"), { target: { value: "2028-03-31" } });
