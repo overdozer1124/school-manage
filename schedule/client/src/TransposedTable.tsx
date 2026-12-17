@@ -1,4 +1,5 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
 import { EntryText } from "./cellText";
 import { entryNarrowRef } from "./entryNarrow";
 import {
@@ -255,9 +256,23 @@ export function TransposedTable({
                 {row.name}
               </th>
               {range.days.map((day) => {
+                // The target's own event lines under the day's
+                // cells read in the shared entry order, like
+                // every other listing of a day's entries
+                // (Issues #178 and #228).
                 const targetEvents =
                   row.targetId !== null
-                    ? day.events.filter((e) => eventTargetIds(e).includes(row.targetId as string))
+                    ? applyEntryOrder(
+                        day.events.filter((e) =>
+                          eventTargetIds(e).includes(row.targetId as string),
+                        ),
+                        (event) => ({
+                          kind: "event" as const,
+                          id: stringField(event, "id") ?? "",
+                        }),
+                        day.entryOrder,
+                        (event) => clockStartMinutes(event["time"]),
+                      )
                     : [];
                 return (
                   <td
