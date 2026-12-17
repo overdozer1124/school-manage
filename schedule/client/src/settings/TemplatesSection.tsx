@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { KindTemplateData } from "../types";
+import type { SettingsScreenId } from "./HomeScreen";
+import { InputSettingsSection } from "./PresetSection";
 import { OrderButtons, STEP_KIND_LABELS, autoKey, newRowId, type SectionCtx } from "./shared";
 
 /** The input templates screen (Issues #29 / #36, rebuilt in
@@ -10,11 +12,21 @@ import { OrderButtons, STEP_KIND_LABELS, autoKey, newRowId, type SectionCtx } fr
  *  the table's 入力の順番 column and in the editor, where they
  *  move by the up / down buttons. The key stands under
  *  詳しい設定 and may be left blank when a template is made:
- *  one is then made from the name (Issue #236). Applying the default
- *  templates lives on the 標準の構成 screen (and stays here
- *  too, as Issue #168 allows). */
-export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
-  const { templates, setTemplates, api, run, busy, deleteButton, defs, setNotice } = ctx;
+ *  one is then made from the name (Issue #236).
+ *
+ *  Issue #237: applying the default templates lives on the
+ *  標準の構成 screen alone now — this screen only points
+ *  there — and the 入力のしかた setting (how cell input
+ *  opens), a screen of its own until now, stands at this
+ *  screen's foot. */
+export function TemplatesSection({
+  ctx,
+  go,
+}: {
+  ctx: SectionCtx;
+  go: (screen: SettingsScreenId) => void;
+}) {
+  const { templates, setTemplates, api, run, busy, deleteButton, defs } = ctx;
   const items = defs?.itemDefinitions ?? [];
   const [formOpen, setFormOpen] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -438,23 +450,17 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
             入力のひな形を追加
           </button>
         )}
+        <span className="dim">既定のひな形は、標準の構成から入れます。</span>
         <button
           className="btn btn-small"
           type="button"
           disabled={busy}
-          onClick={() =>
-            void run(
-              async () => {
-                const applied = (await api.applyDefaultKindTemplates()) as KindTemplateData[];
-                if (Array.isArray(applied)) setTemplates(applied);
-              },
-              () => setNotice("既定のひな形を入れました"),
-            )
-          }
+          onClick={() => go("standard")}
         >
-          既定のひな形を入れる
+          標準の構成を開く
         </button>
       </div>
+      <InputSettingsSection ctx={ctx} />
     </div>
   );
 }

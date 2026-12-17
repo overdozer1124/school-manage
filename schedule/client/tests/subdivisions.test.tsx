@@ -285,11 +285,17 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
       timeout: 5000,
     });
 
+    // The defaults are applied from the 標準の構成 screen
+    // alone (Issue #237): this screen only points there.
+    expect(
+      inDialog.queryByRole("button", { name: "既定の休暇分類を入れる" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(inDialog.getByRole("button", { name: "標準の構成を開く" }));
+    await inDialog.findByRole("heading", { name: "標準の構成" });
     fireEvent.click(inDialog.getByRole("button", { name: "既定の休暇分類を入れる" }));
-    await waitFor(() => expect(inDialog.queryByText("振休")).toBeInTheDocument(), {
-      timeout: 5000,
-    });
-    expect(inDialog.getByText("既定の休暇分類を1件入れました")).toBeInTheDocument();
+    expect(
+      await inDialog.findByText("既定の休暇分類を1件入れました", undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     // And with every default in place, the same button says so.
     fireEvent.click(inDialog.getByRole("button", { name: "既定の休暇分類を入れる" }));
@@ -297,6 +303,12 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
       () => expect(inDialog.queryByText("既定の休暇分類はすでに入っています")).toBeInTheDocument(),
       { timeout: 5000 },
     );
+
+    // Back on this screen, the restored classification stands.
+    fireEvent.click(inDialog.getByRole("button", { name: "休暇の分類" }));
+    await waitFor(() => expect(inDialog.queryByText("振休")).toBeInTheDocument(), {
+      timeout: 5000,
+    });
   }, 20000);
 });
 
