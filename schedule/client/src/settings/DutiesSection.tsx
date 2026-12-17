@@ -47,27 +47,42 @@ const formOf = (duty: DutyDefinitionData | null): DutyForm => ({
   periods: duty?.periods ?? [],
 });
 
+/** The change weekdays as the change check reads them: the
+ *  set of days, with the first day standing first — the
+ *  rest fall into the week's own order, where their order
+ *  carries no meaning. */
+const comparableWeekdays = (weekdays: string[]): string[] => {
+  const [first, ...rest] = weekdays;
+  if (first === undefined) return [];
+  return [
+    first,
+    ...WEEKDAYS.map((day) => day.code).filter((code) => code !== first && rest.includes(code)),
+  ];
+};
+
 /** The form as the change check reads it (Issue #239,
  *  point 4): what the save would not write cannot make the
  *  form count as changed — the period's dates go out only
  *  for a custom range, and the roster and the weekdays go
  *  out only with a rotation that uses them. The change
- *  weekdays are a set (the rotation reads them with
- *  `includes`), so both sides are read in the week's own
- *  order before they are compared: unticking a day and
- *  ticking it again restores the stored shape. The roster
- *  and the periods keep their order — that order is the
- *  order the duty turns in. */
+ *  weekdays are read as a set with its first day kept: the
+ *  rotation itself reads the days with `includes`, so their
+ *  order past the first carries no meaning, but a weekly
+ *  duty takes the first day as the start of its week, so a
+ *  different first day is a change. The form keeps the days
+ *  in the order they stand — ticking a day adds it at the
+ *  end and unticking takes it out, so unticking a day and
+ *  ticking it again leaves the stored order, and with it
+ *  the week's start, untouched. The roster and the periods
+ *  keep their order — that order is the order the duty
+ *  turns in. */
 const comparableForm = (value: DutyForm): DutyForm => ({
   ...value,
   startsOn: value.applicablePeriod === "custom_range" ? value.startsOn : "",
   endsOn: value.applicablePeriod === "custom_range" ? value.endsOn : "",
   roster: value.useRotation ? value.roster : [],
   useWeekdays: value.useRotation && value.useWeekdays,
-  weekdays:
-    value.useRotation && value.useWeekdays
-      ? WEEKDAYS.map((day) => day.code).filter((code) => value.weekdays.includes(code))
-      : [],
+  weekdays: value.useRotation && value.useWeekdays ? comparableWeekdays(value.weekdays) : [],
 });
 
 /** The duties screen (rebuilt in Issue #168): the school's
@@ -439,16 +454,18 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                               onChange={(e) =>
                                 setForm({
                                   ...form,
-                                  // The chosen days stand in the
-                                  // week's own order, however they
-                                  // were ticked: the set is what
-                                  // the save reads, not the order
-                                  // of the ticking.
-                                  weekdays: WEEKDAYS.map((d) => d.code).filter((code) =>
-                                    code === day.code
-                                      ? e.target.checked
-                                      : form.weekdays.includes(code),
-                                  ),
+                                  // The days stand in the order
+                                  // they were ticked in: a tick
+                                  // adds the day at the end, an
+                                  // untick takes it out. The
+                                  // order is not read away — a
+                                  // weekly duty takes the first
+                                  // day as the start of its week,
+                                  // so the stored order stands
+                                  // until a tick truly moves it.
+                                  weekdays: e.target.checked
+                                    ? [...form.weekdays, day.code]
+                                    : form.weekdays.filter((d) => d !== day.code),
                                 })
                               }
                             />{" "}

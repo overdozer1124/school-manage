@@ -420,13 +420,71 @@ describe("settings page", () => {
     fireEvent.click(within(dutyRow).getByRole("button", { name: "編集" }));
     const save = () => inPage.getByRole("button", { name: "当番を保存" });
     expect(save()).not.toHaveClass("btn-primary");
-    // Unticking 月 lights the save; ticking it again puts
-    // the stored set back — in the other order in the form's
-    // array, but the same set — and the save stands quiet.
+    // Unticking 水 — not the first day — lights the save;
+    // ticking it again appends it where it stood, the
+    // stored shape is back, and the save stands quiet.
+    fireEvent.click(inPage.getByLabelText("水"));
+    expect(save()).toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByLabelText("水"));
+    expect(save()).not.toHaveClass("btn-primary");
+    // Unticking 月 — the first day — and ticking it again
+    // moves it to the end: the set is the same, but a
+    // weekly duty takes its first day as the start of its
+    // week, so the save stays lit. That is a change.
     fireEvent.click(inPage.getByLabelText("月"));
     expect(save()).toHaveClass("btn-primary");
     fireEvent.click(inPage.getByLabelText("月"));
+    expect(save()).toHaveClass("btn-primary");
+  }, 20000);
+
+  it("a duty whose change weekdays start on 水 keeps that start when another day is ticked and unticked (Issue #239 re-review)", async () => {
+    // A weekly duty whose stored weekdays stand [水, 月]:
+    // 水 is the start of its week. Ticking 火 and unticking
+    // it again must neither light the save nor, when the
+    // save is pressed anyway, write the days back in the
+    // week's own order — the stored order stands.
+    const base = createDevApi();
+    const savedWeekdays: (string[] | null)[] = [];
+    const api: ScheduleApi = {
+      ...base,
+      getBootstrap: async (): Promise<BootstrapData> => {
+        const bootstrap = await base.getBootstrap();
+        return {
+          ...bootstrap,
+          dutyDefinitions: bootstrap.dutyDefinitions.map((d) =>
+            d.id === "duty-day" && d.rotation
+              ? {
+                  ...d,
+                  granularity: "week",
+                  rotation: { ...d.rotation, changeWeekdays: ["wed", "mon"] },
+                }
+              : d,
+          ),
+        };
+      },
+      upsertDutyDefinition: async (input) => {
+        const rotation = input["rotation"] as { changeWeekdays?: string[] | null } | null;
+        savedWeekdays.push(rotation?.changeWeekdays ?? null);
+        return base.upsertDutyDefinition(input);
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "当番と順番");
+
+    const dutyRow = inPage.getByText("日番").closest("tr") as HTMLElement;
+    fireEvent.click(within(dutyRow).getByRole("button", { name: "編集" }));
+    const save = () => inPage.getByRole("button", { name: "当番を保存" });
     expect(save()).not.toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByLabelText("火"));
+    expect(save()).toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByLabelText("火"));
+    expect(save()).not.toHaveClass("btn-primary");
+    // Saving anyway writes the stored order back untouched:
+    // 水 still stands first, so the week still starts on 水.
+    fireEvent.click(save());
+    await waitFor(() => expect(savedWeekdays).toEqual([["wed", "mon"]]));
   }, 20000);
 
   it("the duty save stands quiet again when the weekday choice is given up after changing it (Issue #239 review)", async () => {
