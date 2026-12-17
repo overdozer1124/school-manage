@@ -44,6 +44,18 @@ const formOf = (template: KindTemplateData | null): TemplateForm => ({
   itemDefinitionIds: template?.itemDefinitionIds ?? [],
 });
 
+/** The form as the change check reads it (Issue #239,
+ *  point 4): the additional items are a set of ticks, so
+ *  both sides are read in sorted order before they are
+ *  compared — unticking an item and ticking it again
+ *  restores the stored shape, instead of leaving the save
+ *  lit on the order of the ticking. The steps keep their
+ *  order: that order is the order the input asks in. */
+const comparableForm = (value: TemplateForm): TemplateForm => ({
+  ...value,
+  itemDefinitionIds: [...value.itemDefinitionIds].sort(),
+});
+
 /** The input templates screen (Issues #29 / #36, rebuilt in
  *  #168): one kind of entry's shape — which platform record it
  *  saves as, and the steps the quick input walks through — as
@@ -83,7 +95,9 @@ export function TemplatesSection({
   // The save button takes the primary colour only while
   // the form carries a change (Issue #239, point 4), in
   // the view form's shape.
-  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(formOf(editing));
+  const dirty =
+    form !== null &&
+    JSON.stringify(comparableForm(form)) !== JSON.stringify(comparableForm(formOf(editing)));
 
   const upsertTemplate = (row: KindTemplateData, sort: number) =>
     api.upsertKindTemplate({

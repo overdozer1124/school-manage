@@ -393,6 +393,99 @@ describe("settings page", () => {
     expect(inPage.getByRole("button", { name: "ひな形を保存" })).toHaveClass("btn-primary");
   }, 20000);
 
+  it("the duty save stands quiet again when a change weekday is unticked and ticked again (Issue #239 review)", async () => {
+    // The fixture duty turns without change weekdays; give
+    // it 月・水 so the editor opens on a stored set.
+    const base = createDevApi();
+    const api: ScheduleApi = {
+      ...base,
+      getBootstrap: async (): Promise<BootstrapData> => {
+        const bootstrap = await base.getBootstrap();
+        return {
+          ...bootstrap,
+          dutyDefinitions: bootstrap.dutyDefinitions.map((d) =>
+            d.id === "duty-day" && d.rotation
+              ? { ...d, rotation: { ...d.rotation, changeWeekdays: ["mon", "wed"] } }
+              : d,
+          ),
+        };
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "当番と順番");
+
+    const dutyRow = inPage.getByText("日番").closest("tr") as HTMLElement;
+    fireEvent.click(within(dutyRow).getByRole("button", { name: "編集" }));
+    const save = () => inPage.getByRole("button", { name: "当番を保存" });
+    expect(save()).not.toHaveClass("btn-primary");
+    // Unticking 月 lights the save; ticking it again puts
+    // the stored set back — in the other order in the form's
+    // array, but the same set — and the save stands quiet.
+    fireEvent.click(inPage.getByLabelText("月"));
+    expect(save()).toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByLabelText("月"));
+    expect(save()).not.toHaveClass("btn-primary");
+  }, 20000);
+
+  it("the duty save stands quiet again when the weekday choice is given up after changing it (Issue #239 review)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "当番と順番");
+
+    // The fixture duty turns without change weekdays.
+    // Enabling the choice lights the save — the stored
+    // record would gain a set — but changing the days and
+    // then giving the choice up leaves nothing the save
+    // would write differently, and the save stands quiet.
+    const dutyRow = inPage.getByText("日番").closest("tr") as HTMLElement;
+    fireEvent.click(within(dutyRow).getByRole("button", { name: "編集" }));
+    const save = () => inPage.getByRole("button", { name: "当番を保存" });
+    expect(save()).not.toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByLabelText(/交代する曜日を決める/));
+    expect(save()).toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByLabelText("水"));
+    fireEvent.click(inPage.getByLabelText(/交代する曜日を決める/));
+    expect(save()).not.toHaveClass("btn-primary");
+  }, 20000);
+
+  it("the template save stands quiet again when an additional item is unticked and ticked again (Issue #239 review)", async () => {
+    // Give the 行事 template two additional items, so the
+    // editor opens on a stored set of ticks.
+    const base = createDevApi();
+    const api: ScheduleApi = {
+      ...base,
+      getBootstrap: async (): Promise<BootstrapData> => {
+        const bootstrap = await base.getBootstrap();
+        return {
+          ...bootstrap,
+          kindTemplates: bootstrap.kindTemplates.map((t) =>
+            t.id === "tpl-event" ? { ...t, itemDefinitionIds: ["item-lunch", "item-cleaning"] } : t,
+          ),
+        };
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "入力のひな形");
+    const templateRow = [...document.querySelectorAll(".settings-table tbody tr")].find(
+      (tr) => tr.querySelector("td")?.textContent === "行事",
+    ) as HTMLElement;
+    fireEvent.click(within(templateRow).getByRole("button", { name: "編集" }));
+    const save = () => inPage.getByRole("button", { name: "ひな形を保存" });
+    expect(save()).not.toHaveClass("btn-primary");
+    // Unticking 給食 lights the save; ticking it again puts
+    // the stored set back — appended at the array's end, but
+    // the same set — and the save stands quiet.
+    fireEvent.click(inPage.getByLabelText("給食"));
+    expect(save()).toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByLabelText("給食"));
+    expect(save()).not.toHaveClass("btn-primary");
+  }, 20000);
+
   it("a duplicated view's columns carry ids of their own, not the original's", async () => {
     const base = createDevApi();
     const savedInputs: Record<string, unknown>[] = [];
@@ -906,6 +999,95 @@ describe("settings page", () => {
     fireEvent.click(inPage.getByRole("button", { name: "鈴木先生を上へ" }));
     await waitFor(() => expect(rowNames()[0]).toBe("鈴木先生"));
     expect(rowNames()[1]).toBe("田中先生");
+  }, 20000);
+
+  it("a staff member moves by drag in the reorder shape (Issue #239 review)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "教職員");
+
+    const rowNames = () =>
+      [...document.querySelectorAll(".settings-table tbody tr")].map(
+        (tr) => tr.querySelector("td")?.textContent,
+      );
+    expect(rowNames()).toEqual(["田中先生", "佐藤先生", "鈴木先生"]);
+    // Outside the reorder shape the rows do not drag.
+    const before = inPage.getByText("田中先生").closest("tr") as HTMLElement;
+    expect(before.draggable).toBe(false);
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
+    // Dragging 田中先生 onto 鈴木先生 moves 田中先生 to the
+    // foot: the rows between shift along.
+    const firstRow = inPage.getByText("田中先生").closest("tr") as HTMLElement;
+    const lastRow = inPage.getByText("鈴木先生").closest("tr") as HTMLElement;
+    expect(firstRow.draggable).toBe(true);
+    fireEvent.dragStart(firstRow);
+    fireEvent.dragOver(lastRow);
+    fireEvent.drop(lastRow);
+    await waitFor(() => expect(rowNames()).toEqual(["佐藤先生", "鈴木先生", "田中先生"]));
+  }, 20000);
+
+  it("grades and classes move by drag in the reorder shape, classes within their grade (Issue #239 review)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "学年・クラス");
+
+    const firstCells = () =>
+      [...document.querySelectorAll(".settings-table tbody tr")].map(
+        (tr) => tr.querySelector("td")?.textContent ?? "",
+      );
+    const rowOf = (text: string) =>
+      [...document.querySelectorAll<HTMLElement>(".settings-table tbody tr")].find((tr) =>
+        (tr.querySelector("td")?.textContent ?? "").includes(text),
+      ) as HTMLElement;
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
+
+    // Dragging 1年 onto 3年 moves the grade there, its
+    // classes following it.
+    fireEvent.dragStart(rowOf("1年"));
+    fireEvent.dragOver(rowOf("3年"));
+    fireEvent.drop(rowOf("3年"));
+    await waitFor(() => expect(firstCells().slice(0, 3)).toEqual(["2年", "3年", "1年"]));
+    expect(firstCells()[3]).toContain("1組");
+    expect(firstCells()[4]).toContain("2組");
+
+    // Dragging 2組 onto 1組 swaps the classes within 1年.
+    fireEvent.dragStart(rowOf("2組"));
+    fireEvent.dragOver(rowOf("1組"));
+    fireEvent.drop(rowOf("1組"));
+    await waitFor(() => expect(firstCells()[3]).toContain("2組"));
+    expect(firstCells()[4]).toContain("1組");
+
+    // A class dropped on a grade's row does not move: a
+    // class never leaves its grade by a drag.
+    fireEvent.dragStart(rowOf("1組"));
+    fireEvent.dragOver(rowOf("2年"));
+    fireEvent.drop(rowOf("2年"));
+    expect(firstCells()[3]).toContain("2組");
+    expect(firstCells()[4]).toContain("1組");
+  }, 20000);
+
+  it("targets move by drag in the reorder shape (Issue #239 review)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "対象のまとまり");
+
+    const targetNames = () =>
+      [...document.querySelectorAll<HTMLElement>('[aria-label="対象の一覧"] tbody tr')].map(
+        (tr) => tr.querySelector("td")?.textContent,
+      );
+    expect(targetNames()).toEqual(["①便", "②便", "③便", "④便"]);
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
+    // Dragging ①便 onto ③便 moves ①便 there: the rows
+    // between shift along.
+    const firstRow = inPage.getByText("①便").closest("tr") as HTMLElement;
+    const thirdRow = inPage.getByText("③便").closest("tr") as HTMLElement;
+    fireEvent.dragStart(firstRow);
+    fireEvent.dragOver(thirdRow);
+    fireEvent.drop(thirdRow);
+    await waitFor(() => expect(targetNames()).toEqual(["②便", "③便", "①便", "④便"]));
   }, 20000);
 
   it("an added period takes the number after the largest in use, not the count (Issue #168 review)", () => {

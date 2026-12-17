@@ -221,35 +221,25 @@ function useMasterForm(ctx: SectionCtx) {
     );
   };
 
-  /** Move a row one step among the rows the screen is
-   *  showing (visibleRows; the kind's whole list when the
-   *  screen shows it all): classes move within their grade,
-   *  and staff move among the people on screen, since those
-   *  who have left are hidden until asked for. The rows not
-   *  showing keep the places they hold in the whole list and
-   *  the showing rows take the remaining places in their new
-   *  order; the whole list is then renumbered from 1 and
-   *  every changed row is saved through the relay with its
-   *  revision (no number to type, Issue #166). Moving on the
-   *  whole list instead would spend a press swapping with a
-   *  row the reader cannot see, so the screen would stand
-   *  still (Issue #168 review). Day patterns carry no order
-   *  of their own and are not moved. */
-  const moveRecord = (
+  /** Put the showing rows in a new order (visibleRows; the
+   *  kind's whole list when the screen shows it all): the
+   *  rows not showing keep the places they hold in the
+   *  whole list and the showing rows take the remaining
+   *  places in their new order; the whole list is then
+   *  renumbered from 1 and every changed row is saved
+   *  through the relay with its revision (no number to
+   *  type, Issue #166). Working on the showing rows instead
+   *  of the whole list keeps a move from being spent
+   *  swapping with a row the reader cannot see, so the
+   *  screen would stand still (Issue #168 review). Day
+   *  patterns carry no order of their own and are not
+   *  moved. */
+  const saveVisibleOrder = (
     kind: MasterKindData,
-    record: MasterRecord,
-    dir: -1 | 1,
-    visibleRows?: MasterRecord[],
+    visible: MasterRecord[],
+    newVisible: MasterRecord[],
   ) => {
     const rows = listOf(kind);
-    const visible = visibleRows ?? rows;
-    const vIndex = visible.findIndex((r) => r["id"] === record["id"]);
-    const vNeighbour = visible[vIndex + dir];
-    if (vIndex < 0 || !vNeighbour) return;
-    const newVisible = [...visible];
-    const [moved] = newVisible.splice(vIndex, 1);
-    if (!moved) return;
-    newVisible.splice(vIndex + dir, 0, moved);
     const visibleIds = new Set(visible.map((r) => String(r["id"])));
     let nextVisible = 0;
     const reordered = rows.map((row) =>
@@ -279,6 +269,49 @@ function useMasterForm(ctx: SectionCtx) {
       "save",
       { reloadOnFailure: true },
     );
+  };
+
+  /** Move a row one step among the rows the screen is
+   *  showing: classes move within their grade, and staff
+   *  move among the people on screen, since those who have
+   *  left are hidden until asked for. */
+  const moveRecord = (
+    kind: MasterKindData,
+    record: MasterRecord,
+    dir: -1 | 1,
+    visibleRows?: MasterRecord[],
+  ) => {
+    const visible = visibleRows ?? listOf(kind);
+    const vIndex = visible.findIndex((r) => r["id"] === record["id"]);
+    const vNeighbour = visible[vIndex + dir];
+    if (vIndex < 0 || !vNeighbour) return;
+    moveRecordTo(kind, record, vNeighbour, visible);
+  };
+
+  /** Move a row to another row's place — across the rows
+   *  between, for a drag, where the buttons step one place:
+   *  the moved row takes the place and the rows in between
+   *  shift along, in the items screen's shape (Issue #239,
+   *  point 2: the reorder shape carries the drag beside the
+   *  buttons). A drop outside the rows the row may move
+   *  among does not move it: a class dropped on another
+   *  grade's rows is not among the visible rows the drop
+   *  offers, so the classes stay within their grade. */
+  const moveRecordTo = (
+    kind: MasterKindData,
+    record: MasterRecord,
+    target: MasterRecord,
+    visibleRows?: MasterRecord[],
+  ) => {
+    const visible = visibleRows ?? listOf(kind);
+    const vFrom = visible.findIndex((r) => r["id"] === record["id"]);
+    const vTo = visible.findIndex((r) => r["id"] === target["id"]);
+    if (vFrom < 0 || vTo < 0 || vFrom === vTo) return;
+    const newVisible = [...visible];
+    const [moved] = newVisible.splice(vFrom, 1);
+    if (!moved) return;
+    newVisible.splice(vTo, 0, moved);
+    saveVisibleOrder(kind, visible, newVisible);
   };
 
   const fieldsOf = (
@@ -319,7 +352,7 @@ function useMasterForm(ctx: SectionCtx) {
     setForm((current) => (current && current.id === String(record["id"]) ? null : current));
   };
 
-  return { form, setForm, openForm, saveForm, moveRecord, deleteFor, listOf };
+  return { form, setForm, openForm, saveForm, moveRecord, moveRecordTo, deleteFor, listOf };
 }
 
 type MasterFormApi = ReturnType<typeof useMasterForm>;
@@ -536,6 +569,7 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
   const { busy } = ctx;
   const [showInactive, setShowInactive] = useState(false);
   const [reordering, setReordering] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
   const all = masters.listOf("staff");
   const rows = all.filter((r) => showInactive || r["active"] !== false);
 
@@ -577,6 +611,14 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
                   <tr
                     key={String(record["id"])}
                     aria-selected={masters.form?.id === String(record["id"])}
+                    draggable={reordering}
+                    onDragStart={() => setDragId(String(record["id"]))}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      const dragged = rows.find((r) => String(r["id"]) === dragId);
+                      if (dragged) masters.moveRecordTo("staff", dragged, record, rows);
+                      setDragId(null);
+                    }}
                     onClick={() => masters.openForm("staff", record)}
                   >
                     <td>{masterText(record, "name")}</td>
@@ -643,9 +685,22 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
   const masters = useMasterForm(ctx);
   const { busy } = ctx;
   const [reordering, setReordering] = useState(false);
+  const [dragRow, setDragRow] = useState<{ kind: MasterKindData; id: string } | null>(null);
   const grades = masters.listOf("grade");
   const classes = masters.listOf("class");
   const specialNeeds = masters.listOf("special_needs_class");
+
+  /** A drop on a row of the dragged row's own kind moves
+   *  the dragged row among the rows the drop stands in —
+   *  for a class, its own grade's classes, so a class never
+   *  leaves its grade by a drag (Issue #239, point 2). */
+  const dropOn = (kind: MasterKindData, target: MasterRecord, visible: MasterRecord[]) => {
+    if (dragRow && dragRow.kind === kind) {
+      const dragged = visible.find((r) => String(r["id"]) === dragRow.id);
+      if (dragged) masters.moveRecordTo(kind, dragged, target, visible);
+    }
+    setDragRow(null);
+  };
 
   return (
     <div>
@@ -676,6 +731,10 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                   <tr
                     key={String(grade["id"])}
                     aria-selected={masters.form?.id === String(grade["id"])}
+                    draggable={reordering}
+                    onDragStart={() => setDragRow({ kind: "grade", id: String(grade["id"]) })}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => dropOn("grade", grade, grades)}
                     onClick={() => masters.openForm("grade", grade)}
                   >
                     <td>
@@ -711,6 +770,10 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                     <tr
                       key={String(record["id"])}
                       aria-selected={masters.form?.id === String(record["id"])}
+                      draggable={reordering}
+                      onDragStart={() => setDragRow({ kind: "class", id: String(record["id"]) })}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => dropOn("class", record, gradeClasses)}
                       onClick={() => masters.openForm("class", record)}
                     >
                       <td>└ {masterText(record, "name")}</td>
@@ -764,6 +827,12 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={String(record["id"])}
                   aria-selected={masters.form?.id === String(record["id"])}
+                  draggable={reordering}
+                  onDragStart={() =>
+                    setDragRow({ kind: "special_needs_class", id: String(record["id"]) })
+                  }
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => dropOn("special_needs_class", record, specialNeeds)}
                   onClick={() => masters.openForm("special_needs_class", record)}
                 >
                   <td>{masterText(record, "name")}</td>

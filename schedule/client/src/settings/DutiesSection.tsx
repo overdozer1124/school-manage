@@ -47,6 +47,29 @@ const formOf = (duty: DutyDefinitionData | null): DutyForm => ({
   periods: duty?.periods ?? [],
 });
 
+/** The form as the change check reads it (Issue #239,
+ *  point 4): what the save would not write cannot make the
+ *  form count as changed — the period's dates go out only
+ *  for a custom range, and the roster and the weekdays go
+ *  out only with a rotation that uses them. The change
+ *  weekdays are a set (the rotation reads them with
+ *  `includes`), so both sides are read in the week's own
+ *  order before they are compared: unticking a day and
+ *  ticking it again restores the stored shape. The roster
+ *  and the periods keep their order — that order is the
+ *  order the duty turns in. */
+const comparableForm = (value: DutyForm): DutyForm => ({
+  ...value,
+  startsOn: value.applicablePeriod === "custom_range" ? value.startsOn : "",
+  endsOn: value.applicablePeriod === "custom_range" ? value.endsOn : "",
+  roster: value.useRotation ? value.roster : [],
+  useWeekdays: value.useRotation && value.useWeekdays,
+  weekdays:
+    value.useRotation && value.useWeekdays
+      ? WEEKDAYS.map((day) => day.code).filter((code) => value.weekdays.includes(code))
+      : [],
+});
+
 /** The duties screen (rebuilt in Issue #168): the school's
  *  duties as a table — name, the unit they turn in, their
  *  period, the rotation's faces in order, whether they are in
@@ -80,7 +103,9 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
   // The save button takes the primary colour only while
   // the form carries a change (Issue #239, point 4), in
   // the view form's shape.
-  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(formOf(editing));
+  const dirty =
+    form !== null &&
+    JSON.stringify(comparableForm(form)) !== JSON.stringify(comparableForm(formOf(editing)));
 
   const upsertDuty = (row: DutyDefinitionData, sort: number) =>
     api.upsertDutyDefinition({
@@ -418,9 +443,14 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                           onChange={(e) =>
                             setForm({
                               ...form,
-                              weekdays: e.target.checked
-                                ? [...form.weekdays, day.code]
-                                : form.weekdays.filter((d) => d !== day.code),
+                              // The chosen days stand in the
+                              // week's own order, however they
+                              // were ticked: the set is what
+                              // the save reads, not the order
+                              // of the ticking.
+                              weekdays: WEEKDAYS.map((d) => d.code).filter((code) =>
+                                code === day.code ? e.target.checked : form.weekdays.includes(code),
+                              ),
                             })
                           }
                         />{" "}
