@@ -5,6 +5,7 @@ import {
   DUTY_PERIOD_LABELS,
   GRANULARITY_LABELS,
   OrderButtons,
+  ReorderToggle,
   WEEKDAYS,
   newRowId,
   type SectionCtx,
@@ -15,7 +16,8 @@ import {
  *  period, the rotation's faces in order, whether they are in
  *  use — with the editing in a panel on the right. The duties
  *  themselves reorder by dragging or by the up / down
- *  buttons; the rotation's order is the order the duty turns
+ *  buttons, standing only in the list's reorder shape
+ *  (Issue #239); the rotation's order is the order the duty turns
  *  in, and its faces are added by searching the staff by name
  *  rather than by picking through the whole roster. At the
  *  foot of the screen stand the absence kinds that count as
@@ -25,6 +27,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
   const { duties, setDuties, api, run, busy, deleteButton, bootstrap, defs } = ctx;
   const staff = bootstrap.masters.staff;
   const [formOpen, setFormOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [rosterQuery, setRosterQuery] = useState("");
   const [dragPersonId, setDragPersonId] = useState<string | null>(null);
@@ -141,6 +144,13 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
       <h2>当番と順番</h2>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
@@ -149,7 +159,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                 <th>適用期間</th>
                 <th>輪番</th>
                 <th>状態</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -158,7 +168,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={duty.id}
                   aria-selected={formOpen && form?.id === duty.id}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(duty.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -168,8 +178,12 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                   onClick={() => openForm(duty)}
                 >
                   <td>{duty.name}</td>
-                  <td>{GRANULARITY_LABELS[duty.granularity] ?? duty.granularity}</td>
-                  <td>{DUTY_PERIOD_LABELS[duty.applicablePeriod] ?? duty.applicablePeriod}</td>
+                  <td className="settings-nowrap">
+                    {GRANULARITY_LABELS[duty.granularity] ?? duty.granularity}
+                  </td>
+                  <td className="settings-nowrap">
+                    {DUTY_PERIOD_LABELS[duty.applicablePeriod] ?? duty.applicablePeriod}
+                  </td>
                   <td>
                     {duty.rotation
                       ? duty.rotation.personIds
@@ -177,16 +191,20 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                           .join(" → ")
                       : "輪番なし"}
                   </td>
-                  <td>{duty.isActive === false ? "停止中" : "使用中"}</td>
-                  <td>
-                    <OrderButtons
-                      name={duty.name}
-                      index={index}
-                      count={duties.length}
-                      disabled={busy}
-                      onStep={(dir) => stepDuty(duty, dir)}
-                    />
+                  <td className="settings-nowrap">
+                    {duty.isActive === false ? "停止中" : "使用中"}
                   </td>
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={duty.name}
+                        index={index}
+                        count={duties.length}
+                        disabled={busy}
+                        onStep={(dir) => stepDuty(duty, dir)}
+                      />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"

@@ -193,3 +193,53 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
     expect(plain?.[1]).toMatch(/white-space\s*:\s*nowrap/);
   });
 });
+
+// Issue #239: the settings screens' readability — the text
+// stands at 15px with 20px screen headings and no 12px words
+// left in the settings rules, the fields share one look, a
+// short column never folds, and the view form's save bar is
+// held at the form's foot. jsdom computes no layout, so —
+// like the checks above — this reads the stylesheet itself;
+// the browser check in the PR measures the rendered sizes.
+describe("the settings screens' readability (Issue #239)", () => {
+  const ruleBody = (selector: RegExp): string => {
+    const rule = selector.exec(themeCss);
+    expect(rule).not.toBeNull();
+    return rule?.[1] ?? "";
+  };
+
+  it("stands the settings text at 15px and the screen headings at 20px", () => {
+    expect(ruleBody(/\.settings-page\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*15px/);
+    expect(ruleBody(/\.settings-screen h2\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*20px/);
+    expect(ruleBody(/\.settings-table\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*15px/);
+  });
+
+  it("leaves no 12px words in the settings' small-print rules", () => {
+    for (const selector of [
+      /\.settings-index-group\s*\{([^}]*)\}/,
+      /\.settings-checks legend\s*\{([^}]*)\}/,
+      /\.settings-home-counts dt\s*\{([^}]*)\}/,
+      /\.settings-delete-note\s*\{([^}]*)\}/,
+    ]) {
+      expect(ruleBody(selector)).toMatch(/font-size\s*:\s*13px/);
+    }
+  });
+
+  it("gives the settings fields one look, 36px tall", () => {
+    expect(themeCss).toContain('.settings-page input:not([type="checkbox"]):not([type="radio"])');
+    expect(ruleBody(/\.settings-page textarea\s*\{([^}]*)\}/)).toMatch(/min-height\s*:\s*36px/);
+  });
+
+  it("keeps a short column from folding", () => {
+    expect(ruleBody(/\.settings-table th\s*\{([^}]*)\}/)).toContain("white-space: nowrap");
+    expect(ruleBody(/\.settings-table td\.settings-nowrap\s*\{([^}]*)\}/)).toContain(
+      "white-space: nowrap",
+    );
+  });
+
+  it("holds the view form's save bar at the form's foot", () => {
+    const bar = ruleBody(/\.settings-save-bar\s*\{([^}]*)\}/);
+    expect(bar).toContain("position: sticky");
+    expect(bar).toMatch(/bottom\s*:/);
+  });
+});

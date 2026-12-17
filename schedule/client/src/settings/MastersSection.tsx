@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ClockPicker } from "../ClockPicker";
 import type { MasterKindData } from "../types";
-import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+import { OrderButtons, ReorderToggle, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
 
 const MASTER_KIND_LABELS: Record<MasterKindData, string> = {
   staff: "教職員",
@@ -535,6 +535,7 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
   const masters = useMasterForm(ctx);
   const { busy } = ctx;
   const [showInactive, setShowInactive] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const all = masters.listOf("staff");
   const rows = all.filter((r) => showInactive || r["active"] !== false);
 
@@ -552,6 +553,13 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
       </label>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
@@ -559,7 +567,7 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
                 <th>表での略称</th>
                 <th>ログイン</th>
                 <th>状態</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -572,18 +580,24 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
                     onClick={() => masters.openForm("staff", record)}
                   >
                     <td>{masterText(record, "name")}</td>
-                    <td>{masterText(record, "shortName")}</td>
-                    <td>{masterText(record, "personId") ? "結び付け済み" : "未設定"}</td>
-                    <td>{record["active"] === false ? "在籍していない" : "在籍中"}</td>
-                    <td>
-                      <OrderButtons
-                        name={masterText(record, "name")}
-                        index={index}
-                        count={rows.length}
-                        disabled={busy}
-                        onStep={(dir) => masters.moveRecord("staff", record, dir, rows)}
-                      />
+                    <td className="settings-nowrap">{masterText(record, "shortName")}</td>
+                    <td className="settings-nowrap">
+                      {masterText(record, "personId") ? "結び付け済み" : "未設定"}
                     </td>
+                    <td className="settings-nowrap">
+                      {record["active"] === false ? "在籍していない" : "在籍中"}
+                    </td>
+                    {reordering && (
+                      <td>
+                        <OrderButtons
+                          name={masterText(record, "name")}
+                          index={index}
+                          count={rows.length}
+                          disabled={busy}
+                          onStep={(dir) => masters.moveRecord("staff", record, dir, rows)}
+                        />
+                      </td>
+                    )}
                     <td>
                       <button
                         type="button"
@@ -628,6 +642,7 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
 export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
   const masters = useMasterForm(ctx);
   const { busy } = ctx;
+  const [reordering, setReordering] = useState(false);
   const grades = masters.listOf("grade");
   const classes = masters.listOf("class");
   const specialNeeds = masters.listOf("special_needs_class");
@@ -638,12 +653,19 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
       <SharedMasterNote />
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
                 <th>学年・クラス</th>
                 <th>課程</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -659,16 +681,18 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                     <td>
                       <strong>{masterText(grade, "name")}</strong>
                     </td>
-                    <td>{masterText(grade, "stage")}</td>
-                    <td>
-                      <OrderButtons
-                        name={masterText(grade, "name")}
-                        index={gradeIndex}
-                        count={grades.length}
-                        disabled={busy}
-                        onStep={(dir) => masters.moveRecord("grade", grade, dir)}
-                      />
-                    </td>
+                    <td className="settings-nowrap">{masterText(grade, "stage")}</td>
+                    {reordering && (
+                      <td>
+                        <OrderButtons
+                          name={masterText(grade, "name")}
+                          index={gradeIndex}
+                          count={grades.length}
+                          disabled={busy}
+                          onStep={(dir) => masters.moveRecord("grade", grade, dir)}
+                        />
+                      </td>
+                    )}
                     <td>
                       <button
                         type="button"
@@ -691,20 +715,22 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                     >
                       <td>└ {masterText(record, "name")}</td>
                       <td />
-                      <td>
-                        <OrderButtons
-                          name={masterText(record, "name")}
-                          index={classIndex}
-                          count={gradeClasses.length}
-                          disabled={busy}
-                          onStep={(dir) =>
-                            // Classes move within their grade:
-                            // the mover is given the grade's own
-                            // classes as the rows on screen.
-                            masters.moveRecord("class", record, dir, gradeClasses)
-                          }
-                        />
-                      </td>
+                      {reordering && (
+                        <td>
+                          <OrderButtons
+                            name={masterText(record, "name")}
+                            index={classIndex}
+                            count={gradeClasses.length}
+                            disabled={busy}
+                            onStep={(dir) =>
+                              // Classes move within their grade:
+                              // the mover is given the grade's own
+                              // classes as the rows on screen.
+                              masters.moveRecord("class", record, dir, gradeClasses)
+                            }
+                          />
+                        </td>
+                      )}
                       <td>
                         <button
                           type="button"
@@ -729,7 +755,7 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
             <thead>
               <tr>
                 <th>名前</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -741,15 +767,17 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                   onClick={() => masters.openForm("special_needs_class", record)}
                 >
                   <td>{masterText(record, "name")}</td>
-                  <td>
-                    <OrderButtons
-                      name={masterText(record, "name")}
-                      index={index}
-                      count={specialNeeds.length}
-                      disabled={busy}
-                      onStep={(dir) => masters.moveRecord("special_needs_class", record, dir)}
-                    />
-                  </td>
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={masterText(record, "name")}
+                        index={index}
+                        count={specialNeeds.length}
+                        disabled={busy}
+                        onStep={(dir) => masters.moveRecord("special_needs_class", record, dir)}
+                      />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"

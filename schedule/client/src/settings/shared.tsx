@@ -184,11 +184,40 @@ export interface SectionCtx {
   setNotice: (text: string | null) => void;
 }
 
+/** The switch that puts a settings list into its reorder
+ *  shape (Issue #239, point 2): a list's rows carry only
+ *  ［編集］ until the reader asks to reorder — then the
+ *  並び column (the drag and the up / down buttons) stands
+ *  in the list, and this switch, pressed, ends the shape.
+ *  One switch per list, standing in the bar over the table. */
+export function ReorderToggle({
+  active,
+  onToggle,
+  disabled,
+}: {
+  active: boolean;
+  onToggle: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className="btn btn-small"
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onToggle}
+    >
+      {active ? "並べ替えを終わる" : "並べ替える"}
+    </button>
+  );
+}
+
 /** The up / down pair every reorderable list carries (Issue
  *  #166: order is changed by dragging or by these buttons,
- *  never by typing a number). The buttons name their row, so
- *  a keyboard and a screen reader meet the same move a drag
- *  makes. */
+ *  never by typing a number; Issue #239: the pair stands
+ *  only in the list's reorder shape). The buttons name
+ *  their row, so a keyboard and a screen reader meet the
+ *  same move a drag makes. */
 export function OrderButtons({
   name,
   index,

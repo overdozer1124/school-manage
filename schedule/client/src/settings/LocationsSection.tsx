@@ -1,17 +1,19 @@
 import { useState } from "react";
 import type { LocationData } from "../types";
-import { OrderButtons, newRowId, type SectionCtx } from "./shared";
+import { OrderButtons, ReorderToggle, newRowId, type SectionCtx } from "./shared";
 
 /** The locations screen (DESIGN schedule 4.5.1, rebuilt in
  *  Issue #168): this app's own places as a table, with the
  *  editing in a panel on the right. Order is by dragging or
- *  by the up / down buttons — no number to type. Places are
+ *  by the up / down buttons — no number to type — standing
+ *  only in the list's reorder shape (Issue #239). Places are
  *  not school information: they belong to this app alone, so
  *  the screen carries no shared-masters note. */
 export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
   const { defs, api, run, busy, deleteButton, setDefs } = ctx;
   const locations = defs?.locations ?? [];
   const [formOpen, setFormOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [form, setForm] = useState<{
     id: string | null;
@@ -88,13 +90,20 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
       <h2>場所</h2>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
                 <th>名前</th>
                 <th>種別</th>
                 <th>状態</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -103,7 +112,7 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={location.id}
                   aria-selected={formOpen && form?.id === location.id}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(location.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -113,17 +122,21 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
                   onClick={() => openForm(location)}
                 >
                   <td>{location.name}</td>
-                  <td>{location.kind ?? ""}</td>
-                  <td>{location.isActive === false ? "停止中" : "使用中"}</td>
-                  <td>
-                    <OrderButtons
-                      name={location.name}
-                      index={index}
-                      count={locations.length}
-                      disabled={busy}
-                      onStep={(dir) => step(location, dir)}
-                    />
+                  <td className="settings-nowrap">{location.kind ?? ""}</td>
+                  <td className="settings-nowrap">
+                    {location.isActive === false ? "停止中" : "使用中"}
                   </td>
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={location.name}
+                        index={index}
+                        count={locations.length}
+                        disabled={busy}
+                        onStep={(dir) => step(location, dir)}
+                      />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"

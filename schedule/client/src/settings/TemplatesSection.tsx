@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { KindTemplateData } from "../types";
-import { OrderButtons, STEP_KIND_LABELS, newRowId, type SectionCtx } from "./shared";
+import { OrderButtons, ReorderToggle, STEP_KIND_LABELS, newRowId, type SectionCtx } from "./shared";
 
 /** The input templates screen (Issues #29 / #36, rebuilt in
  *  #168): one kind of entry's shape — which platform record it
@@ -16,6 +16,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
   const { templates, setTemplates, api, run, busy, deleteButton, defs, setNotice } = ctx;
   const items = defs?.itemDefinitions ?? [];
   const [formOpen, setFormOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [form, setForm] = useState<{
     id: string | null;
@@ -112,13 +113,20 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
       <h2>入力のひな形</h2>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
                 <th>名前</th>
                 <th>保存先</th>
                 <th>入力の順番</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -127,7 +135,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={template.id}
                   aria-selected={formOpen && form?.id === template.id}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(template.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -137,17 +145,21 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                   onClick={() => openForm(template)}
                 >
                   <td>{template.name}</td>
-                  <td>{template.subjectKind === "absence" ? "不在" : "行事"}</td>
-                  <td>{template.steps.map(stepLabel).join(" → ")}</td>
-                  <td>
-                    <OrderButtons
-                      name={template.name}
-                      index={index}
-                      count={templates.length}
-                      disabled={busy}
-                      onStep={(dir) => step(template, dir)}
-                    />
+                  <td className="settings-nowrap">
+                    {template.subjectKind === "absence" ? "不在" : "行事"}
                   </td>
+                  <td>{template.steps.map(stepLabel).join(" → ")}</td>
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={template.name}
+                        index={index}
+                        count={templates.length}
+                        disabled={busy}
+                        onStep={(dir) => step(template, dir)}
+                      />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"

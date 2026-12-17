@@ -1,16 +1,18 @@
 import { useState } from "react";
 import type { TargetData, TargetGroupData } from "../types";
-import { OrderButtons, newRowId, type SectionCtx } from "./shared";
+import { OrderButtons, ReorderToggle, newRowId, type SectionCtx } from "./shared";
 
 /** The target groups screen (rebuilt in Issue #168): the
  *  app's own groupings — grades and clubs that are not the
  *  platform's masters live here — in two columns: the groups
  *  on the left, the chosen group's members on the right, each
  *  with its editing in a panel beside its list. Order within
- *  a group is by the up / down buttons; no number is typed. */
+ *  a group is by the up / down buttons — standing only in
+ *  the list's reorder shape (Issue #239); no number is typed. */
 export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
   const { defs, api, run, busy, deleteButton, setDefs } = ctx;
   const groups = defs?.targetGroups ?? [];
+  const [reordering, setReordering] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const selected = groups.find((g) => g.id === selectedGroupId) ?? groups[0] ?? null;
   const [groupForm, setGroupForm] = useState<{
@@ -218,12 +220,19 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
           {selected ? (
             <>
               <h3>{selected.name}の中身</h3>
+              <div className="settings-table-tools">
+                <ReorderToggle
+                  active={reordering}
+                  onToggle={() => setReordering((r) => !r)}
+                  disabled={busy}
+                />
+              </div>
               <table className="settings-table" aria-label="対象の一覧">
                 <thead>
                   <tr>
                     <th>名前</th>
                     <th>コード</th>
-                    <th>並び</th>
+                    {reordering && <th>並び</th>}
                     <th aria-label="操作" />
                   </tr>
                 </thead>
@@ -243,16 +252,18 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
                       }
                     >
                       <td>{target.name}</td>
-                      <td>{target.code ?? ""}</td>
-                      <td>
-                        <OrderButtons
-                          name={target.name}
-                          index={index}
-                          count={selected.targets.length}
-                          disabled={busy}
-                          onStep={(dir) => moveTarget(selected, target, dir)}
-                        />
-                      </td>
+                      <td className="settings-nowrap">{target.code ?? ""}</td>
+                      {reordering && (
+                        <td>
+                          <OrderButtons
+                            name={target.name}
+                            index={index}
+                            count={selected.targets.length}
+                            disabled={busy}
+                            onStep={(dir) => moveTarget(selected, target, dir)}
+                          />
+                        </td>
+                      )}
                       <td>
                         <button
                           type="button"

@@ -148,6 +148,14 @@ describe("settings page", () => {
         (tr) => tr.querySelector("td")?.textContent,
       );
     expect(rowNames().slice(0, 2)).toEqual(["行事", "給食"]);
+    // At rest the list carries no move buttons (Issue #239):
+    // the reorder shape is entered by its switch.
+    expect(inPage.queryByRole("button", { name: "行事を下へ" })).not.toBeInTheDocument();
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
+    expect(inPage.getByRole("button", { name: "並べ替えを終わる" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     fireEvent.click(inPage.getByRole("button", { name: "行事を下へ" }));
     await waitFor(() => expect(rowNames().slice(0, 2)).toEqual(["給食", "行事"]));
     fireEvent.click(inPage.getByRole("button", { name: "行事を上へ" }));
@@ -201,6 +209,7 @@ describe("settings page", () => {
 
     // Trading places could not move two rows at the same
     // number at all; the moved row steps over its neighbour.
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
     fireEvent.click(inPage.getByRole("button", { name: "職員動静を下へ" }));
     await waitFor(() => {
       const now = rowNames();
@@ -313,6 +322,28 @@ describe("settings page", () => {
     await waitFor(() =>
       expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument(),
     );
+  }, 20000);
+
+  it("the view form's save stands quiet until the form carries a change (Issue #239)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    // The first view stands open, unchanged: the save bar at
+    // the form's foot is present, but its button is quiet.
+    const saveBar = document.querySelector(".settings-save-bar");
+    expect(saveBar).not.toBeNull();
+    expect(inPage.getByRole("button", { name: "表を保存" })).not.toHaveClass("btn-primary");
+    fireEvent.change(inPage.getByLabelText("表の名前"), {
+      target: { value: "職員用月表（変更）" },
+    });
+    expect(inPage.getByRole("button", { name: "表を保存" })).toHaveClass("btn-primary");
+    // Giving the change up restores the stored shape, and
+    // the button stands quiet again.
+    fireEvent.click(inPage.getByRole("button", { name: "変更をやめる" }));
+    expect(inPage.getByRole("button", { name: "表を保存" })).not.toHaveClass("btn-primary");
+    expect((inPage.getByLabelText("表の名前") as HTMLInputElement).value).toBe("職員用月表");
   }, 20000);
 
   it("a duplicated view's columns carry ids of their own, not the original's", async () => {
@@ -729,6 +760,7 @@ describe("settings page", () => {
     await waitFor(() => expect(rowNames()).toHaveLength(2));
     const before = rowNames();
     const first = before[0] as string;
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
     fireEvent.click(inPage.getByRole("button", { name: `${first}を下へ` }));
     await waitFor(() => expect(rowNames()[1]).toBe(first));
     fireEvent.click(inPage.getByRole("button", { name: `${first}を上へ` }));
@@ -792,6 +824,7 @@ describe("settings page", () => {
     // One press of 上へ moves 3組 one place within 1年 — the
     // press must not be spent swapping with the 2年 class
     // that sits between them in the stored order.
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
     fireEvent.click(inPage.getByRole("button", { name: "3組を上へ" }));
     await waitFor(() => {
       cells = firstCells();
@@ -822,6 +855,7 @@ describe("settings page", () => {
     // One press of 上へ moves 鈴木先生 above 田中先生 on
     // screen — the press must not be spent swapping with the
     // hidden 佐藤先生 in the stored order.
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
     fireEvent.click(inPage.getByRole("button", { name: "鈴木先生を上へ" }));
     await waitFor(() => expect(rowNames()[0]).toBe("鈴木先生"));
     expect(rowNames()[1]).toBe("田中先生");

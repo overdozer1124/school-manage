@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ItemDefinitionData, ItemOptionData } from "../types";
 import {
   GRANULARITY_LABELS,
+  ReorderToggle,
   VALUE_TYPE_LABELS,
   VisibilityButtons,
   newRowId,
@@ -16,7 +17,8 @@ import {
  *  is written in) fold away under 詳しい設定； the key is typed
  *  only when the item is made, as the absence classifications
  *  have always done. Order is by dragging a row or by the
- *  up / down buttons — no number to type. Deleting stands at
+ *  up / down buttons — no number to type — and those stand
+ *  only in the list's reorder shape (Issue #239). Deleting stands at
  *  the panel's foot, behind the panel's own second step. */
 export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
   const { defs, api, run, busy, deleteButton, setDefs, views, reloadDefinitions, setNotice } = ctx;
@@ -36,6 +38,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
   const [isActive, setIsActive] = useState(true);
   const [options, setOptions] = useState<Omit<ItemOptionData, "sort">[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
 
   const openForm = (itemDef: ItemDefinitionData | null) => {
     setEditingId(itemDef?.id ?? null);
@@ -227,6 +230,13 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
       <h2>項目</h2>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
@@ -235,7 +245,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                 <th>見せる相手</th>
                 <th>対象</th>
                 <th>使っている表</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -244,7 +254,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={itemDef.id}
                   aria-selected={formOpen && editingId === itemDef.id}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(itemDef.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -257,8 +267,10 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                     {itemDef.name}
                     {itemDef.isActive === false && <span className="dim">（停止中）</span>}
                   </td>
-                  <td>{VALUE_TYPE_LABELS[itemDef.valueType] ?? itemDef.valueType}</td>
-                  <td>
+                  <td className="settings-nowrap">
+                    {VALUE_TYPE_LABELS[itemDef.valueType] ?? itemDef.valueType}
+                  </td>
+                  <td className="settings-nowrap">
                     {itemDef.defaultVisibility === "staff_only"
                       ? "職員だけ"
                       : itemDef.defaultVisibility === "family"
@@ -267,34 +279,36 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                           ? "公開"
                           : itemDef.defaultVisibility}
                   </td>
-                  <td>{targetLabel(itemDef)}</td>
+                  <td className="settings-nowrap">{targetLabel(itemDef)}</td>
                   <td>{usedByLabel(itemDef)}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      aria-label={`${itemDef.name}を上へ`}
-                      disabled={busy || index === 0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        step(itemDef, -1);
-                      }}
-                    >
-                      上へ
-                    </button>{" "}
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      aria-label={`${itemDef.name}を下へ`}
-                      disabled={busy || index === items.length - 1}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        step(itemDef, 1);
-                      }}
-                    >
-                      下へ
-                    </button>
-                  </td>
+                  {reordering && (
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        aria-label={`${itemDef.name}を上へ`}
+                        disabled={busy || index === 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          step(itemDef, -1);
+                        }}
+                      >
+                        上へ
+                      </button>{" "}
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        aria-label={`${itemDef.name}を下へ`}
+                        disabled={busy || index === items.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          step(itemDef, 1);
+                        }}
+                      >
+                        下へ
+                      </button>
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"

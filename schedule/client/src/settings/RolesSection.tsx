@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MasterEntry, RoleReassignmentCandidateData } from "../types";
-import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+import { OrderButtons, ReorderToggle, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
 
 /**
  * The roles screen (Issue #204): the school's posts （役職） —
@@ -53,6 +53,7 @@ interface AssignmentForm {
 export function RolesSection({ ctx }: { ctx: SectionCtx }) {
   const { masters, setMasters, api, run, busy, deleteButton, setNotice } = ctx;
   const [dragId, setDragId] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
   const [form, setForm] = useState<RoleForm | null>(null);
   const [assignmentForm, setAssignmentForm] = useState<AssignmentForm | null>(null);
   const [candidates, setCandidates] = useState<RoleReassignmentCandidateData[] | null>(null);
@@ -209,13 +210,20 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
       </p>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
                 <th>名前</th>
                 <th>略称</th>
                 <th>担当者</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th>使用中</th>
                 <th aria-label="操作" />
               </tr>
@@ -225,7 +233,7 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={record["id"] as string}
                   aria-selected={form?.id === record["id"]}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(record["id"] as string)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -235,23 +243,27 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
                   onClick={() => openForm(record)}
                 >
                   <td>{text(record, "name")}</td>
-                  <td>{text(record, "shortName")}</td>
+                  <td className="settings-nowrap">{text(record, "shortName")}</td>
                   <td>
                     {assignments
                       .filter((a) => text(a, "roleId") === record["id"])
                       .map((a) => staffName(text(a, "staffId")))
                       .join("・") || "（なし）"}
                   </td>
-                  <td>
-                    <OrderButtons
-                      name={text(record, "name")}
-                      index={index}
-                      count={rows.length}
-                      disabled={busy}
-                      onStep={(dir) => move(record, dir)}
-                    />
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={text(record, "name")}
+                        index={index}
+                        count={rows.length}
+                        disabled={busy}
+                        onStep={(dir) => move(record, dir)}
+                      />
+                    </td>
+                  )}
+                  <td className="settings-nowrap">
+                    {record["active"] === false ? "停止中" : "使用中"}
                   </td>
-                  <td>{record["active"] === false ? "停止中" : "使用中"}</td>
                   <td>
                     <button
                       type="button"
