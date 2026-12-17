@@ -7,7 +7,8 @@ import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./sha
  * The leave slots screen (Issue #202): the school's divisions
  * of a leave day — 年休① 8:10〜12:55 and its kin — kept as a
  * platform master beside the leave classifications, in the
- * 学校の情報 group right after them. A slot carries its name,
+ * 休暇と不在 group right after them (Issue #237). A slot
+ * carries its name,
  * the short mark the table display appends to the
  * classification's name, the clock span it covers, the day
  * types and the classifications it may be taken under, its

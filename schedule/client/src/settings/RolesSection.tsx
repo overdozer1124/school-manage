@@ -5,8 +5,9 @@ import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./sha
 /**
  * The roles screen (Issue #204): the school's posts （役職） —
  * 教務主任， 学年主任 and their kin — kept as a platform master
- * in the 学校の情報 group, in the table-and-editor shape of the
- * leave slots screen. A role carries its name, its short form
+ * in the 当番 group (Issue #237), in the table-and-editor
+ * shape of the leave slots screen. A role carries its name,
+ * its short form
  * （略称）, its order and whether it is in force; retiring a
  * role (使用中を外す) takes it out of the input's choices
  * while the rows naming it keep reading. Under the role, its

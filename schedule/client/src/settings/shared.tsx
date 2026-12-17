@@ -182,6 +182,12 @@ export interface SectionCtx {
   setSubdivisions: React.Dispatch<React.SetStateAction<AbsenceSubdivisionData[] | null>>;
   reloadDefinitions: () => Promise<void>;
   setNotice: (text: string | null) => void;
+  /** Opens the table screen's 発行・印刷 (Issue #237): the
+   *  print settings live there, and the 表 screen — in the
+   *  表と印刷 group now — offers the way over. Absent when
+   *  there is no table on the screen behind the settings to
+   *  print (every view archived, or none yet). */
+  openPublish?: (() => void) | undefined;
 }
 
 /** The up / down pair every reorderable list carries (Issue

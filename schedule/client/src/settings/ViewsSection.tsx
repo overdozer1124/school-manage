@@ -31,8 +31,22 @@ import {
  *  rows, not only the headings, so the shape of the finished
  *  table is visible before saving. A staff-only item is dimmed
  *  in the column picker while the view is shown to families —
- *  it could never appear there. */
+ *  it could never appear there.
+ *
+ *  Issue #237: the views are chosen from a vertical list —
+ *  name, shape and who it is shown to on each row — with
+ *  表を足す and 複製 standing apart below it, and the print
+ *  settings (the paper and its kin, kept on the table screen's
+ *  発行・印刷） are one press away from here. */
 type ViewTab = "columns" | "public" | "archive";
+
+/** Who a view is shown to, in the audience buttons' own
+ *  words (shared.tsx's ViewAudienceButtons). */
+const VIEW_AUDIENCE_LABELS: Record<string, string> = {
+  staff: "職員だけ",
+  family: "保護者・生徒まで",
+  public: "公開",
+};
 
 interface ViewForm {
   id: string | null;
@@ -247,19 +261,37 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   return (
     <div>
       <h2>表</h2>
-      <div className="settings-view-switcher" role="group" aria-label="表の切り替え">
-        {listed.map((view) => (
-          <button
-            key={view.id}
-            type="button"
-            className="btn btn-small"
-            aria-pressed={selectedId === view.id}
-            disabled={busy}
-            onClick={() => select(view)}
-          >
-            {view.name}
+      {ctx.openPublish && (
+        <p className="settings-print-link">
+          <span className="dim">紙の大きさ・向きなどの印刷の設定は、こちらから開けます。</span>
+          <button type="button" className="btn btn-small" onClick={ctx.openPublish}>
+            印刷の設定を開く
           </button>
+        </p>
+      )}
+      <ul className="settings-view-list">
+        {listed.map((view) => (
+          <li
+            key={view.id}
+            className={
+              selectedId === view.id ? "settings-view-row is-selected" : "settings-view-row"
+            }
+          >
+            <button
+              type="button"
+              className="settings-view-name"
+              aria-current={selectedId === view.id || undefined}
+              disabled={busy}
+              onClick={() => select(view)}
+            >
+              {view.name}
+            </button>
+            <span className="dim">{LAYOUT_LABELS[view.layout] ?? view.layout}</span>
+            <span className="dim">{VIEW_AUDIENCE_LABELS[view.audience] ?? view.audience}</span>
+          </li>
         ))}
+      </ul>
+      <div className="settings-row">
         <button type="button" className="btn btn-small" disabled={busy} onClick={startNew}>
           表を足す
         </button>

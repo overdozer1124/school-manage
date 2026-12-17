@@ -1,9 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/App";
+import type { ScheduleApi } from "../src/api";
 import { createDevApi } from "../src/devAdapter";
-import { settingsHints } from "../src/settings/HomeScreen";
+import { settingsHints, setupSteps } from "../src/settings/HomeScreen";
 import type { MastersData, ViewDefinitionData } from "../src/types";
 
 /**
@@ -117,6 +118,27 @@ describe("settingsHints", () => {
   });
 });
 
+describe("setupSteps (Issue #237)", () => {
+  it("stands in the setup's order, each step done when its screen holds something", () => {
+    const steps = setupSteps({
+      staff: 3,
+      grades: 0,
+      dayPatterns: 2,
+      items: 0,
+      views: 5,
+      duties: 0,
+    });
+    expect(steps.map((s) => [s.label, s.screen, s.done])).toEqual([
+      ["教職員", "staff", true],
+      ["学年・クラス", "grades", false],
+      ["日課", "patterns", true],
+      ["項目", "items", false],
+      ["表", "views", true],
+      ["当番", "duties", false],
+    ]);
+  });
+});
+
 describe("settings home screen", () => {
   it("shows the counts, the hints and the common-fix paths", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
@@ -134,5 +156,59 @@ describe("settings home screen", () => {
     // A common-fix path leads to its screen.
     fireEvent.click(screen.getByRole("button", { name: "表に列を足す" }));
     expect(await screen.findByRole("heading", { name: "表" })).toBeInTheDocument();
+  }, 20000);
+
+  it("a finished setup folds its steps away, under the common fixes", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    await screen.findByRole("heading", { name: "はじめに" });
+
+    // The development fixture is fully set up: the steps are
+    // folded, and opening the list shows every step done.
+    expect(screen.getByText("最初の用意は、すべて済んでいます。")).toBeInTheDocument();
+    expect(screen.queryByText("次にすること")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "一覧を見る" }));
+    expect(screen.getAllByText("✓ 済み")).toHaveLength(6);
+  }, 20000);
+
+  it("an unfinished setup names the next step, in order", async () => {
+    const dev = createDevApi();
+    const emptyMasters: MastersData = {
+      staff: [],
+      grade: [],
+      class: [],
+      special_needs_class: [],
+      day_pattern: [],
+      leave_slot: [],
+      role: [],
+      role_assignment: [],
+    };
+    const api: ScheduleApi = {
+      ...dev,
+      getMasters: async () => structuredClone(emptyMasters),
+      getDefinitions: async () => ({
+        ...(await dev.getDefinitions()),
+        itemDefinitions: [],
+      }),
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    await screen.findByRole("heading", { name: "はじめに" });
+
+    // No staff, grades, day patterns or items yet: the first
+    // step is the next thing to do, and the steps that already
+    // hold something (the fixture's views and duties) read as
+    // done.
+    const nextRow = await screen.findByText("次にすること");
+    expect(nextRow.closest("li")?.textContent).toContain("教職員");
+    expect(screen.getAllByText("✓ 済み")).toHaveLength(2);
+    expect(screen.getAllByText("まだ")).toHaveLength(3);
+
+    // The step's own button leads to its screen.
+    fireEvent.click(screen.getByRole("button", { name: "教職員の画面へ" }));
+    expect(await screen.findByRole("heading", { name: "教職員" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("読み込み中…")).not.toBeInTheDocument());
   }, 20000);
 });

@@ -7,12 +7,19 @@ import { ABSENCE_KINDS, PRESETS, Section, type SectionCtx } from "./shared";
  * screens (Issue #166), finished in Issue #168: the 入力のしかた
  * screen carries only how cell input opens; the absence kinds
  * that count for duty conflicts moved to the bottom of the
- * 当番と順番 screen (DutyConflictKindsEditor below, used by
- * DutiesSection); and the 標準の構成 screen gathers the
- * standard setup, the presets, the default input templates
- * and the default absence classifications in one place, with
- * the screen itself saying these are rarely used and never
- * overwrite what the school already has.
+ * 当番と順番 screen (DutyConflictKindsEditor below); and the
+ * 標準の構成 screen gathers the standard setup, the presets,
+ * the default input templates and the default absence
+ * classifications in one place, with the screen itself saying
+ * these are rarely used and never overwrite what the school
+ * already has.
+ *
+ * Issue #237 moves both strays to where they belong: the
+ * conflict kinds stand on their own screen in the 休暇と不在
+ * group (DutyConflictKindsEditor below, a screen of its own
+ * now), and the 入力のしかた setting joins the 入力のひな形
+ * screen (InputSettingsSection below, used by
+ * TemplatesSection).
  */
 
 export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
@@ -119,11 +126,12 @@ export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
   );
 }
 
-/** The absence kinds that count as duty conflicts (Issue
- *  #168: the bottom of the duties screen). Saving keeps the
- *  school's other setting — how cell input opens — as it
- *  stands, because the two halves of the school settings are
- *  one stored record. */
+/** The absence kinds that count as duty conflicts: a screen
+ *  of its own in the 休暇と不在 group (Issue #237; it stood at
+ *  the bottom of the duties screen from Issue #168 until
+ *  then). Saving keeps the school's other setting — how cell
+ *  input opens — as it stands, because the two halves of the
+ *  school settings are one stored record. */
 export function DutyConflictKindsEditor({ ctx }: { ctx: SectionCtx }) {
   const { defs, api, run, busy, reloadDefinitions, setNotice } = ctx;
   const settings = defs?.settings ?? null;
@@ -133,7 +141,8 @@ export function DutyConflictKindsEditor({ ctx }: { ctx: SectionCtx }) {
   }, [settings]);
 
   return (
-    <Section title="当番の競合として数える不在の種別">
+    <div>
+      <h2>当番の競合として数える種別</h2>
       <div className="settings-form">
         <fieldset className="settings-checks">
           <legend>当番の競合として数える不在の種別</legend>
@@ -186,7 +195,7 @@ export function DutyConflictKindsEditor({ ctx }: { ctx: SectionCtx }) {
           </button>
         </div>
       </div>
-    </Section>
+    </div>
   );
 }
 
@@ -224,8 +233,8 @@ export function InputSettingsSection({ ctx }: { ctx: SectionCtx }) {
                 async () => {
                   await api.saveSettings({
                     inputOpener: opener,
-                    // The conflict kinds live on the duties
-                    // screen now (Issue #168); the stored
+                    // The conflict kinds live on their own
+                    // screen now (Issue #237); the stored
                     // record is one, so this save carries the
                     // kinds as they stand.
                     dutyConflictAbsenceKinds: settings?.dutyConflictAbsenceKinds ?? null,

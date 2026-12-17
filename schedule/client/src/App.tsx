@@ -711,6 +711,17 @@ export function App({
           setBootstrapTick((t) => t + 1);
           setReloadTick((t) => t + 1);
         }}
+        onOpenPublish={
+          view
+            ? () => {
+                // The print settings live on the table screen
+                // (Issue #237): the settings' 表 screen offers
+                // the way over, and this is it.
+                setSettingsOpen(false);
+                setPublishOpen(true);
+              }
+            : undefined
+        }
       />
     );
   }
