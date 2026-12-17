@@ -740,13 +740,17 @@ export function columnLabel(column: ViewColumnRow, ctx: PrintContext): string {
 
 /** The one-line stand's limit for a part, in characters — the
  *  screen's SEGMENT_MAX (client/src/cellText.tsx), kept the
- *  same here: a part up to this length carries the part-line
- *  class when it stands on its own line, and the part class
- *  when it stands joined to its neighbours, and both classes'
- *  nowrap keeps the printed column from shrinking until the
- *  part breaks inside itself; a longer part may still break,
- *  so a long free text never forces the printed column wide
- *  (Issue #240). */
+ *  same here: a part up to this length carries the part class
+ *  when it stands joined to its neighbours, and a longer one
+ *  part-long, the screen's seg / seg-long naming. The limit
+ *  names the class only: how a part wraps is the printed
+ *  column's width to decide, never the character count — the
+ *  document's stylesheet gives both classes, and the
+ *  one-per-line part-line, the screen's fixed-table treatment
+ *  (a part stands whole while it fits the column and breaks
+ *  inside itself only when it is wider), so no part can force
+ *  the printed table past the paper's width (Issue #240,
+ *  re-review). */
 const PART_LINE_MAX = 20;
 
 function cellHtml(
@@ -772,15 +776,15 @@ function cellHtml(
     if (column.lineBreakParts) {
       // One part per line (Issue #240), the way dutyLines
       // stands its lines: each part in its own block, and no
-      // "／" between them. A part up to the stand's limit
-      // carries the part-line class, whose nowrap is the
-      // screen's .seg-line rule in the document's own
-      // stylesheet: the part never breaks inside itself.
+      // "／" between them. Every part carries the part-line
+      // class, long ones too: the class's rule in the
+      // document's own stylesheet is the screen's fixed-table
+      // treatment of a .seg-line — no one-line stand, and the
+      // line wraps inside itself when it is wider than the
+      // printed column, so a line never forces the column
+      // (and the table) past the paper's width.
       return dailyCellParts(day, column, ctx)
-        .map(
-          (part) =>
-            `<div${part.length <= PART_LINE_MAX ? ' class="part-line"' : ""}>${esc(part)}</div>`,
-        )
+        .map((part) => `<div class="part-line">${esc(part)}</div>`)
         .join("");
     }
     // The joined drawing (Issue #240, decision 5): the parts
@@ -802,13 +806,16 @@ function cellHtml(
  *  of its own, a <wbr> before every part after the first, and
  *  the "／" itself inside the part before it, in a part-sep
  *  span the stylesheet draws quieter. A part up to
- *  PART_LINE_MAX carries the part class, whose nowrap keeps
- *  it whole, so the printed column breaks after a "／" and
- *  never inside a grade or a time (Issue #240, decision 5);
- *  a longer part carries part-long instead and may still
- *  break inside itself, so a long free text never forces the
- *  column wide. A value of a single part prints as it is, as
- *  on the screen. */
+ *  PART_LINE_MAX carries the part class and a longer one
+ *  part-long, and the stylesheet gives both the screen's
+ *  fixed-table treatment: a part stands as its own box,
+ *  capped at the column's width, so a part that fits the
+ *  printed column moves whole to the next line — the column
+ *  breaks after a "／", never inside a grade or a time
+ *  (Issue #240, decision 5) — and a part wider than the
+ *  column wraps inside its own box instead of forcing the
+ *  table past the paper's width. A value of a single part
+ *  prints as it is, as on the screen. */
 function joinedCellHtml(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
   const text = dailyCellText(day, column, ctx);
   const parts = text.split("／");
@@ -1234,8 +1241,8 @@ tr.closed { background: #f3f4f6; }
 .entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
-.part-line { white-space: nowrap; }
-.part { white-space: nowrap; }
+.part-line { overflow-wrap: anywhere; }
+.part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 .part-sep { color: #555; }
 th.year-month-head { text-align: center; font-size: 1.15em; }
 .date-cell.closed { background: #f3f4f6; }

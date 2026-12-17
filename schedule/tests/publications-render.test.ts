@@ -949,11 +949,13 @@ describe("a daily item's parts in the issued document (Issue #240)", () => {
     expect(html).toContain('<div class="part-line">1～3年 14:30</div>');
     expect(html).toContain('<div class="part-line">4～6年 15:20</div>');
     expect(html).not.toContain("14:30／");
-    // The document's own stylesheet carries the stand, so a
-    // printed column never shrinks until a part breaks inside
-    // itself — the screen's .seg-line rule (Issue #240,
-    // review).
-    expect(html).toContain(".part-line { white-space: nowrap; }");
+    // The document's own stylesheet carries the line's rule:
+    // the screen's fixed-table treatment of a .seg-line (Issue
+    // #240, re-review) — no one-line stand, so the printed
+    // column is never forced wide by a line, and a line wider
+    // than the column wraps inside itself.
+    expect(html).toContain(".part-line { overflow-wrap: anywhere; }");
+    expect(html).not.toContain(".part-line { white-space: nowrap; }");
     // The snapshot's text tells the same story: one part per line.
     const column = base.range.view.columns[0] as NonNullable<
       typeof base.range.view.columns
@@ -976,11 +978,18 @@ describe("a daily item's parts in the issued document (Issue #240)", () => {
     ).toBe("臨時 12:50\n1～3年 14:30\n4～6年 15:20");
   });
 
-  it("lets a part over the stand's limit break, without the part-line class", () => {
+  it("stands a part over the stand's limit on its own line too, under the same rule", () => {
     const html = renderPublicationDocument(
       docInputWithPlain("スクールバス運休のため全学年いっせい下校 13:00"),
     );
-    expect(html).toContain("<div>スクールバス運休のため全学年いっせい下校 13:00</div>");
+    // A long line carries part-line as the short ones do
+    // (Issue #240, re-review): the class no longer turns on
+    // the character count, and its overflow-wrap rule is
+    // what lets the line break inside itself when it is
+    // wider than the printed column.
+    expect(html).toContain(
+      '<div class="part-line">スクールバス運休のため全学年いっせい下校 13:00</div>',
+    );
     expect(html).toContain('<div class="part-line">1～3年 14:30</div>');
   });
 
@@ -1008,12 +1017,15 @@ describe("a daily item's parts in the issued document (Issue #240)", () => {
     // The screen's SegmentedText drawn the same way (Issue
     // #240, decision 5): the "／" stands inside the part before
     // it, a <wbr> before the next part is the one place the
-    // printed line may break, and the part class's nowrap
-    // keeps a part that fits the column whole.
+    // printed line may break, and the stylesheet stands each
+    // part as its own box, so a part that fits the column
+    // moves whole to the next line.
     expect(html).toContain(
       '<span class="part">1～3年 14:30<span class="part-sep">／</span></span><wbr><span class="part">4～6年 15:20</span>',
     );
-    expect(html).toContain(".part { white-space: nowrap; }");
+    expect(html).toContain(
+      ".part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }",
+    );
   });
 
   it("lets a joined part over the stand's limit break, without the part class", () => {
@@ -1061,6 +1073,59 @@ describe("a daily item's parts in the issued document (Issue #240)", () => {
     expect(html).toContain("臨時 12:50");
     expect(html).not.toContain('class="part"');
     expect(html).not.toContain('class="part-long"');
+  });
+
+  it("wraps the parts by the printed column's width, not by their length", () => {
+    // The re-review's cases (Issue #240): a part over the
+    // stand's limit that fits the column on its own line
+    // must still move whole to the next line instead of
+    // breaking at the leftover width, and a part that
+    // cannot fit — a long unbroken run of digits, say —
+    // must be able to break inside itself, so the printed
+    // table never runs past the paper. The stylesheet
+    // therefore gives every part, short or long, joined or
+    // one per line, the screen's fixed-table treatment
+    // (theme.css: a part stands as its own box, capped at
+    // the column's width, wrapping inside only when wider),
+    // and no part rule turns on the character count.
+    const joined = renderPublicationDocument(
+      docInputJoinedWithPlain("1234567890123456789012345678901234567890"),
+    );
+    expect(joined).toContain(
+      '<span class="part-long">1234567890123456789012345678901234567890<span class="part-sep">／</span></span>',
+    );
+    expect(joined).toContain(
+      ".part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }",
+    );
+    expect(joined).not.toContain(".part { white-space: nowrap; }");
+
+    // Several daily columns, each holding a part of twenty
+    // full-width characters on its own line: under the old
+    // nowrap rule their least widths summed past the
+    // paper's. Every line now stands under the part-line
+    // rule, whose overflow-wrap lets a line give way.
+    const base = docInput(true);
+    const wide = "あいうえおかきくけこさしすせそたちつてと";
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [plainValue(wide) as never];
+    base.range.view = {
+      ...base.range.view,
+      columns: [0, 1, 2, 3].map((n) => ({
+        id: `col-wide-${n}`,
+        sourceKind: "daily_item",
+        itemDefinitionId: "item-dismissal",
+        dutyDefinitionId: null,
+        targetGroupId: null,
+        groupSameValues: true,
+        lineBreakParts: true,
+        widthHint: null,
+        sort: n + 1,
+      })),
+    } as unknown as ViewDefinitionWithColumns;
+    const lined = renderPublicationDocument(base);
+    expect(lined).toContain(`<div class="part-line">${wide}</div>`);
+    expect(lined).toContain(".part-line { overflow-wrap: anywhere; }");
+    expect(lined).not.toContain(".part-line { white-space: nowrap; }");
   });
 });
 
