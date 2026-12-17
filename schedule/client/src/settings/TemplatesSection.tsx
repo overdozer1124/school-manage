@@ -11,6 +11,39 @@ import {
   type SectionCtx,
 } from "./shared";
 
+type TemplateForm = {
+  id: string | null;
+  key: string;
+  name: string;
+  subjectKind: "event" | "absence";
+  kindCode: string;
+  personLabel: string;
+  displaySource: string;
+  steps: { kind: string; itemDefinitionId: string | null }[];
+  itemDefinitionIds: string[];
+};
+
+/** The editor's form as it stands for a stored template
+ *  (or the blank shape for a new one): opening the panel
+ *  and telling whether the form carries a change both
+ *  read the form through here. */
+const formOf = (template: KindTemplateData | null): TemplateForm => ({
+  id: template?.id ?? null,
+  key: template?.key ?? "",
+  name: template?.name ?? "",
+  subjectKind: template?.subjectKind ?? "event",
+  kindCode: template?.kindCode ?? "event",
+  personLabel: template?.personLabel ?? "担当者",
+  displaySource: template?.displaySource ?? "title",
+  steps: template
+    ? template.steps.map((s) => ({
+        kind: s.kind,
+        itemDefinitionId: s.itemDefinitionId ?? null,
+      }))
+    : [{ kind: "person", itemDefinitionId: null }],
+  itemDefinitionIds: template?.itemDefinitionIds ?? [],
+});
+
 /** The input templates screen (Issues #29 / #36, rebuilt in
  *  #168): one kind of entry's shape — which platform record it
  *  saves as, and the steps the quick input walks through — as
@@ -38,39 +71,19 @@ export function TemplatesSection({
   const [formOpen, setFormOpen] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
-  const [form, setForm] = useState<{
-    id: string | null;
-    key: string;
-    name: string;
-    subjectKind: "event" | "absence";
-    kindCode: string;
-    personLabel: string;
-    displaySource: string;
-    steps: { kind: string; itemDefinitionId: string | null }[];
-    itemDefinitionIds: string[];
-  } | null>(null);
+  const [form, setForm] = useState<TemplateForm | null>(null);
 
   const openForm = (template: KindTemplateData | null) => {
-    setForm({
-      id: template?.id ?? null,
-      key: template?.key ?? "",
-      name: template?.name ?? "",
-      subjectKind: template?.subjectKind ?? "event",
-      kindCode: template?.kindCode ?? "event",
-      personLabel: template?.personLabel ?? "担当者",
-      displaySource: template?.displaySource ?? "title",
-      steps: template
-        ? template.steps.map((s) => ({
-            kind: s.kind,
-            itemDefinitionId: s.itemDefinitionId ?? null,
-          }))
-        : [{ kind: "person", itemDefinitionId: null }],
-      itemDefinitionIds: template?.itemDefinitionIds ?? [],
-    });
+    setForm(formOf(template));
     setFormOpen(true);
   };
 
   const editing = templates.find((t) => t.id === form?.id) ?? null;
+
+  // The save button takes the primary colour only while
+  // the form carries a change (Issue #239, point 4), in
+  // the view form's shape.
+  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(formOf(editing));
 
   const upsertTemplate = (row: KindTemplateData, sort: number) =>
     api.upsertKindTemplate({
@@ -401,7 +414,7 @@ export function TemplatesSection({
             <div className="settings-editor-foot">
               <button
                 type="button"
-                className="btn btn-primary"
+                className={dirty ? "btn btn-primary" : "btn"}
                 disabled={busy}
                 onClick={() =>
                   void run(

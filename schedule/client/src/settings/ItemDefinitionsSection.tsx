@@ -40,32 +40,60 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
   const [options, setOptions] = useState<Omit<ItemOptionData, "sort">[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
+  // The form's values as they stood when the panel was
+  // opened, as one string: the save button takes the
+  // primary colour only while the form carries a change
+  // (Issue #239, point 4), in the view form's shape.
+  const [openedSnapshot, setOpenedSnapshot] = useState("");
+
+  const formSnapshot = (values: {
+    name: string;
+    key: string;
+    valueType: string;
+    granularity: string;
+    visibility: string;
+    axis: string;
+    isActive: boolean;
+    options: Omit<ItemOptionData, "sort">[];
+  }): string => JSON.stringify(values);
 
   const openForm = (itemDef: ItemDefinitionData | null) => {
-    setEditingId(itemDef?.id ?? null);
-    setName(itemDef?.name ?? "");
-    setKey(itemDef?.key ?? "");
-    setValueType(itemDef?.valueType ?? "event_list");
-    setGranularity(itemDef?.granularity ?? "day");
-    setVisibility(itemDef?.defaultVisibility ?? "staff_only");
-    setAxis(
-      itemDef?.targetPlatformAxis
+    const values = {
+      name: itemDef?.name ?? "",
+      key: itemDef?.key ?? "",
+      valueType: itemDef?.valueType ?? "event_list",
+      granularity: itemDef?.granularity ?? "day",
+      visibility: itemDef?.defaultVisibility ?? "staff_only",
+      axis: itemDef?.targetPlatformAxis
         ? `platform:${itemDef.targetPlatformAxis}`
         : itemDef?.targetGroupId
           ? `group:${itemDef.targetGroupId}`
           : "",
-    );
-    setIsActive(itemDef?.isActive !== false);
-    setOptions(
-      (itemDef?.options ?? []).map((o) => ({
+      isActive: itemDef?.isActive !== false,
+      options: (itemDef?.options ?? []).map((o) => ({
         id: o.id,
         code: o.code,
         label: o.label,
         meaning: o.meaning ?? null,
       })),
-    );
+    };
+    setEditingId(itemDef?.id ?? null);
+    setName(values.name);
+    setKey(values.key);
+    setValueType(values.valueType);
+    setGranularity(values.granularity);
+    setVisibility(values.visibility);
+    setAxis(values.axis);
+    setIsActive(values.isActive);
+    setOptions(values.options);
+    setOpenedSnapshot(formSnapshot(values));
     setFormOpen(true);
   };
+
+  const dirty =
+    formOpen &&
+    formSnapshot({ name, key, valueType, granularity, visibility, axis, isActive, options }) !==
+      openedSnapshot;
 
   const targetLabel = (itemDef: ItemDefinitionData): string => {
     if (itemDef.targetPlatformAxis === "grade") return "学年";
@@ -500,7 +528,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
             <div className="settings-editor-foot">
               <button
                 type="button"
-                className="btn btn-primary"
+                className={dirty ? "btn btn-primary" : "btn"}
                 disabled={busy}
                 onClick={() => void save()}
               >

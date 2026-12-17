@@ -350,6 +350,49 @@ describe("settings page", () => {
     expect((inPage.getByLabelText("表の名前") as HTMLInputElement).value).toBe("職員用月表");
   }, 20000);
 
+  it("the long editors' saves stand quiet until their forms carry a change (Issue #239)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+
+    // Items: opened unchanged, the save is quiet; a change
+    // lights it, and undoing the change quiets it again.
+    goTo(inPage, "項目");
+    const lunchRow = inPage.getByText("給食").closest("tr") as HTMLElement;
+    fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
+    expect(inPage.getByRole("button", { name: "項目を保存" })).not.toHaveClass("btn-primary");
+    const itemName = inPage.getByLabelText("項目の名前") as HTMLInputElement;
+    fireEvent.change(itemName, { target: { value: "給食（変更）" } });
+    expect(inPage.getByRole("button", { name: "項目を保存" })).toHaveClass("btn-primary");
+    fireEvent.change(itemName, { target: { value: "給食" } });
+    expect(inPage.getByRole("button", { name: "項目を保存" })).not.toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByRole("button", { name: "やめる" }));
+
+    // Duties: the same shape — quiet as opened, lit by the
+    // 使用中 toggle.
+    goTo(inPage, "当番と順番");
+    const dutyRow = inPage.getByText("日番").closest("tr") as HTMLElement;
+    fireEvent.click(within(dutyRow).getByRole("button", { name: "編集" }));
+    expect(inPage.getByRole("button", { name: "当番を保存" })).not.toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByLabelText("使用中"));
+    expect(inPage.getByRole("button", { name: "当番を保存" })).toHaveClass("btn-primary");
+    fireEvent.click(inPage.getByRole("button", { name: "やめる" }));
+
+    // Input templates: the same shape again, on the name.
+    // (The row is found by its first cell: 保存先 also
+    // reads 行事, for every event template.)
+    goTo(inPage, "入力のひな形");
+    const templateRow = [...document.querySelectorAll(".settings-table tbody tr")].find(
+      (tr) => tr.querySelector("td")?.textContent === "行事",
+    ) as HTMLElement;
+    fireEvent.click(within(templateRow).getByRole("button", { name: "編集" }));
+    expect(inPage.getByRole("button", { name: "ひな形を保存" })).not.toHaveClass("btn-primary");
+    fireEvent.change(inPage.getByLabelText("ひな形の名前"), {
+      target: { value: "行事（変更）" },
+    });
+    expect(inPage.getByRole("button", { name: "ひな形を保存" })).toHaveClass("btn-primary");
+  }, 20000);
+
   it("a duplicated view's columns carry ids of their own, not the original's", async () => {
     const base = createDevApi();
     const savedInputs: Record<string, unknown>[] = [];

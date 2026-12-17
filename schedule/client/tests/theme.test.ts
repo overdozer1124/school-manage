@@ -220,6 +220,7 @@ describe("the settings screens' readability (Issue #239)", () => {
       /\.settings-checks legend\s*\{([^}]*)\}/,
       /\.settings-home-counts dt\s*\{([^}]*)\}/,
       /\.settings-delete-note\s*\{([^}]*)\}/,
+      /\.settings-search-note\s*\{([^}]*)\}/,
     ]) {
       expect(ruleBody(selector)).toMatch(/font-size\s*:\s*13px/);
     }
@@ -245,6 +246,12 @@ describe("the settings screens' readability (Issue #239)", () => {
 
   it("keeps the save bar inside the form, never hanging below it", () => {
     expect(ruleBody(/\.settings-save-bar\s*\{([^}]*)\}/)).toMatch(/bottom\s*:\s*0\s*;/);
+  });
+
+  it("keeps the editor's foot inside the panel, never hanging below it", () => {
+    const foot = ruleBody(/\.settings-editor-foot\s*\{([^}]*)\}/);
+    expect(foot).toMatch(/bottom\s*:\s*0\s*;/);
+    expect(foot).toMatch(/margin\s*:\s*auto -12px 0\s*;/);
   });
 
   it("gives the clock picker's small words and the cell notice the settings label size", () => {

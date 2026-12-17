@@ -3104,7 +3104,7 @@ span.timeline-block {
 
 .settings-search-note {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--dim);
 }
 
@@ -3224,10 +3224,14 @@ span.timeline-block {
   gap: 4px;
 }
 
+/* The editor's foot is held at the panel's foot while the
+   panel scrolls, in the view form's save bar shape (Issue
+   #239, point 4): bottom 0 and no negative bottom margin,
+   so the buttons are never cut at the scroll area's foot. */
 .settings-editor-foot {
   position: sticky;
-  bottom: -12px;
-  margin: auto -12px -12px;
+  bottom: 0;
+  margin: auto -12px 0;
   padding: 10px 12px;
   background: var(--surface);
   border-top: 1px solid var(--border);

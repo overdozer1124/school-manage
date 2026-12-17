@@ -11,6 +11,42 @@ import {
   type SectionCtx,
 } from "./shared";
 
+type DutyForm = {
+  id: string | null;
+  name: string;
+  granularity: string;
+  applicablePeriod: string;
+  startsOn: string;
+  endsOn: string;
+  targetGroupId: string;
+  isActive: boolean;
+  useRotation: boolean;
+  roster: string[];
+  useWeekdays: boolean;
+  weekdays: string[];
+  periods: DutyPeriodData[];
+};
+
+/** The editor's form as it stands for a stored duty (or
+ *  the blank shape for a new one): opening the panel and
+ *  telling whether the form carries a change both read
+ *  the form through here. */
+const formOf = (duty: DutyDefinitionData | null): DutyForm => ({
+  id: duty?.id ?? null,
+  name: duty?.name ?? "",
+  granularity: duty?.granularity ?? "day",
+  applicablePeriod: duty?.applicablePeriod ?? "all_year",
+  startsOn: duty?.applicableStartsOn ?? "",
+  endsOn: duty?.applicableEndsOn ?? "",
+  targetGroupId: duty?.targetGroupId ?? "",
+  isActive: duty?.isActive !== false,
+  useRotation: duty ? duty.rotation !== null : true,
+  roster: duty?.rotation?.personIds ?? [],
+  useWeekdays: duty?.rotation?.changeWeekdays != null,
+  weekdays: duty?.rotation?.changeWeekdays ?? ["mon"],
+  periods: duty?.periods ?? [],
+});
+
 /** The duties screen (rebuilt in Issue #168): the school's
  *  duties as a table — name, the unit they turn in, their
  *  period, the rotation's faces in order, whether they are in
@@ -31,43 +67,20 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [rosterQuery, setRosterQuery] = useState("");
   const [dragPersonId, setDragPersonId] = useState<string | null>(null);
-  const [form, setForm] = useState<{
-    id: string | null;
-    name: string;
-    granularity: string;
-    applicablePeriod: string;
-    startsOn: string;
-    endsOn: string;
-    targetGroupId: string;
-    isActive: boolean;
-    useRotation: boolean;
-    roster: string[];
-    useWeekdays: boolean;
-    weekdays: string[];
-    periods: DutyPeriodData[];
-  } | null>(null);
+  const [form, setForm] = useState<DutyForm | null>(null);
 
   const openForm = (duty: DutyDefinitionData | null) => {
-    setForm({
-      id: duty?.id ?? null,
-      name: duty?.name ?? "",
-      granularity: duty?.granularity ?? "day",
-      applicablePeriod: duty?.applicablePeriod ?? "all_year",
-      startsOn: duty?.applicableStartsOn ?? "",
-      endsOn: duty?.applicableEndsOn ?? "",
-      targetGroupId: duty?.targetGroupId ?? "",
-      isActive: duty?.isActive !== false,
-      useRotation: duty ? duty.rotation !== null : true,
-      roster: duty?.rotation?.personIds ?? [],
-      useWeekdays: duty?.rotation?.changeWeekdays != null,
-      weekdays: duty?.rotation?.changeWeekdays ?? ["mon"],
-      periods: duty?.periods ?? [],
-    });
+    setForm(formOf(duty));
     setRosterQuery("");
     setFormOpen(true);
   };
 
   const editing = duties.find((d) => d.id === form?.id) ?? null;
+
+  // The save button takes the primary colour only while
+  // the form carries a change (Issue #239, point 4), in
+  // the view form's shape.
+  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(formOf(editing));
 
   const upsertDuty = (row: DutyDefinitionData, sort: number) =>
     api.upsertDutyDefinition({
@@ -468,7 +481,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
             <div className="settings-editor-foot">
               <button
                 type="button"
-                className="btn btn-primary"
+                className={dirty ? "btn btn-primary" : "btn"}
                 disabled={busy}
                 onClick={() =>
                   void run(
