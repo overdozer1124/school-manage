@@ -878,6 +878,14 @@ button.transposed-event:focus-visible,
 
 .cell-vertical {
   display: inline-flex;
+  /* Strips that do not fit the column wrap to a row of their
+     own instead of painting over the next cell (Issue #241
+     review): at the 24px floor, a duty's two strips together
+     are wider than the cell, and a fixed layout never looks
+     at a cell's own minimum. In an automatic table the column
+     grows to fit the strips side by side, so the wrap never
+     engages there; the strips' order is kept either way. */
+  flex-wrap: wrap;
   gap: 2px;
 }
 

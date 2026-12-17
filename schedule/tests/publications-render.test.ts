@@ -939,4 +939,61 @@ describe("vertical writing in the issued document (Issue #241)", () => {
     expect(html).toContain("<div>午前 山田</div>");
     expect(html).toContain("<div>午後 松本</div>");
   });
+
+  it("stands a narrowed short-value column's heading upright, its values horizontal", () => {
+    // 論点2 on paper as on screen: the lunch column is only
+    // narrowed (30px), not put in vertical writing — its
+    // heading stands upright, its marks stay horizontal.
+    const html = renderPublicationDocument(
+      docInput([
+        {
+          id: "col-lunch",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-lunch",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: true,
+          verticalWriting: false,
+          widthHint: 30,
+          sort: 1,
+        },
+      ]),
+    );
+    expect(html).toContain(
+      '<th scope="col" class="col-vertical" style="width:30px"><span class="v-head">給食</span></th>',
+    );
+    expect(html).toContain("<td>○</td>");
+  });
+
+  it("keeps a free text value's own ／ in one strip in a vertical column", () => {
+    const base = docInput([
+      verticalColumn("col-note", "daily_item", { itemDefinitionId: "item-note" }, 1),
+    ]);
+    base.context = {
+      ...base.context,
+      itemDefinitions: [
+        ...base.context.itemDefinitions,
+        {
+          id: "item-note",
+          key: "note",
+          name: "連絡",
+          valueType: "text",
+          targetGroupId: null,
+          targetPlatformAxis: null,
+          granularity: "day",
+          defaultVisibility: "staff_only",
+          sort: 2,
+          options: [],
+        },
+      ],
+    } as unknown as PrintContext;
+    const d = day("2026-11-16");
+    d.dailyValues = [{ itemDefinitionId: "item-note", valueText: "保護者／職員" }] as never;
+    base.range.days = [d];
+    const html = renderPublicationDocument(base);
+    // One strip, the prose whole — the ／ is the sentence's
+    // own, not a part boundary (Issue #241 review).
+    expect(html).toContain('<span class="v-strip">保護者／職員</span>');
+    expect(html).not.toContain('<span class="v-strip">保護者</span>');
+  });
 });

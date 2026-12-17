@@ -5,6 +5,7 @@ import {
   columnMayStandNarrow,
   fixedColumnWidths,
   fixedTableMinWidth,
+  headingStandsVertical,
   isShortValueItem,
   useColumnResize,
   useWrapperWidth,
@@ -178,7 +179,11 @@ export function RowsTable({
                 }
                 style={!fixed && column.widthHint ? { width: column.widthHint } : undefined}
               >
-                {column.verticalWriting ? (
+                {headingStandsVertical(
+                  column,
+                  resize.widthOf(column),
+                  bootstrap.itemDefinitions,
+                ) ? (
                   <span className="v-head">{columnLabel(column, bootstrap)}</span>
                 ) : (
                   columnLabel(column, bootstrap)
@@ -433,6 +438,18 @@ export function TableBodyCell({
     });
   };
 
+  // A daily value on a read-only table: horizontal, its
+  // parts join the long-standing way; in vertical writing
+  // the parts stand as strips — except free text, whose own
+  // "／" belong to the prose, not to the parts (Issue #241
+  // review: a note reading 保護者／職員 is one value).
+  const renderDailyReadOnly = () => {
+    const text = dailyCellText(day, column, bootstrap);
+    if (!column.verticalWriting) return <SegmentedText text={text} />;
+    const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+    return <VerticalSegmentedText text={text} prose={item?.valueType === "text"} />;
+  };
+
   const renderCell = () => {
     if (!editor) {
       // The read-only event column narrows the day's events the
@@ -457,12 +474,7 @@ export function TableBodyCell({
                 </div>
               ))
             ))}
-          {column.sourceKind === "daily_item" &&
-            (column.verticalWriting ? (
-              <VerticalSegmentedText text={dailyCellText(day, column, bootstrap)} />
-            ) : (
-              <SegmentedText text={dailyCellText(day, column, bootstrap)} />
-            ))}
+          {column.sourceKind === "daily_item" && renderDailyReadOnly()}
           {column.sourceKind === "duty" && renderDutyCell()}
           {column.sourceKind === "day_attribute" &&
             (column.verticalWriting ? (

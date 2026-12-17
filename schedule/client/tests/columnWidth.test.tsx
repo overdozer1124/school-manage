@@ -5,8 +5,10 @@ import { App } from "../src/App";
 import {
   clampColumnWidth,
   columnsUseFixedLayout,
+  effectiveColumnWidth,
   fixedColumnWidths,
   fixedTableMinWidth,
+  headingStandsVertical,
   minColumnWidth,
 } from "../src/columnWidth";
 import { createDevApi } from "../src/devAdapter";
@@ -262,6 +264,74 @@ describe("the narrow floor and vertical writing (Issue #241)", () => {
     fireEvent.pointerUp(window);
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onSave).toHaveBeenCalledWith("col-lunch", 24);
+  });
+});
+
+describe("the floors against vertical writing and stored widths (Issue #241 review)", () => {
+  const events = column("col-events", "event_category", 1);
+  const lunch = column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" });
+  const duty = column("col-duty", "duty", 3, { dutyDefinitionId: "duty-day" });
+  const noteItems = [
+    ...items,
+    {
+      id: "item-note",
+      key: "note",
+      name: "連絡",
+      valueType: "text",
+      targetGroupId: null,
+      targetPlatformAxis: null,
+      granularity: "day",
+      defaultVisibility: "staff_only",
+      sort: 2,
+      options: [],
+    },
+  ];
+  const note = column("col-note", "daily_item", 4, { itemDefinitionId: "item-note" });
+
+  it("keeps the event column's own floor even in vertical writing", () => {
+    // The kind is judged before the vertical flag: standing
+    // the event lines upright does not shrink what a line
+    // (a time column and a title of four characters) needs.
+    const vertical = { ...events, verticalWriting: true };
+    expect(minColumnWidth(vertical, true, items)).toBe(150);
+    expect(minColumnWidth(vertical, false, items)).toBe(80);
+    expect(clampColumnWidth(vertical, 24, true, items)).toBe(150);
+  });
+
+  it("keeps a free text column's floor even in vertical writing", () => {
+    const vertical = { ...note, verticalWriting: true };
+    expect(minColumnWidth(vertical, true, noteItems)).toBe(80);
+    expect(clampColumnWidth(vertical, 24, true, noteItems)).toBe(80);
+  });
+
+  it("reads a stored width back inside its column's bounds", () => {
+    // The server's acceptance is one flat range, so a width
+    // of 24 can be stored on an event column (or the item's
+    // kind can change under a stored width): the readers
+    // hold it at the column's floor, on load as on save.
+    const stored = { ...events, widthHint: 24 };
+    expect(effectiveColumnWidth(stored, true, items)).toBe(150);
+    expect(effectiveColumnWidth(events, true, items)).toBeNull();
+    expect(effectiveColumnWidth({ ...events, widthHint: 200 }, true, items)).toBe(200);
+    expect(effectiveColumnWidth({ ...lunch, widthHint: 30 }, true, items)).toBe(30);
+    // The fixed layout's own sums clamp what they are
+    // handed, whoever hands it.
+    const widthOf = (c: ViewColumnData) => c.widthHint;
+    expect(fixedTableMinWidth([stored], widthOf, true, items)).toBe(88 + 150);
+    expect(fixedColumnWidths([stored], widthOf, true, null, items)).toEqual([150]);
+  });
+
+  it("stands a narrowed short-value column's heading upright, and a widened one down", () => {
+    expect(headingStandsVertical(lunch, 24, items)).toBe(true);
+    expect(headingStandsVertical(lunch, 30, items)).toBe(true);
+    expect(headingStandsVertical(lunch, 80, items)).toBe(false);
+    expect(headingStandsVertical(lunch, 120, items)).toBe(false);
+    expect(headingStandsVertical(lunch, null, items)).toBe(false);
+    // A column in vertical writing stands its heading at
+    // any width, and no width stands an event column's
+    // heading up.
+    expect(headingStandsVertical({ ...duty, verticalWriting: true }, null, items)).toBe(true);
+    expect(headingStandsVertical(events, 30, items)).toBe(false);
   });
 });
 

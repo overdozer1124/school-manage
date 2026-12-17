@@ -122,8 +122,13 @@ export function VerticalParts({ parts }: { parts: string[] }) {
   );
 }
 
-/** A "／"-joined value in vertical writing: one strip a part. */
-export function VerticalSegmentedText({ text }: { text: string }) {
+/** A "／"-joined value in vertical writing: one strip a part.
+ *  Free text is the exception (Issue #241 review): a prose
+ *  value's own "／" belong to the sentence — a note reading
+ *  保護者／職員 is one value, not two parts — so a prose text
+ *  stands as one strip whole and keeps its characters. */
+export function VerticalSegmentedText({ text, prose }: { text: string; prose?: boolean }) {
+  if (prose) return text === "" ? <>{text}</> : <VerticalParts parts={[text]} />;
   const parts = text.split("／").filter((part) => part !== "");
   if (parts.length === 0) return <>{text}</>;
   return <VerticalParts parts={parts} />;

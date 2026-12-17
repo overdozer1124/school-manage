@@ -466,7 +466,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                             placeholder="自動"
                             min={minColumnWidth(column, formShowEventTime, items)}
                             max={COLUMN_WIDTH_MAX}
-                            step={10}
+                            step={1}
                             value={column.widthHint ?? ""}
                             onChange={(e) => {
                               const raw = e.target.value;
@@ -503,8 +503,11 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                           (Issue #241): the heading and the
                           values stand upright in vertical
                           strips on the rows tables and the
-                          publications, and the column may
-                          then stand as narrow as 24px. The
+                          publications. A duty or day column
+                          may then stand as narrow as 24px;
+                          the event column and a free text
+                          column keep their own width floors
+                          either way (Issue #241 review). The
                           transposed table keeps its horizontal
                           text either way. */}
                       <label

@@ -787,9 +787,15 @@ function cellHtml(
       return lines.map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`).join("");
     }
     if (column.verticalWriting) {
-      const parts = dailyCellText(day, column, ctx)
-        .split("／")
-        .filter((part) => part !== "");
+      const text = dailyCellText(day, column, ctx);
+      // Free text keeps its own "／" (Issue #241 review):
+      // the prose is one value, not parts to split.
+      const parts =
+        item?.valueType === "text"
+          ? text === ""
+            ? []
+            : [text]
+          : text.split("／").filter((part) => part !== "");
       return parts.length > 0 ? verticalHtml(parts) : "";
     }
     return esc(dailyCellText(day, column, ctx));
@@ -994,6 +1000,26 @@ function narrowEntryColumnIds(
   return narrow;
 }
 
+/** Whether a column's heading stands in vertical writing on
+ *  paper — the screens' rule (Issue #241 論点2), in the
+ *  renderer's own terms: a column in vertical writing, or a
+ *  short-value column (○ × and one-letter codes, an item
+ *  without targets) a person has narrowed under the shared
+ *  floor of 80px. The heading stands upright so it still
+ *  reads at that width, while the column's values stay
+ *  horizontal; widening the column stands it down again. */
+function headingStandsVerticalOnPaper(column: ViewColumnRow, ctx: PrintContext): boolean {
+  if (column.verticalWriting) return true;
+  if (column.widthHint == null || column.widthHint >= 80) return false;
+  const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  return (
+    item !== undefined &&
+    (item.valueType === "symbol" || item.valueType === "code" || item.valueType === "boolean") &&
+    item.targetGroupId == null &&
+    item.targetPlatformAxis == null
+  );
+}
+
 /**
  * Renders the issued document. The @page rule carries the print
  * settings (paper, orientation, margins) and the page-number
@@ -1017,14 +1043,14 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
   const narrowColumns = narrowEntryColumnIds(columns, printSettings, range.view.layout);
 
   const head = columns
-    .map(
-      (column) =>
-        `<th scope="col"${column.verticalWriting ? ' class="col-vertical"' : ""}${column.widthHint ? ` style="width:${column.widthHint}px"` : ""}>${
-          column.verticalWriting
-            ? `<span class="v-head">${esc(columnLabel(column, ctx))}</span>`
-            : esc(columnLabel(column, ctx))
-        }</th>`,
-    )
+    .map((column) => {
+      const verticalHead = headingStandsVerticalOnPaper(column, ctx);
+      return `<th scope="col"${verticalHead ? ' class="col-vertical"' : ""}${column.widthHint ? ` style="width:${column.widthHint}px"` : ""}>${
+        verticalHead
+          ? `<span class="v-head">${esc(columnLabel(column, ctx))}</span>`
+          : esc(columnLabel(column, ctx))
+      }</th>`;
+    })
     .join("");
   const tableHtml = (days: RangeDay[]): string => {
     const rows = days
@@ -1218,7 +1244,7 @@ tr.closed { background: #f3f4f6; }
 .entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
-.cell-vertical { display: inline-flex; gap: 2px; }
+.cell-vertical { display: inline-flex; flex-wrap: wrap; gap: 2px; }
 .v-strip { writing-mode: vertical-rl; }
 th.col-vertical .v-head { writing-mode: vertical-rl; }
 th.year-month-head { text-align: center; font-size: 1.15em; }

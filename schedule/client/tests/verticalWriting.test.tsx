@@ -300,6 +300,99 @@ describe("a narrow short-value column (Issue #241)", () => {
   });
 });
 
+describe("a narrowed column's heading (Issue #241 論点2)", () => {
+  it("stands a narrowed short-value column's heading upright while its values stay horizontal", () => {
+    const view = viewWith([
+      column("col-lunch", "daily_item", 1, { itemDefinitionId: "item-lunch", widthHint: 30 }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    // The heading stands upright at the narrowed width, with
+    // no vertical-writing setting on the column.
+    const head = document.querySelector("thead th .v-head") as HTMLElement;
+    expect(head).not.toBeNull();
+    expect(head.textContent).toBe("給食");
+    // The value itself stays horizontal: no strips.
+    const cell = document.querySelector("tbody td") as HTMLElement;
+    expect(cell.querySelector(".v-strip")).toBeNull();
+    expect(cell.textContent).toBe("○");
+  });
+
+  it("stands the heading down again once the column is wide", () => {
+    const view = viewWith([
+      column("col-lunch", "daily_item", 1, { itemDefinitionId: "item-lunch", widthHint: 120 }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    expect(document.querySelector("thead th .v-head")).toBeNull();
+    expect(document.querySelectorAll("thead th")[1]?.textContent).toContain("給食");
+  });
+
+  it("holds an event column at its floor against a stored narrow width, vertical or not", () => {
+    const view = viewWith([
+      column("col-events", "event_category", 1, { widthHint: 24, verticalWriting: true }),
+      column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch", widthHint: 30 }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    const cols = document.querySelectorAll("colgroup col");
+    // The event column stands at its 150 floor (the view
+    // shows times), not at the stored 24.
+    expect((cols[1] as HTMLElement).style.width).toBe("150px");
+    expect((cols[2] as HTMLElement).style.width).toBe("30px");
+  });
+});
+
+describe("free text in vertical writing (Issue #241 review)", () => {
+  it("keeps a prose value's own ／ in one strip, unsplit", () => {
+    const noteBootstrap: BootstrapData = {
+      ...bootstrap,
+      itemDefinitions: [
+        ...bootstrap.itemDefinitions,
+        {
+          id: "item-note",
+          key: "note",
+          name: "連絡",
+          valueType: "text",
+          targetGroupId: null,
+          targetPlatformAxis: null,
+          granularity: "day",
+          defaultVisibility: "staff_only",
+          sort: 3,
+          options: [],
+        },
+      ],
+    };
+    const noteDay: RangeDayData = {
+      ...day,
+      dailyValues: [
+        {
+          id: "dv-note",
+          date: "2026-11-16",
+          itemDefinitionId: "item-note",
+          targetId: null,
+          targetRef: null,
+          slot: "day",
+          valueText: "保護者／職員",
+          valueTime: null,
+          valueTimeEnd: null,
+          valueNumber: null,
+          valueBoolean: null,
+          valuePersonId: null,
+          valueOptionId: null,
+        },
+      ],
+    };
+    const view = viewWith([
+      column("col-note", "daily_item", 1, { itemDefinitionId: "item-note", verticalWriting: true }),
+    ]);
+    render(<RowsTable bootstrap={noteBootstrap} range={{ ...rangeOf(view), days: [noteDay] }} />);
+    const cell = document.querySelector("td.col-vertical") as HTMLElement;
+    expect(cell).not.toBeNull();
+    const strips = [...cell.querySelectorAll(".v-strip")].map((s) => s.textContent);
+    // One strip, the prose whole: the ／ inside it is the
+    // sentence's own, not a part boundary.
+    expect(strips).toEqual(["保護者／職員"]);
+  });
+});
+
 describe("the settings screen's vertical toggle (Issue #241)", () => {
   it("turns a column's vertical writing on and saves it with the view", async () => {
     const api = createDevApi();

@@ -2,9 +2,12 @@ import { useEffect, useId, useRef } from "react";
 import type { CellEditorContext } from "./cells";
 import {
   DATE_COLUMN_WIDTH,
+  columnMayStandNarrow,
   columnsUseFixedLayout,
+  effectiveColumnWidth,
   fixedColumnWidths,
   fixedTableMinWidth,
+  headingStandsVertical,
   useWrapperWidth,
 } from "./columnWidth";
 import type { EventDragContext } from "./drag";
@@ -56,10 +59,14 @@ export function DayDetail({
   const fixed = columnsUseFixedLayout(columns);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const wrapWidth = useWrapperWidth(wrapRef);
+  // A stored width stands inside its column's bounds here
+  // too (effectiveColumnWidth, Issue #241 review).
+  const widthOf = (c: (typeof columns)[number]) =>
+    effectiveColumnWidth(c, showEventTimeOf(range.view), bootstrap.itemDefinitions);
   const colWidths = fixed
     ? fixedColumnWidths(
         columns,
-        (c) => c.widthHint,
+        widthOf,
         showEventTimeOf(range.view),
         wrapWidth,
         bootstrap.itemDefinitions,
@@ -116,7 +123,7 @@ export function DayDetail({
                 ? {
                     minWidth: fixedTableMinWidth(
                       columns,
-                      (c) => c.widthHint,
+                      widthOf,
                       showEventTimeOf(range.view),
                       bootstrap.itemDefinitions,
                     ),
@@ -137,20 +144,36 @@ export function DayDetail({
                 <th scope="col" className="date-col">
                   日
                 </th>
-                {columns.map((column) => (
-                  <th
-                    key={column.id}
-                    scope="col"
-                    className={column.verticalWriting ? "col-vertical" : undefined}
-                    style={column.widthHint ? { width: column.widthHint } : undefined}
-                  >
-                    {column.verticalWriting ? (
-                      <span className="v-head">{columnLabel(column, bootstrap)}</span>
-                    ) : (
-                      columnLabel(column, bootstrap)
-                    )}
-                  </th>
-                ))}
+                {columns.map((column) => {
+                  const width = effectiveColumnWidth(
+                    column,
+                    showEventTimeOf(range.view),
+                    bootstrap.itemDefinitions,
+                  );
+                  return (
+                    <th
+                      key={column.id}
+                      scope="col"
+                      className={
+                        [
+                          columnMayStandNarrow(column, bootstrap.itemDefinitions)
+                            ? "col-narrow"
+                            : "",
+                          column.verticalWriting ? "col-vertical" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || undefined
+                      }
+                      style={width != null ? { width } : undefined}
+                    >
+                      {headingStandsVertical(column, width, bootstrap.itemDefinitions) ? (
+                        <span className="v-head">{columnLabel(column, bootstrap)}</span>
+                      ) : (
+                        columnLabel(column, bootstrap)
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>

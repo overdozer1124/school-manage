@@ -46,13 +46,21 @@ import type { ItemDefinitionData, ViewColumnData } from "./types";
  * Every other column's floor is 80px — except the columns
  * whose values are short (Issue #241): a daily item of
  * choices (○ × and one-letter codes, the mark columns) and
- * any column standing in vertical writing may go down to
- * 24px, the width of one character and the narrowed cells'
- * padding, so a month table can hold its mark columns the
- * way a spreadsheet does. A column of free text keeps the
- * 80px floor, so prose cannot be crushed a character at a
- * time (the Issue #214 failure). The cap keeps a stray
- * value from pushing the rest of the table off the screen.
+ * a duty or day column standing in vertical writing may go
+ * down to 24px, the width of one character and the narrowed
+ * cells' padding, so a month table can hold its mark columns
+ * the way a spreadsheet does. The event column and a column
+ * of free text keep their own floors even in vertical
+ * writing (Issue #241 review): standing a line upright does
+ * not shrink what the line needs, and prose cannot be
+ * crushed a character at a time (the Issue #214 failure).
+ * The cap keeps a stray value from pushing the rest of the
+ * table off the screen. A stored width is honoured only
+ * inside these bounds, on every read as well as on every
+ * save: the server accepts any width from 24px up (Issue
+ * #241 論点6), and an item's kind can change under a width
+ * stored earlier, so the readers below clamp what they are
+ * handed rather than trust it.
  */
 export const COLUMN_WIDTH_MAX = 1200;
 export const COLUMN_WIDTH_FLOOR = 80;
@@ -79,12 +87,22 @@ export function isShortValueItem(item: ItemDefinitionData | undefined): boolean 
 }
 
 /** Whether a column may stand at the narrow floor (Issue
- *  #241): a column in vertical writing, or a daily item of
- *  short choices. Everything else keeps its wider floor. */
+ *  #241): a daily item of short choices, or a duty / day /
+ *  value column standing in vertical writing. The column's
+ *  kind is judged before the vertical flag (Issue #241
+ *  review): an event column keeps its own floor and a free
+ *  text item's column keeps the shared floor, vertical
+ *  writing or not — standing their lines upright does not
+ *  shrink what a line needs. */
 export function columnMayStandNarrow(column: ViewColumnData, items: ItemDefinitionData[]): boolean {
-  if (column.verticalWriting) return true;
-  if (column.sourceKind !== "daily_item") return false;
-  return isShortValueItem(items.find((i) => i.id === column.itemDefinitionId));
+  if (column.sourceKind === "event_category") return false;
+  if (column.sourceKind === "daily_item") {
+    const item = items.find((i) => i.id === column.itemDefinitionId);
+    if (isShortValueItem(item)) return true;
+    if (item?.valueType === "text" || item?.valueType === "event_list") return false;
+    return column.verticalWriting === true;
+  }
+  return column.verticalWriting === true;
 }
 
 /** The dated column's width in the fixed layout: the width
@@ -126,6 +144,41 @@ export function clampColumnWidth(
   );
 }
 
+/** A column's stored width as the tables honour it: inside
+ *  the column's own bounds, or null while it has none. A
+ *  width stored while the column could stand narrower — the
+ *  server's acceptance is one flat range (Issue #241 論点6),
+ *  or the item's kind changed under the stored width — is
+ *  read back at the floor, never under it (Issue #241
+ *  review), so a column's kind keeps its floor on every
+ *  screen without the stored value being rewritten. */
+export function effectiveColumnWidth(
+  column: ViewColumnData,
+  showEventTime: boolean,
+  items: ItemDefinitionData[],
+): number | null {
+  return column.widthHint == null
+    ? null
+    : clampColumnWidth(column, column.widthHint, showEventTime, items);
+}
+
+/** Whether a column's heading stands in vertical writing
+ *  (Issue #241 論点2): a column put in vertical writing, or a
+ *  short-value column a person has narrowed under the shared
+ *  floor — its heading stands upright so it still reads at
+ *  that width, while the column's values stay horizontal
+ *  and wrap. Widening the column back over the floor stands
+ *  the heading down again. */
+export function headingStandsVertical(
+  column: ViewColumnData,
+  width: number | null,
+  items: ItemDefinitionData[],
+): boolean {
+  if (column.verticalWriting) return true;
+  if (width == null || width >= COLUMN_WIDTH_FLOOR) return false;
+  return isShortValueItem(items.find((i) => i.id === column.itemDefinitionId));
+}
+
 /** Whether the view's tables lay out fixed: any column with a
  *  stored width — or one being dragged now — switches the
  *  whole table, so the sized columns hold their widths. */
@@ -152,7 +205,14 @@ export function fixedTableMinWidth(
 ): number {
   let total = DATE_COLUMN_WIDTH;
   for (const column of columns) {
-    total += widthOf(column) ?? minColumnWidth(column, showEventTime, items);
+    const width = widthOf(column);
+    // A handed width stands inside its column's bounds, as
+    // on every other read (effectiveColumnWidth above): a
+    // stored width under the floor counts at the floor.
+    total +=
+      width == null
+        ? minColumnWidth(column, showEventTime, items)
+        : clampColumnWidth(column, width, showEventTime, items);
   }
   return total;
 }
@@ -178,7 +238,12 @@ export function fixedColumnWidths(
   availableWidth: number | null,
   items: ItemDefinitionData[],
 ): number[] {
-  const widths = columns.map((column) => widthOf(column));
+  // A handed width stands inside its column's bounds, as on
+  // every other read (effectiveColumnWidth above).
+  const widths = columns.map((column) => {
+    const width = widthOf(column);
+    return width == null ? null : clampColumnWidth(column, width, showEventTime, items);
+  });
   const unsizedCount = widths.filter((w) => w == null).length;
   if (unsizedCount === 0) return widths as number[];
   const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime, items);
@@ -270,8 +335,12 @@ export function useColumnResize(
     }
   }, [signature]);
 
+  // The width a column stands at: the drag's own number
+  // while it moves (already inside the bounds — the move
+  // clamps it), else the stored width inside its bounds
+  // (effectiveColumnWidth).
   const widthOf = (column: ViewColumnData): number | null =>
-    overrides[column.id] ?? column.widthHint;
+    overrides[column.id] ?? effectiveColumnWidth(column, showEventTime, items);
 
   const startResize = (event: ReactPointerEvent, column: ViewColumnData) => {
     if (!resize || event.pointerType !== "mouse" || event.button !== 0) return;

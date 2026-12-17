@@ -53,11 +53,13 @@ import type {
 /** A daily value's display text in the column's own writing
  *  (Issue #241): a column in vertical writing stands its
  *  "／" parts as upright strips; any other column joins them
- *  the long-standing way. The editors themselves never stand
- *  vertical — this is the display the cell rests at. */
-function dailyDisplayText(column: ViewColumnData, text: string) {
+ *  the long-standing way. Free text is never split: its own
+ *  "／" belong to the prose (Issue #241 review). The editors
+ *  themselves never stand vertical — this is the display
+ *  the cell rests at. */
+function dailyDisplayText(column: ViewColumnData, text: string, item?: ItemDefinitionData) {
   return column.verticalWriting ? (
-    <VerticalSegmentedText text={text} />
+    <VerticalSegmentedText text={text} prose={item?.valueType === "text"} />
   ) : (
     <SegmentedText text={text} />
   );
@@ -756,7 +758,12 @@ export function EntryCell({
     }
   }, [active, template?.key, inputMode]);
 
-  if (!plan) return dailyDisplayText(column, dailyCellText(day, column, bootstrap));
+  if (!plan)
+    return dailyDisplayText(
+      column,
+      dailyCellText(day, column, bootstrap),
+      bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId),
+    );
 
   const fail = (cause: unknown) => {
     if (cause instanceof UnauthorizedError) {
@@ -1431,7 +1438,7 @@ export function DailyCell({
       const value = singleValue();
       return <>{value ? dailyValueText(value, item) : ""}</>;
     }
-    return dailyDisplayText(column, dailyCellText(day, column, bootstrap));
+    return dailyDisplayText(column, dailyCellText(day, column, bootstrap), item);
   }
 
   /** Runs one write; true when it landed. A failure leaves the
