@@ -738,13 +738,15 @@ export function columnLabel(column: ViewColumnRow, ctx: PrintContext): string {
   return ctx.dutyDefinitions.find((d) => d.id === column.dutyDefinitionId)?.name ?? "当番";
 }
 
-/** The one-line stand's limit for a part standing on its own
- *  line, in characters — the screen's SEGMENT_MAX (client/src/
- *  cellText.tsx), kept the same here: a part up to this length
- *  carries the part-line class, whose nowrap keeps the printed
- *  column from shrinking until the part breaks inside itself,
- *  and a longer part may still break, so a long free text
- *  never forces the printed column wide (Issue #240). */
+/** The one-line stand's limit for a part, in characters — the
+ *  screen's SEGMENT_MAX (client/src/cellText.tsx), kept the
+ *  same here: a part up to this length carries the part-line
+ *  class when it stands on its own line, and the part class
+ *  when it stands joined to its neighbours, and both classes'
+ *  nowrap keeps the printed column from shrinking until the
+ *  part breaks inside itself; a longer part may still break,
+ *  so a long free text never forces the printed column wide
+ *  (Issue #240). */
 const PART_LINE_MAX = 20;
 
 function cellHtml(
@@ -781,7 +783,10 @@ function cellHtml(
         )
         .join("");
     }
-    return esc(dailyCellText(day, column, ctx));
+    // The joined drawing (Issue #240, decision 5): the parts
+    // stand in spans of their own, so a part that fits the
+    // printed column never breaks inside itself here either.
+    return joinedCellHtml(day, column, ctx);
   }
   if (column.sourceKind === "duty") {
     return dutyLines(day, column, ctx)
@@ -789,6 +794,32 @@ function cellHtml(
       .join("");
   }
   return esc(dayAttributeText(day));
+}
+
+/** One daily_item cell's joined value as printed — the
+ *  screen's SegmentedText (client/src/cellText.tsx) drawn the
+ *  same way: the value split at its "／"s, each part in a span
+ *  of its own, a <wbr> before every part after the first, and
+ *  the "／" itself inside the part before it, in a part-sep
+ *  span the stylesheet draws quieter. A part up to
+ *  PART_LINE_MAX carries the part class, whose nowrap keeps
+ *  it whole, so the printed column breaks after a "／" and
+ *  never inside a grade or a time (Issue #240, decision 5);
+ *  a longer part carries part-long instead and may still
+ *  break inside itself, so a long free text never forces the
+ *  column wide. A value of a single part prints as it is, as
+ *  on the screen. */
+function joinedCellHtml(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
+  const text = dailyCellText(day, column, ctx);
+  const parts = text.split("／");
+  if (parts.length < 2) return esc(text);
+  return parts
+    .map((part, i) => {
+      const sep = i < parts.length - 1 ? '<span class="part-sep">／</span>' : "";
+      const cls = part.length <= PART_LINE_MAX ? "part" : "part-long";
+      return `${i > 0 ? "<wbr>" : ""}<span class="${cls}">${esc(part)}${sep}</span>`;
+    })
+    .join("");
 }
 
 /**
@@ -1204,6 +1235,8 @@ tr.closed { background: #f3f4f6; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
 .part-line { white-space: nowrap; }
+.part { white-space: nowrap; }
+.part-sep { color: #555; }
 th.year-month-head { text-align: center; font-size: 1.15em; }
 .date-cell.closed { background: #f3f4f6; }
 th.no-date, td.no-date { background: #fafafa; }

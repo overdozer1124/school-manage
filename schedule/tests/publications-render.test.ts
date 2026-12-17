@@ -936,6 +936,12 @@ describe("a daily item's parts in the issued document (Issue #240)", () => {
     d.dailyValues = [...d.dailyValues, plainValue(text) as never];
     return base;
   };
+  const docInputJoinedWithPlain = (text: string): RenderPublicationInput => {
+    const base = docInput(false);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [...d.dailyValues, plainValue(text) as never];
+    return base;
+  };
 
   it("stands the parts one per line when the column asks for it, with no ／", () => {
     const base = docInput(true);
@@ -985,9 +991,76 @@ describe("a daily item's parts in the issued document (Issue #240)", () => {
   });
 
   it("keeps the one-line join when the column does not ask for it", () => {
-    const html = renderPublicationDocument(docInput(false));
-    expect(html).toContain("1～3年 14:30／4～6年 15:20");
+    const base = docInput(false);
+    const html = renderPublicationDocument(base);
     expect(html).not.toContain('<div class="part-line">1～3年 14:30</div>');
+    // The snapshot's text still joins the parts with "／".
+    const column = base.range.view.columns[0] as NonNullable<
+      typeof base.range.view.columns
+    >[number];
+    expect(
+      cellText(base.range.days[0] as RangeDay, column, base.range.view.columns, base.context),
+    ).toBe("1～3年 14:30／4～6年 15:20");
+  });
+
+  it("stands each joined part in its own span, so a part never breaks inside itself", () => {
+    const html = renderPublicationDocument(docInput(false));
+    // The screen's SegmentedText drawn the same way (Issue
+    // #240, decision 5): the "／" stands inside the part before
+    // it, a <wbr> before the next part is the one place the
+    // printed line may break, and the part class's nowrap
+    // keeps a part that fits the column whole.
+    expect(html).toContain(
+      '<span class="part">1～3年 14:30<span class="part-sep">／</span></span><wbr><span class="part">4～6年 15:20</span>',
+    );
+    expect(html).toContain(".part { white-space: nowrap; }");
+  });
+
+  it("lets a joined part over the stand's limit break, without the part class", () => {
+    const html = renderPublicationDocument(
+      docInputJoinedWithPlain("スクールバス運休のため全学年いっせい下校 13:00"),
+    );
+    expect(html).toContain(
+      '<span class="part-long">スクールバス運休のため全学年いっせい下校 13:00<span class="part-sep">／</span></span>',
+    );
+    expect(html).toContain(
+      '<span class="part">1～3年 14:30<span class="part-sep">／</span></span>',
+    );
+  });
+
+  it("gives the part class at the stand's limit and part-long above it", () => {
+    const base = docInput(false);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [
+      ...d.dailyValues,
+      plainValue("12345678901234567890") as never,
+      plainValue("123456789012345678901") as never,
+    ];
+    const html = renderPublicationDocument(base);
+    expect(html).toContain(
+      '<span class="part">12345678901234567890<span class="part-sep">／</span></span>',
+    );
+    expect(html).toContain(
+      '<span class="part-long">123456789012345678901<span class="part-sep">／</span></span>',
+    );
+  });
+
+  it("escapes a joined part's characters in the document", () => {
+    const html = renderPublicationDocument(docInputJoinedWithPlain("A<B便 14:00"));
+    expect(html).toContain(
+      '<span class="part">A&lt;B便 14:00<span class="part-sep">／</span></span>',
+    );
+    expect(html).not.toContain("A<B便");
+  });
+
+  it("prints a joined value of a single part as it is, with no part span", () => {
+    const base = docInput(false);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [plainValue("臨時 12:50") as never];
+    const html = renderPublicationDocument(base);
+    expect(html).toContain("臨時 12:50");
+    expect(html).not.toContain('class="part"');
+    expect(html).not.toContain('class="part-long"');
   });
 });
 
