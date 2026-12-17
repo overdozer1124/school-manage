@@ -1,0 +1,1 @@
+ALTER TABLE "view_columns" ADD COLUMN "vertical_writing" boolean DEFAULT false NOT NULL;

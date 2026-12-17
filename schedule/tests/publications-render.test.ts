@@ -841,6 +841,215 @@ describe("calendarDayText: the entry order (Issue #228)", () => {
   });
 });
 
+describe("vertical writing in the issued document (Issue #241)", () => {
+  const verticalColumn = (
+    id: string,
+    sourceKind: string,
+    extra: Record<string, unknown>,
+    sort: number,
+  ) => ({
+    id,
+    sourceKind,
+    itemDefinitionId: null,
+    dutyDefinitionId: null,
+    targetGroupId: null,
+    groupSameValues: true,
+    verticalWriting: true,
+    widthHint: null,
+    sort,
+    ...extra,
+  });
+
+  const docInput = (columns: unknown[]): RenderPublicationInput => {
+    const base = input("month_rows", [verticalDay()]);
+    base.range.view = {
+      ...base.range.view,
+      columns,
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...base.context,
+      itemDefinitions: [
+        {
+          id: "item-lunch",
+          key: "lunch",
+          name: "給食",
+          valueType: "symbol",
+          targetGroupId: null,
+          targetPlatformAxis: null,
+          granularity: "day",
+          defaultVisibility: "staff_only",
+          sort: 1,
+          options: [{ id: "opt-yes", code: "yes", label: "○", sort: 1 }],
+        },
+      ],
+      dutyDefinitions: [{ id: "duty-day", name: "日番" }],
+      staff: [
+        { id: "staff-1", name: "山田" },
+        { id: "staff-2", name: "松本" },
+      ],
+    } as unknown as PrintContext;
+    return base;
+  };
+
+  const verticalDay = (): RangeDay => {
+    const d = day("2026-11-16");
+    d.dutyAssignments = [
+      { dutyDefinitionId: "duty-day", slot: "am", personId: "staff-1", origin: "auto" },
+      { dutyDefinitionId: "duty-day", slot: "pm", personId: "staff-2", origin: "auto" },
+    ] as never;
+    d.dailyValues = [{ itemDefinitionId: "item-lunch", valueOptionId: "opt-yes" }] as never;
+    return d;
+  };
+
+  it("stands a vertical duty's holders as strips, afternoon left, with no slot labels", () => {
+    const html = renderPublicationDocument(
+      docInput([
+        verticalColumn("col-duty", "duty", { dutyDefinitionId: "duty-day", widthHint: 30 }, 1),
+      ]),
+    );
+    const pm = html.indexOf('<span class="v-strip">松本</span>');
+    const am = html.indexOf('<span class="v-strip">山田</span>');
+    expect(pm).toBeGreaterThan(-1);
+    expect(am).toBeGreaterThan(pm);
+    expect(html).not.toContain("午前 山田");
+    expect(html).not.toContain("午後 松本");
+    // The heading stands upright, at the column's set width.
+    expect(html).toContain(
+      '<th scope="col" class="col-vertical" style="width:30px"><span class="v-head">日番</span></th>',
+    );
+  });
+
+  it("never wraps a vertical duty's holders on paper, even at the 24px floor", () => {
+    // Issue #241 re-review: the duty strips carry the duty
+    // class, whose rule keeps them on one line — wrapped, the
+    // afternoon holder would print over the morning one and
+    // the places that say which is which would be lost. On
+    // paper the column widens to fit the pair, as it does for
+    // any wide content. The browser check measures the
+    // printed strips at this width.
+    const html = renderPublicationDocument(
+      docInput([
+        verticalColumn("col-duty", "duty", { dutyDefinitionId: "duty-day", widthHint: 24 }, 1),
+      ]),
+    );
+    expect(html).toContain(
+      '<span class="cell-vertical cell-vertical-duty"><span class="v-strip">松本</span><span class="v-strip">山田</span></span>',
+    );
+    expect(html).toMatch(/\.cell-vertical-duty\s*\{[^}]*flex-wrap:\s*nowrap/);
+    // The plain vertical stand keeps its wrap for the values
+    // whose parts may stack.
+    expect(html).toMatch(/\.cell-vertical\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+
+  it("keeps a vertical duty's one holder in one strip on paper", () => {
+    const oneHolder = verticalDay();
+    oneHolder.dutyAssignments = [
+      { dutyDefinitionId: "duty-day", slot: "am", personId: "staff-1", origin: "auto" },
+    ] as never;
+    const base = input("month_rows", [oneHolder]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        verticalColumn("col-duty", "duty", { dutyDefinitionId: "duty-day", widthHint: 24 }, 1),
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...base.context,
+      dutyDefinitions: [{ id: "duty-day", name: "日番" }],
+      staff: [
+        { id: "staff-1", name: "山田" },
+        { id: "staff-2", name: "松本" },
+      ],
+    } as unknown as PrintContext;
+    const html = renderPublicationDocument(base);
+    expect(html).toContain(
+      '<span class="cell-vertical cell-vertical-duty"><span class="v-strip">山田</span></span>',
+    );
+  });
+
+  it("stands a vertical daily value in a strip, and leaves a plain duty column horizontal", () => {
+    const html = renderPublicationDocument(
+      docInput([
+        verticalColumn("col-lunch", "daily_item", { itemDefinitionId: "item-lunch" }, 1),
+        {
+          id: "col-duty",
+          sourceKind: "duty",
+          itemDefinitionId: null,
+          dutyDefinitionId: "duty-day",
+          targetGroupId: null,
+          groupSameValues: true,
+          verticalWriting: false,
+          widthHint: null,
+          sort: 2,
+        },
+      ]),
+    );
+    expect(html).toContain('<span class="v-strip">○</span>');
+    expect(html).toContain("<div>午前 山田</div>");
+    expect(html).toContain("<div>午後 松本</div>");
+  });
+
+  it("stands a narrowed short-value column's heading upright, its values horizontal", () => {
+    // 論点2 on paper as on screen: the lunch column is only
+    // narrowed (30px), not put in vertical writing — its
+    // heading stands upright, its marks stay horizontal.
+    const html = renderPublicationDocument(
+      docInput([
+        {
+          id: "col-lunch",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-lunch",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: true,
+          verticalWriting: false,
+          widthHint: 30,
+          sort: 1,
+        },
+      ]),
+    );
+    expect(html).toContain(
+      '<th scope="col" class="col-vertical" style="width:30px"><span class="v-head">給食</span></th>',
+    );
+    // The value stands as a horizontal part (Issue #240's
+    // joined form), not as a vertical strip.
+    expect(html).toContain('<td><span class="part">○</span></td>');
+    expect(html).not.toContain('<span class="v-strip">○</span>');
+  });
+
+  it("keeps a free text value's own ／ in one strip in a vertical column", () => {
+    const base = docInput([
+      verticalColumn("col-note", "daily_item", { itemDefinitionId: "item-note" }, 1),
+    ]);
+    base.context = {
+      ...base.context,
+      itemDefinitions: [
+        ...base.context.itemDefinitions,
+        {
+          id: "item-note",
+          key: "note",
+          name: "連絡",
+          valueType: "text",
+          targetGroupId: null,
+          targetPlatformAxis: null,
+          granularity: "day",
+          defaultVisibility: "staff_only",
+          sort: 2,
+          options: [],
+        },
+      ],
+    } as unknown as PrintContext;
+    const d = day("2026-11-16");
+    d.dailyValues = [{ itemDefinitionId: "item-note", valueText: "保護者／職員" }] as never;
+    base.range.days = [d];
+    const html = renderPublicationDocument(base);
+    // One strip, the prose whole — the ／ is the sentence's
+    // own, not a part boundary (Issue #241 review).
+    expect(html).toContain('<span class="v-strip">保護者／職員</span>');
+    expect(html).not.toContain('<span class="v-strip">保護者</span>');
+  });
+});
+
 describe("a daily item's parts in the issued document (Issue #240)", () => {
   const grades = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `grade-${n}`, name: `${n}年` }));
   const dismissalItem = {
@@ -1229,5 +1438,94 @@ describe("calendarDayText: a daily item's compact line (Issue #240, review)", ()
     // parts join with "／" and none stands as a line of its
     // own without the item's name before it.
     expect(calendarDayText(d, [column] as never, ctx)).toBe("給食：1年 ○／2年 ×");
+  });
+});
+
+describe("vertical writing with line-break parts in the issued document (Issue #240 × #241)", () => {
+  const grades = [1, 2, 3, 4, 5, 6].map((n) => ({ id: `grade-${n}`, name: `${n}年` }));
+  const dismissalItem = {
+    id: "item-dismissal",
+    key: "dismissal",
+    name: "下校時刻",
+    valueType: "time",
+    targetGroupId: null,
+    targetPlatformAxis: "grade",
+    granularity: "day",
+    defaultVisibility: "staff",
+    isAggregatable: false,
+    sort: 9,
+    isActive: true,
+    options: [],
+  };
+  const value = (grade: number, time: string) => ({
+    id: `dv-x-${grade}`,
+    schoolId: "school-1",
+    date: "2026-11-02",
+    itemDefinitionId: "item-dismissal",
+    targetId: null,
+    targetRef: { axis: "grade", id: `grade-${grade}` },
+    targetKey: `grade-${grade}`,
+    slot: "all_day",
+    valueText: null,
+    valueTime: time,
+    valueTimeEnd: null,
+    valueNumber: null,
+    valueBoolean: null,
+    valueOptionId: null,
+    valuePersonId: null,
+    valueJson: null,
+    createdBy: "user-1",
+    updatedBy: "user-1",
+    updatedAt: new Date("2026-11-01T00:00:00+09:00"),
+  });
+  const docInput = (lineBreakParts: boolean): RenderPublicationInput => {
+    const d = day("2026-11-02");
+    d.dailyValues = [
+      ...[1, 2, 3].map((g) => value(g, "14:30")),
+      ...[4, 5, 6].map((g) => value(g, "15:20")),
+    ] as never;
+    const base = input("month_rows", [d]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-dismissal",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-dismissal",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: true,
+          verticalWriting: true,
+          lineBreakParts,
+          widthHint: null,
+          sort: 1,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...base.context,
+      itemDefinitions: [dismissalItem],
+      grades,
+    } as unknown as PrintContext;
+    return base;
+  };
+
+  it("stands the parts as strips of their own when both settings are on", () => {
+    const html = renderPublicationDocument(docInput(true));
+    // The parts arrive newline-joined (the line-break join)
+    // and stand as strips side by side (Issue #241 論点4) —
+    // not as one strip holding both parts and the newline
+    // between them.
+    expect(html).toContain(
+      '<span class="cell-vertical"><span class="v-strip">1～3年 14:30</span><span class="v-strip">4～6年 15:20</span></span>',
+    );
+    expect(html).not.toContain("14:30\n");
+  });
+
+  it("stands the same strips when only vertical writing is on", () => {
+    const html = renderPublicationDocument(docInput(false));
+    expect(html).toContain(
+      '<span class="cell-vertical"><span class="v-strip">1～3年 14:30</span><span class="v-strip">4～6年 15:20</span></span>',
+    );
   });
 });
