@@ -8,7 +8,7 @@ import {
 } from "./api";
 import { CalendarGrid } from "./CalendarGrid";
 import type { CellEditorContext } from "./cells";
-import { useEventDrag } from "./drag";
+import { MoveConfirmDialog, useEventDrag } from "./drag";
 import { DutyPanel } from "./DutyPanel";
 import {
   monthLabel,
@@ -503,10 +503,12 @@ export function App({
   // notice stands under the header.
   const drag = useEventDrag(editor);
 
-  // A failed move's notice belongs to the view and period it
-  // happened in (Issue #125): switching either clears it, so
-  // it never trails the reader onto an unrelated table. The
-  // reader can also close it where it stands.
+  // A move's notices — the failure's (Issue #125) and the
+  // landed move's own (Issue #222, decision 3) — belong to
+  // the view and period they happened in: switching either
+  // clears them, so they never trail the reader onto an
+  // unrelated table. The reader can also close them where
+  // they stand.
   const clearDragNotice = drag.clearNotice;
   useEffect(() => {
     clearDragNotice();
@@ -904,6 +906,19 @@ export function App({
               </button>
             </p>
           )}
+          {drag.movedNotice && (
+            <p className="move-notice move-notice-done" role="status">
+              {drag.movedNotice}{" "}
+              <button
+                type="button"
+                className="btn btn-quiet btn-small"
+                aria-label="お知らせを閉じる"
+                onClick={drag.clearNotice}
+              >
+                閉じる
+              </button>
+            </p>
+          )}
           {!supported && (
             <p className="unsupported">
               このレイアウト（{view.layout}）は今後の Issue で対応します。
@@ -1085,6 +1100,13 @@ export function App({
         >
           {drag.ghost.label}
         </div>
+      )}
+      {drag.pendingMove && (
+        <MoveConfirmDialog
+          pending={drag.pendingMove}
+          onConfirm={drag.confirmMove}
+          onCancel={drag.cancelMove}
+        />
       )}
     </main>
   );
