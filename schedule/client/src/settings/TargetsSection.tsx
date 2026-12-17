@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { TargetData, TargetGroupData } from "../types";
-import { OrderButtons, newRowId, type SectionCtx } from "./shared";
+import { OrderButtons, autoKey, newRowId, type SectionCtx } from "./shared";
 
 /** The target groups screen (rebuilt in Issue #168): the
  *  app's own groupings — grades and clubs that are not the
@@ -91,6 +91,9 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
   return (
     <div>
       <h2>対象のまとまり</h2>
+      <p className="dim">
+        対象のまとまりは、このアプリの中で使うグループ分けです（例：スクールバスの便）。学年・クラスとは別に、学校の実情に合わせて作れます。
+      </p>
       <div className="settings-two-columns">
         <div className="settings-table-wrap">
           <table className="settings-table" aria-label="対象のまとまりの一覧">
@@ -148,18 +151,25 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
                   onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
                 />
               </label>
-              <label>
-                まとまりのキー{" "}
-                <input
-                  aria-label="軸のキー"
-                  value={groupForm.key}
-                  disabled={groupForm.id !== null}
-                  onChange={(e) => setGroupForm({ ...groupForm, key: e.target.value })}
-                />
-              </label>
-              {groupForm.id !== null && (
-                <p className="dim">キーは作るときだけ決められます。あとからは変えません。</p>
-              )}
+              <details>
+                <summary>詳しい設定</summary>
+                <div className="settings-detail-fields">
+                  <label>
+                    まとまりのキー{" "}
+                    <input
+                      aria-label="軸のキー"
+                      value={groupForm.key}
+                      disabled={groupForm.id !== null}
+                      onChange={(e) => setGroupForm({ ...groupForm, key: e.target.value })}
+                    />
+                  </label>
+                  {groupForm.id !== null ? (
+                    <p className="dim">キーは作るときだけ決められます。あとからは変えません。</p>
+                  ) : (
+                    <p className="dim">空欄なら、名前から自動で付けます。</p>
+                  )}
+                </div>
+              </details>
               <div className="settings-row">
                 <button
                   type="button"
@@ -171,7 +181,15 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
                         const existing = groups.find((g) => g.id === groupForm.id);
                         const saved = (await api.upsertTargetGroup({
                           id: groupForm.id ?? newRowId("tg"),
-                          key: groupForm.key,
+                          // No key typed: one is made from
+                          // the name (Issue #236 論点1).
+                          key:
+                            groupForm.key.trim() ||
+                            autoKey(
+                              groupForm.name,
+                              groups.map((g) => g.key),
+                              "group",
+                            ),
                           name: groupForm.name,
                           sort: existing
                             ? existing.sort
@@ -222,7 +240,6 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
                 <thead>
                   <tr>
                     <th>名前</th>
-                    <th>コード</th>
                     <th>並び</th>
                     <th aria-label="操作" />
                   </tr>
@@ -243,7 +260,6 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
                       }
                     >
                       <td>{target.name}</td>
-                      <td>{target.code ?? ""}</td>
                       <td>
                         <OrderButtons
                           name={target.name}
@@ -306,14 +322,19 @@ export function TargetsSection({ ctx }: { ctx: SectionCtx }) {
                       onChange={(e) => setTargetForm({ ...targetForm, name: e.target.value })}
                     />
                   </label>
-                  <label>
-                    コード{" "}
-                    <input
-                      aria-label="対象のコード"
-                      value={targetForm.code}
-                      onChange={(e) => setTargetForm({ ...targetForm, code: e.target.value })}
-                    />
-                  </label>
+                  <details>
+                    <summary>詳しい設定</summary>
+                    <div className="settings-detail-fields">
+                      <label>
+                        記号（コード）{" "}
+                        <input
+                          aria-label="対象のコード"
+                          value={targetForm.code}
+                          onChange={(e) => setTargetForm({ ...targetForm, code: e.target.value })}
+                        />
+                      </label>
+                    </div>
+                  </details>
                   <label>
                     上位の対象{" "}
                     <select

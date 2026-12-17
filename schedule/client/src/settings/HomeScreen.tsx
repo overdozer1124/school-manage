@@ -106,7 +106,7 @@ export function settingsHints(input: {
 }
 
 const COMMON_FIXES: { label: string; screen: SettingsScreenId }[] = [
-  { label: "表に列を足す", screen: "views" },
+  { label: "表に列を追加", screen: "views" },
   { label: "見せる相手を変える", screen: "items" },
   { label: "当番の順番を直す", screen: "duties" },
   { label: "教職員の異動", screen: "staff" },
