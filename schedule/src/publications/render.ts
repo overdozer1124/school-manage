@@ -3,6 +3,7 @@ import {
   applyEntryOrder,
   clockStartMinutes,
   formatGroupedValues,
+  groupSameValues,
   leaveSlotsDisplayText,
   weekStartOf,
   weekdayOf,
@@ -658,13 +659,14 @@ function axisEntries(item: ItemDefinitionRow, ctx: PrintContext): { id: string; 
   return [];
 }
 
-/** One daily_item cell's text, with the 4.8.2 grouping — the
- *  screen's dailyCellText rule, unchanged. */
-function dailyCellText(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
+/** One daily_item cell's parts, with the 4.8.2 grouping — the
+ *  screen's dailyCellText rule, unchanged: the values without
+ *  a target first, then one part per target group. */
+function dailyCellParts(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string[] {
   const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
-  if (!item) return "";
+  if (!item) return [];
   const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
-  if (values.length === 0) return "";
+  if (values.length === 0) return [];
   const plain = values.filter((v) => targetNameOf(v, ctx) === null);
   const targeted = values.filter((v) => targetNameOf(v, ctx) !== null);
   const parts: string[] = plain.map((v) => dailyValueText(v, item));
@@ -681,9 +683,26 @@ function dailyCellText(day: RangeDay, column: ViewColumnRow, ctx: PrintContext):
     for (const [name, text] of byTarget) {
       if (!known.has(name)) entries.push({ name, value: text });
     }
-    parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
+    if (column.lineBreakParts) {
+      // One part per group (Issue #240): the groups stand as
+      // their own parts, so the join below puts each on its
+      // own line and no "／" appears.
+      for (const g of groupSameValues(entries, { groupSameValues: column.groupSameValues })) {
+        parts.push(`${g.label} ${g.value}`);
+      }
+    } else {
+      parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
+    }
   }
-  return parts.filter((p) => p !== "").join("／");
+  return parts.filter((p) => p !== "");
+}
+
+/** One daily_item cell's text: the parts joined by "／", or —
+ *  a column that asks for it (Issue #240) — one part per line,
+ *  joined by newlines so the printed lines and the snapshot's
+ *  text tell the same story. */
+function dailyCellText(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
+  return dailyCellParts(day, column, ctx).join(column.lineBreakParts ? "\n" : "／");
 }
 
 /** One duty cell's lines: the holders by slot, with the （交代）
@@ -719,6 +738,21 @@ export function columnLabel(column: ViewColumnRow, ctx: PrintContext): string {
   return ctx.dutyDefinitions.find((d) => d.id === column.dutyDefinitionId)?.name ?? "当番";
 }
 
+/** The one-line stand's limit for a part, in characters — the
+ *  screen's SEGMENT_MAX (client/src/cellText.tsx), kept the
+ *  same here: a part up to this length carries the part class
+ *  when it stands joined to its neighbours, and a longer one
+ *  part-long, the screen's seg / seg-long naming. The limit
+ *  names the class only: how a part wraps is the printed
+ *  column's width to decide, never the character count — the
+ *  document's stylesheet gives both classes, and the
+ *  one-per-line part-line, the screen's fixed-table treatment
+ *  (a part stands whole while it fits the column and breaks
+ *  inside itself only when it is wider), so no part can force
+ *  the printed table past the paper's width (Issue #240,
+ *  re-review). */
+const PART_LINE_MAX = 20;
+
 function cellHtml(
   day: RangeDay,
   column: ViewColumnRow,
@@ -739,7 +773,24 @@ function cellHtml(
         .map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`)
         .join("");
     }
-    return esc(dailyCellText(day, column, ctx));
+    if (column.lineBreakParts) {
+      // One part per line (Issue #240), the way dutyLines
+      // stands its lines: each part in its own block, and no
+      // "／" between them. Every part carries the part-line
+      // class, long ones too: the class's rule in the
+      // document's own stylesheet is the screen's fixed-table
+      // treatment of a .seg-line — no one-line stand, and the
+      // line wraps inside itself when it is wider than the
+      // printed column, so a line never forces the column
+      // (and the table) past the paper's width.
+      return dailyCellParts(day, column, ctx)
+        .map((part) => `<div class="part-line">${esc(part)}</div>`)
+        .join("");
+    }
+    // The joined drawing (Issue #240, decision 5): the parts
+    // stand in spans of their own, so a part that fits the
+    // printed column never breaks inside itself here either.
+    return joinedCellHtml(day, column, ctx);
   }
   if (column.sourceKind === "duty") {
     return dutyLines(day, column, ctx)
@@ -747,6 +798,37 @@ function cellHtml(
       .join("");
   }
   return esc(dayAttributeText(day));
+}
+
+/** One daily_item cell's joined value as printed — the
+ *  screen's SegmentedText (client/src/cellText.tsx) drawn the
+ *  same way: the value split at its "／"s, each part in a span
+ *  of its own, a <wbr> before every part after the first, and
+ *  the "／" itself inside the part before it, in a part-sep
+ *  span the stylesheet draws quieter. A part up to
+ *  PART_LINE_MAX carries the part class and a longer one
+ *  part-long, and the stylesheet gives both the screen's
+ *  fixed-table treatment: a part stands as its own box,
+ *  capped at the column's width, so a part that fits the
+ *  printed column moves whole to the next line — the column
+ *  breaks after a "／", never inside a grade or a time
+ *  (Issue #240, decision 5) — and a part wider than the
+ *  column wraps inside its own box instead of forcing the
+ *  table past the paper's width. A value of a single part
+ *  stands in its span too (Issue #240, re-review): with no
+ *  span the wrap rule never reaches it, and a long unbroken
+ *  run of digits in a cell of its own would hold the printed
+ *  table past the paper's width on its least width. */
+function joinedCellHtml(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
+  const text = dailyCellText(day, column, ctx);
+  const parts = text.split("／");
+  return parts
+    .map((part, i) => {
+      const sep = i < parts.length - 1 ? '<span class="part-sep">／</span>' : "";
+      const cls = part.length <= PART_LINE_MAX ? "part" : "part-long";
+      return `${i > 0 ? "<wbr>" : ""}<span class="${cls}">${esc(part)}${sep}</span>`;
+    })
+    .join("");
 }
 
 /**
@@ -827,7 +909,12 @@ export function calendarDayText(
     if (column.sourceKind !== "daily_item") continue;
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (!item || (item.valueType !== "symbol" && item.valueType !== "boolean")) continue;
-    const text = dailyCellText(day, column, ctx);
+    // The calendar's line is a one-liner, as the screen's
+    // grid composes it: a column that stands its parts one
+    // per line in the tables joins them here with "／", so
+    // no part stands as a line of its own without the item's
+    // name before it (Issue #240, review).
+    const text = dailyCellText(day, { ...column, lineBreakParts: false }, ctx);
     if (text) lines.push(`${item.name}：${text}`);
   }
   return lines.join("\n");
@@ -1156,6 +1243,9 @@ tr.closed { background: #f3f4f6; }
 .entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
+.part-line { overflow-wrap: anywhere; }
+.part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.part-sep { color: #555; }
 th.year-month-head { text-align: center; font-size: 1.15em; }
 .date-cell.closed { background: #f3f4f6; }
 th.no-date, td.no-date { background: #fafafa; }

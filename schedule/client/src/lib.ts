@@ -3,6 +3,7 @@ import {
   calendarTimeToPeriods,
   datesInRange,
   formatGroupedValues,
+  groupSameValues,
   isValidTimeString,
   leaveSlotsClockRanges,
   leaveSlotsDaySpan,
@@ -618,20 +619,21 @@ export function eventTargetIds(event: Record<string, unknown>): string[] {
 }
 
 /**
- * The text of one daily_item cell. Values that belong to targets are
- * grouped with the shared pure function of Issue #32
- * (formatGroupedValues, DESIGN schedule 4.8.2) unless the column
- * switches grouping off; values without a target are listed plainly.
+ * The parts of one daily_item cell. Values that belong to targets are
+ * grouped with the shared pure functions of Issue #32
+ * (groupSameValues / formatGroupedValues, DESIGN schedule 4.8.2)
+ * unless the column switches grouping off; values without a target
+ * are listed plainly.
  */
-export function dailyCellText(
+export function dailyCellParts(
   day: RangeDayData,
   column: ViewColumnData,
   bootstrap: BootstrapData,
-): string {
+): string[] {
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
-  if (!item) return "";
+  if (!item) return [];
   const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
-  if (values.length === 0) return "";
+  if (values.length === 0) return [];
   const plain = values.filter((v) => targetNameOf(v, item, bootstrap) === null);
   const targeted = values.filter((v) => targetNameOf(v, item, bootstrap) !== null);
   const parts: string[] = plain.map((v) => dailyValueText(v, item));
@@ -649,9 +651,32 @@ export function dailyCellText(
     for (const [name, text] of byTarget) {
       if (!known.has(name)) entries.push({ name, value: text });
     }
-    parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
+    if (column.lineBreakParts) {
+      // One part per group (Issue #240): the groups stand as
+      // their own parts, so the join below puts each on its
+      // own line and no "／" appears.
+      for (const g of groupSameValues(entries, { groupSameValues: column.groupSameValues })) {
+        parts.push(`${g.label} ${g.value}`);
+      }
+    } else {
+      parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
+    }
   }
-  return parts.filter((p) => p !== "").join("／");
+  return parts.filter((p) => p !== "");
+}
+
+/**
+ * The text of one daily_item cell: the parts joined by "／", or —
+ * a column that asks for it (Issue #240) — one part per line,
+ * joined by newlines, which SegmentedText (cellText.tsx) draws
+ * as lines of their own.
+ */
+export function dailyCellText(
+  day: RangeDayData,
+  column: ViewColumnData,
+  bootstrap: BootstrapData,
+): string {
+  return dailyCellParts(day, column, bootstrap).join(column.lineBreakParts ? "\n" : "／");
 }
 
 /** The text of one duty cell: the holders' names, by slot. */

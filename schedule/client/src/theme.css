@@ -469,6 +469,23 @@ button.transposed-event:focus-visible,
   text-align: left;
 }
 
+/* The undo pair (Issue #243): one sidebar item whose two
+   buttons share the row between them. */
+.sidebar-undo-pair {
+  display: flex;
+  gap: 8px;
+}
+
+.sidebar-undo-pair .sidebar-tool {
+  flex: 1;
+  width: auto;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 /* The session area (Issue #131): who is signed in, the school
    switch for people at several schools, and the logout. */
 .sidebar-session {
@@ -874,17 +891,44 @@ button.transposed-event:focus-visible,
    bus's runs — stood in one line and painted over the next
    cell's text, at every screen width. Inside a fixed table
    the cell's text wraps within the cell (overflow-wrap:
-   anywhere, the entry title's own rule), and the parts of a
-   "／" value give up their one-line stand (.seg) here for
-   the same reason; an automatic table keeps it, because
-   there the column itself grows to fit the part. The dated
-   column's own nowrap is untouched: its width is named to
-   fit its content. */
+   anywhere, the entry title's own rule). The dated column's
+   own nowrap is untouched: its width is named to fit its
+   content. */
 .rows-table.cols-fixed td {
   overflow-wrap: anywhere;
 }
 
-.rows-table.cols-fixed .seg {
+/* The parts of a "／" value inside a fixed table (Issue #240,
+   on the #223 rule above): a part stands as its own box,
+   capped at the column's width. A part that fits the column
+   keeps itself whole — the line breaks before it, never
+   inside it, so "2～6年" no longer splits after "2～" — and
+   a part wider than the column wraps inside its own box
+   instead of painting over the next cell. Long parts
+   (.seg-long, over the one-line stand's limit) take the same
+   treatment, and in an automatic table too (Issue #240,
+   re-review): a short part there keeps the plain one-line
+   stand (.seg), because the column itself grows to fit it,
+   but a long part is a plain run of text, so it began at the
+   first line's leftover width and broke inside itself; as
+   its own box it moves whole to the next line while it fits
+   the column, and wraps inside only when wider. A part
+   standing on its own line (a column with lineBreakParts)
+   gives up its one-line stand here too: it stays a block,
+   and the cell's rule above lets it wrap inside its line
+   when the line is wider than the column — whole while it
+   fits, as the parts beside it. */
+.rows-table.cols-fixed .seg,
+.rows-table.cols-fixed .seg-long,
+.rows-table .seg-long {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.rows-table.cols-fixed .seg-line {
   white-space: normal;
 }
 
@@ -1847,6 +1891,26 @@ span.timeline-block {
 
 .seg-sep {
   color: var(--dim);
+}
+
+/* A value whose parts stand one per line (cellText.tsx, a
+   column with lineBreakParts — Issue #240): each part is a
+   line of its own, and no "／" stands between them. A short
+   line keeps the one-line stand of a joined part (.seg):
+   an automatic column grows to the line's width instead of
+   shrinking until the line breaks inside itself — at the
+   space between a grade and its time. A long line
+   (.seg-line-long) gives the stand up, so a long free text
+   never forces its column wide; a fixed table takes the
+   stand from a short line too (the .cols-fixed rule for
+   .seg-line above), as it does from the parts. */
+.seg-line {
+  display: block;
+  white-space: nowrap;
+}
+
+.seg-line-long {
+  display: block;
 }
 
 .kind-chips .chip {

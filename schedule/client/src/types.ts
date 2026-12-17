@@ -16,6 +16,9 @@ export interface ViewColumnData {
   dutyDefinitionId: string | null;
   targetGroupId: string | null;
   groupSameValues: boolean;
+  /** A daily_item column's parts stand one per line instead
+   *  of the one-line "／" join (Issue #240). */
+  lineBreakParts: boolean;
   widthHint: number | null;
   sort: number;
 }

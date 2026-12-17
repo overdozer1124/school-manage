@@ -36,6 +36,7 @@ export const viewColumnInputSchema = z
     dutyDefinitionId: nonEmptyString.nullable().optional(),
     targetGroupId: nonEmptyString.nullable().optional(),
     groupSameValues: z.boolean().optional(),
+    lineBreakParts: z.boolean().optional(),
     widthHint: columnWidthHintSchema.nullable().optional(),
     sort: z.number().int().optional(),
   })

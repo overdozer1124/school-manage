@@ -206,6 +206,7 @@ export async function applyStandardSetup(
           viewDefinitionId: view.id,
           sourceKind: column.sourceKind,
           groupSameValues: true,
+          lineBreakParts: false,
           sort: column.sort,
         };
         if (column.sourceKind === "event_category") {
