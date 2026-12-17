@@ -485,6 +485,7 @@ const col = (
   dutyDefinitionId: null,
   targetGroupId: null,
   groupSameValues: true,
+  verticalWriting: false,
   lineBreakParts: false,
   widthHint: null,
   sort,
@@ -1183,14 +1184,69 @@ function buildDevDocument(input: {
   // server's narrowEntryColumnIds decides (Issue #212): from
   // the printable width and each column's widthHint.
   const narrowColumns = devNarrowEntryColumnIds(columns, settings, view.layout);
+  // Vertical writing (Issue #241), the server renderer's form
+  // mirrored: a vertical column's parts stand as upright
+  // strips side by side — a duty's holders without their slot
+  // labels, the afternoon holder left of the morning one, a
+  // daily value by its "／" parts, an entry column by its
+  // lines.
+  const verticalCellHtml = (day: RangeDayData, column: (typeof columns)[number]): string => {
+    if (column.sourceKind === "duty") {
+      if (!staffView) return "";
+      const lines = dutyCellLines(day, column, bootstrap, range.conflicts);
+      const parts = lines.map((line) => ({
+        slot: line.slot,
+        text:
+          (line.slot === "am" || line.slot === "pm"
+            ? line.text.replace(/^(午前|午後) /, "")
+            : line.text) + (line.swapped ? "（交代）" : ""),
+      }));
+      const amIndex = parts.findIndex((p) => p.slot === "am");
+      const pmIndex = parts.findIndex((p) => p.slot === "pm");
+      if (amIndex >= 0 && pmIndex === amIndex + 1) {
+        const am = parts[amIndex] as (typeof parts)[number];
+        parts[amIndex] = parts[pmIndex] as (typeof parts)[number];
+        parts[pmIndex] = am;
+      }
+      return `<span class="cell-vertical cell-vertical-duty">${parts
+        .map((p) => `<span class="v-strip">${escHtml(p.text)}</span>`)
+        .join("")}</span>`;
+    }
+    if (isEntryColumn(column)) {
+      return `<span class="cell-vertical">${cellLines(day, column)
+        .map((line) => `<span class="v-strip">${devEntryLineHtml(line)}</span>`)
+        .join("")}</span>`;
+    }
+    // The cell's text, composed the way the server's
+    // dailyCellText composes it — its parts joined by "／" —
+    // and split back into parts. Free text is the exception
+    // (Issue #241 re-review): its own "／" belong to the
+    // prose, and the server keeps it whole, as one strip —
+    // as it keeps a day attribute's text.
+    const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+    const text = cellLines(day, column).join("／");
+    const parts =
+      column.sourceKind === "daily_item" && item?.valueType !== "text"
+        ? text.split("／").filter((part) => part !== "")
+        : text === ""
+          ? []
+          : [text];
+    return parts.length > 0
+      ? `<span class="cell-vertical">${parts
+          .map((part) => `<span class="v-strip">${escHtml(part)}</span>`)
+          .join("")}</span>`
+      : "";
+  };
   const cellHtml = (day: RangeDayData, column: (typeof columns)[number]): string =>
-    cellLines(day, column)
-      .map((line) =>
-        isEntryColumn(column)
-          ? `<div class="entry-line${narrowColumns.has(column.id) ? " entry-narrow" : ""}">${devEntryLineHtml(line)}</div>`
-          : `<div>${escHtml(line)}</div>`,
-      )
-      .join("");
+    column.verticalWriting
+      ? verticalCellHtml(day, column)
+      : cellLines(day, column)
+          .map((line) =>
+            isEntryColumn(column)
+              ? `<div class="entry-line${narrowColumns.has(column.id) ? " entry-narrow" : ""}">${devEntryLineHtml(line)}</div>`
+              : `<div>${escHtml(line)}</div>`,
+          )
+          .join("");
   const monthText = `${input.targetMonth.slice(0, 4)}年${Number(input.targetMonth.slice(5, 7))}月`;
   // The period the header names (Issue #49): a week table its
   // span, a year table its school year, the month-shaped
@@ -1202,8 +1258,30 @@ function buildDevDocument(input: {
         ? `${schoolYearOf(range.from)}年度`
         : monthText;
   const publishedText = input.publishedAt.toLocaleString("ja-JP");
+  // Whether a heading stands upright, the server renderer's
+  // rule in its own terms (Issue #241 re-review): a column in
+  // vertical writing, or a short-value column narrowed under
+  // the shared floor — not the vertical flag alone.
+  const headingVertical = (column: (typeof columns)[number]): boolean => {
+    if (column.verticalWriting) return true;
+    if (column.widthHint == null || column.widthHint >= 80) return false;
+    const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+    return (
+      item !== undefined &&
+      (item.valueType === "symbol" || item.valueType === "code" || item.valueType === "boolean") &&
+      item.targetGroupId == null &&
+      item.targetPlatformAxis == null
+    );
+  };
   const head = columns
-    .map((column) => `<th scope="col">${escHtml(columnLabel(column, bootstrap))}</th>`)
+    .map((column) => {
+      const verticalHead = headingVertical(column);
+      return `<th scope="col"${verticalHead ? ' class="col-vertical"' : ""}>${
+        verticalHead
+          ? `<span class="v-head">${escHtml(columnLabel(column, bootstrap))}</span>`
+          : escHtml(columnLabel(column, bootstrap))
+      }</th>`;
+    })
     .join("");
   const rowFor = (day: RangeDayData): string => {
     const mark = dayMark(day, bootstrap.masters.dayPatterns);
@@ -1346,6 +1424,10 @@ tr.closed { background: #f3f4f6; }
 .entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
+.cell-vertical { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.cell-vertical-duty { flex-wrap: nowrap; }
+.v-strip { writing-mode: vertical-rl; }
+th.col-vertical .v-head { writing-mode: vertical-rl; }
 section.undecided { margin-top: 10px; }
 section.undecided h2 { font-size: 1.1em; margin: 0 0 4px; }
 section.undecided ul { margin: 0; padding-left: 18px; }

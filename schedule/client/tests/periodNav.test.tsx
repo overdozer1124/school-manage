@@ -266,6 +266,19 @@ describe("the month list (Issue #242 論点2)", () => {
     expect(screen.queryByRole("group", { name: "表示する月を選ぶ" })).toBeNull();
     expect(document.activeElement).toBe(toggle);
   });
+
+  it("moves the focus into the list as it opens, onto the current month", () => {
+    render(<PeriodNav nav={monthNav()} />);
+    const toggle = screen.getByRole("button", { name: "12月、表示する月を選ぶ" });
+    toggle.focus();
+    fireEvent.click(toggle);
+    const list = screen.getByRole("group", { name: "表示する月を選ぶ" });
+    // The panel stands at the document root, past the end of
+    // the tab order: without the move, Tab from the toggle
+    // walks on down the page and the keyboard never reaches
+    // the list (Issue #242 review).
+    expect(document.activeElement).toBe(within(list).getByRole("button", { name: "12月" }));
+  });
 });
 
 describe("the list's place on the screen (Issue #252 review)", () => {

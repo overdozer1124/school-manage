@@ -542,6 +542,54 @@ describe("the left sidebar (Issue #176)", () => {
       window.matchMedia = original;
     }
   });
+
+  it("keeps the overlay sidebar open while its own period list is pressed (Issue #242 review)", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("767px"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      await openApp();
+      fireEvent.click(screen.getByRole("button", { name: "メニューを開く" }));
+      const sidebar = document.querySelector(".app-sidebar") as HTMLElement;
+      expect(sidebar.classList.contains("is-open")).toBe(true);
+      // The sidebar's own period move: open its month list.
+      // The list stands at the document root (PeriodNav's
+      // portal), not inside the sidebar.
+      fireEvent.click(within(sidebar).getByRole("button", { name: "11月、表示する月を選ぶ" }));
+      const list = screen.getByRole("group", { name: "表示する月を選ぶ" });
+      // A press on the list's head — no button there — is a
+      // press inside the sidebar's own business: the
+      // sidebar's outside-press close once read it as a
+      // press outside, closed the sidebar, and left the
+      // list floating alone on the screen.
+      fireEvent.pointerDown(list.querySelector(".period-picker-year") as Element);
+      expect(sidebar.classList.contains("is-open")).toBe(true);
+      expect(screen.getByRole("group", { name: "表示する月を選ぶ" })).toBeTruthy();
+      // Nor does the pointer resting on the list — outside
+      // the sidebar's own box, the list standing at the
+      // document root — run the sidebar's leave-and-close
+      // timer out from under it.
+      fireEvent.mouseLeave(sidebar);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      expect(sidebar.classList.contains("is-open")).toBe(true);
+      expect(screen.getByRole("group", { name: "表示する月を選ぶ" })).toBeTruthy();
+      // A press on a month itself, pointer down first as a
+      // real press goes, picks it, and the sidebar stands.
+      const pick = within(list).getByRole("button", { name: "7月" });
+      fireEvent.pointerDown(pick);
+      fireEvent.click(pick);
+      expect(screen.queryByRole("group", { name: "表示する月を選ぶ" })).toBeNull();
+      expect(sidebar.classList.contains("is-open")).toBe(true);
+      expect(within(sidebar).getByRole("button", { name: "7月、表示する月を選ぶ" })).toBeTruthy();
+    } finally {
+      window.matchMedia = original;
+    }
+    localStorage.clear();
+  });
 });
 
 describe("the folded sidebar rail (Issue #227)", () => {
@@ -725,6 +773,35 @@ describe("the folded sidebar rail (Issue #227)", () => {
       }),
     );
     expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    expect(document.activeElement).toBe(railPeriod);
+    localStorage.clear();
+  });
+
+  it("picks a month in the fly-out's list under a real press, pointer down first", async () => {
+    await openApp();
+    await fold();
+    const railPeriod = screen.getByRole("button", { name: "期間" });
+    fireEvent.click(railPeriod);
+    const flyout = document.querySelector(".sidebar-flyout") as HTMLElement;
+    fireEvent.click(within(flyout).getByRole("button", { name: "11月、表示する月を選ぶ" }));
+    const pick = within(screen.getByRole("group", { name: "表示する月を選ぶ" })).getByRole(
+      "button",
+      { name: "12月" },
+    );
+    // A real press begins with pointerdown: the fly-out's
+    // outside-press close once read the list — standing at
+    // the document root, outside the fly-out — as a press
+    // outside, and closed the fly-out and the list before
+    // the click could land, so the pick never happened
+    // (Issue #242 review). fireEvent.click alone, sending
+    // no pointerdown, never showed it.
+    fireEvent.pointerDown(pick);
+    expect(document.querySelector(".sidebar-flyout")).not.toBeNull();
+    expect(screen.getByRole("group", { name: "表示する月を選ぶ" })).toBeTruthy();
+    fireEvent.click(pick);
+    // The pick lands, and closes the fly-out as a pick does.
+    expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    expect(document.querySelector(".rail-period-text")?.textContent).toBe("12月");
     expect(document.activeElement).toBe(railPeriod);
     localStorage.clear();
   });

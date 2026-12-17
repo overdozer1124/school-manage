@@ -21,7 +21,11 @@ import { schoolYearMonths } from "./lib";
  * A list is a fixed panel under its button, in the rail
  * fly-outs' manner (Issue #227): it closes on an outside
  * press, on Escape (focus returning to its button), and when
- * the screen scrolls under it. The panel is drawn at the
+ * the screen scrolls under it. Opening one moves the
+ * keyboard focus into it, onto its current entry — drawn at
+ * the document root, the panel would otherwise stand past
+ * the end of the tab order, out of the keyboard's reach.
+ * The panel is drawn at the
  * document root (a portal): a fixed panel answers to the
  * nearest transformed ancestor, and the narrow screen's
  * overlay sidebar is transformed open, which once left the
@@ -141,6 +145,23 @@ function usePicker(): PickerState {
     setOpen(false);
     buttonRef.current?.focus();
   };
+
+  // Opening a list moves the keyboard focus into it, onto
+  // the current entry (or the first, when none is current):
+  // the panel stands at the document root, at the end of the
+  // tab order, so Tab from the button that opened it walks
+  // on down the page and never reaches the list (Issue #242
+  // review). A pick or an Escape hands the focus back to the
+  // button (closeRestoringFocus, the Escape handler below).
+  useLayoutEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const entry =
+      panel.querySelector<HTMLElement>(".period-pick.current") ??
+      panel.querySelector<HTMLElement>(".period-pick");
+    entry?.focus();
+  }, [open]);
 
   // Pull the opened panel back inside the screen (see the
   // note above): measured once it stands, and again only if

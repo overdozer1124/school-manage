@@ -5,8 +5,10 @@ import { App } from "../src/App";
 import {
   clampColumnWidth,
   columnsUseFixedLayout,
+  effectiveColumnWidth,
   fixedColumnWidths,
   fixedTableMinWidth,
+  headingStandsVertical,
   minColumnWidth,
 } from "../src/columnWidth";
 import { createDevApi } from "../src/devAdapter";
@@ -134,21 +136,25 @@ function rangeOf(view: ViewDefinitionData): RangeData {
   };
 }
 
+const items = bootstrap.itemDefinitions;
+
 describe("the width bounds (Issue #223)", () => {
   const events = column("col-events", "event_category", 1);
   const lunch = column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" });
 
   it("floors an event column at the time column plus the title's floor while times show", () => {
-    expect(minColumnWidth(events, true)).toBe(150);
-    expect(minColumnWidth(events, false)).toBe(80);
-    expect(minColumnWidth(lunch, true)).toBe(80);
+    expect(minColumnWidth(events, true, items)).toBe(150);
+    expect(minColumnWidth(events, false, items)).toBe(80);
+    // The lunch item is a symbol item (○ ×): its floor is the
+    // narrow one of Issue #241, not the shared 80.
+    expect(minColumnWidth(lunch, true, items)).toBe(24);
   });
 
   it("clamps a width into its bounds and rounds it", () => {
-    expect(clampColumnWidth(events, 40, true)).toBe(150);
-    expect(clampColumnWidth(events, 260.4, true)).toBe(260);
-    expect(clampColumnWidth(lunch, 5000, true)).toBe(1200);
-    expect(clampColumnWidth(lunch, 90, true)).toBe(90);
+    expect(clampColumnWidth(events, 40, true, items)).toBe(150);
+    expect(clampColumnWidth(events, 260.4, true, items)).toBe(260);
+    expect(clampColumnWidth(lunch, 5000, true, items)).toBe(1200);
+    expect(clampColumnWidth(lunch, 90, true, items)).toBe(90);
   });
 
   it("reads the fixed layout off any column standing at a width", () => {
@@ -162,49 +168,173 @@ describe("the width bounds (Issue #223)", () => {
     // The dated column stands at 128 (Issues #242 / #252:
     // the head's period move stands in it, its out-of-year
     // word stacked; the date's content is 116 of it). Unsized,
-    // the event column
-    // is held at its floor of
-    // 150 and the lunch column at its 80.
-    expect(fixedTableMinWidth([events, lunch], widthOf, true)).toBe(128 + 150 + 80);
+    // the event column is held at its floor of 150 and the
+    // lunch column at its narrow 24 (Issue #241).
+    expect(fixedTableMinWidth([events, lunch], widthOf, true, items)).toBe(128 + 150 + 24);
     // Sized, the event column counts at its own 200 instead.
-    expect(fixedTableMinWidth([{ ...events, widthHint: 200 }, lunch], widthOf, true)).toBe(
-      128 + 200 + 80,
+    expect(fixedTableMinWidth([{ ...events, widthHint: 200 }, lunch], widthOf, true, items)).toBe(
+      128 + 200 + 24,
     );
     // Without the times the event column's own floor is 80.
-    expect(fixedTableMinWidth([events, lunch], widthOf, false)).toBe(128 + 80 + 80);
+    expect(fixedTableMinWidth([events, lunch], widthOf, false, items)).toBe(128 + 80 + 24);
   });
 
   it("names every fixed column's width: a sized column at its width, an unsized one at its floor or above", () => {
     const widthOf = (c: ViewColumnData) => c.widthHint;
     // Unmeasured (or a wrapper no wider than the minimum):
     // the unsized columns stand at their floors exactly.
-    expect(fixedColumnWidths([events, lunch], widthOf, true, null)).toEqual([150, 80]);
-    expect(fixedColumnWidths([events, lunch], widthOf, true, 200)).toEqual([150, 80]);
+    expect(fixedColumnWidths([events, lunch], widthOf, true, null, items)).toEqual([150, 24]);
+    expect(fixedColumnWidths([events, lunch], widthOf, true, 200, items)).toEqual([150, 24]);
     // A sized column keeps its width; the unsized event
     // column keeps its 150 floor in full — the case the
     // re-review found, where the fixed layout's own equal
     // sharing let it fall to the common share.
     const wide = { ...lunch, widthHint: 609 };
     const cols = [events, wide];
-    expect(fixedColumnWidths(cols, widthOf, true, null)).toEqual([150, 609]);
+    expect(fixedColumnWidths(cols, widthOf, true, null, items)).toEqual([150, 609]);
     // What the wrapper leaves beyond the floors is shared
     // equally among the unsized columns, and the named
     // widths add up to the wrapper's width exactly: the
-    // minimum is 128 + 150 + 609 + 80 = 967, so 1067 leaves
-    // 100 over the two unsized columns' floors.
+    // minimum is 128 + 150 + 609 + 24 = 911, so 1067 leaves
+    // 156 over the two unsized columns' floors.
     const three = [
       events,
       wide,
       column("col-cleaning", "daily_item", 3, { itemDefinitionId: "item-lunch" }),
     ];
-    const named = fixedColumnWidths(three, widthOf, true, 1067);
-    expect(named).toEqual([200, 609, 130]);
+    const named = fixedColumnWidths(three, widthOf, true, 1067, items);
+    expect(named).toEqual([228, 609, 102]);
     expect(128 + named.reduce((a, b) => a + b, 0)).toBe(1067);
     // The rounding's remainder lands a pixel at a time on
     // the first unsized columns, never under a floor.
-    expect(fixedColumnWidths(three, widthOf, true, 1068)).toEqual([201, 609, 130]);
+    expect(fixedColumnWidths(three, widthOf, true, 1068, items)).toEqual([229, 609, 102]);
     // No unsized column: the sized widths stand as they are.
-    expect(fixedColumnWidths([{ ...events, widthHint: 200 }], widthOf, true, 900)).toEqual([200]);
+    expect(fixedColumnWidths([{ ...events, widthHint: 200 }], widthOf, true, 900, items)).toEqual([
+      200,
+    ]);
+  });
+});
+
+describe("the narrow floor and vertical writing (Issue #241)", () => {
+  const lunch = column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" });
+  const duty = column("col-duty", "duty", 3, { dutyDefinitionId: "duty-day" });
+
+  it("floors a short-value column and a vertical column at 24, and nothing else", () => {
+    // A duty column stands at the shared floor until it is
+    // put in vertical writing; then it may stand narrow too.
+    expect(minColumnWidth(duty, true, items)).toBe(80);
+    expect(minColumnWidth({ ...duty, verticalWriting: true }, true, items)).toBe(24);
+    // A free-text item's column keeps the shared floor, so
+    // prose cannot be crushed a character at a time.
+    const noteItems = [
+      ...items,
+      {
+        id: "item-note",
+        key: "note",
+        name: "連絡",
+        valueType: "text",
+        targetGroupId: null,
+        targetPlatformAxis: null,
+        granularity: "day",
+        defaultVisibility: "staff_only",
+        sort: 2,
+        options: [],
+      },
+    ];
+    const note = column("col-note", "daily_item", 4, { itemDefinitionId: "item-note" });
+    expect(minColumnWidth(note, true, noteItems)).toBe(80);
+    // A symbol item WITH targets is not a short-value column:
+    // its values carry their target names ("1年 ○／2年 ×").
+    const targetedItems = items.map((i) => ({ ...i, targetGroupId: "tg-grades" }));
+    expect(minColumnWidth(lunch, true, targetedItems)).toBe(80);
+  });
+
+  it("clamps a narrow column's width at 24 and lets 30 stand", () => {
+    expect(clampColumnWidth(lunch, 10, true, items)).toBe(24);
+    expect(clampColumnWidth(lunch, 30, true, items)).toBe(30);
+  });
+
+  it("drags a short-value column's heading edge down to the narrow floor", async () => {
+    const onSave = vi.fn(async () => {});
+    const view = viewWith([
+      column("col-events", "event_category", 1, { widthHint: 200 }),
+      column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch", widthHint: 100 }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} columnResize={{ onSave }} />);
+    const handle = document.querySelectorAll(".col-resize-handle")[1] as HTMLElement;
+    fireEvent.pointerDown(handle, { clientX: 100, clientY: 10, button: 0, pointerType: "mouse" });
+    fireEvent.pointerMove(window, { clientX: -200, clientY: 10 });
+    fireEvent.pointerUp(window);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith("col-lunch", 24);
+  });
+});
+
+describe("the floors against vertical writing and stored widths (Issue #241 review)", () => {
+  const events = column("col-events", "event_category", 1);
+  const lunch = column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" });
+  const duty = column("col-duty", "duty", 3, { dutyDefinitionId: "duty-day" });
+  const noteItems = [
+    ...items,
+    {
+      id: "item-note",
+      key: "note",
+      name: "連絡",
+      valueType: "text",
+      targetGroupId: null,
+      targetPlatformAxis: null,
+      granularity: "day",
+      defaultVisibility: "staff_only",
+      sort: 2,
+      options: [],
+    },
+  ];
+  const note = column("col-note", "daily_item", 4, { itemDefinitionId: "item-note" });
+
+  it("keeps the event column's own floor even in vertical writing", () => {
+    // The kind is judged before the vertical flag: standing
+    // the event lines upright does not shrink what a line
+    // (a time column and a title of four characters) needs.
+    const vertical = { ...events, verticalWriting: true };
+    expect(minColumnWidth(vertical, true, items)).toBe(150);
+    expect(minColumnWidth(vertical, false, items)).toBe(80);
+    expect(clampColumnWidth(vertical, 24, true, items)).toBe(150);
+  });
+
+  it("keeps a free text column's floor even in vertical writing", () => {
+    const vertical = { ...note, verticalWriting: true };
+    expect(minColumnWidth(vertical, true, noteItems)).toBe(80);
+    expect(clampColumnWidth(vertical, 24, true, noteItems)).toBe(80);
+  });
+
+  it("reads a stored width back inside its column's bounds", () => {
+    // The server's acceptance is one flat range, so a width
+    // of 24 can be stored on an event column (or the item's
+    // kind can change under a stored width): the readers
+    // hold it at the column's floor, on load as on save.
+    const stored = { ...events, widthHint: 24 };
+    expect(effectiveColumnWidth(stored, true, items)).toBe(150);
+    expect(effectiveColumnWidth(events, true, items)).toBeNull();
+    expect(effectiveColumnWidth({ ...events, widthHint: 200 }, true, items)).toBe(200);
+    expect(effectiveColumnWidth({ ...lunch, widthHint: 30 }, true, items)).toBe(30);
+    // The fixed layout's own sums clamp what they are
+    // handed, whoever hands it.
+    const widthOf = (c: ViewColumnData) => c.widthHint;
+    expect(fixedTableMinWidth([stored], widthOf, true, items)).toBe(128 + 150);
+    expect(fixedColumnWidths([stored], widthOf, true, null, items)).toEqual([150]);
+  });
+
+  it("stands a narrowed short-value column's heading upright, and a widened one down", () => {
+    expect(headingStandsVertical(lunch, 24, items)).toBe(true);
+    expect(headingStandsVertical(lunch, 30, items)).toBe(true);
+    expect(headingStandsVertical(lunch, 80, items)).toBe(false);
+    expect(headingStandsVertical(lunch, 120, items)).toBe(false);
+    expect(headingStandsVertical(lunch, null, items)).toBe(false);
+    // A column in vertical writing stands its heading at
+    // any width, and no width stands an event column's
+    // heading up.
+    expect(headingStandsVertical({ ...duty, verticalWriting: true }, null, items)).toBe(true);
+    expect(headingStandsVertical(events, 30, items)).toBe(false);
   });
 });
 
@@ -239,10 +369,11 @@ describe("the rows table's column widths (Issue #223)", () => {
     // it stands at the floor until a real browser measures
     // — never at the fixed layout's own equal share, which
     // is what let a column fall under its floor.
-    expect((cols[2] as HTMLElement).style.width).toBe("80px");
+    expect((cols[2] as HTMLElement).style.width).toBe("24px");
     // The table's min-width holds the unsized column's floor:
-    // the dated column's 128, the sized 200, the floor of 80.
-    expect(table.style.minWidth).toBe("408px");
+    // the dated column's 128, the sized 200, the narrow floor
+    // of 24 the symbol item's column may stand at (Issue #241).
+    expect(table.style.minWidth).toBe("352px");
   });
 
   it("holds the event column's floor when ANOTHER column is the sized one (the re-review's case)", () => {
@@ -267,9 +398,9 @@ describe("the rows table's column widths (Issue #223)", () => {
     expect((cols[1] as HTMLElement).style.width).toBe("150px");
     expect((cols[2] as HTMLElement).style.width).toBe("609px");
     for (let i = 3; i < 11; i++) {
-      expect((cols[i] as HTMLElement).style.width).toBe("80px");
+      expect((cols[i] as HTMLElement).style.width).toBe("24px");
     }
-    expect(table.style.minWidth).toBe(`${128 + 150 + 609 + 8 * 80}px`);
+    expect(table.style.minWidth).toBe(`${128 + 150 + 609 + 8 * 24}px`);
   });
 
   it("holds every unsized column's floor in the min-width, however wide a sized column stands", () => {
@@ -287,7 +418,7 @@ describe("the rows table's column widths (Issue #223)", () => {
     render(<RowsTable bootstrap={bootstrap} range={rangeOf(wideView)} />);
     const table = document.querySelector(".rows-table") as HTMLElement;
     expect(table.classList.contains("cols-fixed")).toBe(true);
-    expect(table.style.minWidth).toBe(`${128 + 528 + 9 * 80}px`);
+    expect(table.style.minWidth).toBe(`${128 + 528 + 9 * 24}px`);
   });
 
   it("stands the year table at twelve blocks of the same minimum, so its fixed layout takes hold", () => {
@@ -315,11 +446,11 @@ describe("the rows table's column widths (Issue #223)", () => {
     const table = document.querySelector(".year-table") as HTMLElement;
     expect(table.classList.contains("cols-fixed")).toBe(true);
     // One block is the dated column's 128, the sized 200 and
-    // the unsized floor of 80; the table is twelve of them,
-    // in width as in min-width (its stylesheet width is auto,
-    // under which a fixed layout never takes hold).
-    expect(table.style.width).toBe(`${12 * 408}px`);
-    expect(table.style.minWidth).toBe(`${12 * 408}px`);
+    // the unsized narrow floor of 24; the table is twelve of
+    // them, in width as in min-width (its stylesheet width is
+    // auto, under which a fixed layout never takes hold).
+    expect(table.style.width).toBe(`${12 * 352}px`);
+    expect(table.style.minWidth).toBe(`${12 * 352}px`);
   });
 
   it("offers no drag edge without the resize context (a viewer)", () => {
@@ -461,6 +592,32 @@ describe("the settings screen's column width (Issue #223)", () => {
     fireEvent.change(width, { target: { value: "50" } });
     fireEvent.blur(width);
     expect(width.value).toBe("150");
+  }, 20000);
+
+  it("sets a short-value column's width under the old floor, down to the narrow one (Issue #241)", async () => {
+    const api = createDevApi();
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openViews();
+
+    // 30px was under the old shared floor of 80; the lunch
+    // column (a symbol item) now takes it as it stands.
+    const width = inPage.getByLabelText("給食の幅（px）") as HTMLInputElement;
+    fireEvent.change(width, { target: { value: "30" } });
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(async () => {
+      const boot = await api.getBootstrap();
+      const view = boot.views.find((v) => v.id === "view-month-staff");
+      const lunch = view?.columns.find((c) => c.itemDefinitionId === "item-lunch");
+      expect(lunch?.widthHint).toBe(30);
+    });
+
+    // Under the narrow floor the field pulls the number up
+    // to 24 when it is left, as the event column's does to 150.
+    const saved = inPage.getByLabelText("給食の幅（px）") as HTMLInputElement;
+    fireEvent.change(saved, { target: { value: "10" } });
+    fireEvent.blur(saved);
+    expect(saved.value).toBe("24");
   }, 20000);
 });
 

@@ -2,9 +2,12 @@ import { useEffect, useId, useRef } from "react";
 import type { CellEditorContext } from "./cells";
 import {
   DATE_COLUMN_WIDTH,
+  columnMayStandNarrow,
   columnsUseFixedLayout,
+  effectiveColumnWidth,
   fixedColumnWidths,
   fixedTableMinWidth,
+  headingStandsVertical,
   useWrapperWidth,
 } from "./columnWidth";
 import type { EventDragContext } from "./drag";
@@ -56,8 +59,18 @@ export function DayDetail({
   const fixed = columnsUseFixedLayout(columns);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const wrapWidth = useWrapperWidth(wrapRef);
+  // A stored width stands inside its column's bounds here
+  // too (effectiveColumnWidth, Issue #241 review).
+  const widthOf = (c: (typeof columns)[number]) =>
+    effectiveColumnWidth(c, showEventTimeOf(range.view), bootstrap.itemDefinitions);
   const colWidths = fixed
-    ? fixedColumnWidths(columns, (c) => c.widthHint, showEventTimeOf(range.view), wrapWidth)
+    ? fixedColumnWidths(
+        columns,
+        widthOf,
+        showEventTimeOf(range.view),
+        wrapWidth,
+        bootstrap.itemDefinitions,
+      )
     : null;
   const activation = useCellActivation();
   const mark = dayMark(day, bootstrap.masters.dayPatterns);
@@ -110,8 +123,9 @@ export function DayDetail({
                 ? {
                     minWidth: fixedTableMinWidth(
                       columns,
-                      (c) => c.widthHint,
+                      widthOf,
                       showEventTimeOf(range.view),
+                      bootstrap.itemDefinitions,
                     ),
                   }
                 : undefined
@@ -130,15 +144,43 @@ export function DayDetail({
                 <th scope="col" className="date-col">
                   日
                 </th>
-                {columns.map((column) => (
-                  <th
-                    key={column.id}
-                    scope="col"
-                    style={column.widthHint ? { width: column.widthHint } : undefined}
-                  >
-                    {columnLabel(column, bootstrap)}
-                  </th>
-                ))}
+                {columns.map((column, i) => {
+                  const width = effectiveColumnWidth(
+                    column,
+                    showEventTimeOf(range.view),
+                    bootstrap.itemDefinitions,
+                  );
+                  return (
+                    <th
+                      key={column.id}
+                      scope="col"
+                      className={
+                        [
+                          columnMayStandNarrow(column, bootstrap.itemDefinitions)
+                            ? "col-narrow"
+                            : "",
+                          column.verticalWriting ? "col-vertical" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || undefined
+                      }
+                      style={width != null ? { width } : undefined}
+                    >
+                      {headingStandsVertical(
+                        column,
+                        // Judged by the width the column stands
+                        // at — its distributed width — as on the
+                        // rows tables (Issue #241 re-review).
+                        fixed && colWidths ? (colWidths[i] ?? width) : width,
+                        bootstrap.itemDefinitions,
+                      ) ? (
+                        <span className="v-head">{columnLabel(column, bootstrap)}</span>
+                      ) : (
+                        columnLabel(column, bootstrap)
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -151,7 +193,7 @@ export function DayDetail({
                   <span className="date-weekday">{weekdayLabel(day.date)}</span>
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
-                {columns.map((column) => (
+                {columns.map((column, i) => (
                   <TableBodyCell
                     key={column.id}
                     day={day}
@@ -161,6 +203,9 @@ export function DayDetail({
                     editor={editor}
                     drag={drag}
                     showEventTime={showEventTimeOf(range.view)}
+                    columnWidth={
+                      fixed && colWidths ? (colWidths[i] ?? widthOf(column)) : widthOf(column)
+                    }
                     {...activation.cellProps(day, column)}
                   />
                 ))}

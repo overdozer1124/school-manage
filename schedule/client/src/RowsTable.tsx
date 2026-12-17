@@ -1,10 +1,14 @@
 import { useRef, useState } from "react";
-import { EntryText, SegmentedText } from "./cellText";
+import { EntryText, SegmentedText, VerticalParts, VerticalSegmentedText } from "./cellText";
 import {
   DATE_COLUMN_WIDTH,
   WEEK_DATE_COLUMN_WIDTH,
+  columnMayStandNarrow,
+  dutyStandsTight,
   fixedColumnWidths,
   fixedTableMinWidth,
+  headingStandsVertical,
+  isShortValueItem,
   useColumnResize,
   useWrapperWidth,
   type ColumnResizeContext,
@@ -122,7 +126,7 @@ export function RowsTable({
   const activation = useCellActivation();
   const today = localToday();
   const showEventTime = showEventTimeOf(range.view);
-  const resize = useColumnResize(columns, showEventTime, columnResize);
+  const resize = useColumnResize(columns, showEventTime, columnResize, bootstrap.itemDefinitions);
   // A column standing at a set width — stored, or the one
   // being dragged — switches the table to the fixed layout,
   // so the set widths are the columns' widths (Issue #223).
@@ -137,7 +141,14 @@ export function RowsTable({
   // carries the week's span (columnWidth's note).
   const dateWidth = range.view.layout === "week_rows" ? WEEK_DATE_COLUMN_WIDTH : DATE_COLUMN_WIDTH;
   const colWidths = fixed
-    ? fixedColumnWidths(columns, resize.widthOf, showEventTime, wrapWidth, dateWidth)
+    ? fixedColumnWidths(
+        columns,
+        resize.widthOf,
+        showEventTime,
+        wrapWidth,
+        bootstrap.itemDefinitions,
+        dateWidth,
+      )
     : null;
 
   return (
@@ -146,7 +157,15 @@ export function RowsTable({
         className={`rows-table day-rows${fixed ? " cols-fixed" : ""}`}
         style={
           fixed
-            ? { minWidth: fixedTableMinWidth(columns, resize.widthOf, showEventTime, dateWidth) }
+            ? {
+                minWidth: fixedTableMinWidth(
+                  columns,
+                  resize.widthOf,
+                  showEventTime,
+                  bootstrap.itemDefinitions,
+                  dateWidth,
+                ),
+              }
             : undefined
         }
       >
@@ -163,7 +182,7 @@ export function RowsTable({
             <th scope="col" className="date-col">
               {periodNav ? <PeriodNav nav={periodNav} /> : "日"}
             </th>
-            {columns.map((column) => (
+            {columns.map((column, columnIndex) => (
               <th
                 key={column.id}
                 scope="col"
@@ -171,13 +190,35 @@ export function RowsTable({
                   [
                     isMarkColumn(column, bootstrap) ? "col-mark" : "",
                     columnResize ? "col-resizable" : "",
+                    // A column that may stand narrow (Issue
+                    // #241) keeps its cells' side padding
+                    // narrow too, and a vertical column's
+                    // heading stands upright with its values.
+                    columnMayStandNarrow(column, bootstrap.itemDefinitions) ? "col-narrow" : "",
+                    column.verticalWriting ? "col-vertical" : "",
                   ]
                     .filter(Boolean)
                     .join(" ") || undefined
                 }
                 style={!fixed && column.widthHint ? { width: column.widthHint } : undefined}
               >
-                {columnLabel(column, bootstrap)}
+                {headingStandsVertical(
+                  column,
+                  // In the fixed layout the heading is judged
+                  // by the width the column stands at — its
+                  // distributed width — not the width it was
+                  // given: an unsized column the sharing
+                  // narrows under the floor stands its
+                  // heading up too (Issue #241 re-review).
+                  fixed && colWidths
+                    ? (colWidths[columnIndex] ?? resize.widthOf(column))
+                    : resize.widthOf(column),
+                  bootstrap.itemDefinitions,
+                ) ? (
+                  <span className="v-head">{columnLabel(column, bootstrap)}</span>
+                ) : (
+                  columnLabel(column, bootstrap)
+                )}
                 {columnResize && (
                   <span
                     className="col-resize-handle"
@@ -218,7 +259,7 @@ export function RowsTable({
                   <span className="date-weekday">{weekdayLabel(day.date)}</span>
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
-                {columns.map((column) => (
+                {columns.map((column, columnIndex) => (
                   <TableBodyCell
                     key={column.id}
                     day={day}
@@ -228,6 +269,14 @@ export function RowsTable({
                     editor={editor}
                     drag={drag}
                     showEventTime={showEventTimeOf(range.view)}
+                    columnWidth={
+                      // The width the column stands at, as the
+                      // heading above is judged by (Issue #241
+                      // re-review).
+                      fixed && colWidths
+                        ? (colWidths[columnIndex] ?? resize.widthOf(column))
+                        : resize.widthOf(column)
+                    }
                     {...activation.cellProps(day, column)}
                   />
                 ))}
@@ -301,20 +350,12 @@ export function useCellActivation() {
   };
 }
 
-/** The daily-item value types whose values are short marks. */
-const MARK_VALUE_TYPES = new Set(["symbol", "code", "boolean"]);
-
 /** Whether an item's values are short marks (○ × and one-letter
- *  codes) shown one per cell. An item with targets shows one value
- *  per target ("1年 ○／2年 ×"), which reads better from the left,
- *  so it is not a mark item. */
+ *  codes) shown one per cell: columnWidth's isShortValueItem,
+ *  the same rule that gives the column its narrow floor
+ *  (Issue #241). */
 function isMarkItem(item: ItemDefinitionData | undefined): boolean {
-  return (
-    item !== undefined &&
-    MARK_VALUE_TYPES.has(item.valueType) &&
-    item.targetGroupId === null &&
-    item.targetPlatformAxis === null
-  );
+  return isShortValueItem(item);
 }
 
 /** Whether a view column is a mark column: a daily item of short
@@ -343,6 +384,7 @@ export function TableBodyCell({
   editor,
   drag,
   showEventTime,
+  columnWidth,
   active,
   seedText,
   onActivate,
@@ -356,6 +398,13 @@ export function TableBodyCell({
   /** The view's showEventTime (Issue #191), read by the tables
    *  from their view: false drops the events' time prefixes. */
   showEventTime: boolean;
+  /** The width the column stands at in its table — in a fixed
+   *  layout, its distributed width — or null while it has
+   *  none (declared as a plain union, not an optional prop:
+   *  the tables always pass it, undefined included). A duty
+   *  cell reads it to stand its holders tight in a column too
+   *  narrow for their full-size stand (Issue #241 re-review). */
+  columnWidth: number | null | undefined;
   /** The table's editor context, or undefined for a read-only
    *  table (declared as a plain union, not an optional prop:
    *  the tables always pass it, undefined included). */
@@ -375,8 +424,46 @@ export function TableBodyCell({
   // own line too; its 未割当 note is the quieter dashed one, so
   // a month not yet assigned does not fill the column with
   // alarms and the real overlaps keep standing out.
-  const renderDutyCell = () =>
-    dutyCellLines(day, column, bootstrap, conflicts).map((line, i) => {
+  // A duty cell in vertical writing (Issue #241): the holders
+  // stand as upright strips side by side — the afternoon
+  // holder left of the morning one, with no 午前 / 午後
+  // labels, the two strips' places saying which is which —
+  // and the （交代） mark and any warning follow the name
+  // inside its strip. A day with one holder is one strip.
+  // In a column too narrow for the pair's full-size stand the
+  // holders stand tight instead of wrapping to two rows
+  // (Issue #241 re-review): wrapped, the afternoon holder
+  // would stand over the morning one and the places would
+  // stop saying which is which.
+  const renderDutyCellVertical = () => {
+    const lines = dutyCellLines(day, column, bootstrap, conflicts);
+    const ordered = [...lines];
+    const amIndex = ordered.findIndex((line) => line.slot === "am");
+    const pmIndex = ordered.findIndex((line) => line.slot === "pm");
+    if (amIndex >= 0 && pmIndex === amIndex + 1) {
+      const am = ordered[amIndex] as (typeof ordered)[number];
+      ordered[amIndex] = ordered[pmIndex] as (typeof ordered)[number];
+      ordered[pmIndex] = am;
+    }
+    const parts = ordered.map((line) => {
+      let text = line.text;
+      // An assigned holder's slot label gives its place to the
+      // strips' order; an unassigned line's text IS the label,
+      // so it stays.
+      if (line.assignmentId !== null && line.slot === "am") text = text.replace(/^午前 /, "");
+      if (line.assignmentId !== null && line.slot === "pm") text = text.replace(/^午後 /, "");
+      if (line.swapped) text += "（交代）";
+      if (line.warning) text += ` ⚠ ${line.warning}`;
+      return text;
+    });
+    return (
+      <VerticalParts parts={parts} tight={dutyStandsTight(columnWidth ?? null, parts.length)} />
+    );
+  };
+
+  const renderDutyCell = () => {
+    if (column.verticalWriting) return renderDutyCellVertical();
+    return dutyCellLines(day, column, bootstrap, conflicts).map((line, i) => {
       const unassigned = line.assignmentId === null;
       return (
         <div
@@ -403,6 +490,26 @@ export function TableBodyCell({
         </div>
       );
     });
+  };
+
+  // A daily value on a read-only table: horizontal, its
+  // parts join the long-standing way; in vertical writing
+  // the parts stand as strips — except free text, whose own
+  // "／" belong to the prose, not to the parts (Issue #241
+  // review: a note reading 保護者／職員 is one value).
+  const renderDailyReadOnly = () => {
+    const text = dailyCellText(day, column, bootstrap);
+    if (!column.verticalWriting)
+      return <SegmentedText text={text} lineBreak={column.lineBreakParts} />;
+    const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+    return (
+      <VerticalSegmentedText
+        text={text}
+        prose={item?.valueType === "text"}
+        lineBreak={column.lineBreakParts}
+      />
+    );
+  };
 
   const renderCell = () => {
     if (!editor) {
@@ -419,19 +526,23 @@ export function TableBodyCell({
       return (
         <>
           {column.sourceKind === "event_category" &&
-            eventCellLines(eventDay, showEventTime).map((line, i) => (
-              <div key={i} className="entry-line" ref={entryNarrowRef}>
-                <EntryText text={line} />
-              </div>
+            (column.verticalWriting ? (
+              <VerticalParts parts={eventCellLines(eventDay, showEventTime)} />
+            ) : (
+              eventCellLines(eventDay, showEventTime).map((line, i) => (
+                <div key={i} className="entry-line" ref={entryNarrowRef}>
+                  <EntryText text={line} />
+                </div>
+              ))
             ))}
-          {column.sourceKind === "daily_item" && (
-            <SegmentedText
-              text={dailyCellText(day, column, bootstrap)}
-              lineBreak={column.lineBreakParts}
-            />
-          )}
+          {column.sourceKind === "daily_item" && renderDailyReadOnly()}
           {column.sourceKind === "duty" && renderDutyCell()}
-          {column.sourceKind === "day_attribute" && dayAttributeText(day)}
+          {column.sourceKind === "day_attribute" &&
+            (column.verticalWriting ? (
+              <VerticalParts parts={[dayAttributeText(day)]} />
+            ) : (
+              dayAttributeText(day)
+            ))}
         </>
       );
     }
@@ -457,7 +568,15 @@ export function TableBodyCell({
       );
     }
     if (column.sourceKind === "duty") return <>{renderDutyCell()}</>;
-    return <>{dayAttributeText(day)}</>;
+    return (
+      <>
+        {column.verticalWriting ? (
+          <VerticalParts parts={[dayAttributeText(day)]} />
+        ) : (
+          dayAttributeText(day)
+        )}
+      </>
+    );
   };
 
   const editable =
@@ -475,6 +594,11 @@ export function TableBodyCell({
     markColumn ? "cell-mark" : "",
     editable && active ? "cell-active" : "",
     dropTarget ? "drop-target" : "",
+    // A column that may stand narrow (Issue #241) keeps its
+    // cells' side padding narrow too, so the width the person
+    // set is the width the value gets.
+    columnMayStandNarrow(column, bootstrap.itemDefinitions) ? "col-narrow" : "",
+    column.verticalWriting ? "col-vertical" : "",
   ]
     .filter(Boolean)
     .join(" ");

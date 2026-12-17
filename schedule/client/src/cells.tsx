@@ -14,7 +14,7 @@ import {
   type EntryRef,
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
-import { EntryText, SegmentedText } from "./cellText";
+import { EntryText, SegmentedText, VerticalSegmentedText } from "./cellText";
 import { ClockDial } from "./ClockPicker";
 import { entryNarrowRef } from "./entryNarrow";
 import { DetailModal, type DetailTarget } from "./DetailModal";
@@ -49,6 +49,29 @@ import type {
   TargetRefData,
   ViewColumnData,
 } from "./types";
+
+/** A daily value's display text in the column's own writing
+ *  (Issue #241): a column in vertical writing stands its
+ *  parts as upright strips; any other column joins them the
+ *  long-standing way, or stands them one per line in a
+ *  line-break column (Issue #240). The parts arrive joined
+ *  the way dailyCellText joined them — by "／", or by
+ *  newlines in a line-break column — and each drawing splits
+ *  them at the join it was given. Free text is never split:
+ *  its own "／" belong to the prose (Issue #241 review). The
+ *  editors themselves never stand vertical — this is the
+ *  display the cell rests at. */
+function dailyDisplayText(column: ViewColumnData, text: string, item?: ItemDefinitionData) {
+  return column.verticalWriting ? (
+    <VerticalSegmentedText
+      text={text}
+      prose={item?.valueType === "text"}
+      lineBreak={column.lineBreakParts}
+    />
+  ) : (
+    <SegmentedText text={text} lineBreak={column.lineBreakParts} />
+  );
+}
 
 /**
  * The editable cells of the rows table (Issue #35): select a cell
@@ -744,11 +767,10 @@ export function EntryCell({
   }, [active, template?.key, inputMode]);
 
   if (!plan)
-    return (
-      <SegmentedText
-        text={dailyCellText(day, column, bootstrap)}
-        lineBreak={column.lineBreakParts}
-      />
+    return dailyDisplayText(
+      column,
+      dailyCellText(day, column, bootstrap),
+      bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId),
     );
 
   const fail = (cause: unknown) => {
@@ -1033,7 +1055,10 @@ export function EntryCell({
 
   return (
     <div className="entry-cell">
-      <ul className="entry-list">
+      {/* A column in vertical writing (Issue #241) stands its
+          lines as upright strips side by side; the lines stay
+          the same buttons, only their text turns. */}
+      <ul className={`entry-list${column.verticalWriting ? " entry-list-vertical" : ""}`}>
         {cellEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text, entry))}
       </ul>
       {active && template && (
@@ -1402,13 +1427,7 @@ export function DailyCell({
       if (activeLeaveGuard === combined) activeLeaveGuard = null;
     };
   }, [editorShown]);
-  if (!item)
-    return (
-      <SegmentedText
-        text={dailyCellText(day, column, bootstrap)}
-        lineBreak={column.lineBreakParts}
-      />
-    );
+  if (!item) return dailyDisplayText(column, dailyCellText(day, column, bootstrap));
   // The transposed table's slice (Issue #45): this cell is one
   // row — one target — of the item, so it reads and writes only
   // that target's value; the data underneath is the same
@@ -1427,12 +1446,7 @@ export function DailyCell({
       const value = singleValue();
       return <>{value ? dailyValueText(value, item) : ""}</>;
     }
-    return (
-      <SegmentedText
-        text={dailyCellText(day, column, bootstrap)}
-        lineBreak={column.lineBreakParts}
-      />
-    );
+    return dailyDisplayText(column, dailyCellText(day, column, bootstrap), item);
   }
 
   /** Runs one write; true when it landed. A failure leaves the

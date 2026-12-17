@@ -409,11 +409,28 @@ export function App({
   const scheduleSidebarClose = useCallback(() => {
     if (effectiveSidebarMode !== "auto") return;
     cancelSidebarClose();
-    sidebarCloseTimer.current = window.setTimeout(() => setSidebarOpen(false), 500);
+    sidebarCloseTimer.current = window.setTimeout(() => {
+      // A period list opened from the sidebar stands at the
+      // document root (PeriodNav's portal): the pointer or
+      // the focus resting on it reads here as "left the
+      // sidebar", but the list is the sidebar's own business
+      // — closing the sidebar under it would leave the list
+      // floating alone on the screen (Issue #242 review).
+      // The list's own close hands the focus back to the
+      // sidebar's button, and the next real leave or blur
+      // schedules this close again.
+      if (document.querySelector(".period-picker")) return;
+      setSidebarOpen(false);
+    }, 500);
   }, [effectiveSidebarMode, cancelSidebarClose]);
   // In the overlay form, a press anywhere outside the sidebar closes
   // it: touch devices get no mouseleave and no Esc, so without this an
   // opened sidebar could never be dismissed (Issue #176 review).
+  // The period lists stand at the document root (PeriodNav's portal),
+  // not inside the sidebar that opened them: a press on a list is a
+  // press inside the sidebar's own business, and closing the sidebar
+  // under it would leave the list floating alone on the screen
+  // (Issue #242 review).
   useEffect(() => {
     if (effectiveSidebarMode !== "auto" || !sidebarOpen) return;
     const onPointerDown = (event: PointerEvent) => {
@@ -421,6 +438,7 @@ export function App({
       if (!target) return;
       if (asideRef.current?.contains(target)) return;
       if (target instanceof Element && target.closest(".sidebar-edge")) return;
+      if (target instanceof Element && target.closest(".period-picker")) return;
       setSidebarOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -475,7 +493,13 @@ export function App({
   );
   // A press outside the sidebar closes an open rail panel, as
   // it closes the overlay sidebar (touch has no hover to leave
-  // by); Escape closes it too, wherever the focus stands.
+  // by); Escape closes it too, wherever the focus stands. The
+  // period lists stand at the document root (PeriodNav's
+  // portal), outside the fly-out that opened them: a press on
+  // a list must not read as a press outside, or the panel and
+  // the list would both close on the pointer's way down and
+  // the pick under it would never be clicked (Issue #242
+  // review).
   useEffect(() => {
     if (!railPanel) return;
     const onPointerDown = (event: PointerEvent) => {
@@ -483,6 +507,7 @@ export function App({
       if (!target) return;
       if (asideRef.current?.contains(target)) return;
       if (flyoutRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(".period-picker")) return;
       setRailPanel(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {

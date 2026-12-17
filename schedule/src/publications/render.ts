@@ -718,6 +718,48 @@ function dutyLines(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): str
   });
 }
 
+/**
+ * One duty cell's parts in vertical writing (Issue #241): the
+ * holders stand as upright strips side by side, the morning
+ * holder on the right and the afternoon holder on the left,
+ * with no 午前 / 午後 labels — the two strips' places say
+ * which is which, as the spreadsheet this replaces drew it.
+ * A day with one holder is one strip.
+ */
+function dutyVerticalParts(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string[] {
+  const slotOrder = ["am", "pm", "all_day", "week"];
+  const assignments = [...day.dutyAssignments]
+    .filter((a) => a.dutyDefinitionId === column.dutyDefinitionId)
+    .sort((a, b) => slotOrder.indexOf(a.slot) - slotOrder.indexOf(b.slot));
+  const parts = assignments.map((a) => ({
+    slot: a.slot,
+    text: `${staffName(ctx, a.personId)}${a.origin === "swap" ? "（交代）" : ""}`,
+  }));
+  const amIndex = parts.findIndex((p) => p.slot === "am");
+  const pmIndex = parts.findIndex((p) => p.slot === "pm");
+  if (amIndex >= 0 && pmIndex === amIndex + 1) {
+    const am = parts[amIndex] as (typeof parts)[number];
+    parts[amIndex] = parts[pmIndex] as (typeof parts)[number];
+    parts[pmIndex] = am;
+  }
+  return parts.map((p) => p.text);
+}
+
+/** A cell's parts standing in vertical writing (Issue #241):
+ *  one upright strip a part, side by side. The parts are
+ *  plain text here and escaped; entry lines, which carry
+ *  their own markup, use verticalEntryHtml below. A duty's
+ *  holders carry the duty class: their strips never wrap
+ *  (Issue #241 re-review) — wrapped, the afternoon holder
+ *  would stand over the morning one and the places that say
+ *  which is which would be lost; on paper the column widens
+ *  to fit the pair instead, as it does for any wide content. */
+function verticalHtml(parts: string[], duty = false): string {
+  return `<span class="cell-vertical${duty ? " cell-vertical-duty" : ""}">${parts
+    .map((part) => `<span class="v-strip">${esc(part)}</span>`)
+    .join("")}</span>`;
+}
+
 function dayAttributeText(day: RangeDay): string {
   const parts: string[] = [];
   const label = stringField(day.day, "dayTypeLabel");
@@ -762,16 +804,42 @@ function cellHtml(
 ): string {
   const lineClass = narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line";
   if (column.sourceKind === "event_category") {
-    return entryLines(day, column, columns, ctx)
-      .map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`)
-      .join("");
+    const lines = entryLines(day, column, columns, ctx);
+    // Vertical writing (Issue #241): the lines stand as
+    // upright strips side by side instead of stacking.
+    if (column.verticalWriting) {
+      return `<span class="cell-vertical">${lines
+        .map((line) => `<span class="v-strip">${entryLineHtml(line)}</span>`)
+        .join("")}</span>`;
+    }
+    return lines.map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`).join("");
   }
   if (column.sourceKind === "daily_item") {
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
-      return entryLines(day, column, columns, ctx)
-        .map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`)
-        .join("");
+      const lines = entryLines(day, column, columns, ctx);
+      if (column.verticalWriting) {
+        return `<span class="cell-vertical">${lines
+          .map((line) => `<span class="v-strip">${entryLineHtml(line)}</span>`)
+          .join("")}</span>`;
+      }
+      return lines.map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`).join("");
+    }
+    if (column.verticalWriting) {
+      const text = dailyCellText(day, column, ctx);
+      // Free text keeps its own "／" (Issue #241 review):
+      // the prose is one value, not parts to split. Any other
+      // value is split at the join dailyCellText used — by
+      // "／", or by newlines in a line-break column (Issue
+      // #240) — so a column with both settings stands its
+      // parts as strips side by side (Issue #241 論点4).
+      const parts =
+        item?.valueType === "text"
+          ? text === ""
+            ? []
+            : [text]
+          : text.split(column.lineBreakParts ? "\n" : "／").filter((part) => part !== "");
+      return parts.length > 0 ? verticalHtml(parts) : "";
     }
     if (column.lineBreakParts) {
       // One part per line (Issue #240), the way dutyLines
@@ -793,9 +861,14 @@ function cellHtml(
     return joinedCellHtml(day, column, ctx);
   }
   if (column.sourceKind === "duty") {
+    if (column.verticalWriting) return verticalHtml(dutyVerticalParts(day, column, ctx), true);
     return dutyLines(day, column, ctx)
       .map((line) => `<div>${esc(line)}</div>`)
       .join("");
+  }
+  if (column.verticalWriting) {
+    const text = dayAttributeText(day);
+    return text === "" ? "" : verticalHtml([text]);
   }
   return esc(dayAttributeText(day));
 }
@@ -1023,6 +1096,26 @@ function narrowEntryColumnIds(
   return narrow;
 }
 
+/** Whether a column's heading stands in vertical writing on
+ *  paper — the screens' rule (Issue #241 論点2), in the
+ *  renderer's own terms: a column in vertical writing, or a
+ *  short-value column (○ × and one-letter codes, an item
+ *  without targets) a person has narrowed under the shared
+ *  floor of 80px. The heading stands upright so it still
+ *  reads at that width, while the column's values stay
+ *  horizontal; widening the column stands it down again. */
+function headingStandsVerticalOnPaper(column: ViewColumnRow, ctx: PrintContext): boolean {
+  if (column.verticalWriting) return true;
+  if (column.widthHint == null || column.widthHint >= 80) return false;
+  const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  return (
+    item !== undefined &&
+    (item.valueType === "symbol" || item.valueType === "code" || item.valueType === "boolean") &&
+    item.targetGroupId == null &&
+    item.targetPlatformAxis == null
+  );
+}
+
 /**
  * Renders the issued document. The @page rule carries the print
  * settings (paper, orientation, margins) and the page-number
@@ -1046,10 +1139,14 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
   const narrowColumns = narrowEntryColumnIds(columns, printSettings, range.view.layout);
 
   const head = columns
-    .map(
-      (column) =>
-        `<th scope="col"${column.widthHint ? ` style="width:${column.widthHint}px"` : ""}>${esc(columnLabel(column, ctx))}</th>`,
-    )
+    .map((column) => {
+      const verticalHead = headingStandsVerticalOnPaper(column, ctx);
+      return `<th scope="col"${verticalHead ? ' class="col-vertical"' : ""}${column.widthHint ? ` style="width:${column.widthHint}px"` : ""}>${
+        verticalHead
+          ? `<span class="v-head">${esc(columnLabel(column, ctx))}</span>`
+          : esc(columnLabel(column, ctx))
+      }</th>`;
+    })
     .join("");
   const tableHtml = (days: RangeDay[]): string => {
     const rows = days
@@ -1243,6 +1340,10 @@ tr.closed { background: #f3f4f6; }
 .entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
+.cell-vertical { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.cell-vertical-duty { flex-wrap: nowrap; }
+.v-strip { writing-mode: vertical-rl; }
+th.col-vertical .v-head { writing-mode: vertical-rl; }
 .part-line { overflow-wrap: anywhere; }
 .part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 .part-sep { color: #555; }

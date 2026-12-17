@@ -136,3 +136,55 @@ export function SegmentedText({ text, lineBreak = false }: { text: string; lineB
     </span>
   );
 }
+
+/**
+ * A cell value standing in vertical writing (Issue #241): its
+ * parts stand as upright strips side by side, so a column only
+ * a character or two wide still reads — the spreadsheet's way
+ * with a duty holder's name. The parts carry no separator
+ * between them: standing apart in their own strips is the
+ * separation (the vertical form of the "／" parts, Issue #241
+ * 論点4 — a duty's morning and afternoon holders likewise
+ * stand as two strips, without their slot labels).
+ *
+ * Tight (a duty's holders in a column too narrow for their
+ * full-size stand, columnWidth's dutyStandsTight): the strips
+ * draw smaller and never wrap, so the two holders keep their
+ * places side by side down to the 24px floor.
+ */
+export function VerticalParts({ parts, tight }: { parts: string[]; tight?: boolean }) {
+  return (
+    <span className={tight ? "cell-vertical cell-vertical-tight" : "cell-vertical"}>
+      {parts.map((part, i) => (
+        <span key={i} className="v-strip">
+          {part}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A part-joined value in vertical writing: one strip a part.
+ *  The parts arrive joined the way the column's settings had
+ *  them joined — by "／", or by newlines in a line-break
+ *  column (Issue #240) — and are split at the join they came
+ *  with, so a column with both settings stands its parts as
+ *  strips side by side (Issue #241 論点4). Free text is the
+ *  exception (Issue #241 review): a prose value's own "／"
+ *  belong to the sentence — a note reading 保護者／職員 is
+ *  one value, not two parts — so a prose text stands as one
+ *  strip whole and keeps its characters. */
+export function VerticalSegmentedText({
+  text,
+  prose,
+  lineBreak = false,
+}: {
+  text: string;
+  prose?: boolean;
+  lineBreak?: boolean;
+}) {
+  if (prose) return text === "" ? <>{text}</> : <VerticalParts parts={[text]} />;
+  const parts = text.split(lineBreak ? "\n" : "／").filter((part) => part !== "");
+  if (parts.length === 0) return <>{text}</>;
+  return <VerticalParts parts={parts} />;
+}
