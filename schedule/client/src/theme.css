@@ -855,8 +855,9 @@ button.transposed-event:focus-visible,
    cells, so the width a person sets is the width the value
    gets — at the narrow floor of 24px the long-standing 10px
    a side would leave the mark itself 4px. A cell being
-   edited takes the usual padding back, so its controls keep
-   their room. */
+   edited keeps the narrow padding too: at 24px the usual
+   padding would leave the editor itself 4px, so the editor
+   stands out of the cell instead (the rule below). */
 .rows-table th.col-narrow,
 .rows-table td.col-narrow {
   padding-left: 3px;
@@ -864,7 +865,30 @@ button.transposed-event:focus-visible,
 }
 
 .rows-table td.col-narrow.cell-active {
-  padding: 5px 10px;
+  padding-left: 3px;
+  padding-right: 3px;
+}
+
+/* A narrow column's editor (Issue #241 re-review): the daily
+   editor floats as a small card over the cells beside it —
+   the quick-entry popover's dress — wide enough for its
+   value and its controls to read: a choice's select shows
+   the value it holds, and a target's name stands beside its
+   control instead of spilling unwrapped over the next cell.
+   The editor stays in flow, so the row grows to its height
+   as in a wide column, and closing the edit puts the plain
+   cell back. */
+.rows-table td.col-narrow.cell-active .daily-cell {
+  position: relative;
+  z-index: 30;
+  width: max-content;
+  min-width: 140px;
+  max-width: 90vw;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
 }
 
 /* Vertical writing (Issue #241): a vertical column's heading

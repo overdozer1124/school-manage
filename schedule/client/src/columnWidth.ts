@@ -168,7 +168,12 @@ export function effectiveColumnWidth(
  *  floor — its heading stands upright so it still reads at
  *  that width, while the column's values stay horizontal
  *  and wrap. Widening the column back over the floor stands
- *  the heading down again. */
+ *  the heading down again. The width handed in is the width
+ *  the column stands at in the table being drawn — in a
+ *  fixed layout, its distributed width (fixedColumnWidths),
+ *  not its stored width: a column with no width of its own
+ *  that the sharing narrows under the floor stands its
+ *  heading up too (Issue #241 re-review). */
 export function headingStandsVertical(
   column: ViewColumnData,
   width: number | null,

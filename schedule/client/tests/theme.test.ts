@@ -193,3 +193,33 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
     expect(plain?.[1]).toMatch(/white-space\s*:\s*nowrap/);
   });
 });
+
+// A narrow column's editor (Issue #241 re-review): at the
+// 24px floor the usual editing padding (10px a side) left
+// the editor 4px, so a choice's select could not show its
+// value and a target's name spilled over the next cell.
+// The active narrow cell keeps its narrow padding, and the
+// editor itself floats as a card over the cells beside it.
+// jsdom computes no layout, so — like the checks above —
+// this reads the stylesheet itself; the browser check
+// measures the editor at work.
+describe("a narrow column's editor (Issue #241 re-review)", () => {
+  it("keeps the narrow padding on the active narrow cell", () => {
+    const active = /\.rows-table td\.col-narrow\.cell-active\s*\{([^}]*)\}/.exec(themeCss);
+    expect(active).not.toBeNull();
+    expect(active?.[1]).toContain("padding-left: 3px");
+    expect(active?.[1]).toContain("padding-right: 3px");
+    expect(active?.[1]).not.toContain("10px");
+  });
+
+  it("floats the narrow cell's daily editor as a card wide enough to read", () => {
+    const editor = /\.rows-table td\.col-narrow\.cell-active \.daily-cell\s*\{([^}]*)\}/.exec(
+      themeCss,
+    );
+    expect(editor).not.toBeNull();
+    expect(editor?.[1]).toContain("position: relative");
+    expect(editor?.[1]).toContain("width: max-content");
+    expect(editor?.[1]).toMatch(/min-width\s*:\s*140px/);
+    expect(editor?.[1]).toContain("background: var(--surface)");
+  });
+});

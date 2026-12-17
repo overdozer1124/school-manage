@@ -3,6 +3,7 @@ import {
   COLUMN_WIDTH_MAX,
   DATE_COLUMN_WIDTH,
   clampColumnWidth,
+  headingStandsVertical,
   minColumnWidth,
 } from "../columnWidth";
 import { VerticalParts } from "../cellText";
@@ -677,7 +678,26 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                           title="ドラッグで並び替え"
                           {...columnDragProps(i)}
                         >
-                          {column.verticalWriting ? (
+                          {headingStandsVertical(
+                            column,
+                            // The preview judges the heading by
+                            // the width the column stands at in
+                            // it, as the real tables do (Issue
+                            // #241 re-review): a width it was
+                            // given, inside its bounds — a column
+                            // with none stands at the automatic
+                            // width the preview cannot measure,
+                            // so it is judged by no width.
+                            column.widthHint == null
+                              ? null
+                              : clampColumnWidth(
+                                  column,
+                                  column.widthHint,
+                                  formShowEventTime,
+                                  items,
+                                ),
+                            items,
+                          ) ? (
                             <span className="v-head">{columnLabel(column, previewBootstrap)}</span>
                           ) : (
                             columnLabel(column, previewBootstrap)

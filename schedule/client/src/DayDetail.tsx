@@ -144,7 +144,7 @@ export function DayDetail({
                 <th scope="col" className="date-col">
                   日
                 </th>
-                {columns.map((column) => {
+                {columns.map((column, i) => {
                   const width = effectiveColumnWidth(
                     column,
                     showEventTimeOf(range.view),
@@ -166,7 +166,14 @@ export function DayDetail({
                       }
                       style={width != null ? { width } : undefined}
                     >
-                      {headingStandsVertical(column, width, bootstrap.itemDefinitions) ? (
+                      {headingStandsVertical(
+                        column,
+                        // Judged by the width the column stands
+                        // at — its distributed width — as on the
+                        // rows tables (Issue #241 re-review).
+                        fixed && colWidths ? (colWidths[i] ?? width) : width,
+                        bootstrap.itemDefinitions,
+                      ) ? (
                         <span className="v-head">{columnLabel(column, bootstrap)}</span>
                       ) : (
                         columnLabel(column, bootstrap)

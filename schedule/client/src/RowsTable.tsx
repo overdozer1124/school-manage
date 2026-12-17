@@ -159,7 +159,7 @@ export function RowsTable({
             <th scope="col" className="date-col">
               日
             </th>
-            {columns.map((column) => (
+            {columns.map((column, columnIndex) => (
               <th
                 key={column.id}
                 scope="col"
@@ -181,7 +181,15 @@ export function RowsTable({
               >
                 {headingStandsVertical(
                   column,
-                  resize.widthOf(column),
+                  // In the fixed layout the heading is judged
+                  // by the width the column stands at — its
+                  // distributed width — not the width it was
+                  // given: an unsized column the sharing
+                  // narrows under the floor stands its
+                  // heading up too (Issue #241 re-review).
+                  fixed && colWidths
+                    ? (colWidths[columnIndex] ?? resize.widthOf(column))
+                    : resize.widthOf(column),
                   bootstrap.itemDefinitions,
                 ) ? (
                   <span className="v-head">{columnLabel(column, bootstrap)}</span>

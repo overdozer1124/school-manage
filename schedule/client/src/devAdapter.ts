@@ -1210,9 +1210,20 @@ function buildDevDocument(input: {
         .map((line) => `<span class="v-strip">${devEntryLineHtml(line)}</span>`)
         .join("")}</span>`;
     }
-    const parts = cellLines(day, column)
-      .flatMap((line) => line.split("／"))
-      .filter((part) => part !== "");
+    // The cell's text, composed the way the server's
+    // dailyCellText composes it — its parts joined by "／" —
+    // and split back into parts. Free text is the exception
+    // (Issue #241 re-review): its own "／" belong to the
+    // prose, and the server keeps it whole, as one strip —
+    // as it keeps a day attribute's text.
+    const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+    const text = cellLines(day, column).join("／");
+    const parts =
+      column.sourceKind === "daily_item" && item?.valueType !== "text"
+        ? text.split("／").filter((part) => part !== "")
+        : text === ""
+          ? []
+          : [text];
     return parts.length > 0
       ? `<span class="cell-vertical">${parts
           .map((part) => `<span class="v-strip">${escHtml(part)}</span>`)
@@ -1240,15 +1251,30 @@ function buildDevDocument(input: {
         ? `${schoolYearOf(range.from)}年度`
         : monthText;
   const publishedText = input.publishedAt.toLocaleString("ja-JP");
+  // Whether a heading stands upright, the server renderer's
+  // rule in its own terms (Issue #241 re-review): a column in
+  // vertical writing, or a short-value column narrowed under
+  // the shared floor — not the vertical flag alone.
+  const headingVertical = (column: (typeof columns)[number]): boolean => {
+    if (column.verticalWriting) return true;
+    if (column.widthHint == null || column.widthHint >= 80) return false;
+    const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+    return (
+      item !== undefined &&
+      (item.valueType === "symbol" || item.valueType === "code" || item.valueType === "boolean") &&
+      item.targetGroupId == null &&
+      item.targetPlatformAxis == null
+    );
+  };
   const head = columns
-    .map(
-      (column) =>
-        `<th scope="col"${column.verticalWriting ? ' class="col-vertical"' : ""}>${
-          column.verticalWriting
-            ? `<span class="v-head">${escHtml(columnLabel(column, bootstrap))}</span>`
-            : escHtml(columnLabel(column, bootstrap))
-        }</th>`,
-    )
+    .map((column) => {
+      const verticalHead = headingVertical(column);
+      return `<th scope="col"${verticalHead ? ' class="col-vertical"' : ""}>${
+        verticalHead
+          ? `<span class="v-head">${escHtml(columnLabel(column, bootstrap))}</span>`
+          : escHtml(columnLabel(column, bootstrap))
+      }</th>`;
+    })
     .join("");
   const rowFor = (day: RangeDayData): string => {
     const mark = dayMark(day, bootstrap.masters.dayPatterns);
@@ -1391,7 +1417,7 @@ tr.closed { background: #f3f4f6; }
 .entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
-.cell-vertical { display: inline-flex; gap: 2px; }
+.cell-vertical { display: inline-flex; flex-wrap: wrap; gap: 2px; }
 .v-strip { writing-mode: vertical-rl; }
 th.col-vertical .v-head { writing-mode: vertical-rl; }
 section.undecided { margin-top: 10px; }

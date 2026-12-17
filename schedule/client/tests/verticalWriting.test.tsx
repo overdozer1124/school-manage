@@ -1,9 +1,13 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import type { ScheduleApi } from "../src/api";
+import type { CellEditorContext } from "../src/cells";
 import { createDevApi } from "../src/devAdapter";
+import { DayDetail } from "../src/DayDetail";
 import { RowsTable } from "../src/RowsTable";
+import { YearTable } from "../src/YearTable";
 import type {
   BootstrapData,
   RangeData,
@@ -390,6 +394,117 @@ describe("free text in vertical writing (Issue #241 review)", () => {
     // One strip, the prose whole: the ／ inside it is the
     // sentence's own, not a part boundary.
     expect(strips).toEqual(["保護者／職員"]);
+  });
+});
+
+describe("an unsized column the fixed layout narrows (Issue #241 re-review)", () => {
+  it("stands the rows table's unsized short-value column's heading upright at its distributed width", () => {
+    const view = viewWith([
+      column("col-events", "event_category", 1, { widthHint: 200 }),
+      column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" }),
+    ]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    const table = document.querySelector(".rows-table") as HTMLElement;
+    const cols = table.querySelectorAll("colgroup col");
+    // The unsized lunch column stands at its 24px floor in
+    // this DOM (no measured wrapper width): the distributed
+    // width, not the stored null, is what the heading is
+    // judged by, so the heading stands upright — a horizontal
+    // heading under its nowrap could not fit the column.
+    expect((cols[2] as HTMLElement).style.width).toBe("24px");
+    const heads = table.querySelectorAll("thead th");
+    expect(heads[2]?.querySelector(".v-head")?.textContent).toBe("給食");
+    expect(heads[1]?.querySelector(".v-head")).toBeNull();
+    // The value itself stays horizontal.
+    const lunchCell = table.querySelectorAll("tbody td")[1] as HTMLElement;
+    expect(lunchCell.querySelector(".v-strip")).toBeNull();
+    expect(lunchCell.textContent).toBe("○");
+  });
+
+  it("stands the year table's unsized short-value column's heading upright too", () => {
+    const view = viewWith([
+      column("col-events", "event_category", 1, { widthHint: 200 }),
+      column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" }),
+      column("col-duty", "duty", 3, { dutyDefinitionId: "duty-day" }),
+    ]);
+    render(<YearTable bootstrap={bootstrap} range={rangeOf(view)} />);
+    const vHeads = [...document.querySelectorAll("thead th .v-head")].map((h) => h.textContent);
+    // Twelve blocks, one lunch heading each, all upright at
+    // the distributed 24px; the duty column stands at the
+    // shared floor of 80, so its heading stays horizontal.
+    expect(vHeads).toEqual(Array.from({ length: 12 }, () => "給食"));
+  });
+
+  it("stands the day detail's unsized short-value column's heading upright too", () => {
+    const view = viewWith([
+      column("col-events", "event_category", 1, { widthHint: 200 }),
+      column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" }),
+    ]);
+    render(<DayDetail bootstrap={bootstrap} range={rangeOf(view)} day={day} onClose={() => {}} />);
+    const head = document.querySelector("thead th .v-head") as HTMLElement;
+    expect(head).not.toBeNull();
+    expect(head.textContent).toBe("給食");
+  });
+});
+
+describe("editing a narrow column (Issue #241 re-review)", () => {
+  const editableBootstrap: BootstrapData = {
+    ...bootstrap,
+    permissions: [...bootstrap.permissions, "daily.write"],
+  };
+
+  function narrowEditor() {
+    const setDailyValue = vi.fn(async () => ({}));
+    const deleteDailyValue = vi.fn(async () => ({ deleted: true as const }));
+    const api = { ...createDevApi(), setDailyValue, deleteDailyValue } as unknown as ScheduleApi;
+    const onSaved = vi.fn();
+    const editor: CellEditorContext = { api, onSaved, onUnauthorizedError: () => undefined };
+    return { editor, onSaved, setDailyValue };
+  }
+
+  it("opens a 24px choice column's editor in its cell, the select holding the value, and saves a change", async () => {
+    const { editor, onSaved, setDailyValue } = narrowEditor();
+    const view = viewWith([
+      column("col-lunch", "daily_item", 1, { itemDefinitionId: "item-lunch", widthHint: 24 }),
+    ]);
+    render(<RowsTable bootstrap={editableBootstrap} range={rangeOf(view)} editor={editor} />);
+    fireEvent.click(document.querySelector("tbody td") as HTMLElement);
+    const active = document.querySelector("td.col-narrow.cell-active") as HTMLElement;
+    expect(active).not.toBeNull();
+    // The editor stands in the cell under the class the theme
+    // floats as a card, its select wide enough to read: it
+    // holds the day's value.
+    const select = active.querySelector(".daily-cell select") as HTMLSelectElement;
+    expect(select).not.toBeNull();
+    expect(select.value).toBe("yes");
+    fireEvent.change(select, { target: { value: "no" } });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(setDailyValue).toHaveBeenCalledWith(
+      expect.objectContaining({ itemDefinitionId: "item-lunch", value: "no" }),
+    );
+  });
+
+  it("opens a vertical target column's editor with the target names beside their controls", () => {
+    const { editor } = narrowEditor();
+    const view = viewWith([
+      column("col-bus", "daily_item", 1, {
+        itemDefinitionId: "item-bus",
+        verticalWriting: true,
+        widthHint: 24,
+      }),
+    ]);
+    render(<RowsTable bootstrap={editableBootstrap} range={rangeOf(view)} editor={editor} />);
+    fireEvent.click(document.querySelector("tbody td") as HTMLElement);
+    const active = document.querySelector("td.col-narrow.cell-active") as HTMLElement;
+    expect(active).not.toBeNull();
+    // Both targets' names stand inside the editor card, each
+    // beside its own control — not spilling over the next
+    // cell, as the unwrapped name did at 24px.
+    const names = [...active.querySelectorAll(".daily-cell .daily-target-name")].map(
+      (n) => n.textContent,
+    );
+    expect(names).toEqual(["①便", "②便"]);
+    expect(active.querySelectorAll(".daily-cell .daily-editor-row input")).toHaveLength(2);
   });
 });
 
