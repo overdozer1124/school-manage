@@ -1,6 +1,7 @@
 import {
   addDays,
   applyEntryOrder,
+  clockStartMinutes,
   formatGroupedValues,
   leaveSlotsDisplayText,
   weekStartOf,
@@ -489,9 +490,10 @@ function entryLines(
   columns: ViewColumnRow[],
   ctx: PrintContext,
 ): string[] {
-  // The day's saved entry order (Issue #178) arranges the
-  // lines here exactly as on screen: the shared rule puts the
-  // saved entries first in their sequence, the rest after.
+  // The shared entry order (Issues #178 and #228) arranges
+  // the lines here exactly as on screen: clock-timed lines
+  // first in start-time order, the rest by the day's saved
+  // entry order.
   const lines = (events: Record_[], absences: Record_[], absenceFamily: boolean): string[] => {
     const entries = [
       ...events.map((e) => ({
@@ -509,6 +511,7 @@ function entryLines(
       entries,
       (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
       day.entryOrder,
+      (entry) => clockStartMinutes(entry.record["time"]),
     ).map((entry) => entry.text);
   };
   if (column.sourceKind === "event_category") {
@@ -784,6 +787,7 @@ export function calendarDayText(
     entries,
     (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
     day.entryOrder,
+    (entry) => clockStartMinutes(entry.record["time"]),
   ).map((entry) => entry.text);
   for (const column of columns) {
     if (column.sourceKind !== "daily_item") continue;

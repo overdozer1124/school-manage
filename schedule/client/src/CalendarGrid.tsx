@@ -1,4 +1,5 @@
 import { useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
 import type { CellEditorContext } from "./cells";
 import { DayDetail } from "./DayDetail";
 import type { EventDragContext } from "./drag";
@@ -161,8 +162,10 @@ function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
 }
 
 /** One day's single-day entries, in the rows table's order —
- *  the day's events as the bundle lists them, then its
- *  absences. The spanning entries are the bars, not lines. */
+ *  the shared entry order of the tables (Issues #178 and
+ *  #228): clock-timed lines first in start-time order, the
+ *  rest by the day's saved order. The spanning entries are
+ *  the bars, not lines. */
 function dayLines(day: RangeDayData, bootstrap: BootstrapData, showTime = true): GridEntry[] {
   const lines: GridEntry[] = [];
   for (const event of day.events) {
@@ -195,7 +198,15 @@ function dayLines(day: RangeDayData, bootstrap: BootstrapData, showTime = true):
       multi: false,
     });
   }
-  return lines;
+  return applyEntryOrder(
+    lines,
+    (entry) => ({
+      kind: entry.subjectKind,
+      id: stringField(entry.record, "id") ?? "",
+    }),
+    day.entryOrder,
+    (entry) => clockStartMinutes(entry.record["time"]),
+  );
 }
 
 export function CalendarGrid({

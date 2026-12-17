@@ -115,44 +115,132 @@ describe("schedule screen with the development adapter", () => {
   });
 });
 
-describe("day entry order (Issue #178)", () => {
+describe("day entry order (Issues #178 and #228)", () => {
   const cellLines = (date: string): string[] => {
     const row = document.querySelector(`tbody tr[data-date="${date}"]`);
     const cell = row?.querySelector(".entry-cell");
     return [...(cell?.querySelectorAll(".entry-line") ?? [])].map((li) => li.textContent ?? "");
   };
 
-  it("reorders a cell's lines in the panel and reads the new order back", async () => {
-    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+  const openPanel = async (date: string): Promise<void> => {
+    const row = document.querySelector(`tbody tr[data-date="${date}"]`);
+    const cell = row?.querySelector(".entry-cell");
+    fireEvent.click(cell?.closest("td") as HTMLElement);
+    fireEvent.click(await screen.findByRole("button", { name: "並べ替え" }));
+    expect(screen.getByRole("dialog", { name: "行の並び順" })).toBeInTheDocument();
+  };
+
+  it("keeps clock-timed lines in start-time order, ahead of the saved order, and unmovable in the panel", async () => {
+    const api = createDevApi();
+    // 2026-11-10 holds two clock-timed events. Seed a saved
+    // order naming them in reverse time order: the clock
+    // still wins (Issue #228).
+    const range = await api.getRange({
+      from: "2026-11-10",
+      to: "2026-11-10",
+      viewId: "view-month-staff",
+    });
+    const events = range.days[0]?.events ?? [];
+    const idOf = (title: string): string =>
+      events.find((event) => event["title"] === title)?.["id"] as string;
+    await api.setDayEntryOrder({
+      date: "2026-11-10",
+      entries: [
+        { kind: "event", id: idOf("学年会議") },
+        { kind: "event", id: idOf("研究授業") },
+      ],
+    });
+    render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    // 2026-11-10 holds two timed events, in time order.
     await waitFor(() => {
       expect(cellLines("2026-11-10")).toEqual(["09:00〜10:30 研究授業", "10:00〜11:00 学年会議"]);
     });
-    // Activate the cell and open the reorder panel.
-    const row = document.querySelector(`tbody tr[data-date="2026-11-10"]`);
-    const cell = row?.querySelector(".entry-cell");
-    fireEvent.click(cell?.closest("td") as HTMLElement);
-    const openButton = await screen.findByRole("button", { name: "並べ替え" });
-    fireEvent.click(openButton);
-    expect(screen.getByRole("dialog", { name: "行の並び順" })).toBeInTheDocument();
+    // In the panel the timed lines stand dimmed at the head,
+    // their move buttons disabled, under the note that timed
+    // entries stand in time order.
+    await openPanel("2026-11-10");
+    expect(screen.getByText(/時刻つきの予定は、時刻の順に並びます/)).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "行の並び順" });
+    expect(dialog.querySelectorAll(".sidebar-order-row.timed")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "10:00〜11:00 学年会議を上へ" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "09:00〜10:30 研究授業を下へ" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "行の並び順" })).not.toBeInTheDocument();
+    });
+    // The re-read range still shows the time order.
+    await waitFor(() => {
+      expect(cellLines("2026-11-10")).toEqual(["09:00〜10:30 研究授業", "10:00〜11:00 学年会議"]);
+    });
+  });
+
+  it("reorders untimed lines in the panel and reads the new order back", async () => {
+    const api = createDevApi();
+    const untimed = (id: string, title: string) => ({
+      event: {
+        id,
+        kind: "event",
+        kindLabel: null,
+        title,
+        datePrecision: "day",
+        startsOn: "2026-11-20",
+        endsOn: "2026-11-20",
+        time: null,
+        locationId: null,
+        locationText: null,
+        description: null,
+        certainty: "confirmed",
+        visibility: "staff_only",
+        targets: [],
+        impacts: [],
+        assignees: [],
+      },
+    });
+    await api.createEvent(untimed("ev-order-a", "準備A"));
+    await api.createEvent(untimed("ev-order-b", "準備B"));
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    await waitFor(() => {
+      expect(cellLines("2026-11-20")).toEqual(["準備A", "準備B"]);
+    });
+    await openPanel("2026-11-20");
     // Move the second line up, then save.
-    fireEvent.click(screen.getByRole("button", { name: "10:00〜11:00 学年会議を上へ" }));
+    fireEvent.click(screen.getByRole("button", { name: "準備Bを上へ" }));
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "行の並び順" })).not.toBeInTheDocument();
     });
     // The re-read range shows the saved order.
     await waitFor(() => {
-      expect(cellLines("2026-11-10")).toEqual(["10:00〜11:00 学年会議", "09:00〜10:30 研究授業"]);
+      expect(cellLines("2026-11-20")).toEqual(["準備B", "準備A"]);
     });
   });
 
-  it("moves a line added after the day was ordered to the front", async () => {
+  it("stands an untimed line below the timed ones, whatever the saved order says", async () => {
     const api = createDevApi();
-    // 2026-11-16 holds three events in its cell. Seed a saved
-    // order naming only the first two — the third stands for a
-    // line added after the day was ordered.
+    // 2026-11-16 holds three clock-timed events; add one
+    // untimed event and seed a saved order that names the
+    // untimed one first and the timed ones reversed.
+    await api.createEvent({
+      event: {
+        id: "ev-order-memo",
+        kind: "event",
+        kindLabel: null,
+        title: "連絡メモ",
+        datePrecision: "day",
+        startsOn: "2026-11-16",
+        endsOn: "2026-11-16",
+        time: null,
+        locationId: null,
+        locationText: null,
+        description: null,
+        certainty: "confirmed",
+        visibility: "staff_only",
+        targets: [],
+        impacts: [],
+        assignees: [],
+      },
+    });
     const range = await api.getRange({
       from: "2026-11-16",
       to: "2026-11-16",
@@ -164,38 +252,20 @@ describe("day entry order (Issue #178)", () => {
     await api.setDayEntryOrder({
       date: "2026-11-16",
       entries: [
+        { kind: "event", id: idOf("連絡メモ") },
+        { kind: "event", id: idOf("職員会議") },
         { kind: "event", id: idOf("朝会") },
         { kind: "event", id: idOf("打ち合わせ") },
       ],
     });
     render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    // The unsaved line shows last, behind the saved two.
     await waitFor(() => {
       expect(cellLines("2026-11-16")).toEqual([
         "08:30〜08:50 朝会",
         "08:40〜09:30 打ち合わせ",
         "15:30〜16:30 職員会議",
-      ]);
-    });
-    const row = document.querySelector(`tbody tr[data-date="2026-11-16"]`);
-    const cell = row?.querySelector(".entry-cell");
-    fireEvent.click(cell?.closest("td") as HTMLElement);
-    fireEvent.click(await screen.findByRole("button", { name: "並べ替え" }));
-    // Move the added line to the very front and save.
-    fireEvent.click(screen.getByRole("button", { name: "15:30〜16:30 職員会議を上へ" }));
-    fireEvent.click(screen.getByRole("button", { name: "15:30〜16:30 職員会議を上へ" }));
-    fireEvent.click(screen.getByRole("button", { name: "保存する" }));
-    await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "行の並び順" })).not.toBeInTheDocument();
-    });
-    // The added line stays at the front after the re-read: the
-    // save was not pinned back to the end.
-    await waitFor(() => {
-      expect(cellLines("2026-11-16")).toEqual([
-        "15:30〜16:30 職員会議",
-        "08:30〜08:50 朝会",
-        "08:40〜09:30 打ち合わせ",
+        "連絡メモ",
       ]);
     });
   });

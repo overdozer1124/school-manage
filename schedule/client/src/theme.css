@@ -3577,6 +3577,15 @@ span.timeline-block {
 .entry-order-panel .sidebar-order-row.dragging {
   opacity: 0.55;
 }
+/* A clock-timed row in the order panel stands in start-time
+   order and cannot be moved by hand (Issue #228): it reads
+   dimmed, and its drag handle offers no grab. */
+.entry-order-panel .sidebar-order-row.timed {
+  opacity: 0.55;
+}
+.entry-order-panel .sidebar-order-row.timed .settings-drag-handle {
+  cursor: default;
+}
 .entry-order-panel .sidebar-order-label {
   flex: 1;
   min-width: 0;

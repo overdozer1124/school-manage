@@ -625,3 +625,49 @@ describe("entry lines in the issued document: grouping by content (Issue #226)",
     expect(html).not.toContain("荒木・稲垣");
   });
 });
+
+describe("calendarDayText: the entry order (Issue #228)", () => {
+  const ctx = {
+    itemDefinitions: [],
+    targetGroups: [],
+    kindTemplates: [],
+    dutyDefinitions: [],
+    absenceSubdivisions: [],
+    leaveSlots: [],
+    roles: [],
+    roleAssignments: [],
+    locations: [],
+    staff: [],
+    grades: [],
+    dayPatterns: [],
+  } as unknown as PrintContext;
+
+  it("prints clock-timed lines in start-time order, the untimed below, as the screens arrange them", () => {
+    const d = day("2026-11-16");
+    d.events = [
+      {
+        id: "ev-late",
+        title: "午後の行事",
+        time: { kind: "clock", startsAt: "15:30", endsAt: "16:30" },
+      },
+      { id: "ev-plain", title: "時刻なし行事", time: null },
+      {
+        id: "ev-early",
+        title: "朝の行事",
+        time: { kind: "clock", startsAt: "08:30", endsAt: "08:50" },
+      },
+    ] as never[];
+    // A saved order against the clock changes nothing: the
+    // clock outranks the hand order, in print as on screen.
+    d.entryOrder = [
+      { kind: "event", id: "ev-plain" },
+      { kind: "event", id: "ev-late" },
+      { kind: "event", id: "ev-early" },
+    ];
+    expect(calendarDayText(d, [], ctx).split("\n")).toEqual([
+      "08:30〜08:50 朝の行事",
+      "15:30〜16:30 午後の行事",
+      "時刻なし行事",
+    ]);
+  });
+});
