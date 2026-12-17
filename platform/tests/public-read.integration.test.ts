@@ -163,6 +163,8 @@ describe.skipIf(!url)("public read path", () => {
         locationText: "校庭",
         description: null,
         certainty: "confirmed",
+        textColor: "red",
+        bold: true,
         visibility: "family",
         targets: [
           { axis: "grade", id: "grade-a1" },
@@ -286,6 +288,12 @@ describe.skipIf(!url)("public read path", () => {
     expect(items.map((item) => item["id"])).toEqual(["ev-public"]);
     const event = items[0] as Json;
     expect(event["title"]).toBe("運動会");
+    // The text style (Issue #250) is a palette symbol and a flag,
+    // not content: it rides along, as it does on the daily values
+    // and in the publications, so the public page draws the event
+    // with the colour and bold it was given.
+    expect(event["textColor"]).toBe("red");
+    expect(event["bold"]).toBe(true);
     expect(event["assignees"]).toEqual([]);
     expect(event["targets"]).toEqual([{ axis: "grade", id: "grade-a1" }]);
     // No person ids or internal stamps anywhere in the shape.

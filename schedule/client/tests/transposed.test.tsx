@@ -209,6 +209,8 @@ interface ValueFixture {
   itemId: string;
   targetId?: string | null;
   optionCode?: string;
+  textColor?: string | null;
+  bold?: boolean;
 }
 
 interface RangeFixture {
@@ -249,6 +251,8 @@ function makeRange(
           valueBoolean: null,
           valueOptionId: item?.options.find((o) => o.code === v.optionCode)?.id ?? null,
           valuePersonId: null,
+          textColor: v.textColor ?? null,
+          bold: v.bold ?? false,
         } as DailyValueData;
       });
     return {
@@ -580,6 +584,43 @@ describe("TransposedTable: input writes the one per-target datum", () => {
       value: "tournament",
     });
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it("shows a value's text style to an editor too, not only to readers (Issue #250 review)", () => {
+    // With an editor present the cell is a DailyCell even while
+    // it is not being edited; its resting display must carry
+    // the value's colour and bold (Issue #250), as the
+    // read-only branch of this table already does — the people
+    // who set the style are the editors.
+    const api = createDevApi() as unknown as ScheduleApi;
+    const editor: CellEditorContext = {
+      api,
+      onSaved: () => undefined,
+      onUnauthorizedError: () => undefined,
+    };
+    render(
+      <TransposedTable
+        bootstrap={makeBootstrap()}
+        range={makeRange(clubView, {
+          values: [
+            {
+              date: "2026-11-16",
+              itemId: "item-club-activity",
+              targetId: "tgt-club-baseball",
+              optionCode: "practice",
+              textColor: "red",
+              bold: true,
+            },
+          ],
+        })}
+        editor={editor}
+      />,
+    );
+    const styled = cell("2026-11-16", "tgt-club-baseball").querySelector(
+      ".entry-color-red.entry-bold",
+    );
+    expect(styled).not.toBeNull();
+    expect(styled).toHaveTextContent("練");
   });
 
   it("the value entered in the transposed table is the value the L1 table shows (one datum)", () => {

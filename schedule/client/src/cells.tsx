@@ -1449,6 +1449,21 @@ export function DailyCell({
     styleDraftsRef.current = { ...styleDraftsRef.current, [key]: next };
     setStyleDrafts(styleDraftsRef.current);
   };
+  // A draft is spent once the style it holds has been saved:
+  // the row itself carries the style from then on, and a draft
+  // left standing would be picked up again by the next save of
+  // the value's text alone — putting a colour back over an
+  // undo, or over a newer choice someone else saved meanwhile
+  // (Issue #250 review). Only the draft that is still the very
+  // style a save carried is dropped; a newer choice made while
+  // that write was out replaces it and stands.
+  const dropStyleDraftIfCurrent = (key: string, style: EntryStyle) => {
+    if (styleDraftsRef.current[key] !== style) return;
+    const next = { ...styleDraftsRef.current };
+    delete next[key];
+    styleDraftsRef.current = next;
+    setStyleDrafts(next);
+  };
   // The leave guards of this cell's time editors (Issue #194):
   // each time control adds its own to the set, and while the
   // cell is active the set, combined, is the guard the tables
@@ -1485,7 +1500,23 @@ export function DailyCell({
   if (!bootstrap.permissions.includes("daily.write") || !active) {
     if (single) {
       const value = singleValue();
-      return <>{value ? dailyValueText(value, item) : ""}</>;
+      // The one-target slice draws the value's text style
+      // (Issue #250) exactly as the transposed table's own
+      // read-only branch does: this early return is also the
+      // display an editor sees between edits, so leaving the
+      // style off here would hide the colour from the very
+      // people who set it.
+      return (
+        <>
+          {value ? (
+            <span className={entryStyleClassName(dailyValueStyleOf(value))}>
+              {dailyValueText(value, item)}
+            </span>
+          ) : (
+            ""
+          )}
+        </>
+      );
     }
     return dailyDisplayText(column, day, bootstrap);
   }
@@ -1508,6 +1539,8 @@ export function DailyCell({
     }
   };
 
+  const styleKeyOf = (target: TargetRefData | null): string =>
+    target === null ? "" : `${target.axis}:${target.id}`;
   const save = (target: TargetRefData | null, value: unknown, style?: EntryStyle) =>
     runWrite(() =>
       editor.api.setDailyValue({
@@ -1517,7 +1550,10 @@ export function DailyCell({
         value,
         ...(style ? { textColor: style.textColor, bold: style.bold } : {}),
       }),
-    );
+    ).then((landed) => {
+      if (landed && style) dropStyleDraftIfCurrent(styleKeyOf(target), style);
+      return landed;
+    });
   const clear = (target: TargetRefData | null) =>
     runWrite(() =>
       editor.api.deleteDailyValue({ date: day.date, itemDefinitionId: item.id, target }),
@@ -1532,9 +1568,8 @@ export function DailyCell({
   // (the row-to-input conversion the undo uses). A save that
   // carries no style leaves the stored style standing — the
   // server's rule — so the value editors below need no style
-  // of their own.
-  const styleKeyOf = (target: TargetRefData | null): string =>
-    target === null ? "" : `${target.axis}:${target.id}`;
+  // of their own. A save that does carry a style spends the
+  // draft it carried (see dropStyleDraftIfCurrent above).
   // Style saves for standing values go out in the order they
   // were chosen, chained on styleSaveChainRef: two changes in
   // quick succession are two writes to one cell, and the
