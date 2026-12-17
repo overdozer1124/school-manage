@@ -519,3 +519,109 @@ describe("entry lines in the issued document: column separation (Issue #217)", (
     expect(count(html, "報告書提出")).toBe(1);
   });
 });
+
+describe("entry lines in the issued document: grouping by content (Issue #226)", () => {
+  const trip = (over: Record<string, unknown> = {}) => ({
+    id: "ab-1",
+    staffId: "staff-1",
+    kind: "business_trip",
+    subdivisionKey: null,
+    purpose: "KAGA STEAM FES",
+    location: "スポーツセンター",
+    time: { kind: "clock", startsAt: "10:00", endsAt: "12:00" },
+    certainty: "confirmed",
+    groupId: null,
+    ...over,
+  });
+
+  const docInput = (absences: Record<string, unknown>[]): RenderPublicationInput => {
+    const d = day("2026-12-06");
+    d.absences = absences as never;
+    const base = input("month_rows", [d]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-movement",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-staff_movement",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          widthHint: null,
+          sort: 1,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...base.context,
+      itemDefinitions: [
+        {
+          id: "item-staff_movement",
+          key: "staff_movement",
+          name: "職員動静",
+          valueType: "event_list",
+          targetGroupId: null,
+          targetPlatformAxis: null,
+          granularity: "day",
+          defaultVisibility: "staff_only",
+          isAggregatable: false,
+          sort: 1,
+          isActive: true,
+          options: [],
+        },
+      ],
+      kindTemplates: [
+        {
+          id: "tpl-business_trip",
+          key: "business_trip",
+          name: "出張",
+          subjectKind: "absence",
+          kindCode: "business_trip",
+          personLabel: "出張者",
+          displaySource: "person_title",
+          steps: [{ kind: "person" }, { kind: "purpose" }, { kind: "location" }, { kind: "time" }],
+          itemDefinitionIds: [],
+          sort: 1,
+        },
+      ],
+      staff: [
+        { id: "staff-1", name: "荒木" },
+        { id: "staff-2", name: "稲垣" },
+        { id: "staff-3", name: "松本" },
+      ],
+    } as unknown as PrintContext;
+    return base;
+  };
+
+  const count = (html: string, text: string) => html.split(text).length - 1;
+
+  it("prints groupId-less trips of one content as one joined line, as on screen", () => {
+    const html = renderPublicationDocument(
+      docInput([
+        trip(),
+        trip({ id: "ab-2", staffId: "staff-2" }),
+        trip({ id: "ab-3", staffId: "staff-3" }),
+      ]),
+    );
+    // The very line the screen's absenceDisplayEntries composes
+    // for the same input (client/tests/lib.test.ts).
+    expect(html).toContain("荒木・稲垣・松本 KAGA STEAM FES（スポーツセンター）");
+    expect(count(html, "KAGA STEAM FES")).toBe(1);
+  });
+
+  it("keeps trips of a different time on separate lines", () => {
+    const html = renderPublicationDocument(
+      docInput([
+        trip(),
+        trip({
+          id: "ab-2",
+          staffId: "staff-2",
+          time: { kind: "clock", startsAt: "13:00", endsAt: "15:00" },
+        }),
+      ]),
+    );
+    expect(count(html, "KAGA STEAM FES")).toBe(2);
+    expect(html).not.toContain("荒木・稲垣");
+  });
+});

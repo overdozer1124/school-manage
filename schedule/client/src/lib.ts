@@ -1511,21 +1511,32 @@ export function roleAssigneeNameOf(
   return roleId === null ? null : roleNameOf(bootstrap, roleId);
 }
 
-/** The key two absences entered together under one role share
- *  for display: the group, and the 件名・場所・時間 the group
- *  was entered with (Issue #204, decision F). A member edited
- *  apart on its own no longer shares the key, so it leaves the
- *  group line and stands on its own, exactly as decided. */
+/** The key two absences share for display when they stand
+ *  together in one line: their content — kind, subdivision,
+ *  purpose, place, time and certainty — compared with the
+ *  surrounding blanks trimmed (Issue #226, 論点1). How the
+ *  absences were entered no longer matters: a group entered
+ *  together under one role (Issue #204, decision F) shares its
+ *  content and so its line, and so do absences imported or
+ *  entered one by one whose content happens to agree. A member
+ *  edited apart on its own no longer shares the key, so it
+ *  leaves the group line and stands on its own, exactly as
+ *  decided. An absence without a purpose never joins a line —
+ *  there is no shared 件名 to read the line by — and neither
+ *  does a leave (論点4): only absences carrying a purpose,
+ *  such as trips, gather. A missing certainty reads as
+ *  confirmed, the way the detail screen reads it. */
 function absenceGroupKey(absence: Record<string, unknown>): string | null {
-  const groupId = stringField(absence, "groupId");
-  if (groupId === null) return null;
+  if (stringField(absence, "kind") === "leave") return null;
+  const purpose = stringField(absence, "purpose")?.trim() ?? "";
+  if (purpose === "") return null;
   return [
-    groupId,
     stringField(absence, "kind") ?? "",
     stringField(absence, "subdivisionKey") ?? "",
-    stringField(absence, "purpose") ?? "",
-    stringField(absence, "location") ?? "",
+    purpose,
+    stringField(absence, "location")?.trim() ?? "",
     JSON.stringify(absence["time"] ?? null),
+    stringField(absence, "certainty") ?? "confirmed",
   ].join("\n");
 }
 
@@ -1541,14 +1552,18 @@ export interface AbsenceDisplayEntry {
 }
 
 /**
- * A day's absences as display entries: members of one group
- * (same groupId, same 件名・場所・時間） stand together in one
- * entry whose line joins their names with ・, in the input's
- * candidate order (the day's holders first, then roster order).
- * The entry stands where its first member stands, so the day's
- * saved entry order (Issue #178) reads the group as one line,
- * ordered by its first member. Every other absence stands
- * alone, in place.
+ * A day's absences as display entries: absences whose content
+ * agrees (same kind, subdivision, 件名・場所・時間 and
+ * certainty — Issue #226) stand together in one entry whose
+ * line joins their names with ・, in the input's candidate
+ * order (the day's holders first, then roster order). The
+ * judgment is per day: the caller hands over one day's
+ * absences, so a multi-day absence joins a line on each day
+ * its content agrees with a colleague's that day, and stands
+ * alone on the days it does not. The entry stands where its
+ * first member stands, so the day's saved entry order (Issue
+ * #178) reads the group as one line, ordered by its first
+ * member. Every other absence stands alone, in place.
  */
 export function absenceDisplayEntries(
   absences: Record<string, unknown>[],
