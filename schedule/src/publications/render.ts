@@ -815,11 +815,13 @@ function cellHtml(
  *  (Issue #240, decision 5) — and a part wider than the
  *  column wraps inside its own box instead of forcing the
  *  table past the paper's width. A value of a single part
- *  prints as it is, as on the screen. */
+ *  stands in its span too (Issue #240, re-review): with no
+ *  span the wrap rule never reaches it, and a long unbroken
+ *  run of digits in a cell of its own would hold the printed
+ *  table past the paper's width on its least width. */
 function joinedCellHtml(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
   const text = dailyCellText(day, column, ctx);
   const parts = text.split("／");
-  if (parts.length < 2) return esc(text);
   return parts
     .map((part, i) => {
       const sep = i < parts.length - 1 ? '<span class="part-sep">／</span>' : "";

@@ -74,10 +74,11 @@ export function EntryText({ text }: { text: string }) {
 /** A part longer than this may still break inside itself, so a
  *  long free text never forces its column wide. It carries the
  *  seg-long class instead: no one-line stand of its own, but a
- *  fixed-layout table (theme.css) treats it as it treats a
- *  short part — whole while it fits the column, breaking inside
- *  only when it is wider (Issue #240). A line of the one-per-line
- *  drawing over the limit carries seg-line-long the same way. */
+ *  rows table (theme.css) treats it as it treats a short part
+ *  in a fixed layout — whole while it fits the column, breaking
+ *  inside only when it is wider (Issue #240). A line of the
+ *  one-per-line drawing over the limit carries seg-line-long
+ *  the same way. */
 const SEGMENT_MAX = 20;
 
 /**

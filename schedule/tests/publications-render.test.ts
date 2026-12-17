@@ -1065,14 +1065,50 @@ describe("a daily item's parts in the issued document (Issue #240)", () => {
     expect(html).not.toContain("A<B便");
   });
 
-  it("prints a joined value of a single part as it is, with no part span", () => {
+  it("stands a joined value of a single part in its span too", () => {
+    // A single part takes the part span as one among several
+    // does (Issue #240, re-review): the stylesheet's wrap
+    // rule is what keeps a long unbroken run in a cell of its
+    // own from holding the printed table past the paper's
+    // width, and without the span the rule never reaches it.
     const base = docInput(false);
     const d = base.range.days[0] as RangeDay;
     d.dailyValues = [plainValue("臨時 12:50") as never];
     const html = renderPublicationDocument(base);
-    expect(html).toContain("臨時 12:50");
-    expect(html).not.toContain('class="part"');
-    expect(html).not.toContain('class="part-long"');
+    expect(html).toContain('<span class="part">臨時 12:50</span>');
+  });
+
+  it("lets a single part of a long unbroken run break inside itself", () => {
+    // The re-review's case (Issue #240): five printed columns
+    // each holding one part of forty digits, line-break off —
+    // the part stands as a part-long box, whose overflow-wrap
+    // lets it break inside itself instead of forcing the
+    // table wide on its least width.
+    const base = docInput(false);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [plainValue("1234567890123456789012345678901234567890") as never];
+    const html = renderPublicationDocument(base);
+    expect(html).toContain(
+      '<span class="part-long">1234567890123456789012345678901234567890</span>',
+    );
+    expect(html).toContain(
+      ".part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }",
+    );
+  });
+
+  it("gives a single part the part class at the stand's limit and part-long above it", () => {
+    const atLimit = docInput(false);
+    const d1 = atLimit.range.days[0] as RangeDay;
+    d1.dailyValues = [plainValue("12345678901234567890") as never];
+    expect(renderPublicationDocument(atLimit)).toContain(
+      '<span class="part">12345678901234567890</span>',
+    );
+    const overLimit = docInput(false);
+    const d2 = overLimit.range.days[0] as RangeDay;
+    d2.dailyValues = [plainValue("123456789012345678901") as never];
+    expect(renderPublicationDocument(overLimit)).toContain(
+      '<span class="part-long">123456789012345678901</span>',
+    );
   });
 
   it("wraps the parts by the printed column's width, not by their length", () => {

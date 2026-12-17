@@ -172,7 +172,7 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
     // its box only when wider — so the rule names inline-block
     // and the cap alongside the normal white-space.
     const seg =
-      /\.rows-table\.cols-fixed \.seg,\s*\.rows-table\.cols-fixed \.seg-long\s*\{([^}]*)\}/.exec(
+      /\.rows-table\.cols-fixed \.seg,\s*\.rows-table\.cols-fixed \.seg-long,\s*\.rows-table \.seg-long\s*\{([^}]*)\}/.exec(
         themeCss,
       );
     expect(seg).not.toBeNull();
@@ -184,6 +184,27 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
     const plain = /^\.seg\s*\{([^}]*)\}/m.exec(themeCss);
     expect(plain).not.toBeNull();
     expect(plain?.[1]).toMatch(/white-space\s*:\s*nowrap/);
+  });
+
+  it("stands a long part as its own box in an automatic table too", () => {
+    // Issue #240, re-review: the box treatment reached a long
+    // part (.seg-long) only inside a fixed table, so in an
+    // automatic table a part over the stand's limit stayed a
+    // plain run of text — it began at the first line's
+    // leftover width and broke inside itself, though it would
+    // have fit the column whole on a line of its own. The
+    // shared rule above names .rows-table .seg-long without
+    // the cols-fixed scoping, so the part moves whole to the
+    // next line there too; a short part (.seg) is not named
+    // outside the fixed table, and keeps its one-line stand,
+    // the column growing to fit it.
+    const seg =
+      /\.rows-table\.cols-fixed \.seg,\s*\.rows-table\.cols-fixed \.seg-long,\s*\.rows-table \.seg-long\s*\{([^}]*)\}/.exec(
+        themeCss,
+      );
+    expect(seg).not.toBeNull();
+    expect(seg?.[1]).toMatch(/overflow-wrap\s*:\s*anywhere/);
+    expect(themeCss).not.toMatch(/\.rows-table \.seg\s*[,{]/);
   });
 
   it("lets the duty warning badge wrap inside a fixed table", () => {

@@ -889,15 +889,21 @@ button.transposed-event:focus-visible,
    a part wider than the column wraps inside its own box
    instead of painting over the next cell. Long parts
    (.seg-long, over the one-line stand's limit) take the same
-   treatment. An automatic table keeps the plain one-line
-   stand (.seg), because there the column itself grows to fit
-   the part. A part standing on its own line (a column with
-   lineBreakParts) gives up its one-line stand here too: it
-   stays a block, and the cell's rule above lets it wrap
-   inside its line when the line is wider than the column —
-   whole while it fits, as the parts beside it. */
+   treatment, and in an automatic table too (Issue #240,
+   re-review): a short part there keeps the plain one-line
+   stand (.seg), because the column itself grows to fit it,
+   but a long part is a plain run of text, so it began at the
+   first line's leftover width and broke inside itself; as
+   its own box it moves whole to the next line while it fits
+   the column, and wraps inside only when wider. A part
+   standing on its own line (a column with lineBreakParts)
+   gives up its one-line stand here too: it stays a block,
+   and the cell's rule above lets it wrap inside its line
+   when the line is wider than the column — whole while it
+   fits, as the parts beside it. */
 .rows-table.cols-fixed .seg,
-.rows-table.cols-fixed .seg-long {
+.rows-table.cols-fixed .seg-long,
+.rows-table .seg-long {
   display: inline-block;
   max-width: 100%;
   white-space: normal;
