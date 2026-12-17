@@ -86,6 +86,10 @@ class FakeApi {
   events = new Map<string, Rec>();
   absences = new Map<string, Rec>();
   attachments = new Map<string, FakeAttachment>();
+  /** Stands in for an absence the reader may not see (a
+   *  colleague's hidden leave): the platform refuses to move
+   *  its files with a 404 that hides its existence. */
+  refuseAbsenceMoves = false;
   private seq = 0;
 
   liveFor(ownerId: string): AttachmentData[] {
@@ -179,6 +183,9 @@ class FakeApi {
       toId: string;
       ids: string[];
     }) => {
+      if (this.refuseAbsenceMoves && input.fromKind === "absence") {
+        throw new ApiError(404, "見つかりません");
+      }
       const moved: AttachmentData[] = [];
       for (const id of input.ids) {
         const found = this.attachments.get(id);
@@ -353,6 +360,52 @@ describe("attachments in the undo history (Issue #253)", () => {
     expect(redone.kind).toBe("done");
     expect(fake.events.has("ev-1")).toBe(false);
     expect(fake.liveFor("ev-1")).toHaveLength(0);
+    expect(fake.absences.has("ab-1")).toBe(true);
+    expect(fake.liveFor("ab-1")).toHaveLength(1);
+  });
+
+  it("undoing a conversion into an absence the reader may not see says the files cannot move back", async () => {
+    const { fake, undoable } = setup();
+    await undoable.api.createEvent({ event: eventBody("ev-1", "仮の休暇") });
+    undoable.flushPending();
+    await fake.api.uploadAttachment?.({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      file: pdf("命令書.pdf"),
+    });
+
+    undoable.beginOperation();
+    await undoable.api.createAbsence({ absence: absenceBody("ab-1", "staff-1") });
+    const items = (await undoable.api.listAttachments?.({
+      subjectKind: "event",
+      subjectId: "ev-1",
+    })) as AttachmentData[];
+    await undoable.api.moveAttachments?.({
+      fromKind: "event",
+      fromId: "ev-1",
+      toKind: "absence",
+      toId: "ab-1",
+      ids: items.map((item) => item.id),
+    });
+    await undoable.api.deleteEvent({ id: "ev-1", revision: 1 });
+    undoable.endOperation();
+    expect(fake.liveFor("ab-1")).toHaveLength(1);
+
+    // The absence is a colleague's hidden leave for this
+    // reader: the platform will not move its files, and
+    // answers 404 so nothing about it shows (Issue #253
+    // 再レビュー; ODN 2026-12-18 (a) — the behaviour stands,
+    // but the reader is told the undo cannot be done, not
+    // that someone else changed the entry).
+    fake.refuseAbsenceMoves = true;
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("failed");
+    if (undone.kind === "failed") {
+      expect(undone.message).toContain("添付ファイル");
+    }
+    // Nothing moved and nothing half-restored: the converted
+    // shape stands exactly as the conversion left it.
+    expect(fake.events.has("ev-1")).toBe(false);
     expect(fake.absences.has("ab-1")).toBe(true);
     expect(fake.liveFor("ab-1")).toHaveLength(1);
   });

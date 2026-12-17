@@ -497,7 +497,7 @@ describe.skipIf(!url)("attachments", () => {
     expect(trip.status).toBe(201);
 
     const move = (cookie: string | undefined, body: unknown) =>
-      api("POST", `${ATTACHMENTS}/move`, { cookie, body });
+      api("POST", `${ATTACHMENTS}/move`, { ...(cookie ? { cookie } : {}), body });
 
     // A viewer may not move files; a stranger id and a missing
     // target are refused before anything changes hands.

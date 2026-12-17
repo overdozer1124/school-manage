@@ -1147,7 +1147,28 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
           direction === "undo"
             ? { toKind: step.fromKind, toId: step.fromId }
             : { toKind: step.toKind, toId: step.toId };
-        await raw.moveAttachments?.({ ...from, ...to, ids: step.attachmentIds });
+        try {
+          await raw.moveAttachments?.({ ...from, ...to, ids: step.attachmentIds });
+        } catch (cause) {
+          // An undo whose files sit on an absence the reader
+          // may not see — a colleague's hidden leave (Issue
+          // #253 再レビュー, ODN 2026-12-18 (a)): the platform
+          // answers 404 so the absence's very existence stays
+          // hidden, and the files stay where they are. That
+          // is the accepted behaviour, but it is not a
+          // conflict with another person's edit: say plainly
+          // that the handover cannot run back, so the undo
+          // cannot be done, instead of the conflict wording.
+          if (
+            direction === "undo" &&
+            from.fromKind === "absence" &&
+            cause instanceof ApiError &&
+            cause.status === 404
+          ) {
+            throw new UndoUnrestorable("添付ファイルを移し戻せないため、元に戻せませんでした");
+          }
+          throw cause;
+        }
         return;
       }
     }
