@@ -6,6 +6,7 @@ import type { EventDragContext } from "./drag";
 import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
   absenceDisplayEntries,
+  absenceTimeText,
   dayLabel,
   dayMark,
   dayPeriodBands,
@@ -110,13 +111,21 @@ function dayEntries(day: RangeDayData, bootstrap: BootstrapData, showTime = true
   // A group entered together under one role gathers into one
   // line here too (Issue #204, decision F), as in the rows
   // table; the entry opens the first member's detail.
-  for (const display of absenceDisplayEntries(day.absences, bootstrap, day.date)) {
+  for (const display of absenceDisplayEntries(day.absences, bootstrap, day.date, showTime)) {
+    // The block label of a placed entry is built from its span
+    // and the plain text, as an event's is: the absence's own
+    // time prefix (Issue #225) comes off the plain text, so a
+    // clock block does not read its time twice.
+    const prefix = absenceTimeText(display.record, showTime);
     entries.push({
       subjectKind: "absence",
       record: display.record,
       id: stringField(display.record, "id") ?? `absence|${day.date}|${display.text}`,
       text: display.text,
-      plainText: display.text,
+      plainText:
+        prefix !== "" && display.text.startsWith(prefix)
+          ? display.text.slice(prefix.length)
+          : display.text,
     });
   }
   return entries;

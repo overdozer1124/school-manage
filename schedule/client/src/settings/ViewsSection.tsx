@@ -363,16 +363,19 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   ))}
                 </select>
               </label>
-              {/* Whether the view's event lines carry their
+              {/* Whether the view's entry lines carry their
                   times (Issue #191): a per-view choice kept in
                   the layout params as showEventTime — a view
-                  that never said shows them. The timeline names
-                  no toggle: its times are positions, not text. */}
+                  that never said shows them. The setting speaks
+                  of entries, not events alone: it governs the
+                  absences' times too (Issue #225). The timeline
+                  names no toggle: its times are positions, not
+                  text. */}
               {form.layout !== "week_timeline" && (
                 <label>
                   <input
                     type="checkbox"
-                    aria-label="行事の時刻を出す"
+                    aria-label="時刻を表示する"
                     checked={form.layoutParams?.["showEventTime"] !== false}
                     onChange={(e) =>
                       setForm({
@@ -384,7 +387,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       })
                     }
                   />{" "}
-                  行事の時刻を出す
+                  時刻を表示する
                 </label>
               )}
               <fieldset className="settings-checks">
