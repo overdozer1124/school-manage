@@ -139,6 +139,8 @@ export function SettingsPage({
   onOpenPublish?: (() => void) | undefined;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const focusHeadingOnMove = useRef(false);
   const [screen, setScreen] = useState<SettingsScreenId>("home");
   const [query, setQuery] = useState("");
   const [defs, setDefs] = useState<DefinitionSetData | null>(null);
@@ -158,6 +160,25 @@ export function SettingsPage({
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
+
+  // Arriving by way of the search (Issue #237): the result
+  // button that was pressed leaves the page when the query
+  // clears, and the keyboard's place would go with it, so the
+  // screen's own heading takes the focus instead — the same
+  // landing the page's heading gives on arrival.
+  const focusScreenHeading = useCallback(() => {
+    const heading = screenRef.current?.querySelector("h2");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!focusHeadingOnMove.current) return;
+    focusHeadingOnMove.current = false;
+    focusScreenHeading();
+  }, [screen, focusScreenHeading]);
 
   useEffect(() => {
     setViews(bootstrap.views);
@@ -379,7 +400,15 @@ export function SettingsPage({
                     className="settings-index-item"
                     aria-current={screen === result.id ? "page" : undefined}
                     onClick={() => {
-                      setScreen(result.id);
+                      if (result.id === screen) {
+                        // Already here: the heading is on the
+                        // page now, so hand it the focus before
+                        // this button leaves with the query.
+                        focusScreenHeading();
+                      } else {
+                        focusHeadingOnMove.current = true;
+                        setScreen(result.id);
+                      }
                       setQuery("");
                     }}
                   >
@@ -407,7 +436,9 @@ export function SettingsPage({
               ))
             )}
           </nav>
-          <div className="settings-screen">{screenBody()}</div>
+          <div className="settings-screen" ref={screenRef}>
+            {screenBody()}
+          </div>
         </div>
       )}
     </main>

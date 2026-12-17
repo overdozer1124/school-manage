@@ -84,6 +84,29 @@ describe("settings index (Issue #237)", () => {
     expect(inPage.getByText(/に合う設定は見つかりませんでした/)).toBeInTheDocument();
   }, 20000);
 
+  it("hands the focus to the screen's heading when a search result is chosen", async () => {
+    const inPage = await openSettings();
+    const inNav = () => within(inPage.getByRole("navigation", { name: "設定の目次" }));
+
+    // The result button leaves the page when the query
+    // clears: the focus lands on the screen's heading, not
+    // on the page's body.
+    fireEvent.change(inPage.getByRole("searchbox", { name: "設定を探す" }), {
+      target: { value: "公開URL" },
+    });
+    fireEvent.click(inNav().getByRole("button", { name: /^表/ }));
+    const heading = await inPage.findByRole("heading", { name: "表" });
+    await waitFor(() => expect(heading).toHaveFocus());
+
+    // Choosing the screen already standing keeps the focus
+    // on its heading too.
+    fireEvent.change(inPage.getByRole("searchbox", { name: "設定を探す" }), {
+      target: { value: "公開URL" },
+    });
+    fireEvent.click(inNav().getByRole("button", { name: /^表/ }));
+    await waitFor(() => expect(heading).toHaveFocus());
+  }, 20000);
+
   it("the conflict kinds save from their own screen, and no longer stand on the duties screen", async () => {
     const inPage = await openSettings();
     goTo(inPage, "当番と順番");
