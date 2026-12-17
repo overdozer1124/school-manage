@@ -20,6 +20,7 @@ import {
   updateRevisioned,
   type RevisionedTable,
 } from "./changes.js";
+import { softDeleteAttachmentsForOwner } from "./attachments.js";
 import type { Db } from "./client.js";
 import {
   absenceSubdivisions,
@@ -686,6 +687,10 @@ export function createAbsenceStore(db: Db): AbsenceStore {
               }
               throw error;
             }
+            // The absence's attachments go with it (Issue #253
+            // 論点2): soft-deleted in this transaction, so the undo
+            // that re-creates the absence can restore them by id.
+            await softDeleteAttachmentsForOwner(tx, schoolId, "absence", id);
           },
         );
       } catch (error) {

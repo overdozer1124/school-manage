@@ -42,6 +42,7 @@ import {
 import { splitEntryTime } from "./cellText";
 import type {
   AbsenceSubdivisionData,
+  AttachmentData,
   BootstrapData,
   DailyValueData,
   DefinitionSetData,
@@ -2118,6 +2119,53 @@ export function createDevApi(): ScheduleApi {
   };
   let eventValueSeq = 0;
 
+  // Attachments (Issue #253), the fixture's mirror of the
+  // platform store: the metadata plus the object URL the bytes
+  // are served from here, keyed by owner. A record's delete
+  // soft-deletes its files with it, as the platform does, so
+  // the undo's restore has something to bring back.
+  interface DevAttachment extends AttachmentData {
+    deleted: boolean;
+    url: string;
+  }
+  const attachmentsState = new Map<string, DevAttachment[]>();
+  let attachmentSeq = 0;
+  const attachmentKey = (kind: "event" | "absence", id: string): string => `${kind}:${id}`;
+  const liveAttachments = (kind: "event" | "absence", id: string): DevAttachment[] =>
+    (attachmentsState.get(attachmentKey(kind, id)) ?? []).filter((a) => !a.deleted);
+  /** An attachment as the API reports it: the metadata only,
+   *  never the fixture's own bookkeeping or object URL. */
+  const attachmentMeta = (a: DevAttachment): AttachmentData => ({
+    id: a.id,
+    ownerKind: a.ownerKind,
+    ownerId: a.ownerId,
+    fileName: a.fileName,
+    contentType: a.contentType,
+    sizeBytes: a.sizeBytes,
+    createdBy: a.createdBy,
+    createdAt: a.createdAt,
+  });
+  const blobUrl = (bytes: string, type: string): string =>
+    typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+      ? URL.createObjectURL(new Blob([bytes], { type }))
+      : "about:blank";
+  /** A record as the range serves it: with its live attachment
+   *  count filled in, the way the platform's staff reads carry
+   *  it (Issue #253). */
+  const withAttachmentCount = (
+    record: Record<string, unknown>,
+    kind: "event" | "absence",
+  ): Record<string, unknown> => {
+    const count = liveAttachments(kind, String(record["id"])).length;
+    if (count === 0) return record;
+    return { ...record, attachmentCount: count };
+  };
+  const softDeleteOwnerAttachments = (kind: "event" | "absence", id: string): void => {
+    for (const attachment of attachmentsState.get(attachmentKey(kind, id)) ?? []) {
+      attachment.deleted = true;
+    }
+  };
+
   /** The day's stored daily values, seeded from the fixture on
    *  first write (reads alone never copy them into the state). */
   const storedDaily = (date: string): DailyValueData[] => {
@@ -2176,20 +2224,24 @@ export function createDevApi(): ScheduleApi {
       const base = devDay(date);
       return {
         ...base,
-        events: state.events.filter(
-          (e) =>
-            typeof e["startsOn"] === "string" &&
-            typeof e["endsOn"] === "string" &&
-            (e["startsOn"] as string) <= date &&
-            date <= (e["endsOn"] as string),
-        ),
-        absences: state.absences.filter(
-          (a) =>
-            typeof a["fromDate"] === "string" &&
-            typeof a["toDate"] === "string" &&
-            (a["fromDate"] as string) <= date &&
-            date <= (a["toDate"] as string),
-        ),
+        events: state.events
+          .filter(
+            (e) =>
+              typeof e["startsOn"] === "string" &&
+              typeof e["endsOn"] === "string" &&
+              (e["startsOn"] as string) <= date &&
+              date <= (e["endsOn"] as string),
+          )
+          .map((e) => withAttachmentCount(e, "event")),
+        absences: state.absences
+          .filter(
+            (a) =>
+              typeof a["fromDate"] === "string" &&
+              typeof a["toDate"] === "string" &&
+              (a["fromDate"] as string) <= date &&
+              date <= (a["toDate"] as string),
+          )
+          .map((a) => withAttachmentCount(a, "absence")),
         dailyValues: state.daily.get(date) ?? base.dailyValues,
       };
     });
@@ -2250,6 +2302,8 @@ export function createDevApi(): ScheduleApi {
       const shaped: Record<string, unknown> = { ...e, assignees: [] };
       delete shaped["createdBy"];
       delete shaped["updatedBy"];
+      // No attachment counts off the staff side (Issue #253 論点4).
+      delete shaped["attachmentCount"];
       return shaped;
     };
     const shapeEvents = (events: Record<string, unknown>[]): Record<string, unknown>[] =>
@@ -2421,6 +2475,7 @@ export function createDevApi(): ScheduleApi {
     },
     async deleteEvent(input) {
       state.events = state.events.filter((e) => e["id"] !== input.id);
+      softDeleteOwnerAttachments("event", input.id);
       return { deleted: true as const };
     },
     async createAbsence(input): Promise<RelaySaveResult> {
@@ -2461,6 +2516,7 @@ export function createDevApi(): ScheduleApi {
     },
     async deleteAbsence(input) {
       state.absences = state.absences.filter((a) => a["id"] !== input.id);
+      softDeleteOwnerAttachments("absence", input.id);
       return { deleted: true as const };
     },
     async setDailyValue(input) {
@@ -2538,6 +2594,127 @@ export function createDevApi(): ScheduleApi {
       });
       state.eventValues.set(input.subjectId, rows);
       return structuredClone(rows);
+    },
+
+    // Attachments (Issue #253): the fixture's loose mirror of
+    // the platform's rules — the same limits and the same
+    // messages, the type judged from the extension and the
+    // leading bytes, as the platform judges it.
+    async listAttachments(input) {
+      return liveAttachments(input.subjectKind, input.subjectId).map((a) =>
+        structuredClone(attachmentMeta(a)),
+      );
+    },
+    async uploadAttachment(input) {
+      const live = liveAttachments(input.subjectKind, input.subjectId);
+      if (live.length >= 5) throw new Error("添付は1件に5つまでです");
+      if (input.file.size > 10 * 1024 * 1024) {
+        throw new Error("ファイルは1つ10MBまでです");
+      }
+      const bytes = new Uint8Array(await input.file.arrayBuffer());
+      const name = input.file.name;
+      const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+      const prefix = (list: number[]): boolean => list.every((b, i) => bytes[i] === b);
+      const contains = (text: string): boolean =>
+        new TextDecoder("latin1").decode(bytes).includes(text);
+      let contentType: string | null = null;
+      if (prefix([0x25, 0x50, 0x44, 0x46, 0x2d]) && ext === "pdf") {
+        contentType = "application/pdf";
+      } else if (prefix([0xff, 0xd8, 0xff]) && (ext === "jpg" || ext === "jpeg")) {
+        contentType = "image/jpeg";
+      } else if (prefix([0x89, 0x50, 0x4e, 0x47]) && ext === "png") {
+        contentType = "image/png";
+      } else if (
+        prefix([0x50, 0x4b, 0x03, 0x04]) &&
+        ext === "docx" &&
+        contains("word/document.xml")
+      ) {
+        contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+      } else if (
+        prefix([0x50, 0x4b, 0x03, 0x04]) &&
+        ext === "xlsx" &&
+        contains("xl/workbook.xml")
+      ) {
+        contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      } else if (
+        prefix([0x50, 0x4b, 0x03, 0x04]) &&
+        ext === "pptx" &&
+        contains("ppt/presentation.xml")
+      ) {
+        contentType = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+      } else if (prefix([0xd0, 0xcf, 0x11, 0xe0]) && ext === "doc") {
+        contentType = "application/msword";
+      } else if (prefix([0xd0, 0xcf, 0x11, 0xe0]) && ext === "xls") {
+        contentType = "application/vnd.ms-excel";
+      } else if (prefix([0xd0, 0xcf, 0x11, 0xe0]) && ext === "ppt") {
+        contentType = "application/vnd.ms-powerpoint";
+      }
+      if (!contentType) {
+        throw new Error(
+          "添付できるのは PDF・画像（JPEG・PNG）・Word・Excel・PowerPoint のファイルだけです",
+        );
+      }
+      const meta: DevAttachment = {
+        id: `att-${++attachmentSeq}`,
+        ownerKind: input.subjectKind,
+        ownerId: input.subjectId,
+        fileName: name,
+        contentType,
+        sizeBytes: input.file.size,
+        createdBy: "dev-user",
+        createdAt: new Date().toISOString(),
+        deleted: false,
+        url: blobUrl(new TextDecoder("latin1").decode(bytes), contentType),
+      };
+      const key = attachmentKey(input.subjectKind, input.subjectId);
+      attachmentsState.set(key, [...(attachmentsState.get(key) ?? []), meta]);
+      return structuredClone(attachmentMeta(meta));
+    },
+    async removeAttachment(input) {
+      for (const list of attachmentsState.values()) {
+        const found = list.find((a) => a.id === input.id && !a.deleted);
+        if (found) {
+          found.deleted = true;
+          return { deleted: true as const };
+        }
+      }
+      throw new Error(`attachment not found: ${input.id}`);
+    },
+    async restoreAttachment(input) {
+      for (const list of attachmentsState.values()) {
+        const found = list.find((a) => a.id === input.id);
+        if (found) {
+          found.deleted = false;
+          return structuredClone(attachmentMeta(found));
+        }
+      }
+      throw new Error(`attachment not found: ${input.id}`);
+    },
+    async moveAttachments(input) {
+      const fromKey = attachmentKey(input.fromKind, input.fromId);
+      const standing = attachmentsState.get(fromKey) ?? [];
+      const moving = standing.filter((a) => !a.deleted && input.ids.includes(a.id));
+      if (moving.length !== input.ids.length) {
+        throw new Error("attachment not found");
+      }
+      attachmentsState.set(
+        fromKey,
+        standing.filter((a) => !moving.includes(a)),
+      );
+      for (const attachment of moving) {
+        attachment.ownerKind = input.toKind;
+        attachment.ownerId = input.toId;
+      }
+      const toKey = attachmentKey(input.toKind, input.toId);
+      attachmentsState.set(toKey, [...(attachmentsState.get(toKey) ?? []), ...moving]);
+      return moving.map((a) => structuredClone(attachmentMeta(a)));
+    },
+    attachmentContentUrl(id) {
+      for (const list of attachmentsState.values()) {
+        const found = list.find((a) => a.id === id);
+        if (found) return found.url;
+      }
+      return "about:blank";
     },
 
     async previewRotation(input) {

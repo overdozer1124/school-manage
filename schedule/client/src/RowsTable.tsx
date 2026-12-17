@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { AttachmentMark } from "./AttachmentMark";
 import { EntryText, SegmentedText, VerticalParts, VerticalSegmentedText } from "./cellText";
 import {
   DATE_COLUMN_WIDTH,
@@ -532,6 +533,10 @@ export function TableBodyCell({
               eventCellLines(eventDay, showEventTime).map((line, i) => (
                 <div key={i} className="entry-line" ref={entryNarrowRef}>
                   <EntryText text={line} />
+                  {/* The clip mark (Issue #253): the lines stand
+                      in the events' own order, so each line's
+                      event is at hand. */}
+                  <AttachmentMark record={eventDay.events[i] ?? {}} />
                 </div>
               ))
             ))}

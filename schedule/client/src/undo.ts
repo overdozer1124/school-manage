@@ -1,6 +1,7 @@
 import { ApiError, type ScheduleApi } from "./api";
 import { eventTitle } from "./lib";
 import type {
+  AttachmentData,
   BootstrapData,
   DailyValueData,
   EventValueData,
@@ -16,7 +17,9 @@ import { eventValueInputOf } from "./QuickPopover";
  * only (論点3): a reload forgets it. It records only this
  * reader's own edits made on the table — events and absences
  * (add / change / delete / move / confirm), their additional
- * items, the daily values, a day's entry order and the month
+ * items, their attachments (Issue #253: an attach / detach, and
+ * the files a delete took with it), the daily values, a day's
+ * entry order and the month
  * notes (論点2) — never the duty panel, the settings or the
  * publications. One screen operation is one history entry,
  * however many saves it took (論点7): the screen's editing
@@ -134,6 +137,39 @@ interface RecordStep {
   beforeRevision: number | null;
   afterRevision: number | null;
   restoreValues?: EventValueData[];
+  /** The ids of the record's attachments, captured before a
+   *  delete (Issue #253 論点2): the delete soft-deletes them
+   *  with the record, and undoing the delete restores them by
+   *  id after the record stands again. */
+  restoreAttachments?: string[];
+}
+
+/** One attachment's attach / detach (Issue #253): the file
+ *  stood attached after the operation when `present` is true.
+ *  Attaching and detaching are soft operations on the platform
+ *  (a detach keeps the bytes for the undo window), so both
+ *  directions are plain calls, no snapshot needed. */
+interface AttachmentStep {
+  type: "attachment";
+  attachmentId: string;
+  label: string;
+  present: boolean;
+}
+
+/** A converted entry's attachments changing hands (Issue #253
+ *  必須4): the provisional or undecided event's files move to
+ *  the absence it became, by id, before the event goes away.
+ *  The step carries the ids the move landed, so the undo hands
+ *  exactly those files back — never a file somebody else has
+ *  since attached to the absence. */
+interface AttachmentMoveStep {
+  type: "attachmentMove";
+  label: string;
+  fromKind: SubjectKind;
+  fromId: string;
+  toKind: SubjectKind;
+  toId: string;
+  attachmentIds: string[];
 }
 
 interface EventValuesStep {
@@ -189,7 +225,14 @@ interface MonthNoteStep {
   after: { lifeGoal: string | null; healthGoal: string | null };
 }
 
-export type UndoStep = RecordStep | EventValuesStep | DailyValueStep | DayOrderStep | MonthNoteStep;
+export type UndoStep =
+  | RecordStep
+  | EventValuesStep
+  | DailyValueStep
+  | DayOrderStep
+  | MonthNoteStep
+  | AttachmentStep
+  | AttachmentMoveStep;
 
 /** One screen operation (論点7): its steps, the noun phrase
  *  that names it (「『委員会』の移動」) for the buttons and the
@@ -282,6 +325,10 @@ const RECORD_META_KEYS = new Set([
   // bookkeeping, not the content anybody chose.
   "confirmedBy",
   "confirmedAt",
+  // The attachment count (Issue #253) rides on staff reads the
+  // same way: attaching a file changes no content of the record
+  // itself, and the attachment steps below carry that history.
+  "attachmentCount",
 ]);
 
 /** Whether two record contents say the same thing, leaving
@@ -797,6 +844,14 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
             values,
           });
         }
+        // The attachments the delete took with the record
+        // (Issue #253 論点2): restored by id, under the same
+        // half-landed protection as the items above.
+        if (step.restoreAttachments && raw.restoreAttachment) {
+          for (const attachmentId of step.restoreAttachments) {
+            await raw.restoreAttachment({ id: attachmentId });
+          }
+        }
       } catch (cause) {
         // The record stands again but its items do
         // not: the step has half landed. Take the record back
@@ -1065,6 +1120,57 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         noteCache.set(`${step.viewId}|${step.month}`, { ...state });
         return;
       }
+      case "attachment": {
+        // Attach and detach are both soft on the platform, so
+        // each direction is the plain opposite call (Issue
+        // #253 論点2). An adapter without the calls has no
+        // attachment steps to apply.
+        const stands = direction === "undo" ? !step.present : step.present;
+        if (stands) {
+          await raw.restoreAttachment?.({ id: step.attachmentId });
+        } else {
+          await raw.removeAttachment?.({ id: step.attachmentId });
+        }
+        return;
+      }
+      case "attachmentMove": {
+        // The handover runs back the other way on an undo,
+        // with the very ids the forward move landed (Issue
+        // #253 必須4). The entry's steps around it stand the
+        // two records up and down in the order that leaves
+        // both owners standing while the files change hands.
+        const from =
+          direction === "undo"
+            ? { fromKind: step.toKind, fromId: step.toId }
+            : { fromKind: step.fromKind, fromId: step.fromId };
+        const to =
+          direction === "undo"
+            ? { toKind: step.fromKind, toId: step.fromId }
+            : { toKind: step.toKind, toId: step.toId };
+        try {
+          await raw.moveAttachments?.({ ...from, ...to, ids: step.attachmentIds });
+        } catch (cause) {
+          // An undo whose files sit on an absence the reader
+          // may not see — a colleague's hidden leave (Issue
+          // #253 再レビュー, ODN 2026-12-18 (a)): the platform
+          // answers 404 so the absence's very existence stays
+          // hidden, and the files stay where they are. That
+          // is the accepted behaviour, but it is not a
+          // conflict with another person's edit: say plainly
+          // that the handover cannot run back, so the undo
+          // cannot be done, instead of the conflict wording.
+          if (
+            direction === "undo" &&
+            from.fromKind === "absence" &&
+            cause instanceof ApiError &&
+            cause.status === 404
+          ) {
+            throw new UndoUnrestorable("添付ファイルを移し戻せないため、元に戻せませんでした");
+          }
+          throw cause;
+        }
+        return;
+      }
     }
   }
 
@@ -1128,7 +1234,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     before: RecordMap | null,
     result: { record: RecordMap },
     override?: string,
-    extra?: Pick<RecordStep, "restoreValues">,
+    extra?: Pick<RecordStep, "restoreValues" | "restoreAttachments">,
   ): void {
     const after = result.record;
     const id = stringField(after, "id");
@@ -1150,14 +1256,15 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
   }
 
   /** What a delete must carry for its undo: the record's
-   *  additional items, read before the delete lands. The day
-   *  orders are not captured — the stored sequence keeps the
-   *  entry's place across the delete (see the head comment),
-   *  so the undo has no order to write back. */
+   *  additional items and its attachments' ids (Issue #253
+   *  論点2), read before the delete lands. The day orders are
+   *  not captured — the stored sequence keeps the entry's
+   *  place across the delete (see the head comment), so the
+   *  undo has no order to write back. */
   async function beforeDelete(
     subjectKind: SubjectKind,
     id: string,
-  ): Promise<Pick<RecordStep, "restoreValues"> | null> {
+  ): Promise<Pick<RecordStep, "restoreValues" | "restoreAttachments"> | null> {
     const before = recordCache.get(recordKey(subjectKind, id));
     if (!before) return null;
     let restoreValues: EventValueData[] = [];
@@ -1166,13 +1273,22 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     } catch {
       restoreValues = [];
     }
-    return { restoreValues };
+    let restoreAttachments: string[] = [];
+    if (raw.listAttachments) {
+      try {
+        const items = await raw.listAttachments({ subjectKind, subjectId: id });
+        restoreAttachments = items.map((item) => item.id);
+      } catch {
+        restoreAttachments = [];
+      }
+    }
+    return { restoreValues, restoreAttachments };
   }
 
   function noteDelete(
     subjectKind: SubjectKind,
     id: string,
-    extra: Pick<RecordStep, "restoreValues"> | null,
+    extra: Pick<RecordStep, "restoreValues" | "restoreAttachments"> | null,
   ): void {
     const before = recordCache.get(recordKey(subjectKind, id));
     if (!before) return;
@@ -1340,6 +1456,64 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       }
       return result;
     },
+
+    // Attachments (Issue #253): an attach or a detach made on
+    // the detail screen is one step of the screen's operation,
+    // so it gathers and undoes with the rest of the session's
+    // edits (論点2). The reads and the restore call pass through
+    // unwrapped — the restore is the undo's own tool, not an
+    // edit. Adapters without the calls offer neither.
+    ...(raw.uploadAttachment
+      ? {
+          uploadAttachment: async (
+            input: Parameters<NonNullable<ScheduleApi["uploadAttachment"]>>[0],
+          ): Promise<AttachmentData> => {
+            const created = await raw.uploadAttachment!(input);
+            noteStep({
+              type: "attachment",
+              attachmentId: created.id,
+              label: `『${created.fileName}』の添付`,
+              present: true,
+            });
+            return created;
+          },
+        }
+      : {}),
+    ...(raw.removeAttachment
+      ? {
+          removeAttachment: async (
+            input: Parameters<NonNullable<ScheduleApi["removeAttachment"]>>[0],
+          ): Promise<{ deleted: true }> => {
+            const result = await raw.removeAttachment!(input);
+            noteStep({
+              type: "attachment",
+              attachmentId: input.id,
+              label: "添付ファイルの取り外し",
+              present: false,
+            });
+            return result;
+          },
+        }
+      : {}),
+    ...(raw.moveAttachments
+      ? {
+          moveAttachments: async (
+            input: Parameters<NonNullable<ScheduleApi["moveAttachments"]>>[0],
+          ): Promise<AttachmentData[]> => {
+            const moved = await raw.moveAttachments!(input);
+            noteStep({
+              type: "attachmentMove",
+              label: "添付ファイルの引き継ぎ",
+              fromKind: input.fromKind,
+              fromId: input.fromId,
+              toKind: input.toKind,
+              toId: input.toId,
+              attachmentIds: moved.map((meta) => meta.id),
+            });
+            return moved;
+          },
+        }
+      : {}),
 
     setDailyValue: async (input) => {
       const slot = String((input as { slot?: unknown }).slot ?? "all_day");

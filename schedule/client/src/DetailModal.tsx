@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { buildAbsenceRecord, buildFreeTextEntry, buildTitleOnlyEntry, newEntryId } from "./cells";
@@ -21,6 +21,7 @@ import {
 } from "./lib";
 import type { BootstrapData, EventValueData, TargetRefData } from "./types";
 import { AbsenceForm } from "./detail/AbsenceForm";
+import { AttachmentsSection } from "./detail/AttachmentsSection";
 import { EventForm } from "./detail/EventForm";
 import {
   ItemFields,
@@ -275,6 +276,14 @@ export function DetailModal({
   // removing the provisional event has not: another 保存 then
   // retries only the removal, never a second registration.
   const [absenceRegistered, setAbsenceRegistered] = useState(false);
+  // The registered absence's id and whether the provisional
+  // event's files have been handed over to it (Issue #253
+  // 必須4): a retry after the removal failed must not register
+  // twice, and must not lose the handover either.
+  const conversionRef = useRef<{ absenceId: string | null; attachmentsMoved: boolean }>({
+    absenceId: null,
+    attachmentsMoved: false,
+  });
 
   // ---- additional items ----------------------------------------
   const itemDefs = itemDefsOf(template, bootstrap);
@@ -489,6 +498,26 @@ export function DetailModal({
     }
   };
 
+  /** Hands this event's attachments to the absence it is being
+   *  converted into (Issue #253 必須4, ODN's decision (a) of
+   *  2026-12-17): the files move before the event goes away, as
+   *  a step of the same save, so the undo walks them back with
+   *  the rest and no file is left on the event's side. An
+   *  adapter without the calls (a test fake) has nothing to
+   *  hand over. */
+  const handOverAttachments = async (absenceId: string): Promise<void> => {
+    if (!api.moveAttachments || !api.listAttachments) return;
+    const items = await api.listAttachments({ subjectKind: "event", subjectId: recordId });
+    if (items.length === 0) return;
+    await api.moveAttachments({
+      fromKind: "event",
+      fromId: recordId,
+      toKind: "absence",
+      toId: absenceId,
+      ids: items.map((item) => item.id),
+    });
+  };
+
   const save = async (certaintyOverride?: string) => {
     if (busy) return;
     const finalCertainty = certaintyOverride ?? certainty;
@@ -604,7 +633,7 @@ export function DetailModal({
                 ? eventTitle(record)
                 : null,
             );
-            await api.createAbsence({
+            const created = await api.createAbsence({
               absence:
                 namedEntry && provisionalAsksPurpose
                   ? {
@@ -617,7 +646,17 @@ export function DetailModal({
                     }
                   : built,
             });
+            conversionRef.current.absenceId =
+              stringField(created.record, "id") ?? stringField(built, "id");
             setAbsenceRegistered(true);
+          }
+          // The files follow the entry into its absence form
+          // (Issue #253 必須4) — before the event goes away,
+          // and only once: a retry after a failed removal
+          // finds them already handed over.
+          if (!conversionRef.current.attachmentsMoved && conversionRef.current.absenceId) {
+            await handOverAttachments(conversionRef.current.absenceId);
+            conversionRef.current.attachmentsMoved = true;
           }
         } catch (cause) {
           fail(cause);
@@ -819,6 +858,7 @@ export function DetailModal({
     setNotice(null);
     try {
       const groupId = newEntryId();
+      let firstAbsenceId: string | null = null;
       for (const participantId of convertPicks) {
         const built = buildAbsenceRecord(
           participantId,
@@ -827,7 +867,7 @@ export function DetailModal({
           bootstrap.role,
           null,
         );
-        await api.createAbsence({
+        const created = await api.createAbsence({
           absence: {
             ...built,
             purpose: provisionalText.trim() || null,
@@ -839,7 +879,12 @@ export function DetailModal({
             groupId,
           },
         });
+        firstAbsenceId ??= stringField(created.record, "id") ?? stringField(built, "id");
       }
+      // The entry's files go to the first of the absences it
+      // settles into (Issue #253 必須4): one owner per file,
+      // and the group keeps the rest a click away.
+      if (firstAbsenceId) await handOverAttachments(firstAbsenceId);
       await api.deleteEvent({ id: recordId, revision: revisionOf(record) ?? 0 });
       onSaved();
       onClose();
@@ -1055,6 +1100,15 @@ export function DetailModal({
               certaintyField={certaintyField}
             />
           )}
+          <AttachmentsSection
+            api={api}
+            subjectKind={subjectKind}
+            subjectId={recordId}
+            canWrite={!isViewer}
+            onError={fail}
+            onNotice={setNotice}
+            onChanged={onSaved}
+          />
           {provisional && eventRoleId && (
             <div>
               <span className="detail-label">参加する人</span>

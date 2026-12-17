@@ -14,6 +14,7 @@ import {
   type EntryRef,
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
+import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
 import { EntryText, SegmentedText, VerticalSegmentedText } from "./cellText";
 import { ClockDial } from "./ClockPicker";
 import { entryNarrowRef } from "./entryNarrow";
@@ -1020,6 +1021,14 @@ export function EntryCell({
     // that trails a real drag is suppressed, so a drop never
     // also opens the modal.
     const grabbable = subjectKind === "event" && changeable && drag !== undefined;
+    // The clip mark (Issue #253): a gathered line marks when any
+    // of its members carries files; the count itself is read off
+    // the member records, which carry it only when this reader
+    // may open the files (論点4).
+    const markRecord =
+      entry && (entry.members?.length ?? 0) > 1
+        ? { attachmentCount: attachmentCountOf(entry.members ?? []) }
+        : record;
     return (
       <li key={id} className="entry-line" ref={entryNarrowRef}>
         {editable ? (
@@ -1043,10 +1052,12 @@ export function EntryCell({
             }}
           >
             <EntryText text={text} />
+            <AttachmentMark record={markRecord} />
           </button>
         ) : (
           <span className="entry-text">
             <EntryText text={text} />
+            <AttachmentMark record={markRecord} />
           </span>
         )}
       </li>

@@ -3989,6 +3989,60 @@ span.timeline-block {
   font-size: 14px;
 }
 
+/* Attachments on the detail screen (Issue #253): the file list,
+   one row per file with its size and — for editors and admins —
+   its remove button, and the add control under it. */
+.attachment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.attachment-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.attachment-name {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.attachment-size {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.attachment-remove {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.attachment-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.attachment-note {
+  font-size: 12px;
+}
+
+/* The clip mark on a table entry that carries files (Issue #253
+   論点6): a small glyph after the entry's text, drawn only where
+   the record carries a count for this reader. */
+.entry-attachment-mark {
+  font-size: 0.85em;
+  margin-left: 3px;
+  white-space: nowrap;
+}
+
 .detail-note {
   margin: 4px 0 0;
   font-size: 12px;

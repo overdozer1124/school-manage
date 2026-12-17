@@ -23,6 +23,7 @@ import {
   updateRevisioned,
   type RevisionedTable,
 } from "./changes.js";
+import { softDeleteAttachmentsForOwner } from "./attachments.js";
 import type { Db } from "./client.js";
 import {
   classes,
@@ -786,6 +787,10 @@ export function createEventStore(db: Db): EventStore {
               throw new RevisionConflictError(eventConflictLatest(record));
             }
             await deleteChildren(tx, schoolId, id);
+            // The event's attachments go with it (Issue #253 論点2):
+            // soft-deleted in this transaction, so the undo that
+            // re-creates the event can restore them by id.
+            await softDeleteAttachmentsForOwner(tx, schoolId, "event", id);
             try {
               await deleteRevisioned(tx, events as unknown as RevisionedTable, {
                 schoolId,

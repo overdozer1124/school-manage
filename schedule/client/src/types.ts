@@ -230,6 +230,21 @@ export interface EventValueData {
   valuePersonId: string | null;
 }
 
+/** One file attached to an event or an absence (Issue #253), as
+ *  the platform's attachments API reports it. The bytes themselves
+ *  are never in this shape: they are served from the content URL
+ *  (ScheduleApi.attachmentContentUrl), behind the session. */
+export interface AttachmentData {
+  id: string;
+  ownerKind: "event" | "absence";
+  ownerId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface BootstrapData {
   school: { id: string; name: string | null };
   /** The signed-in person, for the header's session area (Issue
