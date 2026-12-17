@@ -2848,8 +2848,23 @@ export function createDevApi(): ScheduleApi {
     // contract. A save naming `replace` (Issue #224, the
     // undo's) stores exactly the sent sequence instead, as
     // the server's does; a replacement naming a `scope`
-    // rewrites only the scoped entries' slots.
+    // rewrites only the scoped entries' slots. The server's
+    // refusals are kept here too: a replacement names its
+    // scope, and its entries stay within it.
     async setDayEntryOrder(input) {
+      if (input.replace && !input.scope) {
+        throw new Error("a replacement must name its scope");
+      }
+      if (input.scope) {
+        const key = (entry: { kind: string; id: string }): string => `${entry.kind}:${entry.id}`;
+        const scopeKeys = new Set(input.scope.map(key));
+        if (scopeKeys.size !== input.scope.length) {
+          throw new Error("scope must not repeat an entry");
+        }
+        if (!input.entries.every((entry) => scopeKeys.has(key(entry)))) {
+          throw new Error("entries must stay within the named scope");
+        }
+      }
       entryOrders.set(
         input.date,
         input.replace

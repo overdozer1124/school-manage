@@ -227,12 +227,14 @@ export interface ScheduleApi {
   // stored sequence; `replace` (Issue #224, sent only by the
   // undo) stores exactly the sent sequence instead, so a day
   // can be stood exactly as it stood before — an empty
-  // sequence clears the day's order. A replacement may name
+  // sequence clears the day's order. A replacement names
   // a `scope` (Issue #224 re-review): the entries the undo's
   // own view of the day covered, whose slots alone the
   // replacement rewrites, so the positions of entries the
   // view never held (a staff-only entry in a family table)
-  // survive the undo.
+  // survive the undo — and the server refuses a replacement
+  // that names no scope, or one whose entries stray outside
+  // it.
   setDayEntryOrder(input: {
     date: string;
     entries: { kind: "event" | "absence"; id: string }[];

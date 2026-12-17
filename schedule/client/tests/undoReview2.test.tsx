@@ -32,8 +32,19 @@ const DATE = "2026-11-10";
 const STAFF_VIEW = "view-staff";
 const FAMILY_VIEW = "view-family";
 
-function bootstrapFixture(): BootstrapData {
+function bootstrapFixture(
+  subdivisions: { code: string; key: string }[] = [{ code: "leave", key: "annual" }],
+): BootstrapData {
   return {
+    absenceSubdivisions: subdivisions.map((s, i) => ({
+      id: `sub-${i}`,
+      code: s.code,
+      key: s.key,
+      label: s.key,
+      sort: i + 1,
+      visibleToStaff: false,
+      revision: 1,
+    })),
     itemDefinitions: [
       {
         id: "item-1",
@@ -203,6 +214,15 @@ class FakeApi {
    *  texts showing — the platform's two shaped forms
    *  (Issue #203). */
   colleagueLeaveShape: "full" | "subdivision" | "public" = "full";
+  /** How a colleague's trip (and any other non-leave
+   *  absence) reads to a non-admin editor: whole, or in the
+   *  platform's public shape, which drops the classification
+   *  key outright — even when the absence stands under no
+   *  classification at all (re-review, 必須2). */
+  colleagueTripShape: "full" | "public" = "full";
+  /** The subdivision definitions the bootstrap carries:
+   *  the school's own, under their kinds. */
+  subdivisionsFixture: { code: string; key: string }[] | undefined;
 
   private maybeThrow(method: string): void {
     if (this.throwOnCall === method) {
@@ -248,24 +268,34 @@ class FakeApi {
   }
 
   /** An absence as the staff view reads it, under the shape
-   *  this fake is set to: a colleague's leave (not the
-   *  reader's own) is shaped; everything else is whole. */
+   *  this fake is set to: a colleague's absence (not the
+   *  reader's own) is shaped — a leave into one of its two
+   *  shaped forms, another kind into the public shape that
+   *  drops the classification key. */
   private staffAbsence(record: Rec): Rec {
-    if (record["kind"] !== "leave" || record["staffId"] === "staff-1") return record;
-    if (this.colleagueLeaveShape === "full") return record;
-    const shaped: Rec = { ...record };
-    if (this.colleagueLeaveShape === "subdivision") {
-      delete shaped["purpose"];
-      delete shaped["note"];
-      delete shaped["location"];
-    } else {
-      delete shaped["subdivisionKey"];
+    if (record["staffId"] === "staff-1") return record;
+    if (record["kind"] === "leave") {
+      if (this.colleagueLeaveShape === "full") return record;
+      const shaped: Rec = { ...record };
+      if (this.colleagueLeaveShape === "subdivision") {
+        delete shaped["purpose"];
+        delete shaped["note"];
+        delete shaped["location"];
+      } else {
+        delete shaped["subdivisionKey"];
+      }
+      return shaped;
     }
-    return shaped;
+    if (this.colleagueTripShape === "public") {
+      const shaped: Rec = { ...record };
+      delete shaped["subdivisionKey"];
+      return shaped;
+    }
+    return record;
   }
 
   api: ScheduleApi = {
-    getBootstrap: async () => bootstrapFixture(),
+    getBootstrap: async () => bootstrapFixture(this.subdivisionsFixture),
     getRange: async (input: Parameters<ScheduleApi["getRange"]>[0]) => this.range(input),
     getSummary: async () => {
       throw new Error("not used");
@@ -416,10 +446,14 @@ class FakeApi {
   }
 }
 
-function setup(): { fake: FakeApi; undoable: UndoableApi } {
+function setup(subdivisions?: { code: string; key: string }[]): {
+  fake: FakeApi;
+  undoable: UndoableApi;
+} {
   const fake = new FakeApi();
+  fake.subdivisionsFixture = subdivisions;
   const undoable = createUndoableApi(fake.api, {
-    getBootstrap: () => bootstrapFixture(),
+    getBootstrap: () => bootstrapFixture(subdivisions),
     notify: () => {},
   });
   return { fake, undoable };
@@ -471,7 +505,7 @@ describe("undo / redo — re-review fixes (Issue #224)", () => {
     expect(undoable.canUndo()).toBe(false);
   });
 
-  it("a delete's order restore is checked against a colleague's reorder （必須2)", async () => {
+  it("a delete's undo writes no order back: a colleague's later reorder stands （必須2の守り、再々レビュー必須1)", async () => {
     const { fake, undoable } = setup();
     fake.events.set("x", fullEvent("x", "行事X"));
     fake.events.set("y", fullEvent("y", "行事Y"));
@@ -487,11 +521,130 @@ describe("undo / redo — re-review fixes (Issue #224)", () => {
     expect(fake.orders.get(DATE)).toEqual([ev("x"), ev("z"), ev("y")]);
 
     const undone = await undoable.undo();
-    expect(undone.kind).toBe("conflict");
-    // The record is not left half-restored, and the
-    // colleague's order stands untouched.
-    expect(fake.events.has("x")).toBe(false);
+    expect(undone.kind).toBe("done");
+    // The record stands again, and the colleague's order
+    // stands exactly as they left it — the undo wrote no
+    // order at all, so there was nothing to overwrite it
+    // with and nothing to read as a conflict. The record's
+    // own place is the one the stored sequence still held
+    // for it.
+    expect(fake.events.has("x")).toBe(true);
     expect(fake.orders.get(DATE)).toEqual([ev("x"), ev("z"), ev("y")]);
+  });
+
+  it("a delete taken after switching views stands back up — no stale order is compared （再々レビュー必須1)", async () => {
+    const { fake, undoable } = setup();
+    // A staff-only event and a shared one stand on Friday
+    // the 11th, the shared one running on to the 15th.
+    fake.events.set(
+      "s",
+      fullEvent("s", "職員だけの行事", { startsOn: "2026-12-11", endsOn: "2026-12-11" }),
+    );
+    fake.events.set(
+      "e",
+      fullEvent("e", "交流会", {
+        visibility: "family",
+        startsOn: "2026-12-11",
+        endsOn: "2026-12-15",
+      }),
+    );
+    fake.orders.set("2026-12-11", [ev("s"), ev("e")]);
+    // The staff view reads the week of the 7th–11th; then
+    // the screen moves to the family view for the next week.
+    await undoable.api.getRange({ from: "2026-12-07", to: "2026-12-11", viewId: STAFF_VIEW });
+    await undoable.api.getRange({ from: "2026-12-14", to: "2026-12-18", viewId: FAMILY_VIEW });
+
+    await undoable.api.deleteEvent({ id: "e", revision: 1 });
+    undoable.flushPending();
+    expect(fake.events.has("e")).toBe(false);
+
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    // The record stands again in its stored place; the day
+    // order was never the delete's to restore.
+    expect(fake.events.has("e")).toBe(true);
+    expect(fake.orders.get("2026-12-11")).toEqual([ev("s"), ev("e")]);
+  });
+
+  it("a delete stands back up even when a colleague reordered the day before it （再々レビュー必須1)", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("x", fullEvent("x", "行事X"));
+    fake.events.set("y", fullEvent("y", "行事Y"));
+    fake.events.set("z", fullEvent("z", "行事Z"));
+    fake.orders.set(DATE, [ev("x"), ev("y"), ev("z")]);
+    await readStaff(undoable);
+
+    // A colleague reorders the day after this screen read
+    // it and before the delete: the screen's memory of the
+    // order is older than the delete itself.
+    await fake.api.setDayEntryOrder({ date: DATE, entries: [ev("z"), ev("y"), ev("x")] });
+    await undoable.api.deleteEvent({ id: "x", revision: 1 });
+    undoable.flushPending();
+
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    expect(fake.events.has("x")).toBe(true);
+    // The colleague's order stands; the record takes the
+    // place that order holds for it.
+    expect(fake.orders.get(DATE)).toEqual([ev("z"), ev("y"), ev("x")]);
+  });
+
+  it("an editor stands a colleague's trip back up when its kind defines no subdivisions （再々レビュー必須2)", async () => {
+    const { fake, undoable } = setup();
+    fake.colleagueTripShape = "public";
+    // A colleague's trip, under no classification: as a
+    // non-admin editor reads it, the platform's public shape
+    // drops the classification key — everything else stands.
+    // The school defines subdivisions under leave only.
+    fake.absences.set("tr-1", fullAbsence("tr-1", { purpose: "研修会", subdivisionKey: null }));
+    await readStaff(undoable);
+    await undoable.api.deleteAbsence({ id: "tr-1", revision: 1 });
+    undoable.flushPending();
+    expect(fake.absences.has("tr-1")).toBe(false);
+
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    // Stood back up under no classification, as it stood.
+    expect(fake.absences.get("tr-1")).toMatchObject({ purpose: "研修会", subdivisionKey: null });
+  });
+
+  it("a colleague's trip still refuses when its kind defines subdivisions that may be hidden （再々レビュー必須2)", async () => {
+    const { fake, undoable } = setup([{ code: "business_trip", key: "training" }]);
+    fake.colleagueTripShape = "public";
+    fake.absences.set("tr-1", fullAbsence("tr-1", { purpose: "研修会", subdivisionKey: null }));
+    await readStaff(undoable);
+    await undoable.api.deleteAbsence({ id: "tr-1", revision: 1 });
+    undoable.flushPending();
+
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("failed");
+    if (undone.kind === "failed") {
+      expect(undone.message).toContain("伏せられた不在");
+    }
+    expect(fake.absences.has("tr-1")).toBe(false);
+  });
+
+  it("a reorder's undo is not stopped by a row a colleague deleted （任意：同時に消された行)", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("x", fullEvent("x", "行事X"));
+    fake.events.set("y", fullEvent("y", "行事Y"));
+    fake.events.set("z", fullEvent("z", "行事Z"));
+    fake.orders.set(DATE, [ev("x"), ev("y"), ev("z")]);
+    await readStaff(undoable);
+    await undoable.api.setDayEntryOrder({ date: DATE, entries: [ev("z"), ev("y"), ev("x")] });
+    undoable.flushPending();
+    expect(fake.orders.get(DATE)).toEqual([ev("z"), ev("y"), ev("x")]);
+
+    // A colleague deletes one of the day's rows outright,
+    // without touching the order.
+    await fake.api.deleteEvent({ id: "y", revision: 1 });
+
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    // The rows that stand are back in their first order;
+    // the deleted row's place stays in the stored sequence,
+    // saying nothing either way.
+    expect(fake.orders.get(DATE)).toEqual([ev("x"), ev("y"), ev("z")]);
   });
 
   it("a daily value another person changed conflicts, read afresh at the undo （必須3)", async () => {

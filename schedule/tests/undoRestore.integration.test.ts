@@ -19,13 +19,16 @@ import type { DutyPlatformSource } from "../src/duties/platformSource.js";
 // Undo-of-a-delete restore (Issue #224, 論点6): the sequence
 // the screen's undo performs when a deleted event is brought
 // back — create the record again under its original id, then
-// re-save the additional items and the day order captured
-// before the delete — run through the served action layer
-// against a fake platform with the real API's verdicts. The
-// platform honours the id a create is given and a delete
-// removes the row, so the original id is free again; the
-// schedule side's delete takes the additional items with it,
-// and the restore puts them back. Runs only when
+// re-save the additional items — run through the served
+// action layer against a fake platform with the real API's
+// verdicts. The platform honours the id a create is given
+// and a delete removes the row, so the original id is free
+// again; the schedule side's delete takes the additional
+// items with it, and the restore puts them back. The day
+// order is not re-saved: the delete never took the entry's
+// place in the stored sequence, so the record stands back
+// up in the place the sequence still holds for it
+// (再々レビュー 必須1). Runs only when
 // SCHEDULE_DATABASE_URL is set.
 const url = process.env.SCHEDULE_DATABASE_URL;
 
@@ -336,8 +339,10 @@ describe.skipIf(!url)("undo of a delete restores items and order (Issue #224)", 
     ).toEqual([]);
 
     // The undo, exactly as the screen performs it: create the
-    // record again under the captured id, re-save the captured
-    // items, re-save the captured day order.
+    // record again under the captured id and re-save the
+    // captured items. No order is written — the stored
+    // sequence kept the entry's place across the delete, as
+    // the reading below confirms.
     const recreated = await events.createEvent.run(auth("Editor"), {
       event: eventPayload("ev-undo", "委員会"),
       cookie: COOKIE,
@@ -347,11 +352,6 @@ describe.skipIf(!url)("undo of a delete restores items and order (Issue #224)", 
       subjectKind: "event",
       subjectId: "ev-undo",
       values: [{ itemDefinitionId: "item-memo", target: null, value: "会議室A" }],
-      cookie: COOKIE,
-    });
-    await range.setDayEntryOrder.run(auth("Editor"), {
-      date: DATE,
-      entries: order,
       cookie: COOKIE,
     });
 

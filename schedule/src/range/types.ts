@@ -34,37 +34,66 @@ export type GetRangeInput = z.infer<typeof getRangeInputSchema>;
  *  whole sequence of cell entries, written in one go so the
  *  stored order can never be half-applied. The cap is a
  *  sanity bound — a day's cells hold far fewer entries. */
-export const setDayEntryOrderInputSchema = z.object({
-  date: dateStringSchema,
-  entries: z
-    .array(entryRefSchema)
-    .max(500)
-    // The same entry twice has no meaning in a sequence, and
-    // would only surface later as a primary-key clash (500);
-    // refuse it here as a 400 instead (Issue #178 review).
-    .refine(
-      (entries) =>
-        new Set(entries.map((entry) => `${entry.kind}:${entry.id}`)).size === entries.length,
-      { message: "entries must not repeat an entry" },
-    ),
-  // Issue #224: the undo of a reorder must stand the day
-  // exactly as it stood before, which the merge cannot do (it
-  // keeps the places of entries a sender never named, and an
-  // empty sequence changes nothing). A save that names this
-  // flag replaces the day's sequence with exactly the sent
-  // one — an empty sequence clears the day's order. Only the
-  // screen's undo sends it; day-to-day saves keep merging.
-  replace: z.boolean().optional(),
-  // Issue #224 re-review （必須1): with `replace`, the undo
-  // may name the scope its sequence is authoritative for —
-  // the entries its own view of the day covered. The
-  // replacement then rewrites only those entries' slots and
-  // keeps the positions of entries the sender never saw (a
-  // family table's undo must not erase a staff-only entry's
-  // place). Without a scope, a replacement is whole.
-  scope: z.array(entryRefSchema).max(500).optional(),
-  cookie: nonEmptyString,
-});
+export const setDayEntryOrderInputSchema = z
+  .object({
+    date: dateStringSchema,
+    entries: z
+      .array(entryRefSchema)
+      .max(500)
+      // The same entry twice has no meaning in a sequence, and
+      // would only surface later as a primary-key clash (500);
+      // refuse it here as a 400 instead (Issue #178 review).
+      .refine(
+        (entries) =>
+          new Set(entries.map((entry) => `${entry.kind}:${entry.id}`)).size === entries.length,
+        { message: "entries must not repeat an entry" },
+      ),
+    // Issue #224: the undo of a reorder must stand the day
+    // exactly as it stood before, which the merge cannot do (it
+    // keeps the places of entries a sender never named, and an
+    // empty sequence changes nothing). A save that names this
+    // flag replaces the day's sequence with exactly the sent
+    // one — an empty sequence clears the day's order. Only the
+    // screen's undo sends it; day-to-day saves keep merging.
+    replace: z.boolean().optional(),
+    // Issue #224 re-review （必須1): with `replace`, the undo
+    // names the scope its sequence is authoritative for —
+    // the entries its own view of the day covered. The
+    // replacement then rewrites only those entries' slots and
+    // keeps the positions of entries the sender never saw (a
+    // family table's undo must not erase a staff-only entry's
+    // place).
+    scope: z
+      .array(entryRefSchema)
+      .max(500)
+      .refine(
+        (scope) => new Set(scope.map((entry) => `${entry.kind}:${entry.id}`)).size === scope.length,
+        { message: "scope must not repeat an entry" },
+      )
+      .optional(),
+    cookie: nonEmptyString,
+  })
+  // Issue #224 re-review （任意の点）: a replacement without a
+  // scope is the one remaining door that could erase the
+  // positions of entries the sender never saw, and no sender
+  // needs it — the undo always names the scope of the view
+  // its step was taken in. Refuse it here, as a 400.
+  .refine((input) => !input.replace || input.scope !== undefined, {
+    message: "a replacement must name its scope",
+  })
+  // The same hardening for the sequence a scoped replacement
+  // sends: an entry outside the named scope would be stored
+  // twice over (its saved place and the sent one) and surface
+  // as a primary-key clash (500). Every entry sent must stand
+  // within the scope the save names.
+  .refine(
+    (input) => {
+      if (!input.scope) return true;
+      const scopeKeys = new Set(input.scope.map((entry) => `${entry.kind}:${entry.id}`));
+      return input.entries.every((entry) => scopeKeys.has(`${entry.kind}:${entry.id}`));
+    },
+    { message: "entries must stay within the named scope" },
+  );
 export type SetDayEntryOrderInput = z.infer<typeof setDayEntryOrderInputSchema>;
 
 export const getBootstrapInputSchema = z.object({

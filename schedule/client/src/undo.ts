@@ -43,36 +43,58 @@ import { eventValueInputOf } from "./QuickPopover";
  * the same way, never silently overwritten. That check is
  * what keeps a chain of this reader's own operations honest:
  * a colleague's change that a later own edit folded in is
- * still seen when the earlier entry is undone.
+ * still seen when the earlier entry is undone. (A delete's
+ * undo writes no order, so no such check stands over the
+ * day orders for it — see below.)
  *
  * A delete is undone by creating the record again under its
  * original id (the platform honours the id it is given, and
  * a delete removes the row), then re-saving the additional
- * items and the day orders captured before the delete
- * (論点6). A day order is restored by replacement, not by
- * the day-to-day save: that save merges into the stored
- * sequence and could never take an order away, so the undo
- * names `replace` and the day stands exactly as it stood.
- * The replacement names a scope — the entries the undo's own
- * view of the day covered — and rewrites only their slots:
- * a family table's undo restores its own subsequence and
- * keeps the positions of the staff-only entries it never saw
- * (re-review, 必須1). A record can only be stood back up
- * from a complete snapshot: a shape the platform shaped for
- * a reader who may not see everything (a colleague's leave,
- * an event read in a family table) cannot be recreated
- * without losing what it hides, so such a step is refused
- * as unrestorable instead (必須4).
+ * items captured before the delete (論点6). The day orders
+ * are neither captured nor written back: a delete does not
+ * take the entry's place in a day's stored sequence with it
+ * (only the order saves touch that table, and they merge),
+ * so the record stands back up in the place the sequence
+ * still holds for its id — and because no order is ever
+ * written, a colleague's reorder of the day, whenever it
+ * happened, is never overwritten by a delete's undo and
+ * never reads as its conflict either (re-review 必須1 had
+ * the capture compared and written back; the comparison
+ * mistook orders remembered from another view's reading, or
+ * from before a colleague's reorder, for a change made
+ * after the delete, and took the stood-up record back down
+ * — 再々レビュー 必須1). A day order step of its own is
+ * restored by replacement, not by the day-to-day save: that
+ * save merges into the stored sequence and could never take
+ * an order away, so the undo names `replace` and the day
+ * stands exactly as it stood. The replacement names a
+ * scope — the entries the undo's own view of the day
+ * covered — and rewrites only their slots: a family table's
+ * undo restores its own subsequence and keeps the positions
+ * of the staff-only entries it never saw (re-review, 必須1).
+ * A record can only be stood back up from a complete
+ * snapshot: a shape the platform shaped for a reader who
+ * may not see everything (a colleague's leave, an event
+ * read in a family table) cannot be recreated without
+ * losing what it hides, so such a step is refused as
+ * unrestorable instead (必須4). The one key a snapshot may
+ * lack without anything hiding behind it is an absence's
+ * classification, when the school defines no classification
+ * under the absence's kind at all: the public shape drops
+ * the key even for an absence that stands under none, so
+ * that one is stood back up under no classification
+ * (再々レビュー 必須2).
  *
  * Before a step whose target carries no revision writes —
- * a daily value, a day's order, the month notes, a deleted
- * record's captured orders — the day (or the month) is read
- * again in the view the step was taken in, and the fresh
- * reading replaces what the screen remembered of it, so the
- * standing check compares against what stands now, not
- * against a memory another person's save has since moved
- * (必須3). The orders a delete captured are checked the
- * same way before they are written back (必須2).
+ * a daily value, a day's order, the month notes — the day
+ * (or the month) is read again in the view the step was
+ * taken in, and the fresh reading replaces what the screen
+ * remembered of it, so the standing check compares against
+ * what stands now, not against a memory another person's
+ * save has since moved (必須3). A row another person has
+ * deleted since says nothing in that comparison: it stands
+ * in neither the fresh order nor the fresh reading's
+ * records, so it is left out of both sides (任意の点).
  *
  * An undo or a redo runs one at a time; a second call while
  * one is in flight is turned away. When an entry fails
@@ -96,9 +118,12 @@ type ValueInput = { itemDefinitionId: string; target?: TargetRefData | null; val
  *  still stands as the step's far side says it should, and a
  *  successful application refreshes the boundary revisions of
  *  every step whose side the record now matches. A delete's
- *  step also carries the record's additional items and the
- *  day orders it stood in, captured before the delete, so
- *  undoing the delete restores them too (論点6). */
+ *  step also carries the record's additional items, captured
+ *  before the delete, so undoing the delete restores them
+ *  too (論点6). It carries no day orders: the stored
+ *  sequence keeps the deleted entry's place (see the head
+ *  comment), so there is nothing to restore and nothing to
+ *  check. */
 interface RecordStep {
   type: "record";
   subjectKind: SubjectKind;
@@ -109,10 +134,6 @@ interface RecordStep {
   beforeRevision: number | null;
   afterRevision: number | null;
   restoreValues?: EventValueData[];
-  /** The day orders the record stood in before the delete,
-   *  each stamped with the view whose reading captured it —
-   *  the view the restore re-reads and checks against. */
-  restoreOrders?: { date: string; entries: EntryRef[]; viewId: string | null }[];
 }
 
 interface EventValuesStep {
@@ -327,6 +348,10 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
   const dailyCache = new Map<string, DailyCellState>();
   /** The latest month notes seen, per view and month. */
   const noteCache = new Map<string, { lifeGoal: string | null; healthGoal: string | null }>();
+  /** The records the latest re-read of a day carried, per
+   *  date (see rereadDay): the order check's witness for
+   *  rows another person has deleted since a step was taken. */
+  const freshPresent = new Map<string, Set<string>>();
 
   let pendingSteps: UndoStep[] = [];
   /** The operation boundaries currently open (論点7): while
@@ -448,6 +473,24 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     if (!viewId) return;
     const range = await raw.getRange({ from: date, to: date, viewId });
     harvestDayState(range);
+    // The records this reading of the day carried, in its
+    // view: the order check reads them to tell a row another
+    // person has deleted since (it stands in neither this
+    // set nor the day's fresh order) from one whose place
+    // merely moved.
+    const present = new Set<string>();
+    for (const day of range.days) {
+      if (day.date !== date) continue;
+      for (const event of day.events) {
+        const id = stringField(event as RecordMap, "id");
+        if (id) present.add(recordKey("event", id));
+      }
+      for (const absence of day.absences) {
+        const id = stringField(absence as RecordMap, "id");
+        if (id) present.add(recordKey("absence", id));
+      }
+    }
+    freshPresent.set(date, present);
   }
 
   /** The same re-read for a month's notes, in their view. */
@@ -533,13 +576,6 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
             if (ref.kind === subjectKind && ref.id === oldId) ref.id = newId;
           }
         }
-        if (step.type === "record" && step.restoreOrders) {
-          for (const order of step.restoreOrders) {
-            for (const ref of order.entries) {
-              if (ref.kind === subjectKind && ref.id === oldId) ref.id = newId;
-            }
-          }
-        }
       }
     };
     for (const entry of [...undoStack, ...redoStack]) visit(entry);
@@ -609,15 +645,41 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     "assignees",
   ];
 
-  /** Whether a snapshot is a record's complete shape. Only
-   *  a complete snapshot can be created again as it stood:
-   *  a shaped one would either fail the platform's input
-   *  check or be stood back up with what it hides silently
-   *  lost — the assignees of an event read in a family
-   *  table, the classification of a colleague's leave. */
-  function isCompleteShape(record: RecordMap, subjectKind: SubjectKind): boolean {
+  /** The snapshot a record is stood back up from, or null
+   *  when it cannot be. Only a complete snapshot can be
+   *  created again as it stood: a shaped one would either
+   *  fail the platform's input check or be stood back up
+   *  with what it hides silently lost — the assignees of an
+   *  event read in a family table, the classification of a
+   *  colleague's leave. The one exception is an absence
+   *  whose only missing key is its classification: the
+   *  platform's public shape drops that key for every reader
+   *  who may not see it, even when the absence stands under
+   *  no classification at all, so a colleague's trip read by
+   *  an editor arrives without it though nothing is hidden.
+   *  When the school defines no classification under the
+   *  absence's kind (the bootstrap carries the definitions),
+   *  nothing can be hiding behind the missing key, and the
+   *  record is stood back up under no classification
+   *  (再々レビュー 必須2). When the kind does define
+   *  classifications — or the definitions are not at hand —
+   *  the key may be hiding one, and the snapshot is refused
+   *  as before. */
+  function restorableRecord(record: RecordMap, subjectKind: SubjectKind): RecordMap | null {
     const keys = subjectKind === "absence" ? ABSENCE_SHAPE_KEYS : EVENT_SHAPE_KEYS;
-    return keys.every((key) => key in record);
+    const missing = keys.filter((key) => !(key in record));
+    if (missing.length === 0) return record;
+    if (subjectKind === "absence" && missing.length === 1 && missing[0] === "subdivisionKey") {
+      const kind = stringField(record, "kind");
+      const bootstrap = hooks.getBootstrap();
+      const defined = (bootstrap?.absenceSubdivisions ?? []).some(
+        (subdivision) => subdivision.code === kind,
+      );
+      if (kind !== null && bootstrap !== null && !defined) {
+        return { ...record, subdivisionKey: null };
+      }
+    }
+    return null;
   }
 
   /** Why a shaped snapshot cannot be stood back up, in the
@@ -698,10 +760,11 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     }
     if (liveRevision === undefined) {
       // (Re)create under the captured id, then restore what the
-      // delete took with it (論点6). Only a complete snapshot
-      // can be stood back up: a shaped one (必須4) is refused
-      // before anything is written.
-      if (!isCompleteShape(target, step.subjectKind)) {
+      // delete took with it (論点6). Only a snapshot that can
+      // be stood back up whole is written: a shaped one (必須4)
+      // is refused before anything is written.
+      const restorable = restorableRecord(target, step.subjectKind);
+      if (!restorable) {
         throw new UndoUnrestorable(unrestorableMessage(target, step.subjectKind));
       }
       let values: ValueInput[] | null = null;
@@ -715,8 +778,8 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       }
       const result =
         step.subjectKind === "event"
-          ? await raw.createEvent({ event: clone(target) })
-          : await raw.createAbsence({ absence: clone(target) });
+          ? await raw.createEvent({ event: clone(restorable) })
+          : await raw.createAbsence({ absence: clone(restorable) });
       const newId = stringField(result.record, "id") ?? step.id;
       const newRevision = revisionOf(result.record);
       if (newRevision !== null) revisions.set(recordKey(step.subjectKind, newId), newRevision);
@@ -734,13 +797,8 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
             values,
           });
         }
-        if (step.restoreOrders) {
-          for (const order of step.restoreOrders) {
-            await restoreCapturedOrder(order);
-          }
-        }
       } catch (cause) {
-        // The record stands again but its items or orders do
+        // The record stands again but its items do
         // not: the step has half landed. Take the record back
         // down, so the day stands as it stood and the entry
         // can be tried again — a record left standing would
@@ -898,12 +956,22 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
    *  the operation left, on every entry either state names
    *  or the screen still knows — entries known to neither
    *  (a record deleted since, whose place the stored
-   *  sequence still holds) say nothing either way. */
+   *  sequence still holds) say nothing either way. A row
+   *  another person has deleted since the step was taken
+   *  says nothing either: the fresh re-read of the day
+   *  carries neither the record nor its place, so it is
+   *  left out of both sides instead of reading as a change
+   *  of the order (任意の点). */
   function expectOrderStands(date: string, expected: EntryRef[], known: EntryRef[]): void {
     const current = orderCache.get(date) ?? [];
+    const currentKeys = new Set(current.map((ref) => recordKey(ref.kind, ref.id)));
+    const present = freshPresent.get(date);
     const knownKeys = new Set(known.map((ref) => recordKey(ref.kind, ref.id)));
-    const relevant = (ref: EntryRef): boolean =>
-      knownKeys.has(recordKey(ref.kind, ref.id)) || recordCache.has(recordKey(ref.kind, ref.id));
+    const relevant = (ref: EntryRef): boolean => {
+      const key = recordKey(ref.kind, ref.id);
+      if (present && !currentKeys.has(key) && !present.has(key)) return false;
+      return knownKeys.has(key) || recordCache.has(key);
+    };
     const a = current.filter(relevant);
     const b = expected.filter(relevant);
     if (JSON.stringify(a) !== JSON.stringify(b)) {
@@ -929,31 +997,6 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       scope.push(ref);
     }
     return scope;
-  }
-
-  /** One day order a delete captured, written back as the
-   *  record is stood up again: the day is first read again
-   *  in the view that captured it, and the captured sequence
-   *  must still agree with what stands — a colleague's
-   *  reorder of that day since the delete is a conflict,
-   *  never silently overwritten (必須2). The write itself
-   *  is a scoped replacement over the captured entries, so
-   *  entries the capturing view never held keep their
-   *  positions (必須1). */
-  async function restoreCapturedOrder(order: {
-    date: string;
-    entries: EntryRef[];
-    viewId: string | null;
-  }): Promise<void> {
-    await rereadDay(order.date, order.viewId);
-    expectOrderStands(order.date, order.entries, order.entries);
-    await raw.setDayEntryOrder({
-      date: order.date,
-      entries: clone(order.entries),
-      replace: true,
-      scope: scopeOf(order.entries),
-    });
-    orderCache.set(order.date, clone(order.entries));
   }
 
   /** The month notes, the same: no revision, so the screen's
@@ -1085,7 +1128,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     before: RecordMap | null,
     result: { record: RecordMap },
     override?: string,
-    extra?: Pick<RecordStep, "restoreValues" | "restoreOrders">,
+    extra?: Pick<RecordStep, "restoreValues">,
   ): void {
     const after = result.record;
     const id = stringField(after, "id");
@@ -1106,10 +1149,15 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     });
   }
 
+  /** What a delete must carry for its undo: the record's
+   *  additional items, read before the delete lands. The day
+   *  orders are not captured — the stored sequence keeps the
+   *  entry's place across the delete (see the head comment),
+   *  so the undo has no order to write back. */
   async function beforeDelete(
     subjectKind: SubjectKind,
     id: string,
-  ): Promise<Pick<RecordStep, "restoreValues" | "restoreOrders"> | null> {
+  ): Promise<Pick<RecordStep, "restoreValues"> | null> {
     const before = recordCache.get(recordKey(subjectKind, id));
     if (!before) return null;
     let restoreValues: EventValueData[] = [];
@@ -1118,19 +1166,13 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     } catch {
       restoreValues = [];
     }
-    const restoreOrders: { date: string; entries: EntryRef[]; viewId: string | null }[] = [];
-    for (const [date, entries] of orderCache) {
-      if (entries.some((ref) => ref.kind === subjectKind && ref.id === id)) {
-        restoreOrders.push({ date, entries: clone(entries), viewId: harvestViewId });
-      }
-    }
-    return { restoreValues, restoreOrders };
+    return { restoreValues };
   }
 
   function noteDelete(
     subjectKind: SubjectKind,
     id: string,
-    extra: Pick<RecordStep, "restoreValues" | "restoreOrders"> | null,
+    extra: Pick<RecordStep, "restoreValues"> | null,
   ): void {
     const before = recordCache.get(recordKey(subjectKind, id));
     if (!before) return;

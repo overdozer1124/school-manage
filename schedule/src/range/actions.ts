@@ -435,10 +435,14 @@ export function createRangeActions(
     // save that names `replace` (Issue #224): the undo of a
     // reorder, which must stand the day exactly as it stood
     // before — the merge could never take an order away. A
-    // replacement that also names a `scope` (Issue #224
-    // re-review) rewrites only the scoped entries' slots, so
-    // an undo in a family table restores its own view's order
-    // and still keeps the unseen entries' positions.
+    // replacement names the `scope` of the view its step was
+    // taken in (Issue #224 re-review) and rewrites only the
+    // scoped entries' slots, so an undo in a family table
+    // restores its own view's order and still keeps the
+    // unseen entries' positions; the input schema refuses a
+    // replacement that names no scope, so the whole-day
+    // replacement below stands only as the store's own
+    // fallback, unreachable through this action.
     setDayEntryOrder: scheduleAction("daily.write", async ({ auth, request }) => {
       const input = setDayEntryOrderInputSchema.parse(request);
       if (input.replace && input.scope) {
