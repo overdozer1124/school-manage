@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EntryRef } from "@school-manage/calendar-types";
-import { mergeEntryOrder } from "../src/db/entryOrder.js";
+import { mergeEntryOrder, replaceScopedEntryOrder } from "../src/db/entryOrder.js";
 
 // The day entry order merge (Issue #178 review): a save sends
 // only the entries the sender's audience can see, so the merge
@@ -62,5 +62,56 @@ describe("mergeEntryOrder (Issue #178)", () => {
       ev("b"),
       ev("a"),
     ]);
+  });
+});
+
+// The scoped replacement (Issue #224 re-review, 必須1): the
+// undo's replacement rewrites only the slots of the entries
+// its scope names — the ones its own view of the day held —
+// so an undo in a family table cannot erase the position of
+// a staff-only entry it never saw, the harm a whole
+// replacement did.
+describe("replaceScopedEntryOrder (Issue #224 re-review)", () => {
+  it("restores the sender's subsequence and keeps the unseen entry's place", () => {
+    // Saved [S1, F2, F1] after a family save merged the swap
+    // in; the undo sends its earlier subsequence [F1, F2]
+    // with the scope of what its view held.
+    const saved = [ev("s1"), ev("f2"), ev("f1")];
+    expect(replaceScopedEntryOrder(saved, [ev("f1"), ev("f2")], [ev("f1"), ev("f2")])).toEqual([
+      ev("s1"),
+      ev("f1"),
+      ev("f2"),
+    ]);
+  });
+
+  it("an empty sent sequence takes the scoped order away and keeps the rest", () => {
+    // The day held no order in the family view; undoing the
+    // first reorder clears only the entries that view held.
+    const saved = [ev("s1"), ev("f1"), ev("f2")];
+    expect(replaceScopedEntryOrder(saved, [], [ev("f1"), ev("f2")])).toEqual([ev("s1")]);
+  });
+
+  it("stands a deleted entry back into its captured place", () => {
+    // The delete's captured order [X, Y, Z]; X's ref had
+    // fallen out of the stored sequence in the meantime.
+    const saved = [ev("y"), ev("z")];
+    expect(
+      replaceScopedEntryOrder(saved, [ev("x"), ev("y"), ev("z")], [ev("x"), ev("y"), ev("z")]),
+    ).toEqual([ev("x"), ev("y"), ev("z")]);
+  });
+
+  it("keeps an entry a colleague appended after the capture, outside the scope", () => {
+    // W was ordered onto the day after the delete; restoring
+    // the captured [X, Y, Z] must not take W's place away.
+    const saved = [ev("x"), ev("z"), ev("y"), ev("w")];
+    expect(
+      replaceScopedEntryOrder(saved, [ev("x"), ev("y"), ev("z")], [ev("x"), ev("y"), ev("z")]),
+    ).toEqual([ev("x"), ev("y"), ev("z"), ev("w")]);
+  });
+
+  it("a scope covering the whole day is a plain replacement", () => {
+    const saved = [ev("a"), ev("b")];
+    expect(replaceScopedEntryOrder(saved, [ev("b")], [ev("a"), ev("b")])).toEqual([ev("b")]);
+    expect(replaceScopedEntryOrder(saved, [], [ev("a"), ev("b")])).toEqual([]);
   });
 });

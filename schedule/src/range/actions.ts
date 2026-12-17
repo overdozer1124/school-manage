@@ -431,10 +431,33 @@ export function createRangeActions(
     // order is display state of this product only. The save
     // merges into the stored sequence (mergeDayEntryOrder):
     // a family table's save cannot drop the positions of the
-    // staff-only entries it never saw.
+    // staff-only entries it never saw. The one exception is a
+    // save that names `replace` (Issue #224): the undo of a
+    // reorder, which must stand the day exactly as it stood
+    // before — the merge could never take an order away. A
+    // replacement names the `scope` of the view its step was
+    // taken in (Issue #224 re-review) and rewrites only the
+    // scoped entries' slots, so an undo in a family table
+    // restores its own view's order and still keeps the
+    // unseen entries' positions; the input schema refuses a
+    // replacement that names no scope, so the whole-day
+    // replacement below stands only as the store's own
+    // fallback, unreachable through this action.
     setDayEntryOrder: scheduleAction("daily.write", async ({ auth, request }) => {
       const input = setDayEntryOrderInputSchema.parse(request);
-      await entryOrderStore.mergeDayEntryOrder(db, auth.schoolId, input.date, input.entries);
+      if (input.replace && input.scope) {
+        await entryOrderStore.replaceScopedDayEntryOrder(
+          db,
+          auth.schoolId,
+          input.date,
+          input.entries,
+          input.scope,
+        );
+      } else if (input.replace) {
+        await entryOrderStore.replaceDayEntryOrder(db, auth.schoolId, input.date, input.entries);
+      } else {
+        await entryOrderStore.mergeDayEntryOrder(db, auth.schoolId, input.date, input.entries);
+      }
       return { saved: true };
     }),
 

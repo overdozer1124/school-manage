@@ -731,7 +731,10 @@ function fixtureEvent(
   visibility: string = "family",
 ): Record<string, unknown> {
   return {
+    schoolId: "dev-school",
     id: `ev-${date}-${i}`,
+    updatedBy: "dev-user",
+    updatedVia: "schedule",
     kind: "event",
     kindLabel: null,
     title,
@@ -741,6 +744,7 @@ function fixtureEvent(
     time,
     locationId: null,
     locationText: null,
+    purpose: null,
     description: null,
     certainty: "confirmed",
     // The seeded events are whole-school events, written with
@@ -765,8 +769,13 @@ function fixtureEvent(
  *  one business trip with its purpose. */
 function fixtureAbsences(): Record<string, unknown>[] {
   const base = {
+    schoolId: "dev-school",
+    updatedBy: "dev-user",
+    updatedVia: "schedule",
     time: { kind: "all_day" },
     certainty: "confirmed",
+    roleId: null,
+    groupId: null,
     note: null,
     location: null,
     revision: 1,
@@ -1759,6 +1768,42 @@ export function createDevApi(): ScheduleApi {
     });
     return merged;
   };
+  // The scoped replacement (Issue #224 re-review), kept in
+  // step with the server's replaceScopedEntryOrder: only the
+  // scoped entries' slots are rewritten, in the sent order;
+  // a slot the sent sequence does not fill collapses, and
+  // every other entry keeps its exact place.
+  const replaceScopedEntryOrder = (
+    saved: { kind: "event" | "absence"; id: string }[],
+    sent: { kind: "event" | "absence"; id: string }[],
+    scope: { kind: "event" | "absence"; id: string }[],
+  ): { kind: "event" | "absence"; id: string }[] => {
+    const key = (entry: { kind: string; id: string }): string => `${entry.kind}:${entry.id}`;
+    const scopeKeys = new Set(scope.map(key));
+    const savedKeys = new Set(saved.map(key));
+    const extended = [...saved, ...sent.filter((entry) => !savedKeys.has(key(entry)))];
+    const result: { kind: "event" | "absence"; id: string }[] = [];
+    let j = 0;
+    let lastFilled = -1;
+    for (const entry of extended) {
+      if (!scopeKeys.has(key(entry))) {
+        result.push(entry);
+        continue;
+      }
+      const next = sent[j];
+      if (next) {
+        result.push(next);
+        j++;
+        lastFilled = result.length - 1;
+      }
+    }
+    if (j < sent.length) {
+      const rest = sent.slice(j);
+      if (lastFilled >= 0) result.splice(lastFilled + 1, 0, ...rest);
+      else result.push(...rest);
+    }
+    return result;
+  };
   monthNotes.set("view-month-student|2026-11", {
     month: "2026-11",
     lifeGoal: "あいさつを自分からしよう",
@@ -2236,7 +2281,18 @@ export function createDevApi(): ScheduleApi {
       return devSummary(input);
     },
     async createEvent(input): Promise<RelaySaveResult> {
-      const record: Record<string, unknown> = { ...input.event, revision: 1 };
+      // The platform stamps the record's own meta onto a
+      // create — the school, who wrote it and through what —
+      // and answers with the stored record whole; the dev
+      // adapter answers the same way.
+      const record: Record<string, unknown> = {
+        schoolId: "dev-school",
+        createdBy: "dev-user",
+        updatedBy: "dev-user",
+        updatedVia: "schedule",
+        ...input.event,
+        revision: 1,
+      };
       // The platform keeps the confirmation stamps consistent
       // with the certainty (Issue #85); the dev adapter answers
       // the same way instead of trusting what the form sent.
@@ -2280,6 +2336,9 @@ export function createDevApi(): ScheduleApi {
     },
     async createAbsence(input): Promise<RelaySaveResult> {
       const record = {
+        schoolId: "dev-school",
+        updatedBy: "dev-user",
+        updatedVia: "schedule",
         ...input.absence,
         revision: 1,
         createdBy: "dev-user",
@@ -2786,11 +2845,37 @@ export function createDevApi(): ScheduleApi {
     // One day's entry order (Issue #178): the write merges
     // into the day's saved sequence in the adapter's store,
     // and the next getRange reads it back — the server's
-    // contract.
+    // contract. A save naming `replace` (Issue #224, the
+    // undo's) stores exactly the sent sequence instead, as
+    // the server's does; a replacement naming a `scope`
+    // rewrites only the scoped entries' slots. The server's
+    // refusals are kept here too: a replacement names its
+    // scope, and its entries stay within it.
     async setDayEntryOrder(input) {
+      if (input.replace && !input.scope) {
+        throw new Error("a replacement must name its scope");
+      }
+      if (input.scope) {
+        const key = (entry: { kind: string; id: string }): string => `${entry.kind}:${entry.id}`;
+        const scopeKeys = new Set(input.scope.map(key));
+        if (scopeKeys.size !== input.scope.length) {
+          throw new Error("scope must not repeat an entry");
+        }
+        if (!input.entries.every((entry) => scopeKeys.has(key(entry)))) {
+          throw new Error("entries must stay within the named scope");
+        }
+      }
       entryOrders.set(
         input.date,
-        mergeEntryOrder(entryOrders.get(input.date) ?? [], structuredClone(input.entries)),
+        input.replace
+          ? input.scope
+            ? replaceScopedEntryOrder(
+                entryOrders.get(input.date) ?? [],
+                structuredClone(input.entries),
+                structuredClone(input.scope),
+              )
+            : structuredClone(input.entries)
+          : mergeEntryOrder(entryOrders.get(input.date) ?? [], structuredClone(input.entries)),
       );
       return { saved: true as const };
     },
