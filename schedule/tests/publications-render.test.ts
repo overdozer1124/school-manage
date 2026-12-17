@@ -909,12 +909,45 @@ describe("a daily item's parts in the issued document (Issue #240)", () => {
     return base;
   };
 
+  const plainValue = (text: string) => ({
+    id: `dv-plain-${text}`,
+    schoolId: "school-1",
+    date: "2026-11-02",
+    itemDefinitionId: "item-dismissal",
+    targetId: null,
+    targetRef: null,
+    targetKey: null,
+    slot: "all_day",
+    valueText: text,
+    valueTime: null,
+    valueTimeEnd: null,
+    valueNumber: null,
+    valueBoolean: null,
+    valueOptionId: null,
+    valuePersonId: null,
+    valueJson: null,
+    createdBy: "user-1",
+    updatedBy: "user-1",
+    updatedAt: new Date("2026-11-01T00:00:00+09:00"),
+  });
+  const docInputWithPlain = (text: string): RenderPublicationInput => {
+    const base = docInput(true);
+    const d = base.range.days[0] as RangeDay;
+    d.dailyValues = [...d.dailyValues, plainValue(text) as never];
+    return base;
+  };
+
   it("stands the parts one per line when the column asks for it, with no ／", () => {
     const base = docInput(true);
     const html = renderPublicationDocument(base);
-    expect(html).toContain("<div>1～3年 14:30</div>");
-    expect(html).toContain("<div>4～6年 15:20</div>");
+    expect(html).toContain('<div class="part-line">1～3年 14:30</div>');
+    expect(html).toContain('<div class="part-line">4～6年 15:20</div>');
     expect(html).not.toContain("14:30／");
+    // The document's own stylesheet carries the stand, so a
+    // printed column never shrinks until a part breaks inside
+    // itself — the screen's .seg-line rule (Issue #240,
+    // review).
+    expect(html).toContain(".part-line { white-space: nowrap; }");
     // The snapshot's text tells the same story: one part per line.
     const column = base.range.view.columns[0] as NonNullable<
       typeof base.range.view.columns
@@ -924,9 +957,103 @@ describe("a daily item's parts in the issued document (Issue #240)", () => {
     ).toBe("1～3年 14:30\n4～6年 15:20");
   });
 
+  it("stands a value without a target ahead of the grouped parts, each on its own line", () => {
+    const base = docInputWithPlain("臨時 12:50");
+    const html = renderPublicationDocument(base);
+    expect(html).toContain('<div class="part-line">臨時 12:50</div>');
+    expect(html).toContain('<div class="part-line">1～3年 14:30</div>');
+    const column = base.range.view.columns[0] as NonNullable<
+      typeof base.range.view.columns
+    >[number];
+    expect(
+      cellText(base.range.days[0] as RangeDay, column, base.range.view.columns, base.context),
+    ).toBe("臨時 12:50\n1～3年 14:30\n4～6年 15:20");
+  });
+
+  it("lets a part over the stand's limit break, without the part-line class", () => {
+    const html = renderPublicationDocument(
+      docInputWithPlain("スクールバス運休のため全学年いっせい下校 13:00"),
+    );
+    expect(html).toContain("<div>スクールバス運休のため全学年いっせい下校 13:00</div>");
+    expect(html).toContain('<div class="part-line">1～3年 14:30</div>');
+  });
+
+  it("escapes a part's characters in the document", () => {
+    const html = renderPublicationDocument(docInputWithPlain("A<B便 14:00"));
+    expect(html).toContain('<div class="part-line">A&lt;B便 14:00</div>');
+    expect(html).not.toContain("A<B便");
+  });
+
   it("keeps the one-line join when the column does not ask for it", () => {
     const html = renderPublicationDocument(docInput(false));
     expect(html).toContain("1～3年 14:30／4～6年 15:20");
-    expect(html).not.toContain("<div>1～3年 14:30</div>");
+    expect(html).not.toContain('<div class="part-line">1～3年 14:30</div>');
+  });
+});
+
+describe("calendarDayText: a daily item's compact line (Issue #240, review)", () => {
+  const lunchItem = {
+    id: "item-lunch",
+    key: "lunch",
+    name: "給食",
+    valueType: "symbol",
+    targetGroupId: null,
+    targetPlatformAxis: "grade",
+    granularity: "day",
+    defaultVisibility: "staff",
+    isAggregatable: false,
+    sort: 2,
+    isActive: true,
+    options: [
+      { id: "opt-yes", code: "yes", label: "○", sort: 1 },
+      { id: "opt-no", code: "no", label: "×", sort: 2 },
+    ],
+  };
+  const ctx = {
+    ...input("calendar_grid", []).context,
+    itemDefinitions: [lunchItem],
+    grades: [1, 2].map((n) => ({ id: `grade-${n}`, name: `${n}年` })),
+  } as unknown as PrintContext;
+  const column = {
+    id: "col-lunch",
+    sourceKind: "daily_item",
+    itemDefinitionId: "item-lunch",
+    dutyDefinitionId: null,
+    targetGroupId: null,
+    groupSameValues: true,
+    lineBreakParts: true,
+    widthHint: null,
+    sort: 1,
+  };
+  const lunchValue = (grade: number, optionId: string) => ({
+    id: `dv-lunch-${grade}`,
+    schoolId: "school-1",
+    date: "2026-11-02",
+    itemDefinitionId: "item-lunch",
+    targetId: null,
+    targetRef: { axis: "grade", id: `grade-${grade}` },
+    targetKey: `grade-${grade}`,
+    slot: "all_day",
+    valueText: null,
+    valueTime: null,
+    valueTimeEnd: null,
+    valueNumber: null,
+    valueBoolean: null,
+    valueOptionId: optionId,
+    valuePersonId: null,
+    valueJson: null,
+    createdBy: "user-1",
+    updatedBy: "user-1",
+    updatedAt: new Date("2026-11-01T00:00:00+09:00"),
+  });
+
+  it("joins the parts with ／ on the calendar's one line, even when the column breaks them in the tables", () => {
+    const d = day("2026-11-02");
+    d.dailyValues = [lunchValue(1, "opt-yes"), lunchValue(2, "opt-no")] as never;
+    // The column asks for one part per line in the tables;
+    // the calendar's compact line is a one-liner, so the
+    // parts join with "／" and none stands as a line of its
+    // own without the item's name before it.
+    expect(calendarDayText(d, [column] as never, ctx)).toBe("給食：1年 ○／2年 ×");
   });
 });

@@ -738,6 +738,15 @@ export function columnLabel(column: ViewColumnRow, ctx: PrintContext): string {
   return ctx.dutyDefinitions.find((d) => d.id === column.dutyDefinitionId)?.name ?? "当番";
 }
 
+/** The one-line stand's limit for a part standing on its own
+ *  line, in characters — the screen's SEGMENT_MAX (client/src/
+ *  cellText.tsx), kept the same here: a part up to this length
+ *  carries the part-line class, whose nowrap keeps the printed
+ *  column from shrinking until the part breaks inside itself,
+ *  and a longer part may still break, so a long free text
+ *  never forces the printed column wide (Issue #240). */
+const PART_LINE_MAX = 20;
+
 function cellHtml(
   day: RangeDay,
   column: ViewColumnRow,
@@ -761,9 +770,15 @@ function cellHtml(
     if (column.lineBreakParts) {
       // One part per line (Issue #240), the way dutyLines
       // stands its lines: each part in its own block, and no
-      // "／" between them.
+      // "／" between them. A part up to the stand's limit
+      // carries the part-line class, whose nowrap is the
+      // screen's .seg-line rule in the document's own
+      // stylesheet: the part never breaks inside itself.
       return dailyCellParts(day, column, ctx)
-        .map((part) => `<div>${esc(part)}</div>`)
+        .map(
+          (part) =>
+            `<div${part.length <= PART_LINE_MAX ? ' class="part-line"' : ""}>${esc(part)}</div>`,
+        )
         .join("");
     }
     return esc(dailyCellText(day, column, ctx));
@@ -854,7 +869,12 @@ export function calendarDayText(
     if (column.sourceKind !== "daily_item") continue;
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (!item || (item.valueType !== "symbol" && item.valueType !== "boolean")) continue;
-    const text = dailyCellText(day, column, ctx);
+    // The calendar's line is a one-liner, as the screen's
+    // grid composes it: a column that stands its parts one
+    // per line in the tables joins them here with "／", so
+    // no part stands as a line of its own without the item's
+    // name before it (Issue #240, review).
+    const text = dailyCellText(day, { ...column, lineBreakParts: false }, ctx);
     if (text) lines.push(`${item.name}：${text}`);
   }
   return lines.join("\n");
@@ -1183,6 +1203,7 @@ tr.closed { background: #f3f4f6; }
 .entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
+.part-line { white-space: nowrap; }
 th.year-month-head { text-align: center; font-size: 1.15em; }
 .date-cell.closed { background: #f3f4f6; }
 th.no-date, td.no-date { background: #fafafa; }

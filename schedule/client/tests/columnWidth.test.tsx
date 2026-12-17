@@ -486,6 +486,13 @@ describe("the settings screen's line-break-parts switch (Issue #240)", () => {
     expect(inPage.getByLabelText("スクールバスをパートごとに改行する")).toBeDefined();
     expect(inPage.queryByLabelText("行事をパートごとに改行する")).toBeNull();
     expect(inPage.queryByLabelText("日番をパートごとに改行する")).toBeNull();
+    // An event_list item's column draws entry lines, not
+    // parts, so the switch would change nothing there and is
+    // not offered (Issue #240, review): 〆切・職員動静・休暇
+    // are the event_list columns of this view.
+    expect(inPage.queryByLabelText("〆切をパートごとに改行する")).toBeNull();
+    expect(inPage.queryByLabelText("職員動静をパートごとに改行する")).toBeNull();
+    expect(inPage.queryByLabelText("休暇をパートごとに改行する")).toBeNull();
 
     fireEvent.click(dismissal);
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));

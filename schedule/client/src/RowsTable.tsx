@@ -405,7 +405,10 @@ export function TableBodyCell({
               </div>
             ))}
           {column.sourceKind === "daily_item" && (
-            <SegmentedText text={dailyCellText(day, column, bootstrap)} />
+            <SegmentedText
+              text={dailyCellText(day, column, bootstrap)}
+              lineBreak={column.lineBreakParts}
+            />
           )}
           {column.sourceKind === "duty" && renderDutyCell()}
           {column.sourceKind === "day_attribute" && dayAttributeText(day)}

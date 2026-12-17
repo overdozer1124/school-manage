@@ -76,7 +76,8 @@ export function EntryText({ text }: { text: string }) {
  *  seg-long class instead: no one-line stand of its own, but a
  *  fixed-layout table (theme.css) treats it as it treats a
  *  short part — whole while it fits the column, breaking inside
- *  only when it is wider (Issue #240). */
+ *  only when it is wider (Issue #240). A line of the one-per-line
+ *  drawing over the limit carries seg-line-long the same way. */
 const SEGMENT_MAX = 20;
 
 /**
@@ -87,20 +88,32 @@ const SEGMENT_MAX = 20;
  * quieter, so the parts stand apart.
  *
  * A value whose parts stand one per line instead (a column
- * with lineBreakParts, Issue #240) arrives joined by newlines:
- * each part becomes a line of its own, with no "／" between
- * them. The newline itself stays in the markup between the
- * lines, so the cell's text is the text as it came.
+ * with lineBreakParts, Issue #240) arrives joined by newlines
+ * and is called with lineBreak: each part becomes a line of
+ * its own, with no "／" between them, and a short line keeps
+ * the one-line stand of a joined part — an automatic column
+ * grows to the line's width instead of shrinking until the
+ * line breaks inside itself, at the space between a grade
+ * and its time. The newline itself stays in the markup
+ * between the lines, so the cell's text is the text as it
+ * came.
+ *
+ * The split follows the column's setting, not the text: a
+ * value that carries a newline of its own (a note written
+ * over two lines, say) in a joined column keeps the joined
+ * drawing, the newline standing inside its part.
  */
-export function SegmentedText({ text }: { text: string }) {
-  if (text.includes("\n")) {
+export function SegmentedText({ text, lineBreak = false }: { text: string; lineBreak?: boolean }) {
+  if (lineBreak) {
     const lines = text.split("\n");
     return (
       <span className="seg-lines">
         {lines.map((line, i) => (
           <Fragment key={i}>
             {i > 0 && "\n"}
-            <span className="seg-line">{line}</span>
+            <span className={line.length <= SEGMENT_MAX ? "seg-line" : "seg-line-long"}>
+              {line}
+            </span>
           </Fragment>
         ))}
       </span>

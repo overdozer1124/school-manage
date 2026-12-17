@@ -892,8 +892,10 @@ button.transposed-event:focus-visible,
    treatment. An automatic table keeps the plain one-line
    stand (.seg), because there the column itself grows to fit
    the part. A part standing on its own line (a column with
-   lineBreakParts) is a block here as everywhere: it wraps
-   inside its line by the cell's rule above. */
+   lineBreakParts) gives up its one-line stand here too: it
+   stays a block, and the cell's rule above lets it wrap
+   inside its line when the line is wider than the column —
+   whole while it fits, as the parts beside it. */
 .rows-table.cols-fixed .seg,
 .rows-table.cols-fixed .seg-long {
   display: inline-block;
@@ -901,6 +903,10 @@ button.transposed-event:focus-visible,
   white-space: normal;
   overflow-wrap: anywhere;
   vertical-align: top;
+}
+
+.rows-table.cols-fixed .seg-line {
+  white-space: normal;
 }
 
 /* The duty warning badge likewise gives up its one-line
@@ -1866,8 +1872,21 @@ span.timeline-block {
 
 /* A value whose parts stand one per line (cellText.tsx, a
    column with lineBreakParts — Issue #240): each part is a
-   line of its own, and no "／" stands between them. */
+   line of its own, and no "／" stands between them. A short
+   line keeps the one-line stand of a joined part (.seg):
+   an automatic column grows to the line's width instead of
+   shrinking until the line breaks inside itself — at the
+   space between a grade and its time. A long line
+   (.seg-line-long) gives the stand up, so a long free text
+   never forces its column wide; a fixed table takes the
+   stand from a short line too (the .cols-fixed rule for
+   .seg-line above), as it does from the parts. */
 .seg-line {
+  display: block;
+  white-space: nowrap;
+}
+
+.seg-line-long {
   display: block;
 }
 

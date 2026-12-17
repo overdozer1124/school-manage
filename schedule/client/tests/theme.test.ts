@@ -214,4 +214,26 @@ describe("one part per line (Issue #240)", () => {
     expect(line).not.toBeNull();
     expect(line?.[1]).toMatch(/display\s*:\s*block/);
   });
+
+  it("keeps a short line whole, so an automatic column grows to fit it", () => {
+    // The review's must-fix: .seg-line was a plain block, so
+    // an automatic table shrank the column until the line
+    // broke inside itself — "1～3年" and "14:30" on separate
+    // lines. A short line now takes the one-line stand of a
+    // joined part (.seg), so the column grows to the line's
+    // width; a long line (.seg-line-long) gives the stand up,
+    // and a fixed table takes it from a short line too, as
+    // it does from the parts — whole while it fits, breaking
+    // inside only when wider than the column.
+    const line = /^\.seg-line\s*\{([^}]*)\}/m.exec(themeCss);
+    expect(line).not.toBeNull();
+    expect(line?.[1]).toMatch(/white-space\s*:\s*nowrap/);
+    const long = /^\.seg-line-long\s*\{([^}]*)\}/m.exec(themeCss);
+    expect(long).not.toBeNull();
+    expect(long?.[1]).toMatch(/display\s*:\s*block/);
+    expect(long?.[1]).not.toMatch(/white-space\s*:\s*nowrap/);
+    const fixed = /\.rows-table\.cols-fixed \.seg-line\s*\{([^}]*)\}/.exec(themeCss);
+    expect(fixed).not.toBeNull();
+    expect(fixed?.[1]).toMatch(/white-space\s*:\s*normal/);
+  });
 });

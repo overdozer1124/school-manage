@@ -503,18 +503,23 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                           join (Issue #240). Only a daily item's
                           column has parts to break; a duty
                           column keeps its joined form, as the
-                          Issue decided. */}
-                      {column.sourceKind === "daily_item" && (
-                        <label>
-                          <input
-                            type="checkbox"
-                            aria-label={`${columnLabel(column, previewBootstrap)}をパートごとに改行する`}
-                            checked={column.lineBreakParts}
-                            onChange={(e) => setColumnLineBreakParts(i, e.target.checked)}
-                          />{" "}
-                          パートごとに改行する
-                        </label>
-                      )}
+                          Issue decided. An event_list item's
+                          column draws entry lines, not parts,
+                          so the switch would change nothing
+                          there and is not offered (Issue #240,
+                          review). */}
+                      {column.sourceKind === "daily_item" &&
+                        columnItem?.valueType !== "event_list" && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              aria-label={`${columnLabel(column, previewBootstrap)}をパートごとに改行する`}
+                              checked={column.lineBreakParts}
+                              onChange={(e) => setColumnLineBreakParts(i, e.target.checked)}
+                            />{" "}
+                            パートごとに改行する
+                          </label>
+                        )}
                       <button
                         type="button"
                         className="btn btn-small"
