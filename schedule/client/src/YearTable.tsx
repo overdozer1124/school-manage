@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import type { CellEditorContext } from "./cells";
+import { DATE_COLUMN_WIDTH, columnsUseFixedLayout } from "./columnWidth";
 import type { EventDragContext } from "./drag";
 import {
   columnLabel,
@@ -55,10 +56,29 @@ export function YearTable({
   const byDate = new Map(range.days.map((day) => [day.date, day]));
   const months = schoolYearMonths(schoolYearOf(range.from));
   const dayNumbers = Array.from({ length: 31 }, (_, i) => i + 1);
+  // The view's column widths stand here as on the rows table
+  // (Issue #223): once any column has one, the layout is
+  // fixed and each month block repeats the same widths.
+  const fixed = columnsUseFixedLayout(columns);
 
   return (
     <div className="rows-table-wrap year-table-wrap">
-      <table className="rows-table year-table">
+      <table className={`rows-table year-table${fixed ? " cols-fixed" : ""}`}>
+        {fixed && (
+          <colgroup>
+            {months.map(({ year, month }) => (
+              <Fragment key={`${year}-${month}`}>
+                <col style={{ width: DATE_COLUMN_WIDTH }} />
+                {columns.map((column) => (
+                  <col
+                    key={column.id}
+                    style={column.widthHint ? { width: column.widthHint } : undefined}
+                  />
+                ))}
+              </Fragment>
+            ))}
+          </colgroup>
+        )}
         <thead>
           <tr>
             {months.map(({ year, month }) => (

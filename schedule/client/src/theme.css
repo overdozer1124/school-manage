@@ -659,6 +659,64 @@ button.transposed-event:focus-visible,
   text-align: center;
 }
 
+/* Column widths (Issue #223): once any column of a view has
+   a width, the table lays out fixed — the colgroup names the
+   dated column's width and each sized column's own, and the
+   unsized columns share what is left. A view with no width
+   anywhere keeps the automatic layout it has always had, so
+   an unsized table's look does not move. */
+.rows-table.cols-fixed {
+  table-layout: fixed;
+}
+
+/* The drag edge on a resizable heading: a grip standing on
+   the heading's right border, lit while the heading is
+   hovered. The press is the resize's alone, and the drag is
+   mouse-only — the settings screen's number is the touch
+   way in, as the Issue decided. */
+.rows-table thead th.col-resizable {
+  position: relative;
+}
+
+/* The strip stands inside its own heading's right edge:
+   reaching over the border would put its outer half under
+   the next heading (the headings are sticky, so the later
+   one paints over the earlier one's overhang), and the
+   press would land on the neighbour instead. */
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 3;
+}
+
+.col-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+}
+
+.rows-table thead th:hover .col-resize-handle::after {
+  background: var(--head-text);
+  opacity: 0.75;
+}
+
+/* While a heading is being dragged, the whole table keeps
+   the resize cursor and nothing is selected by the sweep. */
+.rows-table-wrap.col-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
 .date-cell {
   white-space: nowrap;
   /* 68px: the number box and weekday need about 55px; the wider
@@ -2584,6 +2642,12 @@ span.timeline-block {
   gap: 8px;
   flex-wrap: wrap;
   margin: 4px 0;
+}
+
+/* A view column's width field (Issue #223): a short number
+   box, wide enough for the cap's four digits. */
+.settings-column-width input {
+  width: 5.5em;
 }
 
 .settings-checks {

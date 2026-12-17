@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import type { CellEditorContext } from "./cells";
+import { DATE_COLUMN_WIDTH, columnsUseFixedLayout } from "./columnWidth";
 import type { EventDragContext } from "./drag";
 import { columnLabel, dayLabel, dayMark, showEventTimeOf, weekdayLabel } from "./lib";
 import { TableBodyCell, useCellActivation } from "./RowsTable";
@@ -84,7 +85,18 @@ export function DayDetail({
           </button>
         </div>
         <div className="rows-table-wrap">
-          <table className="rows-table">
+          <table className={`rows-table${columnsUseFixedLayout(columns) ? " cols-fixed" : ""}`}>
+            {columnsUseFixedLayout(columns) && (
+              <colgroup>
+                <col style={{ width: DATE_COLUMN_WIDTH }} />
+                {columns.map((column) => (
+                  <col
+                    key={column.id}
+                    style={column.widthHint ? { width: column.widthHint } : undefined}
+                  />
+                ))}
+              </colgroup>
+            )}
             <thead>
               <tr>
                 <th scope="col" className="date-col">

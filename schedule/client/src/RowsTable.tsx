@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { EntryText, SegmentedText } from "./cellText";
+import { DATE_COLUMN_WIDTH, useColumnResize, type ColumnResizeContext } from "./columnWidth";
 import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
@@ -56,6 +57,14 @@ import type {
  * every rows layout, so its display and its input behave the
  * same wherever the day sits.
  *
+ * Column widths (Issue #223): a column's stored width is
+ * the column's width, not a hint, once any column of the
+ * view has one — the table then lays out fixed, with the
+ * dated column at its long-standing width and the unsized
+ * columns sharing what is left. With a resize context (a
+ * person who may change the layout) each heading's right
+ * edge drags its column's width, saved once at the let-go.
+ *
  * Reading aids for a long month: the first day of each week
  * (Monday, the school default of weekStartOf) opens with a
  * firmer line, so the month reads week by week, and the short
@@ -66,6 +75,7 @@ export function RowsTable({
   range,
   editor,
   drag,
+  columnResize,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
@@ -73,14 +83,33 @@ export function RowsTable({
   /** Drag & drop moving (Issue #50): the day rows are drop
    *  targets, and their event lines are grabbable. */
   drag?: EventDragContext;
+  /** Column widths (Issue #223): given only to a person who
+   *  may change the layout, it puts a drag edge on each view
+   *  column's heading; letting go saves the width once. */
+  columnResize?: ColumnResizeContext | undefined;
 }) {
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const activation = useCellActivation();
   const today = localToday();
+  const showEventTime = showEventTimeOf(range.view);
+  const resize = useColumnResize(columns, showEventTime, columnResize);
+  // A column standing at a set width — stored, or the one
+  // being dragged — switches the table to the fixed layout,
+  // so the set widths are the columns' widths (Issue #223).
+  const fixed = columns.some((c) => resize.widthOf(c) != null);
 
   return (
-    <div className="rows-table-wrap">
-      <table className="rows-table day-rows">
+    <div className={`rows-table-wrap${resize.resizingId ? " col-resizing" : ""}`}>
+      <table className={`rows-table day-rows${fixed ? " cols-fixed" : ""}`}>
+        {fixed && (
+          <colgroup>
+            <col style={{ width: DATE_COLUMN_WIDTH }} />
+            {columns.map((column) => {
+              const width = resize.widthOf(column);
+              return <col key={column.id} style={width ? { width } : undefined} />;
+            })}
+          </colgroup>
+        )}
         <thead>
           <tr>
             <th scope="col" className="date-col">
@@ -90,10 +119,25 @@ export function RowsTable({
               <th
                 key={column.id}
                 scope="col"
-                className={isMarkColumn(column, bootstrap) ? "col-mark" : undefined}
-                style={column.widthHint ? { width: column.widthHint } : undefined}
+                className={
+                  [
+                    isMarkColumn(column, bootstrap) ? "col-mark" : "",
+                    columnResize ? "col-resizable" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
+                style={!fixed && column.widthHint ? { width: column.widthHint } : undefined}
               >
                 {columnLabel(column, bootstrap)}
+                {columnResize && (
+                  <span
+                    className="col-resize-handle"
+                    aria-hidden="true"
+                    title="ドラッグで列の幅を変える"
+                    onPointerDown={(e) => resize.startResize(e, column)}
+                  />
+                )}
               </th>
             ))}
           </tr>

@@ -1,0 +1,321 @@
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App } from "../src/App";
+import { clampColumnWidth, columnsUseFixedLayout, minColumnWidth } from "../src/columnWidth";
+import { createDevApi } from "../src/devAdapter";
+import { RowsTable } from "../src/RowsTable";
+import type {
+  BootstrapData,
+  RangeData,
+  RangeDayData,
+  ViewColumnData,
+  ViewDefinitionData,
+} from "../src/types";
+
+afterEach(cleanup);
+
+/**
+ * Column widths (Issue #223): the width a view's column
+ * carries is set from the screens — a mouse drag on the rows
+ * table's heading edge, or a number on the settings screen —
+ * and the tables then hold it as the column's width. A view
+ * with no width anywhere keeps the automatic layout it has
+ * always had; once one column has a width, the layout is
+ * fixed, the dated column keeps its width, and the unsized
+ * columns share what is left. A width stays inside its
+ * column's bounds, and a touch press never starts the drag.
+ */
+
+function column(
+  id: string,
+  sourceKind: ViewColumnData["sourceKind"],
+  sort: number,
+  extra: Partial<ViewColumnData> = {},
+): ViewColumnData {
+  return {
+    id,
+    viewDefinitionId: "view-month-staff",
+    sourceKind,
+    itemDefinitionId: null,
+    dutyDefinitionId: null,
+    targetGroupId: null,
+    groupSameValues: true,
+    widthHint: null,
+    sort,
+    ...extra,
+  };
+}
+
+function viewWith(columns: ViewColumnData[]): ViewDefinitionData {
+  return {
+    id: "view-month-staff",
+    name: "職員用月表",
+    layout: "month_rows",
+    layoutParams: null,
+    audience: "staff",
+    periodScope: "month",
+    printSettings: null,
+    isArchived: false,
+    columns,
+  };
+}
+
+const bootstrap: BootstrapData = {
+  school: { id: "school-1", name: "テスト学校" },
+  user: { name: "山田先生" },
+  schools: [{ schoolId: "school-1", name: "テスト学校", slug: "school-1" }],
+  userId: "user-1",
+  teacherId: "staff-1",
+  role: "Editor",
+  permissions: ["view.read", "view.layout"],
+  views: [],
+  itemDefinitions: [
+    {
+      id: "item-lunch",
+      key: "lunch",
+      name: "給食",
+      valueType: "symbol",
+      targetGroupId: null,
+      targetPlatformAxis: null,
+      granularity: "day",
+      defaultVisibility: "staff_only",
+      sort: 1,
+      options: [],
+    },
+  ],
+  targetGroups: [],
+  kindTemplates: [],
+  dutyDefinitions: [],
+  locations: [],
+  absenceSubdivisions: [],
+  leaveSlots: [],
+  inputOpener: "popover",
+  masters: { staff: [], grades: [], dayPatterns: [] },
+};
+
+const day: RangeDayData = {
+  date: "2026-11-16",
+  day: {
+    date: "2026-11-16",
+    dayType: "class_day",
+    dayTypeLabel: null,
+    dayScheduleId: null,
+    weekdaySwap: null,
+    note: null,
+    source: "default",
+  },
+  holidays: [],
+  events: [],
+  absences: [],
+  entryOrder: [],
+  dailyValues: [],
+  dutyAssignments: [],
+};
+
+function rangeOf(view: ViewDefinitionData): RangeData {
+  return {
+    view,
+    from: "2026-11-16",
+    to: "2026-11-16",
+    days: [day],
+    undecided: [],
+    eventValues: [],
+    conflicts: [],
+    monthNotes: [],
+  };
+}
+
+describe("the width bounds (Issue #223)", () => {
+  const events = column("col-events", "event_category", 1);
+  const lunch = column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" });
+
+  it("floors an event column at the time column plus the title's floor while times show", () => {
+    expect(minColumnWidth(events, true)).toBe(150);
+    expect(minColumnWidth(events, false)).toBe(80);
+    expect(minColumnWidth(lunch, true)).toBe(80);
+  });
+
+  it("clamps a width into its bounds and rounds it", () => {
+    expect(clampColumnWidth(events, 40, true)).toBe(150);
+    expect(clampColumnWidth(events, 260.4, true)).toBe(260);
+    expect(clampColumnWidth(lunch, 5000, true)).toBe(1200);
+    expect(clampColumnWidth(lunch, 90, true)).toBe(90);
+  });
+
+  it("reads the fixed layout off any column standing at a width", () => {
+    expect(columnsUseFixedLayout([events, lunch])).toBe(false);
+    expect(columnsUseFixedLayout([events, { ...lunch, widthHint: 120 }])).toBe(true);
+    expect(columnsUseFixedLayout([events], { "col-events": 200 })).toBe(true);
+  });
+});
+
+describe("the rows table's column widths (Issue #223)", () => {
+  const sizedView = viewWith([
+    column("col-events", "event_category", 1, { widthHint: 200 }),
+    column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" }),
+  ]);
+  const unsizedView = viewWith([
+    column("col-events", "event_category", 1),
+    column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" }),
+  ]);
+
+  it("keeps the automatic layout while no column has a width", () => {
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(unsizedView)} />);
+    const table = document.querySelector(".rows-table") as HTMLElement;
+    expect(table.classList.contains("cols-fixed")).toBe(false);
+    expect(table.querySelector("colgroup")).toBeNull();
+  });
+
+  it("lays out fixed once a column has a width: the dated column and the sized column hold theirs", () => {
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(sizedView)} />);
+    const table = document.querySelector(".rows-table") as HTMLElement;
+    expect(table.classList.contains("cols-fixed")).toBe(true);
+    const cols = table.querySelectorAll("colgroup col");
+    expect(cols).toHaveLength(3);
+    expect((cols[0] as HTMLElement).style.width).toBe("68px");
+    expect((cols[1] as HTMLElement).style.width).toBe("200px");
+    expect((cols[2] as HTMLElement).style.width).toBe("");
+  });
+
+  it("offers no drag edge without the resize context (a viewer)", () => {
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(sizedView)} />);
+    expect(document.querySelectorAll(".col-resize-handle")).toHaveLength(0);
+  });
+
+  it("drags a heading's edge with the mouse and saves once, at the let-go", async () => {
+    const onSave = vi.fn(async () => {});
+    render(
+      <RowsTable bootstrap={bootstrap} range={rangeOf(sizedView)} columnResize={{ onSave }} />,
+    );
+    const handles = document.querySelectorAll(".col-resize-handle");
+    expect(handles).toHaveLength(2);
+    const handle = handles[0] as HTMLElement;
+    fireEvent.pointerDown(handle, { clientX: 100, clientY: 10, button: 0, pointerType: "mouse" });
+    fireEvent.pointerMove(window, { clientX: 160, clientY: 10 });
+    // The width follows the pointer while the drag runs, and
+    // nothing is saved yet.
+    const cols = document.querySelectorAll(".rows-table colgroup col");
+    expect((cols[1] as HTMLElement).style.width).toBe("260px");
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.pointerUp(window);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith("col-events", 260);
+  });
+
+  it("keeps a dragged width at or above the column's floor", async () => {
+    const onSave = vi.fn(async () => {});
+    render(
+      <RowsTable bootstrap={bootstrap} range={rangeOf(sizedView)} columnResize={{ onSave }} />,
+    );
+    const handle = document.querySelectorAll(".col-resize-handle")[0] as HTMLElement;
+    fireEvent.pointerDown(handle, { clientX: 100, clientY: 10, button: 0, pointerType: "mouse" });
+    fireEvent.pointerMove(window, { clientX: -400, clientY: 10 });
+    fireEvent.pointerUp(window);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith("col-events", 150);
+  });
+
+  it("never starts the drag on a touch press", async () => {
+    const onSave = vi.fn(async () => {});
+    render(
+      <RowsTable bootstrap={bootstrap} range={rangeOf(sizedView)} columnResize={{ onSave }} />,
+    );
+    const handle = document.querySelectorAll(".col-resize-handle")[0] as HTMLElement;
+    fireEvent.pointerDown(handle, { clientX: 100, clientY: 10, button: 0, pointerType: "touch" });
+    fireEvent.pointerMove(window, { clientX: 300, clientY: 10 });
+    fireEvent.pointerUp(window);
+    expect(onSave).not.toHaveBeenCalled();
+    const cols = document.querySelectorAll(".rows-table colgroup col");
+    expect((cols[1] as HTMLElement).style.width).toBe("200px");
+  });
+});
+
+describe("the table drag and the settings screen together (Issue #223)", () => {
+  it("a width dragged on the table is the width the settings form opens with", async () => {
+    const api = createDevApi();
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    // The table follows the bootstrap; its first heading edge
+    // is the event column's.
+    await waitFor(() =>
+      expect(document.querySelectorAll(".col-resize-handle").length).toBeGreaterThan(0),
+    );
+    const handle = document.querySelectorAll(".col-resize-handle")[0] as HTMLElement;
+    fireEvent.pointerDown(handle, { clientX: 100, clientY: 10, button: 0, pointerType: "mouse" });
+    fireEvent.pointerMove(window, { clientX: 300, clientY: 10 });
+    fireEvent.pointerUp(window);
+    // The drag saved through the adapter (the heading's
+    // measured width in this DOM is 0, so the saved width is
+    // the pointer's travel inside the column's bounds).
+    await waitFor(async () => {
+      const boot = await api.getBootstrap();
+      const view = boot.views.find((v) => v.id === "view-month-staff");
+      const events = view?.columns.find((c) => c.sourceKind === "event_category");
+      expect(events?.widthHint).toBe(180);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    const page = (await screen.findByRole("heading", { name: "設定" })).closest(
+      ".settings-page",
+    ) as HTMLElement;
+    const inPage = within(page);
+    fireEvent.click(inPage.getByRole("button", { name: "表" }));
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    expect((inPage.getByLabelText("行事の幅（px）") as HTMLInputElement).value).toBe("180");
+  }, 20000);
+});
+
+describe("the settings screen's column width (Issue #223)", () => {
+  async function openViews() {
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    const page = (await screen.findByRole("heading", { name: "設定" })).closest(
+      ".settings-page",
+    ) as HTMLElement;
+    const inPage = within(page);
+    fireEvent.click(inPage.getByRole("button", { name: "表" }));
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    return inPage;
+  }
+
+  it("sets a column's width by number, saves it, and clears it back to automatic", async () => {
+    const api = createDevApi();
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openViews();
+
+    const width = inPage.getByLabelText("行事の幅（px）") as HTMLInputElement;
+    expect(width.value).toBe("");
+    fireEvent.change(width, { target: { value: "320" } });
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(async () => {
+      const boot = await api.getBootstrap();
+      const view = boot.views.find((v) => v.id === "view-month-staff");
+      const events = view?.columns.find((c) => c.sourceKind === "event_category");
+      expect(events?.widthHint).toBe(320);
+    });
+
+    // The saved form shows the width, and 自動に戻す clears it.
+    const savedWidth = inPage.getByLabelText("行事の幅（px）") as HTMLInputElement;
+    expect(savedWidth.value).toBe("320");
+    fireEvent.click(inPage.getByRole("button", { name: "自動に戻す" }));
+    expect((inPage.getByLabelText("行事の幅（px）") as HTMLInputElement).value).toBe("");
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(async () => {
+      const boot = await api.getBootstrap();
+      const view = boot.views.find((v) => v.id === "view-month-staff");
+      const events = view?.columns.find((c) => c.sourceKind === "event_category");
+      expect(events?.widthHint).toBeNull();
+    });
+  }, 20000);
+
+  it("pulls a width typed under the floor up to the floor when the field is left", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openViews();
+    const width = inPage.getByLabelText("行事の幅（px）") as HTMLInputElement;
+    fireEvent.change(width, { target: { value: "50" } });
+    fireEvent.blur(width);
+    expect(width.value).toBe("150");
+  }, 20000);
+});

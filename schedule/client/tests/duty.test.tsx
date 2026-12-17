@@ -130,6 +130,9 @@ const unusedWrites = {
   upsertViewDefinition: async (): Promise<never> => {
     throw new Error("not used");
   },
+  updateViewColumnWidth: async (): Promise<never> => {
+    throw new Error("not used");
+  },
   deleteViewDefinition: async (): Promise<never> => {
     throw new Error("not used");
   },

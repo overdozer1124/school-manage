@@ -569,6 +569,9 @@ function makeFakeApi(
     upsertViewDefinition: async (): Promise<never> => {
       throw new Error("not used");
     },
+    updateViewColumnWidth: async (): Promise<never> => {
+      throw new Error("not used");
+    },
     setViewArchived: async (): Promise<never> => {
       throw new Error("not used");
     },

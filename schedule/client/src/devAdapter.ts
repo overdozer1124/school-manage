@@ -2764,6 +2764,19 @@ export function createDevApi(): ScheduleApi {
       return structuredClone(view);
     },
 
+    // One column's width (Issue #223): the write lands on the
+    // adapter's view, and the next getRange reads it back —
+    // the server's contract.
+    async updateViewColumnWidth(input) {
+      const view = boot.views.find((v) => v.id === input.viewId);
+      const column = view?.columns.find((c) => c.id === input.columnId);
+      if (!view || !column) {
+        throw new Error(`view column not found: ${input.viewId}/${input.columnId}`);
+      }
+      column.widthHint = input.widthHint;
+      return structuredClone(column);
+    },
+
     // A view's month notes (Issue #46): the write lands in the
     // adapter's note store, and the next getRange for that view
     // and month reads it back — the server's contract, with the
