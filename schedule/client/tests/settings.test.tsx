@@ -544,6 +544,50 @@ describe("settings page", () => {
     expect(save()).not.toHaveClass("btn-primary");
   }, 20000);
 
+  it("moving a template step up or down swaps it with its neighbour (Issue #257)", async () => {
+    // Capture what the save writes, so the stored order is
+    // checked, not just the editor's.
+    const base = createDevApi();
+    let savedStepKinds: string[] | null = null;
+    const api: ScheduleApi = {
+      ...base,
+      upsertKindTemplate: async (input) => {
+        savedStepKinds = (input.steps as { kind: string }[]).map((s) => s.kind);
+        return base.upsertKindTemplate(input);
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "入力のひな形");
+    const templateRow = [...document.querySelectorAll(".settings-table tbody tr")].find(
+      (tr) => tr.querySelector("td")?.textContent === "行事",
+    ) as HTMLElement;
+    fireEvent.click(within(templateRow).getByRole("button", { name: "編集" }));
+
+    const stepKinds = () =>
+      (inPage.getAllByLabelText("聞く順番の種類") as HTMLSelectElement[]).map((s) => s.value);
+    // The 行事 template asks 担当者 → 場所 → 時間.
+    expect(stepKinds()).toEqual(["person", "location", "time"]);
+    // The ends cannot move further, as before.
+    expect(inPage.getByRole("button", { name: "1番目の入力を上へ" })).toBeDisabled();
+    expect(inPage.getByRole("button", { name: "3番目の入力を下へ" })).toBeDisabled();
+
+    // Down on the first step swaps it with the second: the
+    // moved step stays, and nothing doubles up.
+    fireEvent.click(inPage.getByRole("button", { name: "1番目の入力を下へ" }));
+    expect(stepKinds()).toEqual(["location", "person", "time"]);
+
+    // Up on the last step swaps it with the second.
+    fireEvent.click(inPage.getByRole("button", { name: "3番目の入力を上へ" }));
+    expect(stepKinds()).toEqual(["location", "time", "person"]);
+
+    // Saving stores that same order.
+    fireEvent.click(inPage.getByRole("button", { name: "ひな形を保存" }));
+    await waitFor(() => expect(savedStepKinds).not.toBeNull());
+    expect(savedStepKinds).toEqual(["location", "time", "person"]);
+  }, 20000);
+
   it("a duplicated view's columns carry ids of their own, not the original's", async () => {
     const base = createDevApi();
     const savedInputs: Record<string, unknown>[] = [];

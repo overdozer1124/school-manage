@@ -89,6 +89,37 @@ describe("attachments on the screens (Issue #253)", () => {
     );
   });
 
+  it("offers the add as a real button, and refuses a bad file with its reason", async () => {
+    const api = createDevApi();
+    await renderApp(api);
+
+    fireEvent.click(within(cellFor("2026-11-12", 0)).getByRole("button", { name: /マラソン大会/ }));
+    const dialog = await screen.findByRole("dialog", { name: "行事の詳細" });
+    await within(dialog).findByText("添付ファイルはありません");
+
+    // The add is a button a keyboard can land on (review
+    // 必須5) — not a label around a hidden input.
+    const add = within(dialog).getByRole("button", { name: "ファイルを追加" });
+    add.focus();
+    expect(document.activeElement).toBe(add);
+
+    // An oversized file is refused here, in the decided words,
+    // before anything is sent (review 必須3).
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+    const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "大きい.pdf", {
+      type: "application/pdf",
+    });
+    fireEvent.change(input, { target: { files: [big] } });
+    await within(dialog).findByText(/ファイルは1つ10MBまでです/);
+    expect(within(dialog).getByText("添付ファイルはありません")).toBeInTheDocument();
+
+    // So is a kind outside the decided list.
+    const exe = new File(["MZ"], "setup.exe", { type: "application/octet-stream" });
+    fireEvent.change(input, { target: { files: [exe] } });
+    await within(dialog).findByText(/添付できるのは PDF・画像（JPEG・PNG）/);
+    expect(within(dialog).getByText("添付ファイルはありません")).toBeInTheDocument();
+  });
+
   it("attaches a file to a business trip from its detail screen", async () => {
     const api = createDevApi();
     await api.uploadAttachment?.({
@@ -104,8 +135,6 @@ describe("attachments on the screens (Issue #253)", () => {
 
     fireEvent.click(within(cell).getByRole("button", { name: /県教研大会/ }));
     const dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
-    expect(
-      within(dialog).getByRole("link", { name: "県教研大会の要項.pdf" }),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "県教研大会の要項.pdf" })).toBeInTheDocument();
   });
 });

@@ -160,6 +160,18 @@ export interface ScheduleApi {
   /** Brings back an attachment removed by a delete (its own, or
    *  its entry's): the other half of the undo (Issue #253 論点2). */
   restoreAttachment?(input: { id: string }): Promise<AttachmentData>;
+  /** Hands the named live attachments from one entry to
+   *  another: a provisional or undecided entry converted into
+   *  an absence takes its files with it (Issue #253 必須4,
+   *  ODN's decision (a) of 2026-12-17). The conversion's undo
+   *  calls it back the other way with the same ids. */
+  moveAttachments?(input: {
+    fromKind: "event" | "absence";
+    fromId: string;
+    toKind: "event" | "absence";
+    toId: string;
+    ids: string[];
+  }): Promise<AttachmentData[]>;
   /** The URL the file's bytes are served from. PDF and images
    *  open inline in a new tab; the office kinds download. */
   attachmentContentUrl?(id: string): string;
@@ -462,7 +474,13 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     if (res.status === 401) throw new UnauthorizedError(message);
     if (res.status === 403) throw new ForbiddenError(message);
     if (res.status < 200 || res.status >= 300) {
-      throw new ApiError(res.status, message ?? `サーバーが ${res.status} を返しました`);
+      // A 413 here comes from the proxy in front of the
+      // platform, which answers in HTML and carries no message
+      // of ours: name the limit the file broke, in the decided
+      // words (Issue #253 review, 必須3).
+      const fallback =
+        res.status === 413 ? "ファイルは1つ10MBまでです" : `サーバーが ${res.status} を返しました`;
+      throw new ApiError(res.status, message ?? fallback);
     }
     return body;
   }
@@ -539,6 +557,15 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
         { method: "POST" },
       );
       return (await platformJson(res)) as AttachmentData;
+    },
+    moveAttachments: async (input) => {
+      const res = await platformFetch(`/calendar/attachments/move`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const body = (await platformJson(res)) as { items: AttachmentData[] };
+      return body.items;
     },
     attachmentContentUrl: (id) =>
       `${platformBaseUrl}/calendar/attachments/${encodeURIComponent(id)}/content`,

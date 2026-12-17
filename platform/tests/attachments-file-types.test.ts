@@ -42,12 +42,12 @@ describe("detectAttachmentType", () => {
     expect(detectAttachmentType("文書.docx", ooxml("word/document.xml"))?.disposition).toBe(
       "attachment",
     );
-    expect(
-      detectAttachmentType("表.xlsx", ooxml("xl/workbook.xml"))?.contentType,
-    ).toContain("spreadsheetml");
-    expect(
-      detectAttachmentType("発表.pptx", ooxml("ppt/presentation.xml"))?.contentType,
-    ).toContain("presentationml");
+    expect(detectAttachmentType("表.xlsx", ooxml("xl/workbook.xml"))?.contentType).toContain(
+      "spreadsheetml",
+    );
+    expect(detectAttachmentType("発表.pptx", ooxml("ppt/presentation.xml"))?.contentType).toContain(
+      "presentationml",
+    );
     expect(detectAttachmentType("文書.doc", OLE_BYTES)?.contentType).toBe("application/msword");
     expect(detectAttachmentType("表.xls", OLE_BYTES)?.contentType).toBe("application/vnd.ms-excel");
     expect(detectAttachmentType("発表.ppt", OLE_BYTES)?.contentType).toBe(

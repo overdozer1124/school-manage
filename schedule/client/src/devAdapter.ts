@@ -2690,6 +2690,25 @@ export function createDevApi(): ScheduleApi {
       }
       throw new Error(`attachment not found: ${input.id}`);
     },
+    async moveAttachments(input) {
+      const fromKey = attachmentKey(input.fromKind, input.fromId);
+      const standing = attachmentsState.get(fromKey) ?? [];
+      const moving = standing.filter((a) => !a.deleted && input.ids.includes(a.id));
+      if (moving.length !== input.ids.length) {
+        throw new Error("attachment not found");
+      }
+      attachmentsState.set(
+        fromKey,
+        standing.filter((a) => !moving.includes(a)),
+      );
+      for (const attachment of moving) {
+        attachment.ownerKind = input.toKind;
+        attachment.ownerId = input.toId;
+      }
+      const toKey = attachmentKey(input.toKind, input.toId);
+      attachmentsState.set(toKey, [...(attachmentsState.get(toKey) ?? []), ...moving]);
+      return moving.map((a) => structuredClone(attachmentMeta(a)));
+    },
     attachmentContentUrl(id) {
       for (const list of attachmentsState.values()) {
         const found = list.find((a) => a.id === id);

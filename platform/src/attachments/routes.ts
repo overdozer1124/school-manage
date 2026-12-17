@@ -6,6 +6,7 @@ import { requireMember, requireWriter, type AuthedMember } from "../auth/guards.
 import type { AuthStore } from "../db/authStore.js";
 import type { AbsenceStore } from "../db/absences.js";
 import {
+  AttachmentNotFoundError,
   AttachmentRejectedError,
   MAX_ATTACHMENT_BYTES,
   type AttachmentMeta,
@@ -40,7 +41,11 @@ import { isInlineContentType } from "./fileTypes.js";
  * The upload body is the file's raw bytes (the file name rides in
  * the x-file-name header, percent-encoded): the platform's JSON
  * body parser cannot carry a binary, and no multipart dependency
- * is taken on for one endpoint shape.
+ * is taken on for one endpoint shape. The writer and the entry
+ * are judged before the body is read.
+ *
+ * One more endpoint, POST /calendar/attachments/move, hands a
+ * converted entry's files to the absence it became (必須4).
  */
 export interface AttachmentsRouterDeps {
   config: AuthConfig;
@@ -53,6 +58,10 @@ export interface AttachmentsRouterDeps {
 function handleError(res: Response, error: unknown): void {
   if (error instanceof AuthError) {
     res.status(error.status).json({ error: error.message });
+    return;
+  }
+  if (error instanceof AttachmentNotFoundError) {
+    notFound(res);
     return;
   }
   if (error instanceof AttachmentRejectedError) {
@@ -132,16 +141,22 @@ function uploadFileName(req: Request): string {
 }
 
 /** The raw upload body, a little over the file limit so the store
- *  itself answers for an oversized file with the decided message. */
+ *  itself answers for an oversized file with the decided message.
+ *  Only the limit's own failure carries that message: a body that
+ *  broke off on the way is a plainer failure, not a big file
+ *  (review, 直した方がよい点2). */
 function rawUpload(req: Request, res: Response, next: NextFunction): void {
   express.raw({ type: () => true, limit: MAX_ATTACHMENT_BYTES + 1 })(req, res, (error) => {
     if (error) {
+      const tooLarge = (error as { type?: unknown }).type === "entity.too.large";
       handleError(
         res,
-        new AttachmentRejectedError(
-          "too_large",
-          `ファイルは1つ${MAX_ATTACHMENT_BYTES / (1024 * 1024)}MBまでです`,
-        ),
+        tooLarge
+          ? new AttachmentRejectedError(
+              "too_large",
+              `ファイルは1つ${MAX_ATTACHMENT_BYTES / (1024 * 1024)}MBまでです`,
+            )
+          : new AuthError(400, "ファイルを受け取れませんでした"),
       );
       return;
     }
@@ -184,21 +199,45 @@ export function createAttachmentsRouter(deps: AttachmentsRouterDeps): Router {
     }
   };
 
+  /** Whether an entry stands in the school — existence only:
+   *  a writer may attach to any entry of the school (論点5) —
+   *  including a hidden leave, whose texts stay hidden from
+   *  them on every read path all the same. */
+  async function ownerExists(
+    authed: AuthedMember,
+    ownerKind: AttachmentOwnerKind,
+    ownerId: string,
+  ): Promise<boolean> {
+    return ownerKind === "event"
+      ? (await deps.eventStore.get(authed.claims.schoolId, ownerId, "staff")) !== undefined
+      : (await deps.absenceStore.get(authed.claims.schoolId, ownerId)) !== undefined;
+  }
+
+  /** The login and the entry are judged before a single byte of
+   *  the file is taken in (review, 直した方がよい点2): an
+   *  unauthenticated or misaddressed upload must not cost the
+   *  server a 10 MB read first. The judged member rides on
+   *  `res.locals` to the handler behind the raw body reader. */
+  const beforeUpload =
+    (ownerKind: AttachmentOwnerKind) =>
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const authed = await requireWriter(deps, req);
+        if (!(await ownerExists(authed, ownerKind, req.params.id as string))) {
+          notFound(res);
+          return;
+        }
+        res.locals.authed = authed;
+        next();
+      } catch (error) {
+        handleError(res, error);
+      }
+    };
+
   const uploadHandler = (ownerKind: AttachmentOwnerKind) => async (req: Request, res: Response) => {
     try {
-      const authed = await requireWriter(deps, req);
+      const authed = res.locals.authed as AuthedMember;
       const ownerId = req.params.id as string;
-      // Existence only: a writer may attach to any entry of the
-      // school (論点5) — including a hidden leave, whose texts
-      // stay hidden from them on every read path all the same.
-      const exists =
-        ownerKind === "event"
-          ? (await deps.eventStore.get(authed.claims.schoolId, ownerId, "staff")) !== undefined
-          : (await deps.absenceStore.get(authed.claims.schoolId, ownerId)) !== undefined;
-      if (!exists) {
-        notFound(res);
-        return;
-      }
       const data: unknown = req.body;
       if (!Buffer.isBuffer(data)) {
         throw new AuthError(400, "ファイルが送られていません");
@@ -218,9 +257,73 @@ export function createAttachmentsRouter(deps: AttachmentsRouterDeps): Router {
   };
 
   router.get("/calendar/events/:id/attachments", listHandler("event"));
-  router.post("/calendar/events/:id/attachments", rawUpload, uploadHandler("event"));
+  router.post(
+    "/calendar/events/:id/attachments",
+    beforeUpload("event"),
+    rawUpload,
+    uploadHandler("event"),
+  );
   router.get("/calendar/absences/:id/attachments", listHandler("absence"));
-  router.post("/calendar/absences/:id/attachments", rawUpload, uploadHandler("absence"));
+  router.post(
+    "/calendar/absences/:id/attachments",
+    beforeUpload("absence"),
+    rawUpload,
+    uploadHandler("absence"),
+  );
+
+  // The conversion's handover (Issue #253 必須4): the files of
+  // a provisional or undecided entry move to the absence the
+  // entry becomes, before the entry itself goes away. The
+  // source follows the read paths' sight rule — a hidden
+  // leave's files cannot be moved off it by someone who may
+  // not see it — and both entries must stand in the school.
+  router.post("/calendar/attachments/move", async (req, res) => {
+    try {
+      const authed = await requireWriter(deps, req);
+      const body = (req.body ?? {}) as {
+        fromKind?: unknown;
+        fromId?: unknown;
+        toKind?: unknown;
+        toId?: unknown;
+        ids?: unknown;
+      };
+      const kindOf = (value: unknown): AttachmentOwnerKind => {
+        if (value === "event" || value === "absence") return value;
+        throw new AuthError(400, "添付の引き継ぎの指定が正しくありません");
+      };
+      const idOf = (value: unknown): string => {
+        if (typeof value === "string" && value !== "") return value;
+        throw new AuthError(400, "添付の引き継ぎの指定が正しくありません");
+      };
+      const from = { ownerKind: kindOf(body.fromKind), ownerId: idOf(body.fromId) };
+      const to = { ownerKind: kindOf(body.toKind), ownerId: idOf(body.toId) };
+      if (
+        !Array.isArray(body.ids) ||
+        body.ids.length === 0 ||
+        !body.ids.every((id) => typeof id === "string" && id !== "")
+      ) {
+        throw new AuthError(400, "添付の引き継ぎの指定が正しくありません");
+      }
+      const ids = body.ids as string[];
+      if (!(await assertOwnerVisible(deps, authed, from.ownerKind, from.ownerId))) {
+        notFound(res);
+        return;
+      }
+      if (!(await ownerExists(authed, to.ownerKind, to.ownerId))) {
+        notFound(res);
+        return;
+      }
+      const moved = await deps.attachmentStore.moveAttachments({
+        schoolId: authed.claims.schoolId,
+        from,
+        to,
+        ids,
+      });
+      res.json({ items: moved.map(metaBody) });
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
 
   router.get("/calendar/attachments/:id/content", async (req, res) => {
     try {
@@ -253,10 +356,24 @@ export function createAttachmentsRouter(deps: AttachmentsRouterDeps): Router {
     }
   });
 
+  // Removing and restoring judge the caller's sight of the
+  // owner first, exactly as the list does (review,
+  // 直した方がよい点4): a writer who may not see a hidden
+  // leave must not learn that it carries a file by removing
+  // or restoring one — the answer is the same 404.
   router.delete("/calendar/attachments/:id", async (req, res) => {
     try {
       const authed = await requireWriter(deps, req);
       const id = req.params.id as string;
+      const found = await deps.attachmentStore.peek(authed.claims.schoolId, id);
+      if (!found || found.deleted) {
+        notFound(res);
+        return;
+      }
+      if (!(await assertOwnerVisible(deps, authed, found.meta.ownerKind, found.meta.ownerId))) {
+        notFound(res);
+        return;
+      }
       const removed = await deps.attachmentStore.softRemove(authed.claims.schoolId, id);
       if (!removed) {
         notFound(res);
@@ -272,6 +389,23 @@ export function createAttachmentsRouter(deps: AttachmentsRouterDeps): Router {
     try {
       const authed = await requireWriter(deps, req);
       const id = req.params.id as string;
+      const found = await deps.attachmentStore.peek(authed.claims.schoolId, id);
+      if (!found || !found.deleted) {
+        notFound(res);
+        return;
+      }
+      // A file whose entry is gone for good is not brought
+      // back (review, 直した方がよい点3): it would stand
+      // invisible yet count against the school's total, with
+      // no screen able to reach it ever again.
+      if (!(await ownerExists(authed, found.meta.ownerKind, found.meta.ownerId))) {
+        notFound(res);
+        return;
+      }
+      if (!(await assertOwnerVisible(deps, authed, found.meta.ownerKind, found.meta.ownerId))) {
+        notFound(res);
+        return;
+      }
       const restored = await deps.attachmentStore.restore(authed.claims.schoolId, id);
       if (!restored) {
         notFound(res);

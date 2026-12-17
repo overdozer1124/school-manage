@@ -26,6 +26,32 @@ import type { AttachmentData } from "../types";
 
 const ACCEPT = ".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.ppt,.pptx";
 
+/** The decided limits (Issue #253 論点3), judged here before a
+ *  file is sent at all (review 必須3): past the proxy, an
+ *  oversized file comes back as a bare 413 with no reason the
+ *  reader can act on, so the size, the kind and the count are
+ *  checked on this side first and answered in the decided
+ *  words. The platform judges the bytes themselves all the
+ *  same — this is the reason reaching the reader, not the
+ *  guard. */
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FILES_PER_ENTRY = 5;
+const ALLOWED_EXTENSIONS = new Set(ACCEPT.split(",").map((ext) => ext.slice(1)));
+
+function refusalFor(files: File[], standing: number): string | null {
+  for (const file of files) {
+    if (file.size > MAX_FILE_BYTES) return "ファイルは1つ10MBまでです";
+    const ext = file.name.slice(file.name.lastIndexOf(".") + 1).toLowerCase();
+    if (!ALLOWED_EXTENSIONS.has(ext)) {
+      return "添付できるのは PDF・画像（JPEG・PNG）・Word・Excel・PowerPoint のファイルだけです";
+    }
+  }
+  if (standing + files.length > MAX_FILES_PER_ENTRY) {
+    return `添付は1件に${MAX_FILES_PER_ENTRY}つまでです`;
+  }
+  return null;
+}
+
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -98,9 +124,16 @@ export function AttachmentsSection({
 
   const addFiles = async (files: FileList | null): Promise<void> => {
     if (!files || files.length === 0) return;
+    const chosen = Array.from(files);
+    const refusal = refusalFor(chosen, items?.length ?? 0);
+    if (refusal !== null) {
+      onNotice(refusal);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
     setBusy(true);
     try {
-      for (const file of Array.from(files)) {
+      for (const file of chosen) {
         await uploadAttachment({ subjectKind, subjectId, file });
       }
       onNotice("");
@@ -170,17 +203,28 @@ export function AttachmentsSection({
           )}
           {canWrite && (
             <div className="attachment-add">
-              <label className="btn attachment-add-button">
+              {/* A real button (review 必須5): a label around a
+                  hidden input takes no keyboard focus, so the
+                  keyboarder could never reach the add at all.
+                  The button drives the input's own click, and
+                  stands disabled while a change is in flight, as
+                  the remove buttons do (直した方がよい点5). */}
+              <button
+                type="button"
+                className="btn attachment-add-button"
+                disabled={busy}
+                onClick={() => fileInputRef.current?.click()}
+              >
                 ファイルを追加
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept={ACCEPT}
-                  multiple
-                  hidden
-                  onChange={(e) => void addFiles(e.target.files)}
-                />
-              </label>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ACCEPT}
+                multiple
+                hidden
+                onChange={(e) => void addFiles(e.target.files)}
+              />
               <span className="dim attachment-note">
                 PDF・画像（JPEG・PNG）・Word・Excel・PowerPoint、1つ10MBまで、5つまで
               </span>

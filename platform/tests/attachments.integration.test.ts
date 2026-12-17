@@ -199,7 +199,13 @@ describe.skipIf(!url)("attachments", () => {
       .values([staff(A, "staff-1", "教員1", 1), staff(A, "staff-2", "教員2", 2)]);
     await db.insert(memberships).values([
       { id: "m-admin", schoolId: A, personId: "person-admin", status: "approved", teacherId: null },
-      { id: "m-editor", schoolId: A, personId: "person-editor", status: "approved", teacherId: null },
+      {
+        id: "m-editor",
+        schoolId: A,
+        personId: "person-editor",
+        status: "approved",
+        teacherId: null,
+      },
       {
         id: "m-teacher1",
         schoolId: A,
@@ -218,7 +224,13 @@ describe.skipIf(!url)("attachments", () => {
     ]);
     await db.insert(productRoles).values([
       { id: "r-admin", schoolId: A, membershipId: "m-admin", product: "schedule", role: "Admin" },
-      { id: "r-editor", schoolId: A, membershipId: "m-editor", product: "schedule", role: "Editor" },
+      {
+        id: "r-editor",
+        schoolId: A,
+        membershipId: "m-editor",
+        product: "schedule",
+        role: "Editor",
+      },
       { id: "r-t1", schoolId: A, membershipId: "m-teacher1", product: "schedule", role: "Viewer" },
       { id: "r-t2", schoolId: A, membershipId: "m-teacher2", product: "schedule", role: "Viewer" },
       { id: "r-b", schoolId: B, membershipId: "m-b", product: "schedule", role: "Editor" },
@@ -430,9 +442,7 @@ describe.skipIf(!url)("attachments", () => {
     expect(
       listForColleague.json.items?.find((i) => i.id === "abs-leave")?.attachmentCount,
     ).toBeUndefined();
-    expect(
-      listForColleague.json.items?.find((i) => i.id === "abs-trip")?.attachmentCount,
-    ).toBe(1);
+    expect(listForColleague.json.items?.find((i) => i.id === "abs-trip")?.attachmentCount).toBe(1);
 
     // The person themself and an admin may list and open it.
     const own = await api("GET", `${ABSENCES}/abs-leave/attachments`, { cookie: teacher1A() });
@@ -447,13 +457,170 @@ describe.skipIf(!url)("attachments", () => {
 
   it("refuses uploads past the school's total", async () => {
     await api("POST", EVENTS, { cookie: editorA(), body: dayEvent("ev-cap") });
-    const first = await upload(editorA(), `${EVENTS}/ev-cap/attachments`, "大1.pdf", pdfOfSize(1000));
+    const first = await upload(
+      editorA(),
+      `${EVENTS}/ev-cap/attachments`,
+      "大1.pdf",
+      pdfOfSize(1000),
+    );
     expect(first.status).toBe(201);
     const second = await upload(
       editorA(),
       `${EVENTS}/ev-cap/attachments`,
       "大2.pdf",
       pdfOfSize(1000),
+    );
+    expect(second.status).toBe(400);
+    expect(second.json.code).toBe("school_full");
+  });
+
+  it("judges the writer and the entry before taking an upload in", async () => {
+    // No session: refused without the body being read for
+    // anything (review, 直した方がよい点2).
+    const noSession = await upload(undefined, `${EVENTS}/ev-1/attachments`, "追加.pdf", PDF);
+    expect(noSession.status).toBe(401);
+    const missing = await upload(editorA(), `${EVENTS}/ev-nope/attachments`, "追加.pdf", PDF);
+    expect(missing.status).toBe(404);
+  });
+
+  it("moves a converted entry's files to its absence, and back", async () => {
+    await api("POST", EVENTS, { cookie: editorA(), body: dayEvent("ev-move") });
+    const up1 = await upload(editorA(), `${EVENTS}/ev-move/attachments`, "命令書.pdf", PDF);
+    const up2 = await upload(editorA(), `${EVENTS}/ev-move/attachments`, "日程.pdf", PDF);
+    expect(up1.status).toBe(201);
+    expect(up2.status).toBe(201);
+    const ids = [up1.json.id as string, up2.json.id as string];
+    const trip = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceInput("abs-move"),
+    });
+    expect(trip.status).toBe(201);
+
+    const move = (cookie: string | undefined, body: unknown) =>
+      api("POST", `${ATTACHMENTS}/move`, { cookie, body });
+
+    // A viewer may not move files; a stranger id and a missing
+    // target are refused before anything changes hands.
+    const byViewer = await move(teacher1A(), {
+      fromKind: "event",
+      fromId: "ev-move",
+      toKind: "absence",
+      toId: "abs-move",
+      ids,
+    });
+    expect(byViewer.status).toBe(403);
+    const stranger = await move(editorA(), {
+      fromKind: "event",
+      fromId: "ev-move",
+      toKind: "absence",
+      toId: "abs-move",
+      ids: ["att-nope"],
+    });
+    expect(stranger.status).toBe(404);
+    const noTarget = await move(editorA(), {
+      fromKind: "event",
+      fromId: "ev-move",
+      toKind: "absence",
+      toId: "abs-nope",
+      ids,
+    });
+    expect(noTarget.status).toBe(404);
+
+    const moved = await move(editorA(), {
+      fromKind: "event",
+      fromId: "ev-move",
+      toKind: "absence",
+      toId: "abs-move",
+      ids,
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.json.items?.map((i) => i.id).sort()).toEqual([...ids].sort());
+
+    // Nothing stays on the event's side; the absence carries
+    // both files, and their bytes still serve.
+    const eventList = await api("GET", `${EVENTS}/ev-move/attachments`, { cookie: editorA() });
+    expect(eventList.json.items).toEqual([]);
+    const absenceList = await api("GET", `${ABSENCES}/abs-move/attachments`, {
+      cookie: editorA(),
+    });
+    expect(absenceList.json.items?.length).toBe(2);
+    const got = await content(editorA(), ids[0] as string);
+    expect(got.status).toBe(200);
+    expect(got.body.equals(PDF)).toBe(true);
+
+    // The conversion's undo hands them back the same way.
+    const back = await move(editorA(), {
+      fromKind: "absence",
+      fromId: "abs-move",
+      toKind: "event",
+      toId: "ev-move",
+      ids,
+    });
+    expect(back.status).toBe(200);
+    const home = await api("GET", `${EVENTS}/ev-move/attachments`, { cookie: editorA() });
+    expect(home.json.items?.length).toBe(2);
+  });
+
+  it("hides a hidden leave's files from remove and restore too", async () => {
+    const own = await api("GET", `${ABSENCES}/abs-leave/attachments`, { cookie: adminA() });
+    const target = (own.json.items ?? [])[0] as Json;
+    expect(target).toBeDefined();
+
+    // The editor may not see this leave: removing its file
+    // answers 404, as the list does (直した方がよい点4).
+    const removeByEditor = await api("DELETE", `${ATTACHMENTS}/${target.id}`, {
+      cookie: editorA(),
+    });
+    expect(removeByEditor.status).toBe(404);
+
+    const removed = await api("DELETE", `${ATTACHMENTS}/${target.id}`, { cookie: adminA() });
+    expect(removed.status).toBe(200);
+    const restoreByEditor = await api("POST", `${ATTACHMENTS}/${target.id}/restore`, {
+      cookie: editorA(),
+    });
+    expect(restoreByEditor.status).toBe(404);
+    const restored = await api("POST", `${ATTACHMENTS}/${target.id}/restore`, {
+      cookie: adminA(),
+    });
+    expect(restored.status).toBe(200);
+  });
+
+  it("does not restore a file whose entry is gone for good", async () => {
+    await api("POST", EVENTS, { cookie: editorA(), body: dayEvent("ev-gone") });
+    const up = await upload(editorA(), `${EVENTS}/ev-gone/attachments`, "要項.pdf", PDF);
+    expect(up.status).toBe(201);
+    const deleted = await api("DELETE", `${EVENTS}/ev-gone`, {
+      cookie: editorA(),
+      body: { revision: 1 },
+    });
+    expect(deleted.status).toBe(204);
+    const restored = await api("POST", `${ATTACHMENTS}/${up.json.id}/restore`, {
+      cookie: editorA(),
+    });
+    expect(restored.status).toBe(404);
+  });
+
+  it("counts a removed file against the school's total until the purge", async () => {
+    // The cap stands at 2048 and the school already holds most
+    // of it: one 200-byte file fits, and removing it frees
+    // nothing — its bytes still occupy the database for the
+    // undo window, so the next same-size file is refused
+    // (直した方がよい点1).
+    await api("POST", EVENTS, { cookie: editorA(), body: dayEvent("ev-total") });
+    const first = await upload(
+      editorA(),
+      `${EVENTS}/ev-total/attachments`,
+      "集計1.pdf",
+      pdfOfSize(200),
+    );
+    expect(first.status).toBe(201);
+    const removed = await api("DELETE", `${ATTACHMENTS}/${first.json.id}`, { cookie: editorA() });
+    expect(removed.status).toBe(200);
+    const second = await upload(
+      editorA(),
+      `${EVENTS}/ev-total/attachments`,
+      "集計2.pdf",
+      pdfOfSize(200),
     );
     expect(second.status).toBe(400);
     expect(second.json.code).toBe("school_full");

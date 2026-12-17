@@ -156,6 +156,22 @@ interface AttachmentStep {
   present: boolean;
 }
 
+/** A converted entry's attachments changing hands (Issue #253
+ *  必須4): the provisional or undecided event's files move to
+ *  the absence it became, by id, before the event goes away.
+ *  The step carries the ids the move landed, so the undo hands
+ *  exactly those files back — never a file somebody else has
+ *  since attached to the absence. */
+interface AttachmentMoveStep {
+  type: "attachmentMove";
+  label: string;
+  fromKind: SubjectKind;
+  fromId: string;
+  toKind: SubjectKind;
+  toId: string;
+  attachmentIds: string[];
+}
+
 interface EventValuesStep {
   type: "eventValues";
   subjectKind: SubjectKind;
@@ -210,7 +226,13 @@ interface MonthNoteStep {
 }
 
 export type UndoStep =
-  RecordStep | EventValuesStep | DailyValueStep | DayOrderStep | MonthNoteStep | AttachmentStep;
+  | RecordStep
+  | EventValuesStep
+  | DailyValueStep
+  | DayOrderStep
+  | MonthNoteStep
+  | AttachmentStep
+  | AttachmentMoveStep;
 
 /** One screen operation (論点7): its steps, the noun phrase
  *  that names it (「『委員会』の移動」) for the buttons and the
@@ -1111,6 +1133,23 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         }
         return;
       }
+      case "attachmentMove": {
+        // The handover runs back the other way on an undo,
+        // with the very ids the forward move landed (Issue
+        // #253 必須4). The entry's steps around it stand the
+        // two records up and down in the order that leaves
+        // both owners standing while the files change hands.
+        const from =
+          direction === "undo"
+            ? { fromKind: step.toKind, fromId: step.toId }
+            : { fromKind: step.fromKind, fromId: step.fromId };
+        const to =
+          direction === "undo"
+            ? { toKind: step.fromKind, toId: step.fromId }
+            : { toKind: step.toKind, toId: step.toId };
+        await raw.moveAttachments?.({ ...from, ...to, ids: step.attachmentIds });
+        return;
+      }
     }
   }
 
@@ -1432,6 +1471,25 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
               present: false,
             });
             return result;
+          },
+        }
+      : {}),
+    ...(raw.moveAttachments
+      ? {
+          moveAttachments: async (
+            input: Parameters<NonNullable<ScheduleApi["moveAttachments"]>>[0],
+          ): Promise<AttachmentData[]> => {
+            const moved = await raw.moveAttachments!(input);
+            noteStep({
+              type: "attachmentMove",
+              label: "添付ファイルの引き継ぎ",
+              fromKind: input.fromKind,
+              fromId: input.fromId,
+              toKind: input.toKind,
+              toId: input.toId,
+              attachmentIds: moved.map((meta) => meta.id),
+            });
+            return moved;
           },
         }
       : {}),

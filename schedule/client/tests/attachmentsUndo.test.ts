@@ -52,6 +52,31 @@ const eventBody = (id: string, title: string): Rec => ({
   assignees: [],
 });
 
+/** A complete absence shape, for the same reason as the
+ *  event's: a conversion's redo stands the absence back up
+ *  from its snapshot. */
+const absenceBody = (id: string, staffId: string): Rec => ({
+  schoolId: "school-1",
+  id,
+  updatedBy: "user-1",
+  updatedVia: "schedule",
+  createdBy: "user-1",
+  confirmedBy: "user-1",
+  confirmedAt: "2026-11-01T00:00:00.000Z",
+  staffId,
+  fromDate: DATE,
+  toDate: DATE,
+  time: { kind: "all_day" },
+  kind: "business_trip",
+  certainty: "confirmed",
+  roleId: null,
+  groupId: null,
+  purpose: "出張",
+  note: null,
+  location: null,
+  subdivisionKey: null,
+});
+
 interface FakeAttachment {
   meta: AttachmentData;
   deleted: boolean;
@@ -59,6 +84,7 @@ interface FakeAttachment {
 
 class FakeApi {
   events = new Map<string, Rec>();
+  absences = new Map<string, Rec>();
   attachments = new Map<string, FakeAttachment>();
   private seq = 0;
 
@@ -71,9 +97,26 @@ class FakeApi {
   api: ScheduleApi = {
     getRange: async () => this.range(),
     createEvent: async (input: Parameters<ScheduleApi["createEvent"]>[0]) => {
-      const record = { ...input.event, revision: 1 };
-      this.events.set(record["id"] as string, record);
+      const record: Rec = { ...input.event, revision: 1 };
+      this.events.set(input.event["id"] as string, record);
       return { record, values: [] };
+    },
+    createAbsence: async (input: Parameters<ScheduleApi["createAbsence"]>[0]) => {
+      const record: Rec = { ...input.absence, revision: 1 };
+      this.absences.set(input.absence["id"] as string, record);
+      return { record, values: [] };
+    },
+    deleteAbsence: async (input: Parameters<ScheduleApi["deleteAbsence"]>[0]) => {
+      const existing = this.absences.get(input.id);
+      if (!existing) throw new Error(`not found: ${input.id}`);
+      if (existing["revision"] !== input.revision) throw new ApiError(409, "revision conflict");
+      this.absences.delete(input.id);
+      // The platform takes the entry's attachments with it,
+      // as with an event's delete.
+      for (const a of this.attachments.values()) {
+        if (a.meta.ownerId === input.id) a.deleted = true;
+      }
+      return { deleted: true as const };
     },
     updateEvent: async (input: Parameters<ScheduleApi["updateEvent"]>[0]) => {
       const existing = this.events.get(input.id);
@@ -97,8 +140,13 @@ class FakeApi {
     },
     getEventValues: async () => [],
     setEventValues: async () => ({}),
-    listAttachments: async (input) => this.liveFor(input.subjectId),
-    uploadAttachment: async (input) => {
+    listAttachments: async (input: { subjectKind: "event" | "absence"; subjectId: string }) =>
+      this.liveFor(input.subjectId),
+    uploadAttachment: async (input: {
+      subjectKind: "event" | "absence";
+      subjectId: string;
+      file: File;
+    }) => {
       const meta: AttachmentData = {
         id: `att-${++this.seq}`,
         ownerKind: input.subjectKind,
@@ -112,19 +160,42 @@ class FakeApi {
       this.attachments.set(meta.id, { meta, deleted: false });
       return meta;
     },
-    removeAttachment: async (input) => {
+    removeAttachment: async (input: { id: string }) => {
       const found = this.attachments.get(input.id);
       if (!found || found.deleted) throw new ApiError(404, "見つかりません");
       found.deleted = true;
       return { deleted: true as const };
     },
-    restoreAttachment: async (input) => {
+    restoreAttachment: async (input: { id: string }) => {
       const found = this.attachments.get(input.id);
       if (!found || !found.deleted) throw new ApiError(404, "見つかりません");
       found.deleted = false;
       return found.meta;
     },
-    attachmentContentUrl: (id) => `fake:///${id}`,
+    moveAttachments: async (input: {
+      fromKind: "event" | "absence";
+      fromId: string;
+      toKind: "event" | "absence";
+      toId: string;
+      ids: string[];
+    }) => {
+      const moved: AttachmentData[] = [];
+      for (const id of input.ids) {
+        const found = this.attachments.get(id);
+        if (
+          !found ||
+          found.deleted ||
+          found.meta.ownerKind !== input.fromKind ||
+          found.meta.ownerId !== input.fromId
+        ) {
+          throw new ApiError(404, "見つかりません");
+        }
+        found.meta = { ...found.meta, ownerKind: input.toKind, ownerId: input.toId };
+        moved.push(found.meta);
+      }
+      return moved;
+    },
+    attachmentContentUrl: (id: string) => `fake:///${id}`,
   } as unknown as ScheduleApi;
 
   range(): RangeData {
@@ -227,6 +298,63 @@ describe("attachments in the undo history (Issue #253)", () => {
     expect(undone.kind).toBe("done");
     expect(fake.events.has("ev-1")).toBe(true);
     expect(fake.liveFor("ev-1")).toHaveLength(1);
+  });
+
+  it("a conversion hands the files to the absence, and its undo hands them back", async () => {
+    const { fake, undoable } = setup();
+    await undoable.api.createEvent({ event: eventBody("ev-1", "仮の出張") });
+    undoable.flushPending();
+    await fake.api.uploadAttachment?.({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      file: pdf("出張命令書.pdf"),
+    });
+    expect(fake.liveFor("ev-1")).toHaveLength(1);
+
+    // The conversion as the detail screen drives it (Issue
+    // #253 必須4): register the absence, hand the files over,
+    // then take the provisional event away — one operation,
+    // inside the modal's session as the screen runs it.
+    undoable.beginOperation();
+    await undoable.api.createAbsence({ absence: absenceBody("ab-1", "staff-1") });
+    const items = (await undoable.api.listAttachments?.({
+      subjectKind: "event",
+      subjectId: "ev-1",
+    })) as AttachmentData[];
+    await undoable.api.moveAttachments?.({
+      fromKind: "event",
+      fromId: "ev-1",
+      toKind: "absence",
+      toId: "ab-1",
+      ids: items.map((item) => item.id),
+    });
+    await undoable.api.deleteEvent({ id: "ev-1", revision: 1 });
+    undoable.endOperation();
+
+    // Nothing is left on the event's side; the absence carries
+    // the file, live.
+    expect(fake.events.has("ev-1")).toBe(false);
+    expect(fake.liveFor("ev-1")).toHaveLength(0);
+    expect(fake.absences.has("ab-1")).toBe(true);
+    expect(fake.liveFor("ab-1")).toHaveLength(1);
+    expect(fake.liveFor("ab-1")[0]?.fileName).toBe("出張命令書.pdf");
+
+    // Undoing the conversion stands the event back up with its
+    // file, and the absence goes away.
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    expect(fake.events.has("ev-1")).toBe(true);
+    expect(fake.liveFor("ev-1")).toHaveLength(1);
+    expect(fake.absences.has("ab-1")).toBe(false);
+    expect(fake.liveFor("ab-1")).toHaveLength(0);
+
+    // And the redo converts again, files and all.
+    const redone = await undoable.redo();
+    expect(redone.kind).toBe("done");
+    expect(fake.events.has("ev-1")).toBe(false);
+    expect(fake.liveFor("ev-1")).toHaveLength(0);
+    expect(fake.absences.has("ab-1")).toBe(true);
+    expect(fake.liveFor("ab-1")).toHaveLength(1);
   });
 
   it("an attachment count on a re-read is not a change of the record", async () => {

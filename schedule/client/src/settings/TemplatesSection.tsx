@@ -355,10 +355,11 @@ export function TemplatesSection({
                     onStep={(dir) => {
                       const j = i + dir;
                       const other = form.steps[j];
-                      if (!other) return;
+                      const current = form.steps[i];
+                      if (!other || !current) return;
                       setForm({
                         ...form,
-                        steps: form.steps.map((s, k) => (k === i ? other : k === j ? s : s)),
+                        steps: form.steps.map((s, k) => (k === i ? other : k === j ? current : s)),
                       });
                     }}
                   />
