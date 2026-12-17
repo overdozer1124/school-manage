@@ -699,6 +699,43 @@ function dutyLines(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): str
   });
 }
 
+/**
+ * One duty cell's parts in vertical writing (Issue #241): the
+ * holders stand as upright strips side by side, the morning
+ * holder on the right and the afternoon holder on the left,
+ * with no 午前 / 午後 labels — the two strips' places say
+ * which is which, as the spreadsheet this replaces drew it.
+ * A day with one holder is one strip.
+ */
+function dutyVerticalParts(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string[] {
+  const slotOrder = ["am", "pm", "all_day", "week"];
+  const assignments = [...day.dutyAssignments]
+    .filter((a) => a.dutyDefinitionId === column.dutyDefinitionId)
+    .sort((a, b) => slotOrder.indexOf(a.slot) - slotOrder.indexOf(b.slot));
+  const parts = assignments.map((a) => ({
+    slot: a.slot,
+    text: `${staffName(ctx, a.personId)}${a.origin === "swap" ? "（交代）" : ""}`,
+  }));
+  const amIndex = parts.findIndex((p) => p.slot === "am");
+  const pmIndex = parts.findIndex((p) => p.slot === "pm");
+  if (amIndex >= 0 && pmIndex === amIndex + 1) {
+    const am = parts[amIndex] as (typeof parts)[number];
+    parts[amIndex] = parts[pmIndex] as (typeof parts)[number];
+    parts[pmIndex] = am;
+  }
+  return parts.map((p) => p.text);
+}
+
+/** A cell's parts standing in vertical writing (Issue #241):
+ *  one upright strip a part, side by side. The parts are
+ *  plain text here and escaped; entry lines, which carry
+ *  their own markup, use verticalEntryHtml below. */
+function verticalHtml(parts: string[]): string {
+  return `<span class="cell-vertical">${parts
+    .map((part) => `<span class="v-strip">${esc(part)}</span>`)
+    .join("")}</span>`;
+}
+
 function dayAttributeText(day: RangeDay): string {
   const parts: string[] = [];
   const label = stringField(day.day, "dayTypeLabel");
@@ -728,23 +765,44 @@ function cellHtml(
 ): string {
   const lineClass = narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line";
   if (column.sourceKind === "event_category") {
-    return entryLines(day, column, columns, ctx)
-      .map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`)
-      .join("");
+    const lines = entryLines(day, column, columns, ctx);
+    // Vertical writing (Issue #241): the lines stand as
+    // upright strips side by side instead of stacking.
+    if (column.verticalWriting) {
+      return `<span class="cell-vertical">${lines
+        .map((line) => `<span class="v-strip">${entryLineHtml(line)}</span>`)
+        .join("")}</span>`;
+    }
+    return lines.map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`).join("");
   }
   if (column.sourceKind === "daily_item") {
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
-      return entryLines(day, column, columns, ctx)
-        .map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`)
-        .join("");
+      const lines = entryLines(day, column, columns, ctx);
+      if (column.verticalWriting) {
+        return `<span class="cell-vertical">${lines
+          .map((line) => `<span class="v-strip">${entryLineHtml(line)}</span>`)
+          .join("")}</span>`;
+      }
+      return lines.map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`).join("");
+    }
+    if (column.verticalWriting) {
+      const parts = dailyCellText(day, column, ctx)
+        .split("／")
+        .filter((part) => part !== "");
+      return parts.length > 0 ? verticalHtml(parts) : "";
     }
     return esc(dailyCellText(day, column, ctx));
   }
   if (column.sourceKind === "duty") {
+    if (column.verticalWriting) return verticalHtml(dutyVerticalParts(day, column, ctx));
     return dutyLines(day, column, ctx)
       .map((line) => `<div>${esc(line)}</div>`)
       .join("");
+  }
+  if (column.verticalWriting) {
+    const text = dayAttributeText(day);
+    return text === "" ? "" : verticalHtml([text]);
   }
   return esc(dayAttributeText(day));
 }
@@ -961,7 +1019,11 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
   const head = columns
     .map(
       (column) =>
-        `<th scope="col"${column.widthHint ? ` style="width:${column.widthHint}px"` : ""}>${esc(columnLabel(column, ctx))}</th>`,
+        `<th scope="col"${column.verticalWriting ? ' class="col-vertical"' : ""}${column.widthHint ? ` style="width:${column.widthHint}px"` : ""}>${
+          column.verticalWriting
+            ? `<span class="v-head">${esc(columnLabel(column, ctx))}</span>`
+            : esc(columnLabel(column, ctx))
+        }</th>`,
     )
     .join("");
   const tableHtml = (days: RangeDay[]): string => {
@@ -1156,6 +1218,9 @@ tr.closed { background: #f3f4f6; }
 .entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
 .entry-narrow .entry-time { width: 64px; }
 .entry-narrow .entry-time-end { display: block; }
+.cell-vertical { display: inline-flex; gap: 2px; }
+.v-strip { writing-mode: vertical-rl; }
+th.col-vertical .v-head { writing-mode: vertical-rl; }
 th.year-month-head { text-align: center; font-size: 1.15em; }
 .date-cell.closed { background: #f3f4f6; }
 th.no-date, td.no-date { background: #fafafa; }

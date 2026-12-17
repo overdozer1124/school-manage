@@ -57,7 +57,13 @@ export function DayDetail({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const wrapWidth = useWrapperWidth(wrapRef);
   const colWidths = fixed
-    ? fixedColumnWidths(columns, (c) => c.widthHint, showEventTimeOf(range.view), wrapWidth)
+    ? fixedColumnWidths(
+        columns,
+        (c) => c.widthHint,
+        showEventTimeOf(range.view),
+        wrapWidth,
+        bootstrap.itemDefinitions,
+      )
     : null;
   const activation = useCellActivation();
   const mark = dayMark(day, bootstrap.masters.dayPatterns);
@@ -112,6 +118,7 @@ export function DayDetail({
                       columns,
                       (c) => c.widthHint,
                       showEventTimeOf(range.view),
+                      bootstrap.itemDefinitions,
                     ),
                   }
                 : undefined
@@ -134,9 +141,14 @@ export function DayDetail({
                   <th
                     key={column.id}
                     scope="col"
+                    className={column.verticalWriting ? "col-vertical" : undefined}
                     style={column.widthHint ? { width: column.widthHint } : undefined}
                   >
-                    {columnLabel(column, bootstrap)}
+                    {column.verticalWriting ? (
+                      <span className="v-head">{columnLabel(column, bootstrap)}</span>
+                    ) : (
+                      columnLabel(column, bootstrap)
+                    )}
                   </th>
                 ))}
               </tr>

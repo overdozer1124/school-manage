@@ -25,8 +25,12 @@ const nonEmptyString = z.string().min(1);
  *  API either. (A stored 0 also read two ways on the client:
  *  present for the fixed layout's switch, absent for the
  *  column's own width.) Null clears a width, back to the
- *  automatic layout. */
-const columnWidthHintSchema = z.number().int().min(80).max(1200);
+ *  automatic layout. The floor is the one floor every column
+ *  shares — 24px since Issue #241 let the short-value and
+ *  vertical columns stand that narrow; the wider per-column
+ *  floors (an event column's 150px) are the screens' to hold,
+ *  as they already were for the event column over the old 80. */
+const columnWidthHintSchema = z.number().int().min(24).max(1200);
 
 export const viewColumnInputSchema = z
   .object({
@@ -36,6 +40,9 @@ export const viewColumnInputSchema = z
     dutyDefinitionId: nonEmptyString.nullable().optional(),
     targetGroupId: nonEmptyString.nullable().optional(),
     groupSameValues: z.boolean().optional(),
+    /** Vertical writing for this column's heading and values
+     *  (Issue #241); absent reads as the horizontal default. */
+    verticalWriting: z.boolean().optional(),
     widthHint: columnWidthHintSchema.nullable().optional(),
     sort: z.number().int().optional(),
   })

@@ -5,6 +5,7 @@ import {
   clampColumnWidth,
   minColumnWidth,
 } from "../columnWidth";
+import { VerticalParts } from "../cellText";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
   BootstrapData,
@@ -213,6 +214,14 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     });
   };
 
+  const setColumnVertical = (index: number, verticalWriting: boolean) => {
+    if (!form) return;
+    setForm({
+      ...form,
+      columns: form.columns.map((c, j) => (j === index ? { ...c, verticalWriting } : c)),
+    });
+  };
+
   const save = () => {
     if (!form) return;
     void run(async () => {
@@ -231,10 +240,11 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
           dutyDefinitionId: c.dutyDefinitionId,
           targetGroupId: c.targetGroupId,
           groupSameValues: c.groupSameValues,
+          verticalWriting: c.verticalWriting ?? false,
           // A width typed here is stored inside its column's
           // bounds, as the table's drag keeps it (Issue #223).
           widthHint:
-            c.widthHint == null ? null : clampColumnWidth(c, c.widthHint, formShowEventTime),
+            c.widthHint == null ? null : clampColumnWidth(c, c.widthHint, formShowEventTime, items),
           sort: i + 1,
         })),
       });
@@ -454,7 +464,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                             type="number"
                             aria-label={`${columnLabel(column, previewBootstrap)}の幅（px）`}
                             placeholder="自動"
-                            min={minColumnWidth(column, formShowEventTime)}
+                            min={minColumnWidth(column, formShowEventTime, items)}
                             max={COLUMN_WIDTH_MAX}
                             step={10}
                             value={column.widthHint ?? ""}
@@ -472,6 +482,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                                 column,
                                 column.widthHint,
                                 formShowEventTime,
+                                items,
                               );
                               if (clamped !== column.widthHint) setColumnWidth(i, clamped);
                             }}
@@ -488,6 +499,26 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                           </button>
                         )}
                       </span>
+                      {/* Vertical writing for this column
+                          (Issue #241): the heading and the
+                          values stand upright in vertical
+                          strips on the rows tables and the
+                          publications, and the column may
+                          then stand as narrow as 24px. The
+                          transposed table keeps its horizontal
+                          text either way. */}
+                      <label
+                        className="settings-column-vertical"
+                        onDragStart={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`${columnLabel(column, previewBootstrap)}を縦書きで表示する`}
+                          checked={column.verticalWriting ?? false}
+                          onChange={(e) => setColumnVertical(i, e.target.checked)}
+                        />{" "}
+                        縦書きで表示する
+                      </label>
                       <button
                         type="button"
                         className="btn btn-small"
@@ -589,6 +620,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                             dutyDefinitionId: addKind === "duty" ? addRef : null,
                             targetGroupId: null,
                             groupSameValues: true,
+                            verticalWriting: false,
                             widthHint: null,
                             sort: form.columns.length + 1,
                           },
@@ -621,6 +653,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                                     column,
                                     column.widthHint,
                                     formShowEventTime,
+                                    items,
                                   ),
                                 }
                               : undefined
@@ -635,11 +668,17 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       {form.columns.map((column, i) => (
                         <th
                           key={column.id}
-                          className={`settings-preview-head${dragClass(i)}`}
+                          className={`settings-preview-head${dragClass(i)}${
+                            column.verticalWriting ? " col-vertical" : ""
+                          }`}
                           title="ドラッグで並び替え"
                           {...columnDragProps(i)}
                         >
-                          {columnLabel(column, previewBootstrap)}
+                          {column.verticalWriting ? (
+                            <span className="v-head">{columnLabel(column, previewBootstrap)}</span>
+                          ) : (
+                            columnLabel(column, previewBootstrap)
+                          )}
                         </th>
                       ))}
                     </tr>
@@ -649,7 +688,13 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       <tr key={day}>
                         <td>{day}</td>
                         {form.columns.map((column) => (
-                          <td key={column.id}>{sampleValue(column)}</td>
+                          <td key={column.id}>
+                            {column.verticalWriting ? (
+                              <VerticalParts parts={[sampleValue(column)]} />
+                            ) : (
+                              sampleValue(column)
+                            )}
+                          </td>
                         ))}
                       </tr>
                     ))}

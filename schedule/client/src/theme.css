@@ -849,6 +849,54 @@ button.transposed-event:focus-visible,
   text-align: center;
 }
 
+/* Narrow columns (Issue #241): a column whose values are
+   short marks, or that stands in vertical writing, keeps
+   only a few pixels of side padding in its heading and its
+   cells, so the width a person sets is the width the value
+   gets — at the narrow floor of 24px the long-standing 10px
+   a side would leave the mark itself 4px. A cell being
+   edited takes the usual padding back, so its controls keep
+   their room. */
+.rows-table th.col-narrow,
+.rows-table td.col-narrow {
+  padding-left: 3px;
+  padding-right: 3px;
+}
+
+.rows-table td.col-narrow.cell-active {
+  padding: 5px 10px;
+}
+
+/* Vertical writing (Issue #241): a vertical column's heading
+   stands upright over its values, and a cell's parts stand
+   as upright strips side by side — a duty's two holders, a
+   value's parts — so a column a character or two wide still
+   reads, the way the spreadsheet this replaces drew it. */
+.rows-table thead th .v-head {
+  writing-mode: vertical-rl;
+}
+
+.cell-vertical {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.v-strip {
+  writing-mode: vertical-rl;
+}
+
+/* An entry column in vertical writing: its lines stand side
+   by side as strips instead of stacking down the cell. */
+.entry-list-vertical {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.entry-list-vertical .entry-line {
+  writing-mode: vertical-rl;
+}
+
 /* Column widths (Issue #223): once any column of a view has
    a width, the table lays out fixed — the colgroup names the
    dated column's width and each sized column's own, and the

@@ -5,7 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
-import type { ViewColumnData } from "./types";
+import type { ItemDefinitionData, ViewColumnData } from "./types";
 
 /**
  * Column widths (Issue #223): a view's columns carry a width
@@ -43,12 +43,49 @@ import type { ViewColumnData } from "./types";
  * the narrowed time column (64px), the gap and the title's
  * floor at the table's font size, plus the cell's padding —
  * 150px while the view shows times, 80px when it does not.
- * Every other column's floor is 80px. The cap keeps a stray
+ * Every other column's floor is 80px — except the columns
+ * whose values are short (Issue #241): a daily item of
+ * choices (○ × and one-letter codes, the mark columns) and
+ * any column standing in vertical writing may go down to
+ * 24px, the width of one character and the narrowed cells'
+ * padding, so a month table can hold its mark columns the
+ * way a spreadsheet does. A column of free text keeps the
+ * 80px floor, so prose cannot be crushed a character at a
+ * time (the Issue #214 failure). The cap keeps a stray
  * value from pushing the rest of the table off the screen.
  */
 export const COLUMN_WIDTH_MAX = 1200;
 export const COLUMN_WIDTH_FLOOR = 80;
 export const EVENT_COLUMN_WIDTH_FLOOR_WITH_TIME = 150;
+export const NARROW_COLUMN_WIDTH_FLOOR = 24;
+
+/** The daily-item value types whose values are short marks:
+ *  a choice shown as one symbol or a one-letter code. The
+ *  rows tables centre the same items as mark columns
+ *  (RowsTable's isMarkColumn, over this same rule). */
+const SHORT_VALUE_TYPES = new Set(["symbol", "code", "boolean"]);
+
+/** Whether an item's values are short marks (○ × and
+ *  one-letter codes) shown one per cell. An item with targets
+ *  shows one value per target ("1年 ○／2年 ×"), which reads
+ *  better from the left, so it is not a short-value item. */
+export function isShortValueItem(item: ItemDefinitionData | undefined): boolean {
+  return (
+    item !== undefined &&
+    SHORT_VALUE_TYPES.has(item.valueType) &&
+    item.targetGroupId === null &&
+    item.targetPlatformAxis === null
+  );
+}
+
+/** Whether a column may stand at the narrow floor (Issue
+ *  #241): a column in vertical writing, or a daily item of
+ *  short choices. Everything else keeps its wider floor. */
+export function columnMayStandNarrow(column: ViewColumnData, items: ItemDefinitionData[]): boolean {
+  if (column.verticalWriting) return true;
+  if (column.sourceKind !== "daily_item") return false;
+  return isShortValueItem(items.find((i) => i.id === column.itemDefinitionId));
+}
 
 /** The dated column's width in the fixed layout: the width
  *  the automatic layout gives it. A <col>'s width is the
@@ -59,8 +96,16 @@ export const EVENT_COLUMN_WIDTH_FLOOR_WITH_TIME = 150;
  *  under the ~55px the number and weekday need (Issue #198). */
 export const DATE_COLUMN_WIDTH = 88;
 
-/** The narrowest width a column may be set to. */
-export function minColumnWidth(column: ViewColumnData, showEventTime: boolean): number {
+/** The narrowest width a column may be set to: the narrow
+ *  floor for the columns that may stand narrow (Issue #241),
+ *  the event column's own floors, and the shared floor for
+ *  the rest. */
+export function minColumnWidth(
+  column: ViewColumnData,
+  showEventTime: boolean,
+  items: ItemDefinitionData[],
+): number {
+  if (columnMayStandNarrow(column, items)) return NARROW_COLUMN_WIDTH_FLOOR;
   if (column.sourceKind === "event_category") {
     return showEventTime ? EVENT_COLUMN_WIDTH_FLOOR_WITH_TIME : COLUMN_WIDTH_FLOOR;
   }
@@ -73,10 +118,11 @@ export function clampColumnWidth(
   column: ViewColumnData,
   width: number,
   showEventTime: boolean,
+  items: ItemDefinitionData[],
 ): number {
   return Math.min(
     COLUMN_WIDTH_MAX,
-    Math.max(minColumnWidth(column, showEventTime), Math.round(width)),
+    Math.max(minColumnWidth(column, showEventTime, items), Math.round(width)),
   );
 }
 
@@ -102,10 +148,11 @@ export function fixedTableMinWidth(
   columns: ViewColumnData[],
   widthOf: (column: ViewColumnData) => number | null,
   showEventTime: boolean,
+  items: ItemDefinitionData[],
 ): number {
   let total = DATE_COLUMN_WIDTH;
   for (const column of columns) {
-    total += widthOf(column) ?? minColumnWidth(column, showEventTime);
+    total += widthOf(column) ?? minColumnWidth(column, showEventTime, items);
   }
   return total;
 }
@@ -129,11 +176,12 @@ export function fixedColumnWidths(
   widthOf: (column: ViewColumnData) => number | null,
   showEventTime: boolean,
   availableWidth: number | null,
+  items: ItemDefinitionData[],
 ): number[] {
   const widths = columns.map((column) => widthOf(column));
   const unsizedCount = widths.filter((w) => w == null).length;
   if (unsizedCount === 0) return widths as number[];
-  const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime);
+  const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime, items);
   const target = availableWidth == null ? minTotal : Math.max(minTotal, Math.round(availableWidth));
   const extra = target - minTotal;
   const share = Math.floor(extra / unsizedCount);
@@ -143,7 +191,7 @@ export function fixedColumnWidths(
     if (sized != null) return sized;
     const bonus = remainder > 0 ? 1 : 0;
     if (remainder > 0) remainder -= 1;
-    return minColumnWidth(column, showEventTime) + share + bonus;
+    return minColumnWidth(column, showEventTime, items) + share + bonus;
   });
 }
 
@@ -195,6 +243,7 @@ export function useColumnResize(
   columns: ViewColumnData[],
   showEventTime: boolean,
   resize: ColumnResizeContext | undefined,
+  items: ItemDefinitionData[],
 ) {
   const [overrides, setOverrides] = useState<Record<string, number>>({});
   const [resizingId, setResizingId] = useState<string | null>(null);
@@ -239,12 +288,12 @@ export function useColumnResize(
     // the padding the moment the drag switched the table to
     // the fixed layout.
     const startWidth =
-      widthOf(column) ?? (head ? head.clientWidth : minColumnWidth(column, showEventTime));
+      widthOf(column) ?? (head ? head.clientWidth : minColumnWidth(column, showEventTime, items));
     dragRef.current = {
       columnId: column.id,
       startX: event.clientX,
       startWidth,
-      width: clampColumnWidth(column, startWidth, showEventTime),
+      width: clampColumnWidth(column, startWidth, showEventTime, items),
       moved: false,
     };
     setResizingId(column.id);
@@ -257,6 +306,7 @@ export function useColumnResize(
         column,
         drag.startWidth + (move.clientX - drag.startX),
         showEventTime,
+        items,
       );
       setOverrides((prev) => ({ ...prev, [column.id]: drag.width }));
     };

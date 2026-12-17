@@ -276,8 +276,9 @@ describe.skipIf(!url)("schedule views", () => {
     // A width outside the screens' bounds is an input error,
     // not a stored value (Issue #223 review): 0 read two ways
     // on the client, and a negative or a stray huge value is
-    // no width at all.
-    for (const bad of [0, -5, 1201]) {
+    // no width at all. The floor itself is 24 since Issue
+    // #241 (the narrow columns' floor), so 23 is out too.
+    for (const bad of [0, -5, 23, 1201]) {
       await expect(
         views.updateViewColumnWidth.run(editor, {
           viewId: "view-roles",
@@ -286,6 +287,14 @@ describe.skipIf(!url)("schedule views", () => {
         }),
       ).rejects.toMatchObject({ name: "ZodError" });
     }
+
+    // The narrow floor itself is a storable width (Issue #241).
+    const narrowed = await views.updateViewColumnWidth.run(editor, {
+      viewId: "view-roles",
+      columnId: "col-width",
+      widthHint: 24,
+    });
+    expect(narrowed.widthHint).toBe(24);
 
     await expect(
       views.updateViewColumnWidth.run(viewer, {
@@ -302,6 +311,26 @@ describe.skipIf(!url)("schedule views", () => {
         widthHint: 100,
       }),
     ).rejects.toThrow(/view column not found/);
+  });
+
+  it("stores a column's vertical writing and reads it back, defaulting to off (Issue #241)", async () => {
+    const admin = auth(A, "Admin");
+    await views.upsertViewDefinition.run(admin, {
+      id: "view-vertical",
+      name: "縦書きテスト",
+      layout: "month_rows",
+      audience: "staff",
+      periodScope: "month",
+      columns: [
+        { id: "col-vertical", sourceKind: "event_category", verticalWriting: true, sort: 1 },
+        { id: "col-plain", sourceKind: "event_category", sort: 2 },
+      ],
+    });
+    const after = await views.getViews.run(admin, null);
+    const view = after.find((v) => v.id === "view-vertical");
+    expect(view?.columns.find((c) => c.id === "col-vertical")?.verticalWriting).toBe(true);
+    // A column that never named the flag reads back off.
+    expect(view?.columns.find((c) => c.id === "col-plain")?.verticalWriting).toBe(false);
   });
 
   it("deleting a view removes its columns; an item used by a view cannot be deleted", async () => {

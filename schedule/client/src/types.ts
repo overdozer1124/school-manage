@@ -16,6 +16,11 @@ export interface ViewColumnData {
   dutyDefinitionId: string | null;
   targetGroupId: string | null;
   groupSameValues: boolean;
+  /** Vertical writing for this column's heading and values
+   *  (Issue #241): the rows tables and the publications stand
+   *  them upright in vertical strips. Absent on older payloads,
+   *  where it reads as the horizontal default. */
+  verticalWriting?: boolean;
   widthHint: number | null;
   sort: number;
 }

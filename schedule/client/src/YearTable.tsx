@@ -74,6 +74,7 @@ export function YearTable({
     columns,
     (c) => c.widthHint,
     showEventTimeOf(range.view),
+    bootstrap.itemDefinitions,
   );
   // Each block names every column's width, as the rows tables
   // do: a block is exactly its minimum wide, so the unsized
@@ -82,7 +83,13 @@ export function YearTable({
   // share and let it fall under its floor (Issue #223,
   // re-review).
   const colWidths = fixed
-    ? fixedColumnWidths(columns, (c) => c.widthHint, showEventTimeOf(range.view), blockMinWidth)
+    ? fixedColumnWidths(
+        columns,
+        (c) => c.widthHint,
+        showEventTimeOf(range.view),
+        blockMinWidth,
+        bootstrap.itemDefinitions,
+      )
     : null;
 
   return (
@@ -130,9 +137,14 @@ export function YearTable({
                   <th
                     key={column.id}
                     scope="col"
+                    className={column.verticalWriting ? "col-vertical" : undefined}
                     style={column.widthHint ? { width: column.widthHint } : undefined}
                   >
-                    {columnLabel(column, bootstrap)}
+                    {column.verticalWriting ? (
+                      <span className="v-head">{columnLabel(column, bootstrap)}</span>
+                    ) : (
+                      columnLabel(column, bootstrap)
+                    )}
                   </th>
                 ))}
               </Fragment>

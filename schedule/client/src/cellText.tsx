@@ -99,3 +99,32 @@ export function SegmentedText({ text }: { text: string }) {
     </span>
   );
 }
+
+/**
+ * A cell value standing in vertical writing (Issue #241): its
+ * parts stand as upright strips side by side, so a column only
+ * a character or two wide still reads — the spreadsheet's way
+ * with a duty holder's name. The parts carry no separator
+ * between them: standing apart in their own strips is the
+ * separation (the vertical form of the "／" parts, Issue #241
+ * 論点4 — a duty's morning and afternoon holders likewise
+ * stand as two strips, without their slot labels).
+ */
+export function VerticalParts({ parts }: { parts: string[] }) {
+  return (
+    <span className="cell-vertical">
+      {parts.map((part, i) => (
+        <span key={i} className="v-strip">
+          {part}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A "／"-joined value in vertical writing: one strip a part. */
+export function VerticalSegmentedText({ text }: { text: string }) {
+  const parts = text.split("／").filter((part) => part !== "");
+  if (parts.length === 0) return <>{text}</>;
+  return <VerticalParts parts={parts} />;
+}

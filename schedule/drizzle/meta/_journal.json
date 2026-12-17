@@ -134,6 +134,13 @@
       "when": 1797424665301,
       "tag": "0018_duty_periods_school_days",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797486328555,
+      "tag": "0019_vertical_writing",
+      "breakpoints": true
     }
   ]
 }

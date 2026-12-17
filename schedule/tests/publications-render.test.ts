@@ -839,3 +839,104 @@ describe("calendarDayText: the entry order (Issue #228)", () => {
     ]);
   });
 });
+
+describe("vertical writing in the issued document (Issue #241)", () => {
+  const verticalColumn = (
+    id: string,
+    sourceKind: string,
+    extra: Record<string, unknown>,
+    sort: number,
+  ) => ({
+    id,
+    sourceKind,
+    itemDefinitionId: null,
+    dutyDefinitionId: null,
+    targetGroupId: null,
+    groupSameValues: true,
+    verticalWriting: true,
+    widthHint: null,
+    sort,
+    ...extra,
+  });
+
+  const docInput = (columns: unknown[]): RenderPublicationInput => {
+    const base = input("month_rows", [verticalDay()]);
+    base.range.view = {
+      ...base.range.view,
+      columns,
+    } as unknown as ViewDefinitionWithColumns;
+    base.context = {
+      ...base.context,
+      itemDefinitions: [
+        {
+          id: "item-lunch",
+          key: "lunch",
+          name: "給食",
+          valueType: "symbol",
+          targetGroupId: null,
+          targetPlatformAxis: null,
+          granularity: "day",
+          defaultVisibility: "staff_only",
+          sort: 1,
+          options: [{ id: "opt-yes", code: "yes", label: "○", sort: 1 }],
+        },
+      ],
+      dutyDefinitions: [{ id: "duty-day", name: "日番" }],
+      staff: [
+        { id: "staff-1", name: "山田" },
+        { id: "staff-2", name: "松本" },
+      ],
+    } as unknown as PrintContext;
+    return base;
+  };
+
+  const verticalDay = (): RangeDay => {
+    const d = day("2026-11-16");
+    d.dutyAssignments = [
+      { dutyDefinitionId: "duty-day", slot: "am", personId: "staff-1", origin: "auto" },
+      { dutyDefinitionId: "duty-day", slot: "pm", personId: "staff-2", origin: "auto" },
+    ] as never;
+    d.dailyValues = [{ itemDefinitionId: "item-lunch", valueOptionId: "opt-yes" }] as never;
+    return d;
+  };
+
+  it("stands a vertical duty's holders as strips, afternoon left, with no slot labels", () => {
+    const html = renderPublicationDocument(
+      docInput([
+        verticalColumn("col-duty", "duty", { dutyDefinitionId: "duty-day", widthHint: 30 }, 1),
+      ]),
+    );
+    const pm = html.indexOf('<span class="v-strip">松本</span>');
+    const am = html.indexOf('<span class="v-strip">山田</span>');
+    expect(pm).toBeGreaterThan(-1);
+    expect(am).toBeGreaterThan(pm);
+    expect(html).not.toContain("午前 山田");
+    expect(html).not.toContain("午後 松本");
+    // The heading stands upright, at the column's set width.
+    expect(html).toContain(
+      '<th scope="col" class="col-vertical" style="width:30px"><span class="v-head">日番</span></th>',
+    );
+  });
+
+  it("stands a vertical daily value in a strip, and leaves a plain duty column horizontal", () => {
+    const html = renderPublicationDocument(
+      docInput([
+        verticalColumn("col-lunch", "daily_item", { itemDefinitionId: "item-lunch" }, 1),
+        {
+          id: "col-duty",
+          sourceKind: "duty",
+          itemDefinitionId: null,
+          dutyDefinitionId: "duty-day",
+          targetGroupId: null,
+          groupSameValues: true,
+          verticalWriting: false,
+          widthHint: null,
+          sort: 2,
+        },
+      ]),
+    );
+    expect(html).toContain('<span class="v-strip">○</span>');
+    expect(html).toContain("<div>午前 山田</div>");
+    expect(html).toContain("<div>午後 松本</div>");
+  });
+});
