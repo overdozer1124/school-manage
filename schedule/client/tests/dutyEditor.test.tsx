@@ -135,22 +135,22 @@ describe("the duty editor (Issue #238)", () => {
     // No candidate list floods the form: neither the
     // rotation's nor a period's add buttons are anywhere
     // until they are asked for.
-    expect(editor.queryAllByRole("button", { name: "輪番に足す" })).toHaveLength(0);
-    expect(editor.queryAllByRole("button", { name: "この期間に足す" })).toHaveLength(0);
+    expect(editor.queryAllByRole("button", { name: "順番に追加" })).toHaveLength(0);
+    expect(editor.queryAllByRole("button", { name: "この期間に追加" })).toHaveLength(0);
 
     // 全員から選ぶ opens the rotation's candidates: the 15
     // staff outside the 20 in the rotation.
     const rosterFieldset = editor
-      .getByLabelText("輪番に足す人を探す")
+      .getByLabelText("順番に追加する人を探す")
       .closest("fieldset") as HTMLElement;
     fireEvent.click(within(rosterFieldset).getByRole("button", { name: "全員から選ぶ" }));
-    expect(within(rosterFieldset).getAllByRole("button", { name: "輪番に足す" })).toHaveLength(15);
+    expect(within(rosterFieldset).getAllByRole("button", { name: "順番に追加" })).toHaveLength(15);
 
     // Add the last of them, then save: the rotation grows by
     // that one name, and both periods' orders come back
     // exactly as they went in.
     const lastRow = within(rosterFieldset).getByText("教職員35").closest("div") as HTMLElement;
-    fireEvent.click(within(lastRow).getByRole("button", { name: "輪番に足す" }));
+    fireEvent.click(within(lastRow).getByRole("button", { name: "順番に追加" }));
     fireEvent.click(editor.getByRole("button", { name: "当番を保存" }));
     await waitFor(() => expect(savedInputs).toHaveLength(1));
     const saved = savedInputs[0] as {
@@ -168,16 +168,46 @@ describe("the duty editor (Issue #238)", () => {
     await waitFor(() => expect(page.querySelector(".settings-table")).not.toBeNull());
   }, 20000);
 
+  it("a save with the parts folded still sends the folded parts' contents", async () => {
+    const { api, savedInputs } = productionShapedApi();
+    const { inPage } = await openDuties(api);
+    const editor = openDutyEditor(inPage);
+
+    // Fold both later parts, then save from the basics
+    // alone: what is folded is not dropped — the rotation
+    // and both period orders go out exactly as they came in
+    // (the #238 review's optional point 5).
+    const periodsPart = document.querySelector('[aria-label="期間ごとの順番"]') as HTMLElement;
+    fireEvent.click(within(periodsPart).getByRole("button", { name: "たたむ" }));
+    expect(editor.queryByLabelText("期間の名前")).not.toBeInTheDocument();
+    const orderPart = document.querySelector('[aria-label="順番"]') as HTMLElement;
+    if (orderPart) {
+      const fold = within(orderPart).queryByRole("button", { name: "たたむ" });
+      if (fold) fireEvent.click(fold);
+    }
+    fireEvent.click(editor.getByRole("button", { name: "当番を保存" }));
+    await waitFor(() => expect(savedInputs).toHaveLength(1));
+    const saved = savedInputs[0] as {
+      rotation: { personIds: string[] } | null;
+      periods: { name: string; personIds: string[] }[];
+    };
+    expect(saved.rotation?.personIds).toHaveLength(20);
+    expect(saved.periods.map((p) => [p.name, p.personIds])).toEqual([
+      ["冬休み", WINTER],
+      ["春休み", SPRING],
+    ]);
+  }, 20000);
+
   it("typing a name narrows the candidates without 全員から選ぶ", async () => {
     const { api } = productionShapedApi();
     const { inPage } = await openDuties(api);
     const editor = openDutyEditor(inPage);
-    const search = editor.getByLabelText("輪番に足す人を探す");
+    const search = editor.getByLabelText("順番に追加する人を探す");
     fireEvent.change(search, { target: { value: "教職員3" } });
     const rosterFieldset = search.closest("fieldset") as HTMLElement;
     // 教職員30〜35 are the matches outside the rotation
     // (教職員3 itself is already in it).
-    expect(within(rosterFieldset).getAllByRole("button", { name: "輪番に足す" })).toHaveLength(6);
+    expect(within(rosterFieldset).getAllByRole("button", { name: "順番に追加" })).toHaveLength(6);
     expect(within(rosterFieldset).getByText("教職員35")).toBeInTheDocument();
   }, 20000);
 
@@ -189,16 +219,16 @@ describe("the duty editor (Issue #238)", () => {
     expect(editor.queryByLabelText("期間の名前")).not.toBeInTheDocument();
     const part = document.querySelector('[aria-label="期間ごとの順番"]') as HTMLElement;
     fireEvent.click(within(part).getByRole("button", { name: "開く" }));
-    expect(within(part).getByRole("button", { name: "期間を足す" })).toBeInTheDocument();
+    expect(within(part).getByRole("button", { name: "期間を追加" })).toBeInTheDocument();
 
     // The fixture's rotation holds the whole staff, so
     // 全員から選ぶ answers that there is nobody outside.
     const rosterFieldset = editor
-      .getByLabelText("輪番に足す人を探す")
+      .getByLabelText("順番に追加する人を探す")
       .closest("fieldset") as HTMLElement;
     fireEvent.click(within(rosterFieldset).getByRole("button", { name: "全員から選ぶ" }));
     expect(
-      within(rosterFieldset).getByText("輪番に入っていない教職員はいません。"),
+      within(rosterFieldset).getByText("順番に入っていない教職員はいません。"),
     ).toBeInTheDocument();
   }, 20000);
 });

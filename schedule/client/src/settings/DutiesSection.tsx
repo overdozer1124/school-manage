@@ -167,7 +167,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
     return (
       <div>
         <h2>当番と順番</h2>
-        <div className="settings-editor settings-editor-wide" aria-label="当番の編集">
+        <section className="settings-editor settings-editor-wide" aria-label="当番の編集">
           <div>
             <button
               type="button"
@@ -539,7 +539,7 @@ export function DutiesSection({ ctx }: { ctx: SectionCtx }) {
                 "削除すると、この当番の割当・交代の履歴・見送りの記録が全年度分すべて消えます。使うのをやめるだけなら、削除ではなく、編集で「使用中」のチェックを外して停止してください。",
               )}
           </div>
-        </div>
+        </section>
       </div>
     );
   }

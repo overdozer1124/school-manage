@@ -26,7 +26,12 @@ import { DetailsNote, OrderButtons, SharedMasterNote, newRowId, type SectionCtx 
  * the list steps aside while a post is open, and the post's
  * own fields and its holders stand in separate tabs, each
  * with its one save button, so it is plain which button
- * saves what.
+ * saves what. The re-assignment confirmation stands under
+ * the editor as well as under the list, so a holder change
+ * saved in the editor offers it on the spot; and saving the
+ * post itself keeps the editor open, so an assignment typed
+ * in the holders tab is never thrown away unseen (the
+ * #238 review's two must-fixes).
  */
 type RoleRecord = MasterEntry;
 
@@ -208,11 +213,83 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
       }
     });
 
+  // The re-assignment confirmation (Issue #204, decisions B
+  // and G) stands on both screens: under the list, and under
+  // the editor, where a holder change is actually saved — the
+  // #238 review found it missing there, so the admin only
+  // noticed after going back to the list.
+  const reassignmentPanel = candidates !== null && candidates.length > 0 && (
+    <section className="settings-section" aria-label="付け替えの確認">
+      <h3>付け替えの確認</h3>
+      <p className="dim">
+        担当者が変わった役職で登録された、明日以降の不在があります。付け替える行と、新しい担当者を選んでください。過去の行は変わりません。
+      </p>
+      <table className="settings-table">
+        <thead>
+          <tr>
+            <th>日付</th>
+            <th>役職</th>
+            <th>件名</th>
+            <th>今の担当</th>
+            <th>付け替え先</th>
+          </tr>
+        </thead>
+        <tbody>
+          {candidates.map((candidate) => (
+            <tr key={candidate.absenceId}>
+              <td>
+                {candidate.fromDate}
+                {candidate.toDate !== candidate.fromDate ? `〜${candidate.toDate}` : ""}
+              </td>
+              <td>
+                {rows.find((r) => r["id"] === candidate.roleId)?.["name"] ?? candidate.roleId}
+              </td>
+              <td>{candidate.purpose ?? ""}</td>
+              <td>{staffName(candidate.fromStaffId)}</td>
+              <td>
+                <select
+                  aria-label="付け替え先"
+                  value={picks[candidate.absenceId] ?? ""}
+                  onChange={(e) =>
+                    setPicks((current) => ({
+                      ...current,
+                      [candidate.absenceId]: e.target.value,
+                    }))
+                  }
+                >
+                  <option value="">付け替えない</option>
+                  {candidate.candidateStaffIds.map((staffId) => (
+                    <option key={staffId} value={staffId}>
+                      {staffName(staffId)}
+                    </option>
+                  ))}
+                </select>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="settings-row">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy || !candidates.some((c) => picks[c.absenceId])}
+          onClick={applyPicks}
+        >
+          選んだ行を付け替える
+        </button>
+      </div>
+    </section>
+  );
+
   if (form) {
     return (
       <div>
         <h2>役職</h2>
-        <div className="settings-editor settings-editor-wide settings-form" aria-label="役職の編集">
+        <section
+          className="settings-editor settings-editor-wide settings-form"
+          aria-label="役職の編集"
+        >
           <div>
             <button
               type="button"
@@ -281,28 +358,52 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
                   className="btn btn-primary"
                   disabled={busy}
                   onClick={() =>
-                    void run(
-                      async () => {
-                        if (form.id === null) {
-                          const sortOrder =
-                            rows.length > 0 ? num(rows[rows.length - 1]!, "sortOrder") + 10 : 10;
-                          await api.createMaster({
-                            kind: "role",
-                            record: recordOf(form, sortOrder),
-                          });
-                        } else {
-                          const current = rows.find((r) => r["id"] === form.id);
-                          await api.updateMaster({
-                            kind: "role",
-                            id: form.id,
-                            record: recordOf(form, current ? num(current, "sortOrder") : 0),
-                          });
-                        }
-                        await refresh();
-                        await loadCandidates();
-                      },
-                      () => setForm(null),
-                    )
+                    void run(async () => {
+                      // Saving the post keeps the editor open
+                      // (the #238 review's must-fix): closing
+                      // it here silently threw away an
+                      // assignment typed in the holders tab.
+                      // The form is rebuilt from the saved row
+                      // so its revision is the stored one, and
+                      // the assignment form is left as it
+                      // stands.
+                      let savedId = form.id;
+                      if (form.id === null) {
+                        const sortOrder =
+                          rows.length > 0 ? num(rows[rows.length - 1]!, "sortOrder") + 10 : 10;
+                        const record = recordOf(form, sortOrder);
+                        savedId = record["id"] as string;
+                        await api.createMaster({
+                          kind: "role",
+                          record,
+                        });
+                      } else {
+                        const current = rows.find((r) => r["id"] === form.id);
+                        await api.updateMaster({
+                          kind: "role",
+                          id: form.id,
+                          record: recordOf(form, current ? num(current, "sortOrder") : 0),
+                        });
+                      }
+                      const fresh = await api.getMasters();
+                      setMasters(fresh);
+                      await loadCandidates();
+                      const saved = ((fresh?.role ?? []) as RoleRecord[]).find(
+                        (r) => r["id"] === savedId,
+                      );
+                      if (saved) {
+                        setForm({
+                          id: saved["id"] as string,
+                          revision: num(saved, "revision"),
+                          name: text(saved, "name"),
+                          shortName: text(saved, "shortName"),
+                          active: saved["active"] !== false,
+                        });
+                      } else if (savedId !== null) {
+                        setForm({ ...form, id: savedId });
+                      }
+                      setNotice("役職を保存しました");
+                    })
                   }
                 >
                   役職を保存
@@ -465,7 +566,8 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
               )}
             </>
           )}
-        </div>
+        </section>
+        {reassignmentPanel}
       </div>
     );
   }
@@ -552,69 +654,7 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
           役職を追加
         </button>
       </div>
-      {candidates !== null && candidates.length > 0 && (
-        <section className="settings-section" aria-label="付け替えの確認">
-          <h3>付け替えの確認</h3>
-          <p className="dim">
-            担当者が変わった役職で登録された、明日以降の不在があります。付け替える行と、新しい担当者を選んでください。過去の行は変わりません。
-          </p>
-          <table className="settings-table">
-            <thead>
-              <tr>
-                <th>日付</th>
-                <th>役職</th>
-                <th>件名</th>
-                <th>今の担当</th>
-                <th>付け替え先</th>
-              </tr>
-            </thead>
-            <tbody>
-              {candidates.map((candidate) => (
-                <tr key={candidate.absenceId}>
-                  <td>
-                    {candidate.fromDate}
-                    {candidate.toDate !== candidate.fromDate ? `〜${candidate.toDate}` : ""}
-                  </td>
-                  <td>
-                    {rows.find((r) => r["id"] === candidate.roleId)?.["name"] ?? candidate.roleId}
-                  </td>
-                  <td>{candidate.purpose ?? ""}</td>
-                  <td>{staffName(candidate.fromStaffId)}</td>
-                  <td>
-                    <select
-                      aria-label="付け替え先"
-                      value={picks[candidate.absenceId] ?? ""}
-                      onChange={(e) =>
-                        setPicks((current) => ({
-                          ...current,
-                          [candidate.absenceId]: e.target.value,
-                        }))
-                      }
-                    >
-                      <option value="">付け替えない</option>
-                      {candidate.candidateStaffIds.map((staffId) => (
-                        <option key={staffId} value={staffId}>
-                          {staffName(staffId)}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="settings-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || !candidates.some((c) => picks[c.absenceId])}
-              onClick={applyPicks}
-            >
-              選んだ行を付け替える
-            </button>
-          </div>
-        </section>
-      )}
+      {reassignmentPanel}
     </div>
   );
 }
