@@ -19,6 +19,7 @@ import * as dutiesStore from "../db/duties.js";
 import * as eventValuesStore from "../db/eventValues.js";
 import * as templatesStore from "../db/kindTemplates.js";
 import * as viewsStore from "../db/views.js";
+import { getFirstSchoolYear } from "../db/firstSchoolYear.js";
 import { tenantDb } from "../db/tenant.js";
 import { deriveDutyConflictsForRange, deriveDutyWarningsForRange } from "../duties/conflicts.js";
 import type { DutyPlatformSource } from "../duties/platformSource.js";
@@ -587,6 +588,12 @@ export function createRangeActions(
         roleAssignments,
         inputOpener: definitionSet.settings?.inputOpener ?? "popover",
         masters: { staff, grades, dayPatterns },
+        // The oldest school year this product holds a dated
+        // record in (Issue #252 論点3): the year list in the
+        // period move starts there. Read after the standard
+        // setup's automatic application, so a fresh school's
+        // answer is its own (empty) one.
+        firstSchoolYear: await getFirstSchoolYear(db, auth.schoolId),
       };
     }),
   });

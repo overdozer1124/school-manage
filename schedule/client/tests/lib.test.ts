@@ -5,6 +5,9 @@ import {
   absenceDisplayEntries,
   absenceLineText,
   absenceTimeText,
+  anchorForPickedMonth,
+  anchorForPickedYear,
+  anchorForYearSwitch,
   dailyCellText,
   dayMark,
   dayPeriodBands,
@@ -16,13 +19,18 @@ import {
   localToday,
   matchRoleByName,
   monthEndOf,
+  monthNavLabel,
   participantCandidates,
+  periodFormOf,
   provisionalLineText,
   rangeFor,
   roleHoldersOn,
+  schoolYearListRange,
   showEventTimeOf,
   stepAnchor,
+  timelineNavLabel,
   undecidedForMonth,
+  weekNavLabel,
   weekSpanOf,
 } from "../src/lib";
 import type { RangeDayData, ViewDefinitionData } from "../src/types";
@@ -51,6 +59,91 @@ describe("period ranges", () => {
     expect(stepAnchor(monthView, "2026-11-01", -1)).toBe("2026-10-01");
     expect(stepAnchor(weekView, "2026-11-09", 1)).toBe("2026-11-23");
     expect(stepAnchor(weekView, "2026-11-09", -1)).toBe("2026-10-26");
+  });
+});
+
+describe("the head's period move (Issue #242)", () => {
+  // The reader stands in December 2026 — school year 2026,
+  // which runs to March 2027.
+  const today = "2026-12-17";
+
+  it("names a month of the current school year by the month alone, January to March included", () => {
+    expect(monthNavLabel("2026-12-01", today)).toBe("12月");
+    expect(monthNavLabel("2027-01-01", today)).toBe("1月");
+    expect(monthNavLabel("2027-03-01", today)).toBe("3月");
+    expect(monthNavLabel("2026-04-01", today)).toBe("4月");
+  });
+
+  it("names a month of another school year with its calendar year", () => {
+    expect(monthNavLabel("2027-04-01", today)).toBe("2027年4月");
+    expect(monthNavLabel("2025-12-01", today)).toBe("2025年12月");
+    expect(monthNavLabel("2028-01-01", today)).toBe("2028年1月");
+  });
+
+  it("names the week forms by their spans' ends", () => {
+    expect(weekNavLabel("2026-12-14", "2026-12-20")).toBe("12/14〜12/20");
+    expect(weekNavLabel("2026-12-28", "2027-01-10")).toBe("12/28〜1/10");
+    expect(timelineNavLabel("2026-12-14")).toBe("12/14〜");
+  });
+
+  it("lands a picked month on its first day: the month table shows that month", () => {
+    const anchor = anchorForPickedMonth(2027, 1);
+    expect(anchor).toBe("2027-01-01");
+    expect(rangeFor(monthView, anchor)).toEqual({ from: "2027-01-01", to: "2027-01-31" });
+  });
+
+  it("lands a picked month on its first day: the week table shows the month's first week", () => {
+    // January 2027 starts on a Friday; its first week is the
+    // week holding the 1st, from Monday 2026-12-28.
+    const anchor = anchorForPickedMonth(2027, 1);
+    expect(rangeFor(weekView, anchor)).toEqual({ from: "2026-12-28", to: "2027-01-10" });
+  });
+
+  it("lands a picked school year on its April 1", () => {
+    expect(anchorForPickedYear(2027)).toBe("2027-04-01");
+  });
+});
+
+describe("the head's school-year move (Issue #252)", () => {
+  const yearView = DEV_BOOTSTRAP.views.find(
+    (v) => v.layout === "year_columns",
+  ) as ViewDefinitionData;
+
+  it("keeps the month and changes only the year, on the month tables (論点4)", () => {
+    expect(anchorForYearSwitch(monthView, "2026-12-15", 2025)).toBe("2025-12-01");
+    expect(anchorForYearSwitch(monthView, "2026-12-15", 2027)).toBe("2027-12-01");
+    // January stands in the next calendar year of its school
+    // year: 2026年度's January is January 2027, 2025年度's is
+    // January 2026.
+    expect(anchorForYearSwitch(monthView, "2027-01-15", 2025)).toBe("2026-01-01");
+  });
+
+  it("keeps the week's place in the month, on the week tables (論点4)", () => {
+    // The week from Monday 2026-12-14 is the third week counted
+    // from the week holding December's 1st (which starts Monday
+    // 11/30). December 2025's 1st is itself a Monday, so the
+    // third such week starts Monday 2025-12-15.
+    expect(anchorForYearSwitch(weekView, "2026-12-14", 2025)).toBe("2025-12-15");
+    expect(rangeFor(weekView, "2025-12-15")).toEqual({ from: "2025-12-15", to: "2025-12-28" });
+  });
+
+  it("opens the picked year from its April, on the year tables", () => {
+    expect(anchorForYearSwitch(yearView, "2026-12-15", 2027)).toBe("2027-04-01");
+  });
+
+  it("ranges the year list from the oldest recorded year to the year after the current one (論点3)", () => {
+    expect(schoolYearListRange(2024, "2026-12-17")).toEqual({ from: 2024, to: 2027 });
+    expect(schoolYearListRange(null, "2026-12-17")).toEqual({ from: 2026, to: 2027 });
+    expect(schoolYearListRange(2026, "2026-12-17")).toEqual({ from: 2026, to: 2027 });
+    // January 2027 stands in school year 2026, whose next year
+    // is 2027.
+    expect(schoolYearListRange(2025, "2027-01-10")).toEqual({ from: 2025, to: 2027 });
+  });
+
+  it("reads each view's period form from its layout", () => {
+    expect(periodFormOf(monthView)).toBe("month");
+    expect(periodFormOf(weekView)).toBe("week");
+    expect(periodFormOf(yearView)).toBe("year");
   });
 });
 

@@ -20,6 +20,7 @@ import {
   templateForKind,
   weekdayLabel,
 } from "./lib";
+import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import type { BootstrapData, RangeData, RangeDayData } from "./types";
 
 /**
@@ -216,6 +217,7 @@ export function CalendarGrid({
   anchor,
   editor,
   drag,
+  periodNav,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
@@ -227,6 +229,10 @@ export function CalendarGrid({
    *  targets, and changeable event lines and bars are
    *  grabbable. */
   drag?: EventDragContext;
+  /** The period move (Issue #242): the grid's head is a row of
+   *  weekdays with no dated cell to hold it, so it stands in a
+   *  bar above the grid, in the head's own look. */
+  periodNav?: PeriodNavContext;
 }) {
   const [detailDate, setDetailDate] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailTarget | null>(null);
@@ -317,215 +323,224 @@ export function CalendarGrid({
   const detailDay = detailDate ? (byDate.get(detailDate) ?? null) : null;
 
   return (
-    <div className="calendar-grid-wrap">
-      <div className="calendar-grid">
-        <div className="grid-week-head">
-          {(weeks[0] ?? []).map((date) => {
-            const weekday = date ? weekdayLabel(date) : "";
+    <>
+      {periodNav && <PeriodNav nav={periodNav} bar />}
+      <div className="calendar-grid-wrap">
+        <div className="calendar-grid">
+          <div className="grid-week-head">
+            {(weeks[0] ?? []).map((date) => {
+              const weekday = date ? weekdayLabel(date) : "";
+              return (
+                <div
+                  key={date}
+                  className={`grid-weekday${weekday === "土" ? " kind-sat" : weekday === "日" ? " kind-holiday" : ""}`}
+                >
+                  {weekday}
+                </div>
+              );
+            })}
+          </div>
+          {weeks.map((week) => {
+            const weekStart = week[0] as string;
+            const weekEnd = week[week.length - 1] as string;
+            const weekBars = entries.filter(
+              (e) => e.multi && e.start <= weekEnd && e.end >= weekStart,
+            );
+            const { laneOf, laneCount } = barLanes(
+              weekBars.map((e) => ({
+                id: stringField(e.record, "id") ?? `${e.start}|${e.text}`,
+                start: e.start,
+                end: e.end,
+              })),
+              weekStart,
+            );
+            const lanes: GridEntry[][] = Array.from({ length: laneCount }, () => []);
+            for (const bar of weekBars) {
+              const id = stringField(bar.record, "id") ?? `${bar.start}|${bar.text}`;
+              const lane = laneOf.get(id);
+              if (lane !== undefined) lanes[lane]?.push(bar);
+            }
             return (
-              <div
-                key={date}
-                className={`grid-weekday${weekday === "土" ? " kind-sat" : weekday === "日" ? " kind-holiday" : ""}`}
-              >
-                {weekday}
+              <div key={weekStart} className="grid-week">
+                {lanes.map((laneBars, laneIndex) => (
+                  <div key={laneIndex} className="grid-bar-lane">
+                    {laneBars.map((bar) => {
+                      const startCol = week.indexOf(bar.start < weekStart ? weekStart : bar.start);
+                      const endCol = week.indexOf(bar.end > weekEnd ? weekEnd : bar.end);
+                      const day = byDate.get(bar.start < weekStart ? weekStart : bar.start);
+                      const barId = stringField(bar.record, "id");
+                      const classes = [
+                        "grid-bar",
+                        bar.start >= weekStart ? "bar-start" : "",
+                        bar.end <= weekEnd ? "bar-end" : "",
+                        grabbable(bar) ? "drag-grabbable" : "",
+                        drag?.draggingId === barId && barId !== null ? "dragging-source" : "",
+                        drag?.justMovedId === barId && barId !== null ? "just-moved" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ");
+                      const style = {
+                        gridColumn: `${startCol + 1} / ${endCol + 2}`,
+                      };
+                      return canOpen(bar) && day ? (
+                        <button
+                          key={stringField(bar.record, "id") ?? bar.text}
+                          type="button"
+                          className={classes}
+                          style={style}
+                          data-start={bar.start}
+                          data-end={bar.end}
+                          onPointerDown={
+                            grabbable(bar)
+                              ? (e) =>
+                                  drag?.startDrag(
+                                    bar.record,
+                                    barGrabDate(e, bar, week),
+                                    bar.text,
+                                    e,
+                                  )
+                              : undefined
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (drag?.shouldSuppressClick()) return;
+                            openDetail(bar, day);
+                          }}
+                        >
+                          {bar.text}
+                        </button>
+                      ) : (
+                        <span
+                          key={stringField(bar.record, "id") ?? bar.text}
+                          className={classes}
+                          style={style}
+                          data-start={bar.start}
+                          data-end={bar.end}
+                        >
+                          {bar.text}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ))}
+                <div className="grid-cells">
+                  {week.map((date) => {
+                    const day = byDate.get(date);
+                    if (!day)
+                      return <div key={date} className="grid-cell empty" data-date={date} />;
+                    const mark = dayMark(day, bootstrap.masters.dayPatterns);
+                    const lines = dayLines(day, bootstrap, showEventTimeOf(range.view));
+                    const shown = lines.slice(0, MAX_CELL_ENTRIES);
+                    const hidden = lines.length - shown.length;
+                    const holidayNames = day.holidays
+                      .map((h) => (typeof h["name"] === "string" ? (h["name"] as string) : null))
+                      .filter((n): n is string => n !== null);
+                    const dailyLines = compactDailyLinesFor(day, bootstrap, range);
+                    return (
+                      <div
+                        key={date}
+                        className={`grid-cell kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}${date.slice(0, 7) !== month ? " outside" : ""}${drag?.dropDate === date ? " drop-target" : ""}`}
+                        data-date={date}
+                        {...(drag ? drag.dropTargetProps(date) : {})}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日の詳細`}
+                        onClick={() => {
+                          // The click that trails a drag dropped
+                          // here is the drop, not a day selection.
+                          if (drag?.shouldSuppressClick()) return;
+                          setDetailDate(date);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setDetailDate(date);
+                          }
+                        }}
+                      >
+                        <div className="grid-cell-head">
+                          <span className="grid-date-num">{Number(date.slice(8, 10))}</span>
+                          {holidayNames.map((name) => (
+                            <span key={name} className="grid-holiday">
+                              {name}
+                            </span>
+                          ))}
+                        </div>
+                        {shown.map((line) =>
+                          canOpen(line) ? (
+                            <button
+                              key={stringField(line.record, "id") ?? line.text}
+                              type="button"
+                              className={`grid-entry${grabbable(line) ? " drag-grabbable" : ""}${
+                                drag?.draggingId === stringField(line.record, "id") &&
+                                stringField(line.record, "id") !== null
+                                  ? " dragging-source"
+                                  : ""
+                              }${
+                                drag?.justMovedId === stringField(line.record, "id") &&
+                                stringField(line.record, "id") !== null
+                                  ? " just-moved"
+                                  : ""
+                              }`}
+                              onPointerDown={
+                                grabbable(line)
+                                  ? (e) => drag?.startDrag(line.record, date, line.text, e)
+                                  : undefined
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (drag?.shouldSuppressClick()) return;
+                                openDetail(line, day);
+                              }}
+                            >
+                              {line.text}
+                            </button>
+                          ) : (
+                            <span
+                              key={stringField(line.record, "id") ?? line.text}
+                              className="grid-entry"
+                            >
+                              {line.text}
+                            </span>
+                          ),
+                        )}
+                        {hidden > 0 && <div className="grid-more">他{hidden}件</div>}
+                        {dailyLines.map((line) => (
+                          <div key={line.columnId} className="grid-daily">
+                            {line.text}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             );
           })}
         </div>
-        {weeks.map((week) => {
-          const weekStart = week[0] as string;
-          const weekEnd = week[week.length - 1] as string;
-          const weekBars = entries.filter(
-            (e) => e.multi && e.start <= weekEnd && e.end >= weekStart,
-          );
-          const { laneOf, laneCount } = barLanes(
-            weekBars.map((e) => ({
-              id: stringField(e.record, "id") ?? `${e.start}|${e.text}`,
-              start: e.start,
-              end: e.end,
-            })),
-            weekStart,
-          );
-          const lanes: GridEntry[][] = Array.from({ length: laneCount }, () => []);
-          for (const bar of weekBars) {
-            const id = stringField(bar.record, "id") ?? `${bar.start}|${bar.text}`;
-            const lane = laneOf.get(id);
-            if (lane !== undefined) lanes[lane]?.push(bar);
-          }
-          return (
-            <div key={weekStart} className="grid-week">
-              {lanes.map((laneBars, laneIndex) => (
-                <div key={laneIndex} className="grid-bar-lane">
-                  {laneBars.map((bar) => {
-                    const startCol = week.indexOf(bar.start < weekStart ? weekStart : bar.start);
-                    const endCol = week.indexOf(bar.end > weekEnd ? weekEnd : bar.end);
-                    const day = byDate.get(bar.start < weekStart ? weekStart : bar.start);
-                    const barId = stringField(bar.record, "id");
-                    const classes = [
-                      "grid-bar",
-                      bar.start >= weekStart ? "bar-start" : "",
-                      bar.end <= weekEnd ? "bar-end" : "",
-                      grabbable(bar) ? "drag-grabbable" : "",
-                      drag?.draggingId === barId && barId !== null ? "dragging-source" : "",
-                      drag?.justMovedId === barId && barId !== null ? "just-moved" : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" ");
-                    const style = {
-                      gridColumn: `${startCol + 1} / ${endCol + 2}`,
-                    };
-                    return canOpen(bar) && day ? (
-                      <button
-                        key={stringField(bar.record, "id") ?? bar.text}
-                        type="button"
-                        className={classes}
-                        style={style}
-                        data-start={bar.start}
-                        data-end={bar.end}
-                        onPointerDown={
-                          grabbable(bar)
-                            ? (e) =>
-                                drag?.startDrag(bar.record, barGrabDate(e, bar, week), bar.text, e)
-                            : undefined
-                        }
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (drag?.shouldSuppressClick()) return;
-                          openDetail(bar, day);
-                        }}
-                      >
-                        {bar.text}
-                      </button>
-                    ) : (
-                      <span
-                        key={stringField(bar.record, "id") ?? bar.text}
-                        className={classes}
-                        style={style}
-                        data-start={bar.start}
-                        data-end={bar.end}
-                      >
-                        {bar.text}
-                      </span>
-                    );
-                  })}
-                </div>
-              ))}
-              <div className="grid-cells">
-                {week.map((date) => {
-                  const day = byDate.get(date);
-                  if (!day) return <div key={date} className="grid-cell empty" data-date={date} />;
-                  const mark = dayMark(day, bootstrap.masters.dayPatterns);
-                  const lines = dayLines(day, bootstrap, showEventTimeOf(range.view));
-                  const shown = lines.slice(0, MAX_CELL_ENTRIES);
-                  const hidden = lines.length - shown.length;
-                  const holidayNames = day.holidays
-                    .map((h) => (typeof h["name"] === "string" ? (h["name"] as string) : null))
-                    .filter((n): n is string => n !== null);
-                  const dailyLines = compactDailyLinesFor(day, bootstrap, range);
-                  return (
-                    <div
-                      key={date}
-                      className={`grid-cell kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}${date.slice(0, 7) !== month ? " outside" : ""}${drag?.dropDate === date ? " drop-target" : ""}`}
-                      data-date={date}
-                      {...(drag ? drag.dropTargetProps(date) : {})}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日の詳細`}
-                      onClick={() => {
-                        // The click that trails a drag dropped
-                        // here is the drop, not a day selection.
-                        if (drag?.shouldSuppressClick()) return;
-                        setDetailDate(date);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.target !== e.currentTarget) return;
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setDetailDate(date);
-                        }
-                      }}
-                    >
-                      <div className="grid-cell-head">
-                        <span className="grid-date-num">{Number(date.slice(8, 10))}</span>
-                        {holidayNames.map((name) => (
-                          <span key={name} className="grid-holiday">
-                            {name}
-                          </span>
-                        ))}
-                      </div>
-                      {shown.map((line) =>
-                        canOpen(line) ? (
-                          <button
-                            key={stringField(line.record, "id") ?? line.text}
-                            type="button"
-                            className={`grid-entry${grabbable(line) ? " drag-grabbable" : ""}${
-                              drag?.draggingId === stringField(line.record, "id") &&
-                              stringField(line.record, "id") !== null
-                                ? " dragging-source"
-                                : ""
-                            }${
-                              drag?.justMovedId === stringField(line.record, "id") &&
-                              stringField(line.record, "id") !== null
-                                ? " just-moved"
-                                : ""
-                            }`}
-                            onPointerDown={
-                              grabbable(line)
-                                ? (e) => drag?.startDrag(line.record, date, line.text, e)
-                                : undefined
-                            }
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (drag?.shouldSuppressClick()) return;
-                              openDetail(line, day);
-                            }}
-                          >
-                            {line.text}
-                          </button>
-                        ) : (
-                          <span
-                            key={stringField(line.record, "id") ?? line.text}
-                            className="grid-entry"
-                          >
-                            {line.text}
-                          </span>
-                        ),
-                      )}
-                      {hidden > 0 && <div className="grid-more">他{hidden}件</div>}
-                      {dailyLines.map((line) => (
-                        <div key={line.columnId} className="grid-daily">
-                          {line.text}
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+        {detailDay && (
+          <DayDetail
+            bootstrap={bootstrap}
+            range={range}
+            day={detailDay}
+            editor={editor}
+            drag={drag}
+            onClose={() => setDetailDate(null)}
+          />
+        )}
+        {detail && editor && (
+          <DetailModal
+            target={detail}
+            bootstrap={bootstrap}
+            api={editor.api}
+            onSaved={editor.onSaved}
+            onUnauthorizedError={editor.onUnauthorizedError}
+            onClose={() => setDetail(null)}
+          />
+        )}
       </div>
-      {detailDay && (
-        <DayDetail
-          bootstrap={bootstrap}
-          range={range}
-          day={detailDay}
-          editor={editor}
-          drag={drag}
-          onClose={() => setDetailDate(null)}
-        />
-      )}
-      {detail && editor && (
-        <DetailModal
-          target={detail}
-          bootstrap={bootstrap}
-          api={editor.api}
-          onSaved={editor.onSaved}
-          onUnauthorizedError={editor.onUnauthorizedError}
-          onClose={() => setDetail(null)}
-        />
-      )}
-    </div>
+    </>
   );
 }
 

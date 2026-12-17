@@ -444,6 +444,9 @@ export const DEV_BOOTSTRAP: BootstrapData = {
     },
   ],
   inputOpener: "popover",
+  // The dev school's dated records begin in the 2026 school
+  // year (Issue #252 論点3).
+  firstSchoolYear: 2026,
   masters: {
     staff: STAFF,
     grades: GRADES,

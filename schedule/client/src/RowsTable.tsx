@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { EntryText, SegmentedText } from "./cellText";
 import {
   DATE_COLUMN_WIDTH,
+  WEEK_DATE_COLUMN_WIDTH,
   fixedColumnWidths,
   fixedTableMinWidth,
   useColumnResize,
@@ -32,6 +33,7 @@ import {
   weekdayLabel,
   weekStartOf,
 } from "./lib";
+import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import type {
   BootstrapData,
   DutyConflictData,
@@ -78,6 +80,15 @@ import type {
  * person who may change the layout) each heading's right
  * edge drags its column's width, saved once at the let-go.
  *
+ * The head's dated cell carries the period move (Issue
+ * #242): 「◀ 2026年度 12月 ▶」 in two lines (Issue #252) in
+ * place of the plain 「日」, stepping by the view's period
+ * and opening the month and year lists, so the move stays at
+ * hand under the stuck head. The dated column stands at
+ * 112px for it — 164px on the week rows, whose word is the
+ * week's span (columnWidth's DATE_COLUMN_WIDTH /
+ * WEEK_DATE_COLUMN_WIDTH).
+ *
  * Reading aids for a long month: the first day of each week
  * (Monday, the school default of weekStartOf) opens with a
  * firmer line, so the month reads week by week, and the short
@@ -89,6 +100,7 @@ export function RowsTable({
   editor,
   drag,
   columnResize,
+  periodNav,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
@@ -100,6 +112,11 @@ export function RowsTable({
    *  may change the layout, it puts a drag edge on each view
    *  column's heading; letting go saves the width once. */
   columnResize?: ColumnResizeContext | undefined;
+  /** The period move in the head's dated cell (Issue #242):
+   *  the App hands it to its own tables; a table without one
+   *  (the public screen, the two halves of the two-column
+   *  table under their shared bar) keeps the plain 「日」. */
+  periodNav?: PeriodNavContext;
 }) {
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const activation = useCellActivation();
@@ -116,8 +133,11 @@ export function RowsTable({
   // floors, so the wrapper is measured as it resizes.
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const wrapWidth = useWrapperWidth(wrapRef);
+  // The week rows' dated column stands wider: its head
+  // carries the week's span (columnWidth's note).
+  const dateWidth = range.view.layout === "week_rows" ? WEEK_DATE_COLUMN_WIDTH : DATE_COLUMN_WIDTH;
   const colWidths = fixed
-    ? fixedColumnWidths(columns, resize.widthOf, showEventTime, wrapWidth)
+    ? fixedColumnWidths(columns, resize.widthOf, showEventTime, wrapWidth, dateWidth)
     : null;
 
   return (
@@ -126,13 +146,13 @@ export function RowsTable({
         className={`rows-table day-rows${fixed ? " cols-fixed" : ""}`}
         style={
           fixed
-            ? { minWidth: fixedTableMinWidth(columns, resize.widthOf, showEventTime) }
+            ? { minWidth: fixedTableMinWidth(columns, resize.widthOf, showEventTime, dateWidth) }
             : undefined
         }
       >
         {fixed && colWidths && (
           <colgroup>
-            <col style={{ width: DATE_COLUMN_WIDTH }} />
+            <col style={{ width: dateWidth }} />
             {columns.map((column, i) => (
               <col key={column.id} style={{ width: colWidths[i] }} />
             ))}
@@ -141,7 +161,7 @@ export function RowsTable({
         <thead>
           <tr>
             <th scope="col" className="date-col">
-              日
+              {periodNav ? <PeriodNav nav={periodNav} /> : "日"}
             </th>
             {columns.map((column) => (
               <th

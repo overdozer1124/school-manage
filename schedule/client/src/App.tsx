@@ -11,16 +11,25 @@ import type { CellEditorContext } from "./cells";
 import { MoveConfirmDialog, useEventDrag } from "./drag";
 import { DutyPanel } from "./DutyPanel";
 import {
-  monthLabel,
+  anchorForPickedMonth,
+  anchorForYearSwitch,
+  localToday,
+  monthNavLabel,
+  periodFormOf,
   publicationPeriodFor,
   publicationPeriodLabel,
   rangeFor,
+  schoolYearListRange,
+  schoolYearOf,
   stepAnchor,
+  timelineNavLabel,
   undecidedForMonth,
+  weekNavLabel,
   yearLabel,
 } from "./lib";
 import { MonthNotesHeader } from "./MonthNotes";
 import { PendingPanel } from "./PendingPanel";
+import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import { PublishPanel } from "./PublishPanel";
 import { RowsTable, UndecidedSection } from "./RowsTable";
 import { SettingsPage } from "./SettingsPage";
@@ -894,17 +903,6 @@ export function App({
     view.layout === "transposed" &&
     (view.periodScope === "week" || view.periodScope === "two_weeks");
 
-  // The sidebar (Issue #176): the period's own label stands with
-  // the period move, as it did in the controls row.
-  const periodText =
-    view.layout === "week_rows" || view.layout === "week_timeline" || transposedWeek
-      ? range
-        ? `${range.from} 〜 ${range.to}`
-        : ""
-      : view.layout === "year_columns" ||
-          (view.layout === "transposed" && view.periodScope === "year")
-        ? yearLabel(anchor)
-        : monthLabel(anchor);
   // The rail's short period word (Issue #227 論点5): the month
   // number alone, the week's first day for the week forms, the
   // school year for the year forms. The full label is one press
@@ -918,6 +916,55 @@ export function App({
           (view.layout === "transposed" && view.periodScope === "year")
         ? yearLabel(anchor)
         : `${Number(anchor.slice(5, 7))}月`;
+  // The period move in the tables' own heads (Issue #242) and
+  // the sidebar's period: one context carried to each table in
+  // the shape its head takes, and to the sidebar whole (論点3 /
+  // Issue #252 論点2). A year-shaped table picks a year, the
+  // rest pick a month of a school year; a picked month lands on
+  // its first day, which a week-shaped table reads as the
+  // month's first week (lib's anchorForPickedMonth). A picked
+  // year keeps the month (Issue #252 論点4).
+  const form = periodFormOf(view);
+  const yearForm = form === "year";
+  const weekForm = form === "week";
+  const periodNav: PeriodNavContext = {
+    label:
+      view.layout === "week_timeline"
+        ? range
+          ? timelineNavLabel(range.from)
+          : ""
+        : weekForm
+          ? range
+            ? weekNavLabel(range.from, range.to)
+            : ""
+          : yearForm
+            ? yearLabel(anchor)
+            : monthNavLabel(anchor, localToday()),
+    // The school-year word beside the period word (Issue #252
+    // 論点1): the year-shaped tables need no second word, their
+    // period word being the year itself.
+    yearWord: yearForm ? null : `${schoolYearOf(anchor)}年度`,
+    stepUnit: yearForm ? "年度" : weekForm ? "週" : "月",
+    picker: yearForm ? "years" : "months",
+    schoolYear: schoolYearOf(anchor),
+    currentMonth: yearForm ? null : anchor.slice(0, 7),
+    years: schoolYearListRange(bootstrap.firstSchoolYear, localToday()),
+    onStep: (dir) => setAnchor((a) => stepAnchor(view, a, dir)),
+    onPickMonth: (year, month) => {
+      setRailPanel(null);
+      setAnchor(anchorForPickedMonth(year, month));
+    },
+    // A picked year keeps the month (Issue #252 論点4): the
+    // anchor moves by whole years in the view's own shape.
+    onPickYear: (schoolYear) => {
+      setRailPanel(null);
+      setAnchor((a) => anchorForYearSwitch(view, a, schoolYear));
+    },
+    onToday: () => {
+      setRailPanel(null);
+      setAnchor(todayText());
+    },
+  };
   // Which sidebar items this reader and view offer. An item the
   // screen cannot offer is not rendered and not rearranged; the
   // saved order still keeps its place for when it returns.
@@ -985,25 +1032,11 @@ export function App({
               <NavIcon name="calendar" />
               期間
             </span>
-            <div className="period-label">{periodText}</div>
-            <div className="period-nav">
-              <button
-                type="button"
-                className="btn"
-                aria-label="前へ"
-                onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
-              >
-                ← 前
-              </button>
-              <button
-                type="button"
-                className="btn"
-                aria-label="次へ"
-                onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
-              >
-                次 →
-              </button>
-            </div>
+            {/* The whole head move stands in the sidebar too
+                (Issue #242 論点3, Issue #252 論点2): the year
+                and period words open their lists, ◀▶ step, and
+                ［今日］ returns to today (Issue #252 論点4). */}
+            <PeriodNav nav={periodNav} side />
           </div>
         );
       case "duties":
@@ -1519,25 +1552,9 @@ export function App({
             {railPanel.kind === "period" && (
               <>
                 <div className="flyout-title">期間</div>
-                <div className="period-label">{periodText}</div>
-                <div className="period-nav">
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-label="前へ"
-                    onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
-                  >
-                    ← 前
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-label="次へ"
-                    onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
-                  >
-                    次 →
-                  </button>
-                </div>
+                {/* The fly-out carries the same move as the
+                    sidebar's period (Issue #252 論点2). */}
+                <PeriodNav nav={periodNav} side />
               </>
             )}
             {railPanel.kind === "user" && (
@@ -1625,7 +1642,13 @@ export function App({
             </p>
           )}
           {supported && range && view.layout === "year_columns" && (
-            <YearTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+            <YearTable
+              bootstrap={bootstrap}
+              range={range}
+              editor={editor}
+              drag={drag}
+              periodNav={periodNav}
+            />
           )}
           {supported && range && view.layout === "year_columns" && summary && (
             <SummaryTable summary={summary} />
@@ -1637,13 +1660,25 @@ export function App({
               anchor={anchor}
               editor={editor}
               drag={drag}
+              periodNav={periodNav}
             />
           )}
           {supported && range && view.layout === "week_timeline" && (
-            <WeekTimeline bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+            <WeekTimeline
+              bootstrap={bootstrap}
+              range={range}
+              editor={editor}
+              drag={drag}
+              periodNav={periodNav}
+            />
           )}
           {supported && range && view.layout === "transposed" && (
-            <TransposedTable bootstrap={bootstrap} range={range} editor={editor} />
+            <TransposedTable
+              bootstrap={bootstrap}
+              range={range}
+              editor={editor}
+              periodNav={periodNav}
+            />
           )}
           {rowsLayout && range && (
             <>
@@ -1652,6 +1687,7 @@ export function App({
                 range={range}
                 editor={editor}
                 drag={drag}
+                periodNav={periodNav}
                 columnResize={
                   bootstrap.permissions.includes("view.layout")
                     ? { onSave: saveColumnWidth }
@@ -1674,7 +1710,13 @@ export function App({
                 canEdit={bootstrap.permissions.includes("daily.write")}
                 onSaved={editor.onSaved}
               />
-              <TwoColumnTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+              <TwoColumnTable
+                bootstrap={bootstrap}
+                range={range}
+                editor={editor}
+                drag={drag}
+                periodNav={periodNav}
+              />
               <UndecidedSection events={undecidedForMonth(range, anchor)} />
               {summary && <SummarySection period={summary.months[0] ?? summary.total} />}
             </>

@@ -54,10 +54,22 @@ export const EVENT_COLUMN_WIDTH_FLOOR_WITH_TIME = 150;
  *  the automatic layout gives it. A <col>'s width is the
  *  column's whole width, while .date-cell's 68px (Issue #198)
  *  is its content — the cell's 10px-a-side padding stands on
- *  top of it — so the colgroup names the 68 plus the padding:
+ *  top of it — so the colgroup named the 68 plus the padding:
  *  88. At 68 the fixed layout squeezed the content to 48px,
- *  under the ~55px the number and weekday need (Issue #198). */
-export const DATE_COLUMN_WIDTH = 88;
+ *  under the ~55px the number and weekday need (Issue #198).
+ *  Issue #242 puts the period move in this column's head, and
+ *  Issue #252 adds the school-year word to it: the head stands
+ *  in two lines — 「2026年度」 over 「◀ 12月 ▶」 — whose
+ *  wider line, the two step buttons and the month word, needs
+ *  about 96px plus the cell's padding, so the column stands
+ *  at 112 and the content at 92. */
+export const DATE_COLUMN_WIDTH = 112;
+
+/** The week rows table's dated column: its head's second line
+ *  carries the week's span (「◀ 12/14〜12/20 ▶」), wider than
+ *  a month word, so the column stands wider by the span's
+ *  measure (Issues #242 / #252). */
+export const WEEK_DATE_COLUMN_WIDTH = 164;
 
 /** The narrowest width a column may be set to. */
 export function minColumnWidth(column: ViewColumnData, showEventTime: boolean): number {
@@ -102,8 +114,9 @@ export function fixedTableMinWidth(
   columns: ViewColumnData[],
   widthOf: (column: ViewColumnData) => number | null,
   showEventTime: boolean,
+  dateWidth: number = DATE_COLUMN_WIDTH,
 ): number {
-  let total = DATE_COLUMN_WIDTH;
+  let total = dateWidth;
   for (const column of columns) {
     total += widthOf(column) ?? minColumnWidth(column, showEventTime);
   }
@@ -129,11 +142,12 @@ export function fixedColumnWidths(
   widthOf: (column: ViewColumnData) => number | null,
   showEventTime: boolean,
   availableWidth: number | null,
+  dateWidth: number = DATE_COLUMN_WIDTH,
 ): number[] {
   const widths = columns.map((column) => widthOf(column));
   const unsizedCount = widths.filter((w) => w == null).length;
   if (unsizedCount === 0) return widths as number[];
-  const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime);
+  const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime, dateWidth);
   const target = availableWidth == null ? minTotal : Math.max(minTotal, Math.round(availableWidth));
   const extra = target - minTotal;
   const share = Math.floor(extra / unsizedCount);

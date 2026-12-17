@@ -236,6 +236,14 @@ export interface BootstrapData {
   teacherId: string | null;
   role: string;
   /**
+   * The oldest school year this product holds a dated record
+   * in (Issue #252 論点3): the period move's year list starts
+   * there. Null when the school has no dated record yet.
+   * Optional because older fixtures omit it; the server
+   * always sends it.
+   */
+  firstSchoolYear?: number | null;
+  /**
    * Whether the person administers the school on the platform
    * (Admin in either product, Issue #130). The header offers the
    * membership administration link only then. Optional because

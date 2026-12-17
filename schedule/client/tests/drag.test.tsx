@@ -250,7 +250,9 @@ describe("drag & drop moving in the rows tables (L1 / L2)", () => {
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "view-week-staff" } });
     // The week's own table must be the one standing before the
     // grab — the month table's button leaves the DOM with it.
-    await screen.findByText("2026-11-09 〜 2026-11-22");
+    await waitFor(() =>
+      expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("11/9〜11/22"),
+    );
     const button = await waitFor(() => entryButton(rowOf("2026-11-16"), "ドラッグ会議"));
     dragEntry(button, dropCellOf("2026-11-13"));
     confirmPendingMove();
@@ -361,7 +363,9 @@ describe("drag & drop moving in the rows tables (L1 / L2)", () => {
     confirmPendingMove();
     expect(await screen.findByText(/最新の内容に戻しました/)).toBeInTheDocument();
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "view-week-staff" } });
-    await screen.findByText("2026-11-09 〜 2026-11-22");
+    await waitFor(() =>
+      expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("11/9〜11/22"),
+    );
     await noticeGone();
 
     // Third failure, in the week table: moving to the next
@@ -370,7 +374,7 @@ describe("drag & drop moving in the rows tables (L1 / L2)", () => {
     dragEntry(weekButton, dropCellOf("2026-11-13"));
     confirmPendingMove();
     expect(await screen.findByText(/最新の内容に戻しました/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "次の週" })[0] as HTMLElement);
     await noticeGone();
   });
 
