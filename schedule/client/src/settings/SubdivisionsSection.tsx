@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { AbsenceSubdivisionData } from "../types";
+import type { SettingsScreenId } from "./HomeScreen";
 import {
   ABSENCE_KINDS,
   DetailsNote,
@@ -37,8 +38,14 @@ import {
  * still uses is the platform's call to refuse; the refusal
  * arrives as a wording the page's error line can show as-is.
  */
-export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
-  const { subdivisions, setSubdivisions, api, run, busy, deleteButton, setNotice } = ctx;
+export function SubdivisionsSection({
+  ctx,
+  go,
+}: {
+  ctx: SectionCtx;
+  go: (screen: SettingsScreenId) => void;
+}) {
+  const { subdivisions, setSubdivisions, api, run, busy, deleteButton } = ctx;
   // The screen opens on 休暇： it is the kind with the school's
   // own classifications in daily use, and the one the default
   // classifications belong to.
@@ -349,24 +356,17 @@ export function SubdivisionsSection({ ctx }: { ctx: SectionCtx }) {
           </button>
         )}
         {activeKind.code === "leave" && (
-          <button
-            className="btn btn-small"
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const { items } = await api.applyDefaultSubdivisions();
-                await refresh();
-                setNotice(
-                  items.length > 0
-                    ? `既定の休暇分類を${items.length}件入れました`
-                    : "既定の休暇分類はすでに入っています",
-                );
-              })
-            }
-          >
-            既定の休暇分類を入れる
-          </button>
+          <>
+            <span className="dim">既定の休暇分類は、標準の構成から入れます。</span>
+            <button
+              className="btn btn-small"
+              type="button"
+              disabled={busy}
+              onClick={() => go("standard")}
+            >
+              標準の構成を開く
+            </button>
+          </>
         )}
       </div>
     </div>
