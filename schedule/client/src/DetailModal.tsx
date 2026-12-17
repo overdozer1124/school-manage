@@ -103,6 +103,19 @@ export function DetailModal({
   onClose(): void;
 }) {
   const { subjectKind, template } = target;
+  // The modal's whole session is one operation for the undo
+  // history (Issue #224, 論点7): its fields save one by one,
+  // with the reader's own pauses between them, and still
+  // gather into a single entry.
+  const beginOperation = api.beginOperation;
+  const endOperation = api.endOperation;
+  useEffect(() => {
+    if (!beginOperation || !endOperation) return;
+    beginOperation();
+    return () => {
+      endOperation();
+    };
+  }, [beginOperation, endOperation]);
   // The shared dialog discipline (Issue #89): initial focus,
   // the Tab trap, Esc to close (never on an IME conversion's
   // Esc) and focus restoration on close live in useDialogFocus.

@@ -2838,6 +2838,41 @@ span.timeline-block {
   padding: 8px 0 16px;
 }
 
+/* The shared mark and the folded explanations (Issue #236):
+   a small pill names what is shared with the school's other
+   apps, and くわしく keeps a screen's longer explanation one
+   press away instead of a grey paragraph at its head. */
+.shared-badge {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dim);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.settings-shared-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.settings-more {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.settings-more summary {
+  cursor: pointer;
+}
+
+.settings-more p {
+  margin: 4px 0;
+}
+
 .settings-list {
   list-style: none;
   margin: 0 0 8px;
@@ -3886,6 +3921,18 @@ span.timeline-block {
   font-size: 13px;
 }
 
+/* The clock picker's small words (its 開始 / 終了 labels and
+   the 時計盤 / クリア buttons) and the cell notice keep
+   their 12px in the table's cells, but on the settings page
+   they take the settings' label size too (Issue #239,
+   review fix). */
+.settings-page .clock-picker-label,
+.settings-page .clock-picker-row button,
+.settings-page .clock-dial-foot button,
+.settings-page .cell-notice {
+  font-size: 13px;
+}
+
 /* A view column's name takes the row's slack, so the width
    field and the move buttons stand at the same place on
    every row, whatever the name's length. */
@@ -3901,7 +3948,7 @@ span.timeline-block {
    while the form carries a change (ViewsSection). */
 .settings-save-bar {
   position: sticky;
-  bottom: -12px;
+  bottom: 0;
   margin: auto -12px -12px;
   padding: 10px 12px;
   background: var(--surface);

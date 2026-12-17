@@ -76,11 +76,12 @@ describe("settings page", () => {
     const inPage = await openSettings();
     goTo(inPage, "項目");
 
-    fireEvent.click(inPage.getByRole("button", { name: "項目を足す" }));
+    fireEvent.click(inPage.getByRole("button", { name: "項目を追加" }));
     fireEvent.change(inPage.getByLabelText("項目の名前"), { target: { value: "連絡メモ" } });
     fireEvent.change(inPage.getByLabelText("書き方"), { target: { value: "text" } });
-    // A new item is made with its key (PR #171 review): the
-    // 詳しい設定 stands open for a new item, holding the key.
+    // A new item may be given a key in the 詳しい設定
+    // (Issue #236): it stands folded now, and a blank key
+    // would be made from the name instead.
     fireEvent.change(inPage.getByLabelText("項目のキー"), { target: { value: "memo" } });
     // A new item's audience defaults to staff only, shown as
     // the pressed button of the three.
@@ -97,7 +98,7 @@ describe("settings page", () => {
     const option = [...itemSelect.options].find((o) => o.text === "連絡メモ");
     expect(option).toBeDefined();
     fireEvent.change(itemSelect, { target: { value: (option as HTMLOptionElement).value } });
-    fireEvent.click(inPage.getByRole("button", { name: "列を足す" }));
+    fireEvent.click(inPage.getByRole("button", { name: "列を追加" }));
     // The finished table's sample gains the column before saving.
     const preview = document.querySelector(".settings-preview") as HTMLElement;
     expect(within(preview).getByText("連絡メモ")).toBeInTheDocument();
@@ -225,7 +226,7 @@ describe("settings page", () => {
     );
   }, 20000);
 
-  it("a new item's details stand open, and an empty key is called out before the save", async () => {
+  it("a new item's key may be left blank: one is made from the name (Issue #236)", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
     const inPage = await openSettings();
@@ -239,23 +240,26 @@ describe("settings page", () => {
     expect((settledKey.closest("details") as HTMLDetailsElement).open).toBe(false);
     fireEvent.click(inPage.getByRole("button", { name: "やめる" }));
 
-    fireEvent.click(inPage.getByRole("button", { name: "項目を足す" }));
-    // A new item cannot be saved without a key, so the fold
-    // that holds the key stands open from the start (PR #171
-    // review).
+    fireEvent.click(inPage.getByRole("button", { name: "項目を追加" }));
+    // A new item's fold starts folded too: the key no longer
+    // has to be typed, so nothing needs it open.
     const keyInput = inPage.getByLabelText("項目のキー") as HTMLInputElement;
-    expect((keyInput.closest("details") as HTMLDetailsElement).open).toBe(true);
+    expect((keyInput.closest("details") as HTMLDetailsElement).open).toBe(false);
 
     fireEvent.change(inPage.getByLabelText("項目の名前"), { target: { value: "キーなし" } });
     fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
-    // The empty key is called out here, in the screen's own
-    // words, before anything is sent; no row is added.
-    expect(await inPage.findByText("キーを入れてください")).toBeInTheDocument();
-    expect(inPage.queryByText("キーなし")).not.toBeInTheDocument();
-
-    fireEvent.change(keyInput, { target: { value: "no_key_yet" } });
-    fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
+    // The save goes through with the key left blank, and the
+    // row is added.
     await waitFor(() => expect(inPage.getByText("キーなし")).toBeInTheDocument());
+
+    // The made key stands in the 詳しい設定 afterwards: the
+    // name carries no ASCII, so the fallback stands, unique
+    // against the school's keys.
+    const newRow = inPage.getByText("キーなし").closest("tr") as HTMLElement;
+    fireEvent.click(within(newRow).getByRole("button", { name: "編集" }));
+    const madeKey = inPage.getByLabelText("項目のキー") as HTMLInputElement;
+    expect(madeKey.value).toBe("item");
+    expect(madeKey.disabled).toBe(true);
   }, 20000);
 
   it("a view put away leaves the switcher, and bringing it back restores it", async () => {
@@ -315,7 +319,7 @@ describe("settings page", () => {
       "true",
     );
     expect(inPage.getByRole("button", { name: "保護者・生徒まで" })).toBeInTheDocument();
-    fireEvent.click(inPage.getByRole("button", { name: "この表を複製して足す" }));
+    fireEvent.click(inPage.getByRole("button", { name: "この表を複製して追加" }));
     const nameInput = inPage.getByLabelText("表の名前") as HTMLInputElement;
     expect(nameInput.value).toBe("職員用月表のコピー");
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
@@ -369,7 +373,7 @@ describe("settings page", () => {
     expect(originalIds.size).toBeGreaterThan(0);
 
     fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
-    fireEvent.click(inPage.getByRole("button", { name: "この表を複製して足す" }));
+    fireEvent.click(inPage.getByRole("button", { name: "この表を複製して追加" }));
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
     await waitFor(() =>
       expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument(),
@@ -712,7 +716,7 @@ describe("settings page", () => {
     // A日課's last period runs 14:30–15:20: the added period
     // starts where it ends and lasts the same 50 minutes.
     expect(periodRows()).toHaveLength(6);
-    fireEvent.click(within(editor).getByRole("button", { name: "時限を足す" }));
+    fireEvent.click(within(editor).getByRole("button", { name: "時限を追加" }));
     expect(periodRows()).toHaveLength(7);
     const added = within(periodRows()[6] as HTMLElement);
     expect(added.getByLabelText("開始（直接入力）")).toHaveValue("15:20");
