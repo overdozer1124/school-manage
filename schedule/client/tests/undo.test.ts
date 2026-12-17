@@ -8,9 +8,12 @@ import type { BootstrapData, DailyValueData, EventValueData, RangeData } from ".
 // create takes the id it is given and starts at revision 1, an
 // update or delete against a stale revision refuses with a
 // 409, and a delete takes the record's additional items with
-// it. The screen's own operations are the only ones recorded;
-// another person's save is simulated by calling the fake
-// directly, behind the history's back.
+// it. The day order's save merges into the stored sequence,
+// as the server's does (schedule/src/db/entryOrder.ts); only
+// a save naming `replace` — the undo's own — stores exactly
+// what it is sent. The screen's own operations are the only
+// ones recorded; another person's save is simulated by
+// calling the fake directly, behind the history's back.
 
 type Rec = Record<string, unknown>;
 
@@ -76,6 +79,27 @@ function dailyRow(itemDefinitionId: string, value: unknown): DailyValueData {
   };
 }
 
+type EntryRef = { kind: "event" | "absence"; id: string };
+
+/** The server's merge of a sent day order into the stored
+ *  one (schedule/src/db/entryOrder.ts), kept in step with it
+ *  the way the dev adapter keeps its own copy: the sent
+ *  entries take their own slots in the working sequence, and
+ *  entries never sent keep their exact places. */
+function mergeEntryOrder(saved: readonly EntryRef[], sent: readonly EntryRef[]): EntryRef[] {
+  const refKey = (entry: EntryRef): string => `${entry.kind}:${entry.id}`;
+  const sentKeys = new Set(sent.map(refKey));
+  const savedKeys = new Set(saved.map(refKey));
+  const extended = [...saved, ...sent.filter((entry) => !savedKeys.has(refKey(entry)))];
+  const slots = extended.flatMap((entry, i) => (sentKeys.has(refKey(entry)) ? [i] : []));
+  const merged = [...extended];
+  slots.forEach((slot, j) => {
+    const entry = sent[j];
+    if (entry) merged[slot] = entry;
+  });
+  return merged;
+}
+
 class FakeApi {
   events = new Map<string, Rec>();
   absences = new Map<string, Rec>();
@@ -84,6 +108,10 @@ class FakeApi {
   orders = new Map<string, { kind: "event" | "absence"; id: string }[]>();
   notes = new Map<string, { lifeGoal: string | null; healthGoal: string | null }>();
   calls: string[] = [];
+  /** The next call to the named method throws a plain server
+   *  error instead of running — a failure that is neither a
+   *  conflict nor a success. */
+  throwOnCall: string | null = null;
 
   private save(map: Map<string, Rec>, record: Rec): RelaySaveResult {
     map.set(record["id"] as string, record);
@@ -124,6 +152,10 @@ class FakeApi {
     },
     deleteEvent: async (input: Parameters<ScheduleApi["deleteEvent"]>[0]) => {
       this.calls.push("deleteEvent");
+      if (this.throwOnCall === "deleteEvent") {
+        this.throwOnCall = null;
+        throw new Error("サーバーでエラーが起きました");
+      }
       return this.remove(this.events, input.id, input.revision);
     },
     createAbsence: async (input: Parameters<ScheduleApi["createAbsence"]>[0]) => {
@@ -180,7 +212,16 @@ class FakeApi {
     },
     setDayEntryOrder: async (input: Parameters<ScheduleApi["setDayEntryOrder"]>[0]) => {
       this.calls.push("setDayEntryOrder");
-      this.orders.set(input.date, input.entries);
+      // The server's contract: a plain save merges into the
+      // stored sequence; only a save naming `replace` (the
+      // undo's own) stores exactly what it is sent — an empty
+      // sequence then clears the day's order.
+      this.orders.set(
+        input.date,
+        input.replace
+          ? [...input.entries]
+          : mergeEntryOrder(this.orders.get(input.date) ?? [], input.entries),
+      );
       return { saved: true as const };
     },
     setViewMonthNote: async (input: Parameters<ScheduleApi["setViewMonthNote"]>[0]) => {
@@ -343,13 +384,18 @@ describe("undo / redo (Issue #224)", () => {
 
   it("gathers the saves of one operation into one entry (論点7)", async () => {
     const { fake, undoable } = setup();
+    // The screen's sessions open an explicit boundary around
+    // their saves (a popover's save here); a re-read in the
+    // middle of the session does not split the entry.
+    undoable.beginOperation();
     await undoable.api.createEvent({ event: eventBody("ev-1", "遠足") });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
     await undoable.api.setEventValues({
       subjectKind: "event",
       subjectId: "ev-1",
       values: [{ itemDefinitionId: "item-1", target: null, value: "バス2台" }],
     });
-    undoable.flushPending();
+    undoable.endOperation();
     // One undo takes the whole operation back.
     const undone = await undoable.undo();
     expect(undone.kind).toBe("done");
@@ -372,9 +418,10 @@ describe("undo / redo (Issue #224)", () => {
       certainty: "confirmed",
       groupId: "group-1",
     });
+    undoable.beginOperation();
     await undoable.api.createAbsence({ absence: absence("ab-1", "staff-1") });
     await undoable.api.createAbsence({ absence: absence("ab-2", "staff-2") });
-    undoable.flushPending();
+    undoable.endOperation();
     await undoable.undo();
     expect(fake.absences.size).toBe(0);
     await undoable.redo();
@@ -467,6 +514,10 @@ describe("undo / redo (Issue #224)", () => {
       fromDate: DATE,
       toDate: DATE,
       kind: "leave",
+      // The owner's own leave, in the full shape: the
+      // classification key stands (Issue #203's restricted
+      // shape is the one without it).
+      subdivisionKey: "annual",
       certainty: "tentative",
       revision: 1,
     });
@@ -476,5 +527,278 @@ describe("undo / redo (Issue #224)", () => {
     expect(undoable.undoLabel()).toBe("『山田さんの不在』の確定");
     await undoable.undo();
     expect(fake.absences.get("ab-1")).toMatchObject({ certainty: "tentative", revision: 3 });
+  });
+
+  it("restores a day order the merge could never take away (必須2)", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("ev-1", { ...eventBody("ev-1", "委員会"), revision: 1 });
+    fake.events.set("ev-2", { ...eventBody("ev-2", "朝会"), revision: 1 });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+    expect(fake.orders.get(DATE)).toBeUndefined();
+
+    // The day's first order: the save merges it in, and the
+    // stored sequence now stands where none stood before.
+    const order: EntryRef[] = [
+      { kind: "event", id: "ev-2" },
+      { kind: "event", id: "ev-1" },
+    ];
+    await undoable.api.setDayEntryOrder({ date: DATE, entries: order });
+    undoable.flushPending();
+    expect(fake.orders.get(DATE)).toEqual(order);
+
+    // A merged save of an empty sequence would change
+    // nothing; the undo restores by replacement and the day
+    // is unordered again, exactly as it stood.
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    expect(fake.orders.get(DATE)).toEqual([]);
+
+    const redone = await undoable.redo();
+    expect(redone.kind).toBe("done");
+    expect(fake.orders.get(DATE)).toEqual(order);
+  });
+
+  it("refuses the earlier entry when a colleague's change was folded into a later own edit (必須3)", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("ev-1", { ...eventBody("ev-1", "委員会"), revision: 1 });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+
+    await undoable.api.updateEvent({
+      id: "ev-1",
+      revision: 1,
+      event: { ...eventBody("ev-1", "委員会（自分の変更1）") },
+    });
+    undoable.flushPending();
+
+    // A colleague saves over it; the screen reads again, and
+    // this reader's next edit stands on the colleague's
+    // content — the fold-in.
+    await fake.api.updateEvent({
+      id: "ev-1",
+      revision: 2,
+      event: { ...eventBody("ev-1", "委員会（ほかの人の変更）") },
+    });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+    await undoable.api.updateEvent({
+      id: "ev-1",
+      revision: 3,
+      event: { ...eventBody("ev-1", "委員会（自分の変更2）") },
+    });
+    undoable.flushPending();
+
+    // The later edit undoes cleanly, back to the colleague's
+    // content.
+    const first = await undoable.undo();
+    expect(first.kind).toBe("done");
+    expect(fake.events.get("ev-1")).toMatchObject({
+      title: "委員会（ほかの人の変更）",
+      revision: 5,
+    });
+
+    // The earlier entry would have to overwrite the
+    // colleague's change to land: it refuses, and their
+    // content stands.
+    const second = await undoable.undo();
+    expect(second.kind).toBe("conflict");
+    expect(fake.events.get("ev-1")).toMatchObject({
+      title: "委員会（ほかの人の変更）",
+      revision: 5,
+    });
+    expect(undoable.canUndo()).toBe(false);
+  });
+
+  it("refuses to write back the targets that carry no revision over somebody else's change (必須4)", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("ev-1", { ...eventBody("ev-1", "委員会"), revision: 1 });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+
+    // The additional items: read back live at the undo, so
+    // no re-read is needed to catch the colleague's rewrite.
+    await undoable.api.setEventValues({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      values: [{ itemDefinitionId: "item-1", target: null, value: "自分の値" }],
+    });
+    undoable.flushPending();
+    await fake.api.setEventValues({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      values: [{ itemDefinitionId: "item-1", target: null, value: "ほかの人の値" }],
+    });
+    expect((await undoable.undo()).kind).toBe("conflict");
+    expect(fake.values.get("ev-1")).toEqual([valueRow("item-1", "ほかの人の値")]);
+
+    // A daily value: the screen's knowledge is refreshed by
+    // a re-read, and the undo refuses.
+    await undoable.api.setDailyValue({
+      date: DATE,
+      itemDefinitionId: "item-1",
+      target: null,
+      value: "自分のメモ",
+    });
+    undoable.flushPending();
+    await fake.api.setDailyValue({
+      date: DATE,
+      itemDefinitionId: "item-1",
+      target: null,
+      value: "ほかの人のメモ",
+    });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+    expect((await undoable.undo()).kind).toBe("conflict");
+    expect(fake.daily.get(`${DATE}|item-1`)?.valueText).toBe("ほかの人のメモ");
+
+    // The month notes, the same way.
+    await undoable.api.setViewMonthNote({
+      viewId: "view-1",
+      month: "2026-11",
+      lifeGoal: "自分の目標",
+      healthGoal: null,
+    });
+    undoable.flushPending();
+    await fake.api.setViewMonthNote({
+      viewId: "view-1",
+      month: "2026-11",
+      lifeGoal: "ほかの人の目標",
+      healthGoal: null,
+    });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+    expect((await undoable.undo()).kind).toBe("conflict");
+    expect(fake.notes.get("view-1|2026-11")?.lifeGoal).toBe("ほかの人の目標");
+
+    // A day's order, the same way.
+    const mine: EntryRef[] = [
+      { kind: "event", id: "ev-1" },
+      { kind: "event", id: "ev-2" },
+    ];
+    const theirs: EntryRef[] = [
+      { kind: "event", id: "ev-2" },
+      { kind: "event", id: "ev-1" },
+    ];
+    await undoable.api.setDayEntryOrder({ date: DATE, entries: mine });
+    undoable.flushPending();
+    await fake.api.setDayEntryOrder({ date: DATE, entries: theirs });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+    expect((await undoable.undo()).kind).toBe("conflict");
+    expect(fake.orders.get(DATE)).toEqual(theirs);
+  });
+
+  it("turns a second undo away while one is still running (必須5)", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("ev-1", { ...eventBody("ev-1", "委員会"), revision: 1 });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+    await undoable.api.updateEvent({
+      id: "ev-1",
+      revision: 1,
+      event: { ...eventBody("ev-1", "委員会（変更）") },
+    });
+    undoable.flushPending();
+
+    // The next update — the one the undo writes — is held
+    // open, and the second undo is turned away at the door.
+    const original = fake.api.updateEvent;
+    let release: () => void = () => undefined;
+    fake.api.updateEvent = async (input) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return original(input);
+    };
+    const first = undoable.undo();
+    const second = await undoable.undo();
+    expect(second.kind).toBe("empty");
+    expect(undoable.canUndo()).toBe(false);
+    release();
+    expect((await first).kind).toBe("done");
+    // Written exactly once: the revision moved by one.
+    expect(fake.events.get("ev-1")).toMatchObject({ title: "委員会", revision: 3 });
+  });
+
+  it("walks a half-landed entry back and keeps it, when a step fails midway (部分復元)", async () => {
+    const { fake, undoable } = setup();
+    undoable.beginOperation();
+    await undoable.api.createEvent({ event: eventBody("ev-1", "遠足") });
+    await undoable.api.setEventValues({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      values: [{ itemDefinitionId: "item-1", target: null, value: "バス2台" }],
+    });
+    undoable.endOperation();
+
+    // The undo clears the values first, then the delete of
+    // the record itself fails on the server.
+    fake.throwOnCall = "deleteEvent";
+    const outcome = await undoable.undo();
+    expect(outcome.kind).toBe("failed");
+    if (outcome.kind === "failed") expect(outcome.restored).toBe(true);
+    // Nothing was lost on either side: the record and its
+    // values stand, and the entry is back in the stack.
+    expect(fake.events.has("ev-1")).toBe(true);
+    expect(fake.values.get("ev-1")).toEqual([valueRow("item-1", "バス2台")]);
+    expect(undoable.canUndo()).toBe(true);
+
+    const retried = await undoable.undo();
+    expect(retried.kind).toBe("done");
+    expect(fake.events.has("ev-1")).toBe(false);
+  });
+
+  it("cannot restore a colleague's hidden leave, and loses no other history over it", async () => {
+    const { fake, undoable } = setup();
+    await undoable.api.createEvent({ event: eventBody("ev-9", "朝会") });
+    undoable.flushPending();
+    // A colleague's leave in the restricted shape (Issue
+    // #203): no classification key, no texts — the screen
+    // never held what a restore would have to write back.
+    fake.absences.set("ab-1", {
+      id: "ab-1",
+      staffId: "staff-1",
+      fromDate: DATE,
+      toDate: DATE,
+      kind: "leave",
+      certainty: "confirmed",
+      revision: 1,
+    });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+    await undoable.api.deleteAbsence({ id: "ab-1", revision: 1 });
+    undoable.flushPending();
+    expect(fake.absences.has("ab-1")).toBe(false);
+
+    const outcome = await undoable.undo();
+    expect(outcome.kind).toBe("failed");
+    if (outcome.kind === "failed") {
+      expect(outcome.restored).toBe(false);
+      expect(outcome.message).toContain("伏せられた休暇");
+    }
+    expect(fake.absences.has("ab-1")).toBe(false);
+    // The hopeless entry is gone; the rest of the history
+    // stands, and still works.
+    expect(undoable.canUndo()).toBe(true);
+    expect((await undoable.undo()).kind).toBe("done");
+    expect(fake.events.has("ev-9")).toBe(false);
+  });
+
+  it("names a move 移動 even when the save's bookkeeping fields moved with it", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("ev-1", {
+      ...eventBody("ev-1", "職員会議"),
+      revision: 1,
+      updatedBy: "user-a",
+      updatedVia: "platform",
+    });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+    // A drag's save, as the relay answers it: only the dates
+    // and the record's own bookkeeping differ.
+    await undoable.api.updateEvent({
+      id: "ev-1",
+      revision: 1,
+      event: {
+        ...eventBody("ev-1", "職員会議"),
+        startsOn: "2026-11-12",
+        endsOn: "2026-11-12",
+        updatedBy: "user-a",
+        updatedVia: "schedule",
+      },
+    });
+    undoable.flushPending();
+    expect(undoable.undoLabel()).toBe("『職員会議』の移動");
   });
 });

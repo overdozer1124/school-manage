@@ -47,6 +47,14 @@ export const setDayEntryOrderInputSchema = z.object({
         new Set(entries.map((entry) => `${entry.kind}:${entry.id}`)).size === entries.length,
       { message: "entries must not repeat an entry" },
     ),
+  // Issue #224: the undo of a reorder must stand the day
+  // exactly as it stood before, which the merge cannot do (it
+  // keeps the places of entries a sender never named, and an
+  // empty sequence changes nothing). A save that names this
+  // flag replaces the day's sequence with exactly the sent
+  // one — an empty sequence clears the day's order. Only the
+  // screen's undo sends it; day-to-day saves keep merging.
+  replace: z.boolean().optional(),
   cookie: nonEmptyString,
 });
 export type SetDayEntryOrderInput = z.infer<typeof setDayEntryOrderInputSchema>;

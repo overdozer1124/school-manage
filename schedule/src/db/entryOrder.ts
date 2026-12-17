@@ -122,3 +122,35 @@ export async function mergeDayEntryOrder(
     }
   });
 }
+
+/** Replaces one day's saved sequence with exactly the given
+ *  one, in a single transaction like the merge above — an
+ *  empty sequence clears the day's order altogether. The
+ *  merge can never do this (a sender's silence about an entry
+ *  keeps its place), so the undo of a reorder (Issue #224),
+ *  which must stand the day exactly as it stood before, asks
+ *  for the replacement by name. Only the screen's undo calls
+ *  this; a day-to-day save keeps merging. */
+export async function replaceDayEntryOrder(
+  db: Db,
+  schoolId: string,
+  date: string,
+  entries: readonly EntryRef[],
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(dayEntryOrders)
+      .where(and(eq(dayEntryOrders.schoolId, schoolId), eq(dayEntryOrders.date, date)));
+    if (entries.length > 0) {
+      await tx.insert(dayEntryOrders).values(
+        entries.map((entry, i) => ({
+          schoolId,
+          date,
+          subjectKind: entry.kind,
+          subjectId: entry.id,
+          position: i,
+        })),
+      );
+    }
+  });
+}

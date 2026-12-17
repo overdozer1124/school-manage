@@ -666,6 +666,24 @@ export function EntryCell({
   const [groupPick, setGroupPick] = useState<CellEntry | null>(null);
   const [reorderDragIndex, setReorderDragIndex] = useState<number | null>(null);
 
+  // One editing session of this cell — its turn at input, the
+  // participant choice, the follow-up popover or detail modal
+  // an entry opens, the reorder panel — is one operation for
+  // the undo history (Issue #224, 論点7): the boundary opens
+  // when the session does and closes when it settles, so the
+  // session's saves gather into one entry however long the
+  // reader takes between them.
+  const sessionOpen = active || popover !== null || detail !== null || reorderList !== null;
+  const beginOperation = editor.api.beginOperation;
+  const endOperation = editor.api.endOperation;
+  useEffect(() => {
+    if (!sessionOpen || !beginOperation || !endOperation) return;
+    beginOperation();
+    return () => {
+      endOperation();
+    };
+  }, [sessionOpen, beginOperation, endOperation]);
+
   const dayScheduleId =
     typeof day.day["dayScheduleId"] === "string" ? (day.day["dayScheduleId"] as string) : null;
 

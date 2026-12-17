@@ -227,6 +227,19 @@ export function QuickPopover({
   onOpenDetail?(record: Record<string, unknown>): void;
 }) {
   const steps = popoverSteps(target, bootstrap);
+  // The popover's whole session is one operation for the undo
+  // history (Issue #224, 論点7): its steps save one by one,
+  // with the reader's own pauses between them, and still
+  // gather into a single entry.
+  const beginOperation = api.beginOperation;
+  const endOperation = api.endOperation;
+  useEffect(() => {
+    if (!beginOperation || !endOperation) return;
+    beginOperation();
+    return () => {
+      endOperation();
+    };
+  }, [beginOperation, endOperation]);
   const [record, setRecord] = useState(target.record);
   const [stepIndex, setStepIndex] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);

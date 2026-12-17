@@ -2771,11 +2771,15 @@ export function createDevApi(): ScheduleApi {
     // One day's entry order (Issue #178): the write merges
     // into the day's saved sequence in the adapter's store,
     // and the next getRange reads it back — the server's
-    // contract.
+    // contract. A save naming `replace` (Issue #224, the
+    // undo's) stores exactly the sent sequence instead, as
+    // the server's does.
     async setDayEntryOrder(input) {
       entryOrders.set(
         input.date,
-        mergeEntryOrder(entryOrders.get(input.date) ?? [], structuredClone(input.entries)),
+        input.replace
+          ? structuredClone(input.entries)
+          : mergeEntryOrder(entryOrders.get(input.date) ?? [], structuredClone(input.entries)),
       );
       return { saved: true as const };
     },

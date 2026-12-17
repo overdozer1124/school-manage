@@ -395,19 +395,22 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
   return purpose ?? name;
 }
 
-/** The group key of an absence entered together with others
- *  under one role (Issue #204, decision F), exactly as the
- *  screen's lib computes it. */
+/** The key two absences share when they stand together in
+ *  one line: their content — kind, subdivision, purpose,
+ *  place, time and certainty — blanks trimmed (Issue #226),
+ *  exactly as the screen's lib computes it. An absence
+ *  without a purpose, and a leave, never join a line. */
 function absenceGroupKey(absence: Record_): string | null {
-  const groupId = stringField(absence, "groupId");
-  if (groupId === null) return null;
+  if (stringField(absence, "kind") === "leave") return null;
+  const purpose = stringField(absence, "purpose")?.trim() ?? "";
+  if (purpose === "") return null;
   return [
-    groupId,
     stringField(absence, "kind") ?? "",
     stringField(absence, "subdivisionKey") ?? "",
-    stringField(absence, "purpose") ?? "",
-    stringField(absence, "location") ?? "",
+    purpose,
+    stringField(absence, "location")?.trim() ?? "",
     JSON.stringify(absence["time"] ?? null),
+    stringField(absence, "certainty") ?? "confirmed",
   ].join("\n");
 }
 
@@ -425,8 +428,9 @@ function roleHoldersOn(ctx: PrintContext, roleId: string, date: string): Set<str
   return holders;
 }
 
-/** A day's absences as line entries, groups gathered into one
- *  line as on screen (decision F): the entry stands at its
+/** A day's absences as line entries, absences of one content
+ *  gathered into one line as on screen (Issue #204 decision F,
+ *  widened to content by Issue #226): the entry stands at its
  *  first member's place and orders by that member in the day's
  *  saved entry order. */
 function absenceLineEntries(

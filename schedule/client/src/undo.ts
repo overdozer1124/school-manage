@@ -19,23 +19,47 @@ import { eventValueInputOf } from "./QuickPopover";
  * items, the daily values, a day's entry order and the month
  * notes (論点2) — never the duty panel, the settings or the
  * publications. One screen operation is one history entry,
- * however many saves it took (論点7): the saves of one gesture
- * land close together and are gathered into one entry, which
- * closes when the screen reads again (every save is followed
- * by a re-read) or after a short quiet spell.
+ * however many saves it took (論点7): the screen's editing
+ * sessions (a cell's input and its follow-up popover, a
+ * detail modal) open and close an explicit operation boundary
+ * (beginOperation / endOperation on the API口), and a save
+ * made outside any session is an operation of its own. No
+ * timing and no re-read decides where an entry ends.
  *
  * Events and absences are platform records guarded by their
- * revision. Each step remembers the content before and after,
- * and a registry remembers the revision this reader's own
- * saves last produced for every record; undo and redo write
- * against that revision, so a record somebody else changed in
- * the meantime refuses with the platform's 409, the entry is
- * dropped, and the screen says so instead of overwriting the
- * other person's work (論点5). A delete is undone by creating
- * the record again under its original id (the platform honours
- * the id it is given, and a delete removes the row), then
- * re-saving the additional items and the day orders captured
- * before the delete (論点6).
+ * revision. Each record step remembers the content and the
+ * revision before and after, and a registry remembers the
+ * revision this reader's own saves last produced for every
+ * record; undo and redo write against that revision, so a
+ * record somebody else changed in the meantime refuses with
+ * the platform's 409, the entry is dropped, and the screen
+ * says so instead of overwriting the other person's work
+ * (論点5). Before any step writes, it also checks what the
+ * screen last saw of its target — the record's content, or,
+ * for the targets that carry no revision (the additional
+ * items, the daily values, a day's order, the month notes),
+ * their current state — against the state the operation left
+ * behind; a target somebody else changed since is a conflict
+ * the same way, never silently overwritten. That check is
+ * what keeps a chain of this reader's own operations honest:
+ * a colleague's change that a later own edit folded in is
+ * still seen when the earlier entry is undone.
+ *
+ * A delete is undone by creating the record again under its
+ * original id (the platform honours the id it is given, and
+ * a delete removes the row), then re-saving the additional
+ * items and the day orders captured before the delete
+ * (論点6). A day order is restored by replacement, not by
+ * the day-to-day save: that save merges into the stored
+ * sequence and could never take an order away, so the undo
+ * names `replace` and the day stands exactly as it stood.
+ *
+ * An undo or a redo runs one at a time; a second call while
+ * one is in flight is turned away. When an entry fails
+ * halfway for a reason other than a conflict, the steps that
+ * already landed are walked back the other way, and an entry
+ * that came back whole stays in its stack to be tried again
+ * — a failure never quietly swallows a piece of history.
  */
 
 type SubjectKind = "event" | "absence";
@@ -47,9 +71,14 @@ type ValueInput = { itemDefinitionId: string; target?: TargetRefData | null; val
 /** A record step: the record stood as `before` before the
  *  operation and as `after` after it; a null side means the
  *  record did not exist on that side (a create / a delete).
- *  A delete's step also carries the record's additional items
- *  and the day orders it stood in, captured before the delete,
- *  so undoing the delete restores them too (論点6). */
+ *  The revisions the record carried on each side ride along:
+ *  an undo or a redo is only ever written when the record
+ *  still stands as the step's far side says it should, and a
+ *  successful application refreshes the boundary revisions of
+ *  every step whose side the record now matches. A delete's
+ *  step also carries the record's additional items and the
+ *  day orders it stood in, captured before the delete, so
+ *  undoing the delete restores them too (論点6). */
 interface RecordStep {
   type: "record";
   subjectKind: SubjectKind;
@@ -57,6 +86,8 @@ interface RecordStep {
   label: string;
   before: RecordMap | null;
   after: RecordMap | null;
+  beforeRevision: number | null;
+  afterRevision: number | null;
   restoreValues?: EventValueData[];
   restoreOrders?: { date: string; entries: EntryRef[] }[];
 }
@@ -124,14 +155,23 @@ export interface UndoEntry {
 export type UndoOutcome =
   | { kind: "done"; entry: UndoEntry }
   | { kind: "conflict"; entry: UndoEntry }
-  | { kind: "failed"; entry: UndoEntry; message: string }
+  | { kind: "failed"; entry: UndoEntry; message: string; restored: boolean }
   | { kind: "empty" };
 
 const HISTORY_LIMIT = 20;
-/** How long after the last save of a burst the gathered entry
- *  is closed even when no re-read follows (some saves, like the
- *  month notes', are followed by one — this is the backstop). */
-const GROUP_QUIET_MS = 800;
+
+/** A step's target no longer stands as the operation left it:
+ *  somebody else changed it in the meantime. Raised inside an
+ *  application and read as the conflict outcome, like the
+ *  platform's 409. */
+class UndoConflict extends Error {}
+
+/** A step can never be applied, however often it is tried:
+ *  undoing the delete of a colleague's leave whose texts this
+ *  reader may not see — the snapshot the screen holds is the
+ *  restricted shape, without the classification or the texts,
+ *  so the record cannot be stood back up as it was. */
+class UndoUnrestorable extends Error {}
 
 function stringField(record: RecordMap, key: string): string | null {
   const value = record[key];
@@ -166,16 +206,50 @@ function dailyKey(
   return `${date}|${itemDefinitionId}|${slot}|${targetKeyOf(target, targetId)}`;
 }
 
+/** The fields of a platform record that describe the record
+ *  itself rather than its content — its revision and the
+ *  bookkeeping of who saved it last and when. A snapshot read
+ *  from a range and the record a save answers with can differ
+ *  in these without the content having moved at all, so every
+ *  content comparison in this file leaves them out. */
+const RECORD_META_KEYS = new Set([
+  "revision",
+  "createdBy",
+  "createdAt",
+  "updatedBy",
+  "updatedVia",
+  "updatedAt",
+  // The platform keeps the confirmation stamps consistent
+  // with the certainty on every save (Issue #85), so a
+  // record read back can carry stamps the snapshot the step
+  // was taken from does not: the stamps are the platform's
+  // bookkeeping, not the content anybody chose.
+  "confirmedBy",
+  "confirmedAt",
+]);
+
+/** Whether two record contents say the same thing, leaving
+ *  the meta fields out (and, when `except` names more keys,
+ *  those too). A key missing on one side reads as null. */
+function sameRecordContent(
+  a: RecordMap,
+  b: RecordMap,
+  except: ReadonlySet<string> = RECORD_META_KEYS,
+): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const key of keys) {
+    if (except.has(key)) continue;
+    if (JSON.stringify(a[key] ?? null) !== JSON.stringify(b[key] ?? null)) return false;
+  }
+  return true;
+}
+
 /** Whether two record contents differ only in their dates —
  *  a drag's move (Issue #50), which the label names 移動. */
 function isMoveOnly(before: RecordMap, after: RecordMap, subjectKind: SubjectKind): boolean {
   const dateKeys = subjectKind === "event" ? ["startsOn", "endsOn"] : ["fromDate", "toDate"];
-  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-  keys.delete("revision");
-  for (const key of keys) {
-    if (dateKeys.includes(key)) continue;
-    if (JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)) return false;
-  }
+  const except = new Set([...RECORD_META_KEYS, ...dateKeys]);
+  if (!sameRecordContent(before, after, except)) return false;
   return dateKeys.some((key) => (before[key] ?? null) !== (after[key] ?? null));
 }
 
@@ -195,6 +269,9 @@ export interface UndoableApi {
   redoLabel: () => string | null;
   /** Close the entry still being gathered, if any. */
   flushPending: () => void;
+  /** The operation boundaries (論点7), also on the API口. */
+  beginOperation: () => void;
+  endOperation: () => void;
   undo: () => Promise<UndoOutcome>;
   redo: () => Promise<UndoOutcome>;
 }
@@ -217,7 +294,16 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
   const noteCache = new Map<string, { lifeGoal: string | null; healthGoal: string | null }>();
 
   let pendingSteps: UndoStep[] = [];
-  let quietTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The operation boundaries currently open (論点7): while
+   *  any is open, saves gather into the pending entry, which
+   *  closes when the last boundary closes. A save made with
+   *  no boundary open is an operation of its own (see
+   *  noteStep). */
+  let operationDepth = 0;
+  /** An undo or a redo in flight: a second one is turned
+   *  away until this one settles, so a held-down Ctrl+Z or a
+   *  double press can never run two applications at once. */
+  let applying = false;
 
   const recordKey = (subjectKind: SubjectKind, id: string) => `${subjectKind}:${id}`;
 
@@ -298,23 +384,27 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
 
   // ---- gathering one operation's steps -------------------------
 
+  function beginOperation(): void {
+    operationDepth++;
+  }
+
+  function endOperation(): void {
+    if (operationDepth > 0) operationDepth--;
+    if (operationDepth === 0) closePending();
+  }
+
   function noteStep(step: UndoStep): void {
     // A new edit buries the redoable entries (論点8).
     if (pendingSteps.length === 0) redoStack.length = 0;
     pendingSteps.push(step);
-    if (quietTimer !== null) clearTimeout(quietTimer);
-    quietTimer = setTimeout(() => {
-      quietTimer = null;
-      closePending();
-    }, GROUP_QUIET_MS);
     hooks.notify();
+    // Outside any session, the save that brought this step is
+    // the whole operation: close its entry now, so the next
+    // unrelated save never gathers into it.
+    if (operationDepth === 0) closePending();
   }
 
   function closePending(): void {
-    if (quietTimer !== null) {
-      clearTimeout(quietTimer);
-      quietTimer = null;
-    }
     if (pendingSteps.length === 0) return;
     const steps = pendingSteps;
     pendingSteps = [];
@@ -371,7 +461,67 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     }
   }
 
-  async function applyRecordStep(step: RecordStep, direction: "undo" | "redo"): Promise<void> {
+  /** Whether a record snapshot is a colleague's leave in the
+   *  restricted shape (Issue #203): the classification key is
+   *  absent altogether, where a full shape always carries it
+   *  (with a value or with null). Such a snapshot cannot be
+   *  written back — its texts and classification are not the
+   *  reader's to see, let alone to restore. */
+  function isRestrictedLeave(record: RecordMap): boolean {
+    return record["kind"] === "leave" && record["subdivisionKey"] === undefined;
+  }
+
+  /** The far side of a step must still be what stands: for an
+   *  undo, the content the operation left (`after`); for a
+   *  redo, the content it started from (`before`). The
+   *  screen's latest knowledge of the record is compared
+   *  against it, meta fields aside — a colleague's change
+   *  that a later own edit folded in passed through this
+   *  cache as that edit's `before`, so it is caught here even
+   *  though every revision this reader wrote against was
+   *  their own (論点5). A record the screen no longer knows
+   *  at all, or knows differently, is a conflict. */
+  function checkRecordStands(step: RecordStep, direction: "undo" | "redo"): void {
+    const expected = direction === "undo" ? step.after : step.before;
+    const current = recordCache.get(recordKey(step.subjectKind, step.id));
+    if (expected === null) {
+      if (current !== undefined) throw new UndoConflict("the record stands again");
+      return;
+    }
+    if (current === undefined || !sameRecordContent(current, expected)) {
+      throw new UndoConflict("the record no longer stands as the operation left it");
+    }
+  }
+
+  /** After a record was written by an application, every
+   *  step of that record in either stack whose one side the
+   *  record now matches takes the new revision as that side's
+   *  boundary, so the steps' before/after revisions stay true
+   *  as the chain is walked. */
+  function refreshBoundaryRevisions(
+    subjectKind: SubjectKind,
+    id: string,
+    content: RecordMap,
+    revision: number | null,
+    currentEntry?: UndoEntry,
+  ): void {
+    const visit = (entry: UndoEntry) => {
+      for (const step of entry.steps) {
+        if (step.type !== "record" || step.subjectKind !== subjectKind || step.id !== id) continue;
+        if (step.after && sameRecordContent(step.after, content)) step.afterRevision = revision;
+        if (step.before && sameRecordContent(step.before, content)) step.beforeRevision = revision;
+      }
+    };
+    for (const entry of [...undoStack, ...redoStack]) visit(entry);
+    if (currentEntry) visit(currentEntry);
+  }
+
+  async function applyRecordStep(
+    step: RecordStep,
+    direction: "undo" | "redo",
+    entry?: UndoEntry,
+  ): Promise<void> {
+    checkRecordStands(step, direction);
     const target = direction === "undo" ? step.before : step.after;
     const key = recordKey(step.subjectKind, step.id);
     const liveRevision = revisions.get(key);
@@ -385,6 +535,9 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       revisions.delete(key);
       recordCache.delete(key);
       return;
+    }
+    if (step.subjectKind === "absence" && isRestrictedLeave(target)) {
+      throw new UndoUnrestorable("伏せられた休暇は、内容が見えないため元に戻せませんでした");
     }
     if (liveRevision === undefined) {
       // (Re)create under the captured id, then restore what the
@@ -410,6 +563,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         remapId(step.subjectKind, step.id, newId);
         step.id = newId;
       }
+      refreshBoundaryRevisions(step.subjectKind, step.id, result.record, newRevision, entry);
       if (values && values.length > 0) {
         await raw.setEventValues({
           subjectKind: step.subjectKind,
@@ -419,7 +573,14 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       }
       if (step.restoreOrders) {
         for (const order of step.restoreOrders) {
-          await raw.setDayEntryOrder({ date: order.date, entries: clone(order.entries) });
+          // The captured sequence is restored by replacement:
+          // the day-to-day save merges, and a merge could
+          // never stand the day exactly as it stood.
+          await raw.setDayEntryOrder({
+            date: order.date,
+            entries: clone(order.entries),
+            replace: true,
+          });
           orderCache.set(order.date, clone(order.entries));
         }
       }
@@ -432,6 +593,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     const newRevision = revisionOf(result.record);
     if (newRevision !== null) revisions.set(key, newRevision);
     cacheRecord(step.subjectKind, result.record);
+    refreshBoundaryRevisions(step.subjectKind, step.id, result.record, newRevision, entry);
   }
 
   async function applyDailyCell(
@@ -473,12 +635,129 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     dailyCache.delete(key);
   }
 
-  async function applyStep(step: UndoStep, direction: "undo" | "redo"): Promise<void> {
+  /** Two value lists say the same thing when they name the
+   *  same items at the same targets with equal values, in
+   *  any order. */
+  function sameValueInputs(a: ValueInput[], b: ValueInput[]): boolean {
+    if (a.length !== b.length) return false;
+    const byKey = new Map(
+      b.map((v) => [`${v.itemDefinitionId}|${targetKeyOf(v.target)}`, v.value]),
+    );
+    for (const v of a) {
+      const key = `${v.itemDefinitionId}|${targetKeyOf(v.target)}`;
+      if (!byKey.has(key)) return false;
+      if (JSON.stringify(byKey.get(key) ?? null) !== JSON.stringify(v.value ?? null)) return false;
+    }
+    return true;
+  }
+
+  /** The additional items carry no revision, so before they
+   *  are written back they are read as they now stand and
+   *  compared with the state the operation left: a set
+   *  somebody else rewrote is a conflict, as is a set that
+   *  can no longer be read or converted for comparison. */
+  async function checkValuesStand(
+    step: EventValuesStep,
+    direction: "undo" | "redo",
+  ): Promise<void> {
+    const expected = direction === "undo" ? step.after : step.before;
+    let rows: EventValueData[];
+    try {
+      rows = await raw.getEventValues({ subjectKind: step.subjectKind, subjectId: step.subjectId });
+    } catch {
+      throw new UndoConflict("the additional items can no longer be read");
+    }
+    const current: ValueInput[] = [];
+    for (const row of rows) {
+      const converted = valueInputOf(row);
+      if (!converted) throw new UndoConflict("the additional items can no longer be compared");
+      current.push(converted);
+    }
+    if (!sameValueInputs(current, expected)) {
+      throw new UndoConflict("the additional items no longer stand as the operation left them");
+    }
+  }
+
+  /** A daily cell state's plain value: the value a session
+   *  write sent, or a seen row converted back. A row that can
+   *  no longer be converted cannot be compared — a conflict,
+   *  never a guess. */
+  function dailyStateValue(state: DailyCellState): unknown {
+    if (!state.present) return null;
+    if (state.value !== undefined) return state.value;
+    if (state.row) {
+      const converted = valueInputOf(state.row);
+      if (!converted) throw new UndoConflict("a daily value can no longer be compared");
+      return converted.value;
+    }
+    return null;
+  }
+
+  /** A daily value carries no revision: the screen's latest
+   *  knowledge of the cell must still match the state the
+   *  operation left before the cell is written back. */
+  function checkDailyStands(step: DailyValueStep, direction: "undo" | "redo"): void {
+    const expected = direction === "undo" ? step.after : step.before;
+    const current =
+      dailyCache.get(dailyKey(step.date, step.itemDefinitionId, step.slot, step.target)) ??
+      ({ present: false } as DailyCellState);
+    if (current.present !== expected.present) {
+      throw new UndoConflict("the daily value no longer stands as the operation left it");
+    }
+    if (expected.present) {
+      const a = dailyStateValue(current);
+      const b = dailyStateValue(expected);
+      if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) {
+        throw new UndoConflict("the daily value no longer stands as the operation left it");
+      }
+    }
+  }
+
+  /** A day's order carries no revision either: the stored
+   *  sequence the screen last read must still agree with the
+   *  state the operation left, on every entry either state
+   *  names or the screen still knows — entries known to
+   *  neither (a record deleted since, whose place the stored
+   *  sequence still holds) say nothing either way. */
+  function checkOrderStands(step: DayOrderStep, direction: "undo" | "redo"): void {
+    const expected = direction === "undo" ? step.after : step.before;
+    const current = orderCache.get(step.date) ?? [];
+    const stepKeys = new Set(
+      [...step.before, ...step.after].map((ref) => recordKey(ref.kind, ref.id)),
+    );
+    const relevant = (ref: EntryRef): boolean =>
+      stepKeys.has(recordKey(ref.kind, ref.id)) || recordCache.has(recordKey(ref.kind, ref.id));
+    const a = current.filter(relevant);
+    const b = expected.filter(relevant);
+    if (JSON.stringify(a) !== JSON.stringify(b)) {
+      throw new UndoConflict("the day's order no longer stands as the operation left it");
+    }
+  }
+
+  /** The month notes, the same: no revision, so the screen's
+   *  latest knowledge must match before they are written. */
+  function checkNoteStands(step: MonthNoteStep, direction: "undo" | "redo"): void {
+    const expected = direction === "undo" ? step.after : step.before;
+    const current = noteCache.get(`${step.viewId}|${step.month}`) ?? {
+      lifeGoal: null,
+      healthGoal: null,
+    };
+    if (current.lifeGoal !== expected.lifeGoal || current.healthGoal !== expected.healthGoal) {
+      throw new UndoConflict("the month notes no longer stand as the operation left them");
+    }
+  }
+
+  async function applyStep(
+    step: UndoStep,
+    direction: "undo" | "redo",
+    entry?: UndoEntry,
+  ): Promise<void> {
     switch (step.type) {
       case "record":
-        await applyRecordStep(step, direction);
+        await applyRecordStep(step, direction, entry);
         return;
       case "eventValues":
+        await checkValuesStand(step, direction);
         await raw.setEventValues({
           subjectKind: step.subjectKind,
           subjectId: step.subjectId,
@@ -486,15 +765,22 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         });
         return;
       case "dailyValue":
+        checkDailyStands(step, direction);
         await applyDailyCell(step, step.target, direction === "undo" ? step.before : step.after);
         return;
       case "dayOrder": {
+        checkOrderStands(step, direction);
         const entries = direction === "undo" ? step.before : step.after;
-        await raw.setDayEntryOrder({ date: step.date, entries: clone(entries) });
+        // Restored by replacement, never by the day-to-day
+        // save: that save merges into the stored sequence, so
+        // it could neither clear an order the operation made
+        // nor take away one it removed.
+        await raw.setDayEntryOrder({ date: step.date, entries: clone(entries), replace: true });
         orderCache.set(step.date, clone(entries));
         return;
       }
       case "monthNote": {
+        checkNoteStands(step, direction);
         const state = direction === "undo" ? step.before : step.after;
         await raw.setViewMonthNote({ viewId: step.viewId, month: step.month, ...state });
         noteCache.set(`${step.viewId}|${step.month}`, { ...state });
@@ -503,19 +789,55 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     }
   }
 
+  /** Walks the steps an application already landed back the
+   *  other way, best effort: true when every one of them was
+   *  reversed, so the screen stands exactly as it stood
+   *  before the application began. */
+  async function compensate(
+    applied: UndoStep[],
+    direction: "undo" | "redo",
+    entry: UndoEntry,
+  ): Promise<boolean> {
+    const opposite = direction === "undo" ? "redo" : "undo";
+    for (const step of [...applied].reverse()) {
+      try {
+        await applyStep(step, opposite, entry);
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
   async function applyEntry(entry: UndoEntry, direction: "undo" | "redo"): Promise<UndoOutcome> {
     const steps = direction === "undo" ? [...entry.steps].reverse() : entry.steps;
+    const applied: UndoStep[] = [];
     try {
-      for (const step of steps) await applyStep(step, direction);
+      for (const step of steps) {
+        await applyStep(step, direction, entry);
+        applied.push(step);
+      }
       return { kind: "done", entry };
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) {
+      if (
+        cause instanceof UndoConflict ||
+        (cause instanceof ApiError && (cause.status === 409 || cause.status === 404))
+      ) {
+        // What already landed is walked back, so a refused
+        // entry changes nothing at all.
+        await compensate(applied, direction, entry);
         return { kind: "conflict", entry };
       }
+      if (cause instanceof UndoUnrestorable) {
+        await compensate(applied, direction, entry);
+        return { kind: "failed", entry, message: cause.message, restored: false };
+      }
+      const restored = await compensate(applied, direction, entry);
       return {
         kind: "failed",
         entry,
         message: cause instanceof Error ? cause.message : "サーバーでエラーが起きました",
+        restored,
       };
     }
   }
@@ -542,6 +864,8 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       label: recordStepLabel(subjectKind, before, after, override),
       before: before ? clone(before) : null,
       after: clone(after),
+      beforeRevision: before ? revisionOf(before) : null,
+      afterRevision: revisionOf(after),
       ...extra,
     });
   }
@@ -583,6 +907,8 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       label: recordStepLabel(subjectKind, before, null),
       before: clone(before),
       after: null,
+      beforeRevision: revisionOf(before),
+      afterRevision: null,
       ...(extra ?? {}),
     });
   }
@@ -620,19 +946,24 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
   const api: ScheduleApi = {
     ...raw,
 
+    // The operation boundaries (論点7): the screen's editing
+    // sessions open and close these on the API口 they are
+    // given, and the saves between them gather into one
+    // history entry. A read is not a boundary — entries end
+    // where the screen says they end.
+    beginOperation,
+    endOperation,
+
     getBootstrap: async () => {
-      closePending();
       const bootstrap = await raw.getBootstrap();
       return bootstrap;
     },
     getRange: async (input) => {
-      closePending();
       const range = await raw.getRange(input);
       harvestRange(range);
       return range;
     },
     getSummary: async (input) => {
-      closePending();
       return raw.getSummary(input);
     },
 
@@ -802,31 +1133,53 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
 
   return {
     api,
-    canUndo: () => pendingSteps.length > 0 || undoStack.length > 0,
-    canRedo: () => redoStack.length > 0,
+    canUndo: () => !applying && (pendingSteps.length > 0 || undoStack.length > 0),
+    canRedo: () => !applying && redoStack.length > 0,
     undoLabel: () => {
       if (pendingSteps.length > 0) return (pendingSteps[0] as UndoStep).label;
       return undoStack[undoStack.length - 1]?.label ?? null;
     },
     redoLabel: () => redoStack[redoStack.length - 1]?.label ?? null,
     flushPending: closePending,
+    beginOperation,
+    endOperation,
     undo: async () => {
+      // One application at a time: a call that arrives while
+      // another is in flight is turned away, so a held key or
+      // a double press never overlaps two applications.
+      if (applying) return { kind: "empty" } as UndoOutcome;
       closePending();
       const entry = undoStack.pop();
       if (!entry) return { kind: "empty" } as UndoOutcome;
-      const outcome = await applyEntry(entry, "undo");
-      if (outcome.kind === "done") redoStack.push(entry);
-      hooks.notify();
-      return outcome;
+      applying = true;
+      try {
+        const outcome = await applyEntry(entry, "undo");
+        if (outcome.kind === "done") redoStack.push(entry);
+        // A failure that was walked back whole leaves the
+        // entry where it was, to be tried again — it is only
+        // conflicts and the hopeless that bury an entry.
+        else if (outcome.kind === "failed" && outcome.restored) undoStack.push(entry);
+        return outcome;
+      } finally {
+        applying = false;
+        hooks.notify();
+      }
     },
     redo: async () => {
+      if (applying) return { kind: "empty" } as UndoOutcome;
       closePending();
       const entry = redoStack.pop();
       if (!entry) return { kind: "empty" } as UndoOutcome;
-      const outcome = await applyEntry(entry, "redo");
-      if (outcome.kind === "done") undoStack.push(entry);
-      hooks.notify();
-      return outcome;
+      applying = true;
+      try {
+        const outcome = await applyEntry(entry, "redo");
+        if (outcome.kind === "done") undoStack.push(entry);
+        else if (outcome.kind === "failed" && outcome.restored) redoStack.push(entry);
+        return outcome;
+      } finally {
+        applying = false;
+        hooks.notify();
+      }
     },
   };
 }
