@@ -1,6 +1,7 @@
 import type {
   AbsenceSubdivisionData,
   ApplyRotationResultData,
+  AttachmentData,
   BootstrapData,
   DefinitionSetData,
   DutyChangeData,
@@ -140,6 +141,28 @@ export interface ScheduleApi {
     subjectId: string;
     values: { itemDefinitionId: string; target?: TargetRefData | null; value: unknown }[];
   }): Promise<unknown>;
+  // Issue #253: file attachments on events and absences. These
+  // are the platform's own endpoints, called directly like the
+  // logout above — the files live in the platform's database and
+  // the platform judges who may attach, open and remove them.
+  // Optional in the interface: screens that cannot offer them
+  // (a test fake, an older adapter) simply hide the section.
+  listAttachments?(input: {
+    subjectKind: "event" | "absence";
+    subjectId: string;
+  }): Promise<AttachmentData[]>;
+  uploadAttachment?(input: {
+    subjectKind: "event" | "absence";
+    subjectId: string;
+    file: File;
+  }): Promise<AttachmentData>;
+  removeAttachment?(input: { id: string }): Promise<{ deleted: true }>;
+  /** Brings back an attachment removed by a delete (its own, or
+   *  its entry's): the other half of the undo (Issue #253 論点2). */
+  restoreAttachment?(input: { id: string }): Promise<AttachmentData>;
+  /** The URL the file's bytes are served from. PDF and images
+   *  open inline in a new tab; the office kinds download. */
+  attachmentContentUrl?(id: string): string;
   // The duty panel's actions (Issue #38), served by the same
   // endpoints: the rotation preview / apply of Issue #30 and the
   // change / conflict operations of Issue #31.
@@ -367,11 +390,15 @@ export interface ScheduleApiOptions {
    *  the platform lives on the same domain (8-3-1), so the default
    *  is its absolute path. */
   authBaseUrl?: string;
+  /** Base of the platform's API, for the attachment calls
+   *  (Issue #253): same domain, absolute path, like authBaseUrl. */
+  platformBaseUrl?: string;
 }
 
 export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi {
   const baseUrl = (options.baseUrl ?? "./api").replace(/\/+$/, "");
   const authBaseUrl = (options.authBaseUrl ?? "/platform/api/v1/auth").replace(/\/+$/, "");
+  const platformBaseUrl = (options.platformBaseUrl ?? "/platform/api/v1").replace(/\/+$/, "");
   const fetchImpl = options.fetchImpl ?? fetch;
 
   async function call<T>(action: string, request: unknown): Promise<T> {
@@ -411,6 +438,35 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     return body as T;
   }
 
+  /** One call to the platform's own API (the attachment calls,
+   *  Issue #253): same session cookie, same 401 / 403 split as
+   *  `call`, but the platform's absolute path and — for uploads —
+   *  a raw body rather than JSON. */
+  async function platformFetch(path: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetchImpl(`${platformBaseUrl}${path}`, {
+        credentials: "same-origin",
+        ...init,
+      });
+    } catch {
+      throw new ApiError(0, "サーバーに接続できませんでした");
+    }
+  }
+
+  async function platformJson(res: Response): Promise<unknown> {
+    const body: unknown = await res.json().catch(() => null);
+    const message =
+      body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
+        ? ((body as { error: string }).error as string)
+        : undefined;
+    if (res.status === 401) throw new UnauthorizedError(message);
+    if (res.status === 403) throw new ForbiddenError(message);
+    if (res.status < 200 || res.status >= 300) {
+      throw new ApiError(res.status, message ?? `サーバーが ${res.status} を返しました`);
+    }
+    return body;
+  }
+
   return {
     getBootstrap: () => call<BootstrapData>("getBootstrap", {}),
     logout: async () => {
@@ -445,6 +501,47 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     deleteDailyValue: (input) => call<{ deleted: true }>("deleteDailyValue", input),
     getEventValues: (input) => call<EventValueData[]>("getEventValues", input),
     setEventValues: (input) => call<unknown>("setEventValues", input),
+    // Attachments (Issue #253): the platform's endpoints, called
+    // directly. Errors keep the platform's own wording — the
+    // limit messages are the ones the person must read.
+    listAttachments: async (input) => {
+      const res = await platformFetch(
+        `/calendar/${input.subjectKind === "event" ? "events" : "absences"}/${encodeURIComponent(input.subjectId)}/attachments`,
+        { method: "GET" },
+      );
+      const body = (await platformJson(res)) as { items: AttachmentData[] };
+      return body.items;
+    },
+    uploadAttachment: async (input) => {
+      const res = await platformFetch(
+        `/calendar/${input.subjectKind === "event" ? "events" : "absences"}/${encodeURIComponent(input.subjectId)}/attachments`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/octet-stream",
+            "x-file-name": encodeURIComponent(input.file.name),
+          },
+          body: input.file,
+        },
+      );
+      return (await platformJson(res)) as AttachmentData;
+    },
+    removeAttachment: async (input) => {
+      const res = await platformFetch(`/calendar/attachments/${encodeURIComponent(input.id)}`, {
+        method: "DELETE",
+      });
+      await platformJson(res);
+      return { deleted: true as const };
+    },
+    restoreAttachment: async (input) => {
+      const res = await platformFetch(
+        `/calendar/attachments/${encodeURIComponent(input.id)}/restore`,
+        { method: "POST" },
+      );
+      return (await platformJson(res)) as AttachmentData;
+    },
+    attachmentContentUrl: (id) =>
+      `${platformBaseUrl}/calendar/attachments/${encodeURIComponent(id)}/content`,
     previewRotation: (input) => call<RotationPlanCellData[]>("previewRotation", input),
     applyRotation: (input) => call<ApplyRotationResultData>("applyRotation", input),
     rebuildDutyAssignments: (input) => call<RebuildDutyResultData>("rebuildDutyAssignments", input),

@@ -21,6 +21,7 @@ import {
 } from "./lib";
 import type { BootstrapData, EventValueData, TargetRefData } from "./types";
 import { AbsenceForm } from "./detail/AbsenceForm";
+import { AttachmentsSection } from "./detail/AttachmentsSection";
 import { EventForm } from "./detail/EventForm";
 import {
   ItemFields,
@@ -1055,6 +1056,15 @@ export function DetailModal({
               certaintyField={certaintyField}
             />
           )}
+          <AttachmentsSection
+            api={api}
+            subjectKind={subjectKind}
+            subjectId={recordId}
+            canWrite={!isViewer}
+            onError={fail}
+            onNotice={setNotice}
+            onChanged={onSaved}
+          />
           {provisional && eventRoleId && (
             <div>
               <span className="detail-label">参加する人</span>

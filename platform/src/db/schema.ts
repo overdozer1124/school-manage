@@ -4,6 +4,7 @@ import {
   bigserial,
   boolean,
   check,
+  customType,
   date,
   index,
   integer,
@@ -17,6 +18,18 @@ import {
   uniqueIndex,
   foreignKey,
 } from "drizzle-orm/pg-core";
+
+/**
+ * A bytea column (file bytes, Issue #253). drizzle-orm 0.44 has no
+ * built-in bytea builder, so the type is declared here; the
+ * postgres-js driver hands bytea values back as Uint8Array and
+ * accepts a Buffer on write, which the attachment store normalizes.
+ */
+const bytea = customType<{ data: Buffer; driverData: Uint8Array }>({
+  dataType() {
+    return "bytea";
+  },
+});
 
 /**
  * Platform (shared foundation) schema. Tenancy rules
@@ -653,6 +666,54 @@ export const absences = pgTable(
       foreignColumns: [roles.schoolId, roles.id],
       name: "absences_role_fk",
     }),
+  ],
+);
+
+/**
+ * Files attached to an event or an absence (Issue #253). The bytes
+ * live in the platform database itself (decision 論点2: no object
+ * storage), one row per file, so an entry's attachments are counted
+ * and served from the same place that judges who may see the entry.
+ *
+ * owner_kind + owner_id name the entry the file belongs to. There is
+ * no foreign key to the owner: the two owner kinds live in different
+ * tables, so — like an absence's group_id — the owner is a bare id,
+ * and the stores keep the pairing honest: an upload checks the owner
+ * exists in the school, and deleting an entry soft-deletes its
+ * attachments in the same transaction.
+ *
+ * Deletion is soft (deleted_at) so the schedule's undo can bring an
+ * attachment back after its entry was deleted and re-created, and so
+ * removing one file can itself be undone. The undo window is bounded
+ * in practice by the store's opportunistic purge of long-deleted
+ * rows; the byte column is what the school total limit counts while
+ * the row is live (deleted_at is null).
+ */
+export const attachments = pgTable(
+  "attachments",
+  {
+    schoolId: text("school_id")
+      .notNull()
+      .references(() => schools.schoolId),
+    id: text("id").notNull(),
+    /** Which kind of entry owns the file: "event" or "absence". */
+    ownerKind: text("owner_kind").notNull(),
+    /** The owning entry's id (a bare id, see the note above). */
+    ownerId: text("owner_id").notNull(),
+    fileName: text("file_name").notNull(),
+    /** The verified content type (checked against the bytes, Issue #253 論点3). */
+    contentType: text("content_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    data: bytea("data").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: createdAt(),
+    /** Set when the file (or its entry) is deleted; undo restores by clearing it. */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.id] }),
+    check("attachments_owner_kind_check", sql`${t.ownerKind} in ('event', 'absence')`),
+    index("attachments_owner_index").on(t.schoolId, t.ownerKind, t.ownerId),
   ],
 );
 

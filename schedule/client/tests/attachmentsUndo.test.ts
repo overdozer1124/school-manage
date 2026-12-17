@@ -1,0 +1,260 @@
+import { describe, expect, it } from "vitest";
+import { ApiError, type ScheduleApi } from "../src/api";
+import { createUndoableApi, type UndoableApi } from "../src/undo";
+import type { AttachmentData, BootstrapData, RangeData } from "../src/types";
+
+// Attachments in the undo history (Issue #253 論点2, on Issue
+// #224's machinery): an attach / detach made on the detail
+// screen is a step of the screen's operation, and a delete's
+// undo brings the files the delete took with the record back.
+// The fake carries the platform's semantics — a detach and an
+// entry delete only soft-delete a file, and a restore brings
+// it back by id. Another person's change is simulated by
+// calling the fake directly, behind the history's back.
+
+type Rec = Record<string, unknown>;
+
+const DATE = "2026-11-10";
+
+function bootstrapFixture(): BootstrapData {
+  return {
+    itemDefinitions: [],
+    masters: { staff: [{ id: "staff-1", name: "山田" }], grades: [], dayPatterns: [] },
+  } as unknown as BootstrapData;
+}
+
+/** A complete event shape — every key of the platform's
+ *  record — because only a complete snapshot can be created
+ *  again by an undo (Issue #224 re-review, 必須4). */
+const eventBody = (id: string, title: string): Rec => ({
+  schoolId: "school-1",
+  id,
+  updatedBy: "user-1",
+  updatedVia: "schedule",
+  createdBy: "user-1",
+  confirmedBy: "user-1",
+  confirmedAt: "2026-11-01T00:00:00.000Z",
+  title,
+  kind: "event",
+  kindLabel: null,
+  datePrecision: "day",
+  startsOn: DATE,
+  endsOn: DATE,
+  time: { kind: "all_day" },
+  locationId: null,
+  locationText: null,
+  purpose: null,
+  description: null,
+  certainty: "confirmed",
+  visibility: "staff_only",
+  targets: [],
+  impacts: [],
+  assignees: [],
+});
+
+interface FakeAttachment {
+  meta: AttachmentData;
+  deleted: boolean;
+}
+
+class FakeApi {
+  events = new Map<string, Rec>();
+  attachments = new Map<string, FakeAttachment>();
+  private seq = 0;
+
+  liveFor(ownerId: string): AttachmentData[] {
+    return [...this.attachments.values()]
+      .filter((a) => !a.deleted && a.meta.ownerId === ownerId)
+      .map((a) => a.meta);
+  }
+
+  api: ScheduleApi = {
+    getRange: async () => this.range(),
+    createEvent: async (input: Parameters<ScheduleApi["createEvent"]>[0]) => {
+      const record = { ...input.event, revision: 1 };
+      this.events.set(record["id"] as string, record);
+      return { record, values: [] };
+    },
+    updateEvent: async (input: Parameters<ScheduleApi["updateEvent"]>[0]) => {
+      const existing = this.events.get(input.id);
+      if (!existing) throw new Error(`not found: ${input.id}`);
+      if (existing["revision"] !== input.revision) throw new ApiError(409, "revision conflict");
+      const record = { ...input.event, id: input.id, revision: input.revision + 1 };
+      this.events.set(input.id, record);
+      return { record, values: null };
+    },
+    deleteEvent: async (input: Parameters<ScheduleApi["deleteEvent"]>[0]) => {
+      const existing = this.events.get(input.id);
+      if (!existing) throw new Error(`not found: ${input.id}`);
+      if (existing["revision"] !== input.revision) throw new ApiError(409, "revision conflict");
+      this.events.delete(input.id);
+      // The platform takes the entry's attachments with it
+      // (soft-deleted, Issue #253 論点2).
+      for (const a of this.attachments.values()) {
+        if (a.meta.ownerId === input.id) a.deleted = true;
+      }
+      return { deleted: true as const };
+    },
+    getEventValues: async () => [],
+    setEventValues: async () => ({}),
+    listAttachments: async (input) => this.liveFor(input.subjectId),
+    uploadAttachment: async (input) => {
+      const meta: AttachmentData = {
+        id: `att-${++this.seq}`,
+        ownerKind: input.subjectKind,
+        ownerId: input.subjectId,
+        fileName: input.file.name,
+        contentType: "application/pdf",
+        sizeBytes: input.file.size,
+        createdBy: "user-1",
+        createdAt: "2026-11-10T00:00:00.000Z",
+      };
+      this.attachments.set(meta.id, { meta, deleted: false });
+      return meta;
+    },
+    removeAttachment: async (input) => {
+      const found = this.attachments.get(input.id);
+      if (!found || found.deleted) throw new ApiError(404, "見つかりません");
+      found.deleted = true;
+      return { deleted: true as const };
+    },
+    restoreAttachment: async (input) => {
+      const found = this.attachments.get(input.id);
+      if (!found || !found.deleted) throw new ApiError(404, "見つかりません");
+      found.deleted = false;
+      return found.meta;
+    },
+    attachmentContentUrl: (id) => `fake:///${id}`,
+  } as unknown as ScheduleApi;
+
+  range(): RangeData {
+    return {
+      view: { id: "view-1" },
+      from: "2026-11-01",
+      to: "2026-11-30",
+      days: [
+        {
+          date: DATE,
+          day: {},
+          holidays: [],
+          // The staff read's shape: the live attachment count
+          // rides on the record (Issue #253).
+          events: [...this.events.values()].map((record) => {
+            const count = this.liveFor(record["id"] as string).length;
+            return count > 0 ? { ...record, attachmentCount: count } : record;
+          }),
+          absences: [],
+          entryOrder: [],
+          dailyValues: [],
+          dutyAssignments: [],
+        },
+      ],
+      undecided: [],
+      eventValues: [],
+      conflicts: [],
+      monthNotes: [],
+    } as unknown as RangeData;
+  }
+}
+
+function setup(): { fake: FakeApi; undoable: UndoableApi } {
+  const fake = new FakeApi();
+  const undoable = createUndoableApi(fake.api, {
+    getBootstrap: () => bootstrapFixture(),
+    notify: () => {},
+  });
+  return { fake, undoable };
+}
+
+const pdf = (name: string): File => new File(["%PDF-1.4\n"], name, { type: "application/pdf" });
+
+describe("attachments in the undo history (Issue #253)", () => {
+  it("undoes an attach and redoes it", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("ev-1", { ...eventBody("ev-1", "行事"), revision: 1 });
+
+    await undoable.api.uploadAttachment?.({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      file: pdf("お知らせ.pdf"),
+    });
+    expect(fake.liveFor("ev-1")).toHaveLength(1);
+    expect(undoable.canUndo()).toBe(true);
+    expect(undoable.undoLabel()).toBe("『お知らせ.pdf』の添付");
+
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    expect(fake.liveFor("ev-1")).toHaveLength(0);
+
+    const redone = await undoable.redo();
+    expect(redone.kind).toBe("done");
+    expect(fake.liveFor("ev-1")).toHaveLength(1);
+  });
+
+  it("undoes a detach by restoring the file", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("ev-1", { ...eventBody("ev-1", "行事"), revision: 1 });
+    const created = await fake.api.uploadAttachment?.({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      file: pdf("要項.pdf"),
+    });
+
+    await undoable.api.removeAttachment?.({ id: created?.id as string });
+    expect(fake.liveFor("ev-1")).toHaveLength(0);
+
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    expect(fake.liveFor("ev-1")).toHaveLength(1);
+  });
+
+  it("undoing an entry's delete brings its attachments back", async () => {
+    const { fake, undoable } = setup();
+    await undoable.api.createEvent({ event: eventBody("ev-1", "行事") });
+    undoable.flushPending();
+    await fake.api.uploadAttachment?.({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      file: pdf("要項.pdf"),
+    });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+
+    await undoable.api.deleteEvent({ id: "ev-1", revision: 1 });
+    expect(fake.events.has("ev-1")).toBe(false);
+    expect(fake.liveFor("ev-1")).toHaveLength(0);
+
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    expect(fake.events.has("ev-1")).toBe(true);
+    expect(fake.liveFor("ev-1")).toHaveLength(1);
+  });
+
+  it("an attachment count on a re-read is not a change of the record", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("ev-1", { ...eventBody("ev-1", "行事"), revision: 1 });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+
+    await undoable.api.updateEvent({
+      id: "ev-1",
+      revision: 1,
+      event: eventBody("ev-1", "行事（変更）"),
+    });
+    undoable.flushPending();
+
+    // A file is attached behind the history's back and the
+    // range is read again: the record the screen now holds
+    // carries a count the step's snapshot does not. The undo
+    // must still land — the count is bookkeeping, not content.
+    await fake.api.uploadAttachment?.({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      file: pdf("要項.pdf"),
+    });
+    await undoable.api.getRange({ from: "2026-11-01", to: "2026-11-30", viewId: "view-1" });
+
+    const undone = await undoable.undo();
+    expect(undone.kind).toBe("done");
+    expect(fake.events.get("ev-1")).toMatchObject({ title: "行事" });
+    expect(fake.liveFor("ev-1")).toHaveLength(1);
+  });
+});

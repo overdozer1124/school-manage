@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
+import { AttachmentMark } from "./AttachmentMark";
 import { EntryText } from "./cellText";
 import { entryNarrowRef } from "./entryNarrow";
 import {
@@ -311,10 +312,12 @@ export function TransposedTable({
                           onClick={() => openEventDetail(event, day)}
                         >
                           <EntryText text={text} />
+                          <AttachmentMark record={event} />
                         </button>
                       ) : (
                         <span key={id} className="transposed-event" ref={entryNarrowRef}>
                           <EntryText text={text} />
+                          <AttachmentMark record={event} />
                         </span>
                       );
                     })}

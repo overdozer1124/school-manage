@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { UnauthorizedError } from "./api";
+import { AttachmentMark } from "./AttachmentMark";
 import { buildEventRecord, type CellEditorContext } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
@@ -367,10 +368,12 @@ export function WeekTimeline({
         }}
       >
         {entry.text}
+        <AttachmentMark record={entry.record} />
       </button>
     ) : (
       <span key={entry.id} className={className}>
         {entry.text}
+        <AttachmentMark record={entry.record} />
       </span>
     );
 
@@ -628,6 +631,7 @@ export function WeekTimeline({
                         }}
                       >
                         {label}
+                        <AttachmentMark record={entry.record} />
                       </button>
                     ) : (
                       <span
@@ -639,6 +643,7 @@ export function WeekTimeline({
                         data-lane={lane}
                       >
                         {label}
+                        <AttachmentMark record={entry.record} />
                       </span>
                     );
                   })}

@@ -28,6 +28,7 @@ import {
   type AbsenceStore,
   type AbsenceSubdivisionStore,
 } from "../db/absences.js";
+import type { AttachmentStore } from "../db/attachments.js";
 import { RevisionConflictError } from "../db/changes.js";
 import type { Membership, Product } from "../db/schema.js";
 
@@ -73,6 +74,11 @@ export interface AbsencesRouterDeps {
   authStore: AuthStore;
   absenceStore: AbsenceStore;
   subdivisionStore: AbsenceSubdivisionStore;
+  /** When wired, read answers carry an absence's live attachment
+   *  count (Issue #253) — but only for a reader who may see the
+   *  absence's texts: a hidden leave's attachments stay as hidden
+   *  as its purpose, count included (論点4). */
+  attachmentStore?: AttachmentStore;
 }
 
 function bodyObject(req: Request): Record<string, unknown> {
@@ -302,6 +308,33 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
     return new Map(items.map((s) => [visibilityKey(s.code, s.key), s.visibleToStaff]));
   }
 
+  /** Read answers with the attachment counts filled in (Issue
+   *  #253), for exactly the absences whose texts this viewer may
+   *  see — the count follows the texts' rule, so a hidden leave
+   *  does not even reveal that it carries files. */
+  async function withCounts(
+    schoolId: string,
+    items: Absence[],
+    viewer: AbsenceViewer,
+    visibility: SubdivisionVisibility,
+  ): Promise<unknown[]> {
+    const bodies = items.map((item) => readResponse(item, viewer, visibility));
+    if (!deps.attachmentStore || items.length === 0) return bodies;
+    const visible = items.filter((item) => canViewAbsenceTexts(item, viewer));
+    if (visible.length === 0) return bodies;
+    const counts = await deps.attachmentStore.countsForOwners(
+      schoolId,
+      "absence",
+      visible.map((item) => item.id),
+    );
+    return items.map((item, index) => {
+      const count = counts.get(item.id);
+      return count
+        ? { ...(bodies[index] as Record<string, unknown>), attachmentCount: count }
+        : bodies[index];
+    });
+  }
+
   // --- The school's subdivision definitions -------------------------
 
   router.get(subdivisions, async (req, res) => {
@@ -410,7 +443,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const viewer = viewerOf(authed.membership, flags);
       const items = await deps.absenceStore.listPending(authed.claims.schoolId);
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.json({ items: items.map((item) => readResponse(item, viewer, visibility)) });
+      res.json({ items: await withCounts(authed.claims.schoolId, items, viewer, visibility) });
     } catch (error) {
       handleError(res, error);
     }
@@ -424,7 +457,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const viewer = viewerOf(authed.membership, flags);
       const items = await deps.absenceStore.listRange(authed.claims.schoolId, range);
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.json({ items: items.map((item) => readResponse(item, viewer, visibility)) });
+      res.json({ items: await withCounts(authed.claims.schoolId, items, viewer, visibility) });
     } catch (error) {
       handleError(res, error);
     }
@@ -438,7 +471,13 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       if (!item) throw new AbsenceNotFoundError("absence", id);
       const flags = await roleFlags(deps.authStore, authed.membership.id);
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.json(readResponse(item, viewerOf(authed.membership, flags), visibility));
+      const [body] = await withCounts(
+        authed.claims.schoolId,
+        [item],
+        viewerOf(authed.membership, flags),
+        visibility,
+      );
+      res.json(body);
     } catch (error) {
       handleError(res, error);
     }

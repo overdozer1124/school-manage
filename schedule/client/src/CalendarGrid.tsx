@@ -1,5 +1,6 @@
 import { useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
+import { AttachmentMark } from "./AttachmentMark";
 import type { CellEditorContext } from "./cells";
 import { DayDetail } from "./DayDetail";
 import type { EventDragContext } from "./drag";
@@ -408,6 +409,7 @@ export function CalendarGrid({
                           }}
                         >
                           {bar.text}
+                          <AttachmentMark record={bar.record} />
                         </button>
                       ) : (
                         <span
@@ -418,6 +420,7 @@ export function CalendarGrid({
                           data-end={bar.end}
                         >
                           {bar.text}
+                          <AttachmentMark record={bar.record} />
                         </span>
                       );
                     })}
@@ -495,6 +498,7 @@ export function CalendarGrid({
                               }}
                             >
                               {line.text}
+                              <AttachmentMark record={line.record} />
                             </button>
                           ) : (
                             <span
@@ -502,6 +506,7 @@ export function CalendarGrid({
                               className="grid-entry"
                             >
                               {line.text}
+                              <AttachmentMark record={line.record} />
                             </span>
                           ),
                         )}
