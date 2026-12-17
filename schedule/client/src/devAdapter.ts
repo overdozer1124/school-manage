@@ -723,6 +723,8 @@ function value(
     valueBoolean: null,
     valueOptionId: null,
     valuePersonId: null,
+    textColor: null,
+    bold: false,
     ...partial,
   };
 }
@@ -2457,6 +2459,13 @@ export function createDevApi(): ScheduleApi {
         ...input.event,
         id: input.id,
         revision: input.revision + 1,
+        // An omitted text style keeps the stored one, as on
+        // the platform (Issue #250).
+        textColor:
+          input.event["textColor"] === undefined
+            ? (existing["textColor"] ?? null)
+            : input.event["textColor"],
+        bold: input.event["bold"] === undefined ? (existing["bold"] ?? false) : input.event["bold"],
       };
       if (record["certainty"] === "confirmed") {
         if (existing["certainty"] === "confirmed" && existing["confirmedBy"]) {
@@ -2510,6 +2519,14 @@ export function createDevApi(): ScheduleApi {
           input.absence["groupId"] === undefined
             ? (existing["groupId"] ?? null)
             : input.absence["groupId"],
+        // An omitted text style keeps the stored one, as on
+        // the platform (Issue #250).
+        textColor:
+          input.absence["textColor"] === undefined
+            ? (existing["textColor"] ?? null)
+            : input.absence["textColor"],
+        bold:
+          input.absence["bold"] === undefined ? (existing["bold"] ?? false) : input.absence["bold"],
       };
       state.absences[index] = record;
       return { record, values: null };
@@ -2538,6 +2555,11 @@ export function createDevApi(): ScheduleApi {
           valueOptionId: null,
           valuePersonId: null,
           ...columns,
+          // A style field the call leaves out keeps the value
+          // it stands in, as the server's rule goes (Issue
+          // #250).
+          ...(input.textColor !== undefined ? { textColor: input.textColor } : {}),
+          ...(input.bold !== undefined ? { bold: input.bold } : {}),
         });
         return existing;
       }
@@ -2549,6 +2571,8 @@ export function createDevApi(): ScheduleApi {
           input.target && input.target.axis !== "app"
             ? { axis: input.target.axis, id: input.target.id }
             : null,
+        textColor: input.textColor ?? null,
+        bold: input.bold ?? false,
         ...columns,
       });
       values.push(stored);

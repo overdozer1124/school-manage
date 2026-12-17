@@ -9,11 +9,14 @@ import {
   anchorForPickedYear,
   anchorForYearSwitch,
   dailyCellParts,
+  dailyCellStyledParts,
   dailyCellText,
   dayMark,
   dayPeriodBands,
   entryClockSpan,
   entryPeriod,
+  entryStyleClassName,
+  entryStyleOf,
   eventCellLines,
   eventTimeText,
   formatIssuedAt,
@@ -921,5 +924,107 @@ describe("event time text (Issue #191)", () => {
     expect(showEventTimeOf({ ...monthView, layoutParams: {} })).toBe(true);
     expect(showEventTimeOf({ ...monthView, layoutParams: { showEventTime: true } })).toBe(true);
     expect(showEventTimeOf({ ...monthView, layoutParams: { showEventTime: false } })).toBe(false);
+  });
+});
+
+describe("entry text styles (Issue #250)", () => {
+  it("reads a record's style, plain for a record without one", () => {
+    expect(entryStyleOf({ textColor: "blue", bold: true })).toEqual({
+      textColor: "blue",
+      bold: true,
+    });
+    expect(entryStyleOf({})).toEqual({ textColor: null, bold: false });
+    expect(entryStyleOf({ textColor: "magenta", bold: "yes" })).toEqual({
+      textColor: null,
+      bold: false,
+    });
+    expect(entryStyleClassName({ textColor: "blue", bold: true })).toBe(
+      "entry-color-blue entry-bold",
+    );
+    expect(entryStyleClassName({ textColor: null, bold: false })).toBe("");
+  });
+
+  it("keeps absences of one content apart when their styles differ, and gathers them when they match", () => {
+    const boot = DEV_BOOTSTRAP;
+    const trip = (over: Record<string, unknown> = {}) => ({
+      id: "abs-1",
+      staffId: "teacher-1",
+      fromDate: "2026-12-06",
+      toDate: "2026-12-06",
+      time: { kind: "clock", startsAt: "10:00", endsAt: "12:00" },
+      kind: "business_trip",
+      subdivisionKey: null,
+      purpose: "KAGA STEAM FES",
+      location: "スポーツセンター",
+      note: null,
+      roleId: null,
+      groupId: null,
+      certainty: "confirmed",
+      ...over,
+    });
+    const differing = absenceDisplayEntries(
+      [
+        trip({ textColor: "red", bold: true }),
+        trip({ id: "abs-2", staffId: "teacher-2", textColor: "blue" }),
+      ],
+      boot,
+      "2026-12-06",
+    );
+    expect(differing).toHaveLength(2);
+    expect(differing[0]?.style).toEqual({ textColor: "red", bold: true });
+    expect(differing[1]?.style).toEqual({ textColor: "blue", bold: false });
+
+    const matching = absenceDisplayEntries(
+      [
+        trip({ textColor: "red", bold: true }),
+        trip({ id: "abs-2", staffId: "teacher-2", textColor: "red", bold: true }),
+      ],
+      boot,
+      "2026-12-06",
+    );
+    expect(matching).toHaveLength(1);
+    expect(matching[0]?.members).toHaveLength(2);
+    expect(matching[0]?.style).toEqual({ textColor: "red", bold: true });
+  });
+
+  it("splits a cell's same-value grouping where the values' styles change", async () => {
+    const api = createDevApi();
+    const range = await api.getRange({
+      from: "2026-11-02",
+      to: "2026-11-02",
+      viewId: "view-month-staff",
+    });
+    const monday = range.days[0] as RangeDayData;
+    const dismissal = DEV_BOOTSTRAP.views[0]?.columns.find(
+      (c) => c.itemDefinitionId === "item-dismissal",
+    );
+    expect(dismissal).toBeDefined();
+    const column = dismissal as NonNullable<typeof dismissal>;
+    // Grade 3's dismissal stands in red bold; its neighbours
+    // keep the plain 14:30 the three grades share.
+    const styled: RangeDayData = {
+      ...monday,
+      dailyValues: monday.dailyValues.map((v) =>
+        v.itemDefinitionId === "item-dismissal" && v.targetRef?.id === "grade-3"
+          ? { ...v, textColor: "red", bold: true }
+          : v,
+      ),
+    };
+    expect(dailyCellStyledParts(styled, column, DEV_BOOTSTRAP)).toEqual([
+      { text: "1・2年 14:30", style: { textColor: null, bold: false } },
+      { text: "3年 14:30", style: { textColor: "red", bold: true } },
+      { text: "4～6年 15:20", style: { textColor: null, bold: false } },
+    ]);
+    // The plain text follows the split parts, as it follows
+    // every grouping.
+    expect(dailyCellText(styled, column, DEV_BOOTSTRAP)).toBe(
+      "1・2年 14:30／3年 14:30／4～6年 15:20",
+    );
+    // And with no styles anywhere, the target axis is one
+    // plain run, whose grouped text is one part — the shape
+    // the parts have always had.
+    expect(dailyCellStyledParts(monday, column, DEV_BOOTSTRAP)).toEqual([
+      { text: "1～3年 14:30／4～6年 15:20", style: { textColor: null, bold: false } },
+    ]);
   });
 });

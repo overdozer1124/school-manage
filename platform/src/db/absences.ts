@@ -219,6 +219,8 @@ function absenceToRecord(row: AbsenceRow): Absence {
     location: row.location,
     roleId: row.roleId,
     groupId: row.groupId,
+    textColor: row.textColor as Absence["textColor"],
+    bold: row.bold,
     createdBy: row.createdBy,
     confirmedBy: row.confirmedBy,
     confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
@@ -508,6 +510,10 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                 location: input.location,
                 roleId: input.roleId ?? null,
                 groupId: input.groupId ?? null,
+                // A create that does not send the style reads as
+                // plain (Issue #250, the purpose arrangement).
+                textColor: input.textColor ?? null,
+                bold: input.bold ?? false,
                 certainty,
                 createdBy: actor.userId,
                 confirmedBy: confirmed ? actor.userId : null,
@@ -581,6 +587,12 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                   // Issue #200); an explicit null clears it.
                   roleId: input.roleId === undefined ? existing.roleId : input.roleId,
                   groupId: input.groupId === undefined ? existing.groupId : input.groupId,
+                  // The style takes the same arrangement (Issue
+                  // #250): an omitted colour / bold flag keeps
+                  // the stored one; an explicit null / false
+                  // still clears it.
+                  textColor: input.textColor === undefined ? existing.textColor : input.textColor,
+                  bold: input.bold === undefined ? existing.bold : input.bold,
                   certainty,
                   ...stamps,
                 } as never,

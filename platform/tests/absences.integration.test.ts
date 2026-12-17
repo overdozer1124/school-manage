@@ -563,6 +563,60 @@ describe.skipIf(!url)("staff absences", () => {
     expect(afterAsSelf.json.note).toBe("家族の付き添い");
   });
 
+  it("stores an absence's text style, keeps it when an update sends none, and shows it even on a hidden leave (Issue #250)", async () => {
+    const created = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceInput("abs-style", {
+        kind: "business_trip",
+        purpose: "会議",
+        textColor: "purple",
+        bold: true,
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.textColor).toBe("purple");
+    expect(created.json.bold).toBe(true);
+
+    // An update that sends no style keeps the stored one —
+    // the rule every added field follows (Issue #250, 論点6).
+    const body = absenceInput("abs-style", {
+      kind: "business_trip",
+      purpose: "会議（変更）",
+      revision: 1,
+    }) as Record<string, unknown>;
+    expect("textColor" in body).toBe(false);
+    const updated = await api("PUT", `${ABSENCES}/abs-style`, {
+      cookie: editorA(),
+      body,
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.json.textColor).toBe("purple");
+    expect(updated.json.bold).toBe(true);
+
+    // A leave's style is not one of its private texts: the
+    // restricted shape hides the purpose and note, never the
+    // colour or the bold (Issue #250).
+    const leave = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceInput("abs-style-leave", {
+        staffId: "staff-1",
+        fromDate: "2026-11-18",
+        toDate: "2026-11-18",
+        subdivisionKey: "sick",
+        purpose: "通院",
+        textColor: "red",
+        bold: true,
+        certainty: "confirmed",
+      }),
+    });
+    expect(leave.status).toBe(201);
+    const asOther = await api("GET", `${ABSENCES}/abs-style-leave`, { cookie: teacher2A() });
+    expect(asOther.status).toBe(200);
+    expect("purpose" in asOther.json).toBe(false);
+    expect(asOther.json.textColor).toBe("red");
+    expect(asOther.json.bold).toBe(true);
+  });
+
   it("keeps the fields an Editor cannot see when they edit another's leave", async () => {
     const created = await api("POST", ABSENCES, {
       cookie: adminA(),

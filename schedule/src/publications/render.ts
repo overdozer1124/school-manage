@@ -1,4 +1,5 @@
 import {
+  ENTRY_TEXT_COLOR_HEX,
   addDays,
   applyEntryOrder,
   clockStartMinutes,
@@ -7,6 +8,7 @@ import {
   leaveSlotsDisplayText,
   weekStartOf,
   weekdayOf,
+  type EntryTextColor,
   type LeaveSlot,
   type LeaveSlotsTime,
   type Weekday,
@@ -261,6 +263,97 @@ function entryLineHtml(line: string): string {
   return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> <span class="entry-title">${esc(line.slice(match[0].length))}</span></span>`;
 }
 
+/** One entry's or value's text style as printed (Issue #250,
+ *  論点5): the colour and bold the entry stands in on screen
+ *  print with it. The document's stylesheet carries the same
+ *  palette classes as the screen's, so a line wraps in the
+ *  classes its style names. */
+export interface PrintEntryStyle {
+  textColor: EntryTextColor | null;
+  bold: boolean;
+}
+
+export const PLAIN_PRINT_STYLE: PrintEntryStyle = { textColor: null, bold: false };
+
+/** A platform record's style: the symbol it stores, read
+ *  against the fixed palette — a value outside it (a record
+ *  shaped before the palette, or by another writer) prints
+ *  plain rather than in a colour the document has no rule for. */
+function recordStyle(record: Record_): PrintEntryStyle {
+  const raw = record["textColor"];
+  const textColor =
+    typeof raw === "string" && raw in ENTRY_TEXT_COLOR_HEX ? (raw as EntryTextColor) : null;
+  return { textColor, bold: record["bold"] === true };
+}
+
+/** A daily value row's style, the row's own two fields. */
+function dailyValueStyle(value: DailyValueRow): PrintEntryStyle {
+  const raw = value.textColor;
+  const textColor =
+    typeof raw === "string" && raw in ENTRY_TEXT_COLOR_HEX ? (raw as EntryTextColor) : null;
+  return { textColor, bold: value.bold === true };
+}
+
+function printStylesEqual(a: PrintEntryStyle, b: PrintEntryStyle): boolean {
+  return a.textColor === b.textColor && a.bold === b.bold;
+}
+
+/** The stylesheet classes a style prints under: the colour
+ *  class and the bold class, either possibly absent. */
+function styleClassOf(style: PrintEntryStyle): string {
+  return [
+    style.textColor !== null ? `entry-color-${style.textColor}` : "",
+    style.bold ? "entry-bold" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** A style's classes as a class-attribute suffix: a leading
+ *  space and the classes, or nothing for a plain style — so a
+ *  plain line's markup is byte-for-byte what it was before the
+ *  styles existed. */
+function styleSuffix(style: PrintEntryStyle): string {
+  const cls = styleClassOf(style);
+  return cls ? ` ${cls}` : "";
+}
+
+/** One printed line with the style it stands in; an unstyled
+ *  leading part (a calendar line's item name) rides in
+ *  `prefix`, outside the style. A line of several styled
+ *  parts (a calendar cell's daily one-liner, whose values may
+ *  differ in style) carries them in `parts` instead: `text`
+ *  is their "／" join, and the document joins the parts with
+ *  an unstyled separator. */
+export interface StyledPrintLine {
+  text: string;
+  style: PrintEntryStyle;
+  prefix?: string;
+  parts?: { text: string; style: PrintEntryStyle }[];
+}
+
+/** A calendar cell's line as HTML: plain text in its style's
+ *  span — or, a daily one-liner, its parts each in their own
+ *  style joined by an unstyled "／", under the item name the
+ *  prefix carries. */
+function styledCalendarLineHtml(line: StyledPrintLine): string {
+  const prefix = line.prefix ? esc(line.prefix) : "";
+  if (line.parts) {
+    return (
+      prefix +
+      line.parts
+        .map((part, i) => {
+          const cls = styleClassOf(part.style);
+          const sep = i > 0 ? '<span class="part-sep">／</span>' : "";
+          return `${sep}${cls ? `<span class="${cls}">${esc(part.text)}</span>` : esc(part.text)}`;
+        })
+        .join("")
+    );
+  }
+  const cls = styleClassOf(line.style);
+  return `${prefix}${cls ? `<span class="${cls}">${esc(line.text)}</span>` : esc(line.text)}`;
+}
+
 function staffName(ctx: PrintContext, personId: string | null): string {
   if (!personId) return "（未定）";
   const found = ctx.staff.find((s) => s["id"] === personId);
@@ -434,12 +527,16 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
 /** The key two absences share when they stand together in
  *  one line: their content — kind, subdivision, purpose,
  *  place, time and certainty — blanks trimmed (Issue #226),
- *  exactly as the screen's lib computes it. An absence
- *  without a purpose, and a leave, never join a line. */
+ *  and their text style (Issue #250: one printed line stands
+ *  in one style, so absences that differ in colour or bold
+ *  stand in lines of their own), exactly as the screen's lib
+ *  computes it. An absence without a purpose, and a leave,
+ *  never join a line. */
 function absenceGroupKey(absence: Record_): string | null {
   if (stringField(absence, "kind") === "leave") return null;
   const purpose = stringField(absence, "purpose")?.trim() ?? "";
   if (purpose === "") return null;
+  const style = recordStyle(absence);
   return [
     stringField(absence, "kind") ?? "",
     stringField(absence, "subdivisionKey") ?? "",
@@ -447,6 +544,8 @@ function absenceGroupKey(absence: Record_): string | null {
     stringField(absence, "location")?.trim() ?? "",
     JSON.stringify(absence["time"] ?? null),
     stringField(absence, "certainty") ?? "confirmed",
+    style.textColor ?? "",
+    style.bold ? "bold" : "",
   ].join("\n");
 }
 
@@ -525,11 +624,28 @@ function entryLines(
   columns: ViewColumnRow[],
   ctx: PrintContext,
 ): string[] {
+  return entryStyledLines(day, column, columns, ctx).map((line) => line.text);
+}
+
+/** The entry lines with the style each stands in (Issue
+ *  #250): an event's line in its record's style, a gathered
+ *  absence line in its members' one shared style — the first
+ *  member's record carries it, as it carries the line's place. */
+function entryStyledLines(
+  day: RangeDay,
+  column: ViewColumnRow,
+  columns: ViewColumnRow[],
+  ctx: PrintContext,
+): StyledPrintLine[] {
   // The shared entry order (Issues #178 and #228) arranges
   // the lines here exactly as on screen: clock-timed lines
   // first in start-time order, the rest by the day's saved
   // entry order.
-  const lines = (events: Record_[], absences: Record_[], absenceFamily: boolean): string[] => {
+  const lines = (
+    events: Record_[],
+    absences: Record_[],
+    absenceFamily: boolean,
+  ): StyledPrintLine[] => {
     const entries = [
       ...events.map((e) => ({
         kind: "event" as const,
@@ -547,7 +663,7 @@ function entryLines(
       (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
       day.entryOrder,
       (entry) => clockStartMinutes(entry.record["time"]),
-    ).map((entry) => entry.text);
+    ).map((entry) => ({ text: entry.text, style: recordStyle(entry.record) }));
   };
   if (column.sourceKind === "event_category") {
     const claimedKinds = claimedEventKinds(column, columns, ctx);
@@ -659,42 +775,85 @@ function axisEntries(item: ItemDefinitionRow, ctx: PrintContext): { id: string; 
   return [];
 }
 
-/** One daily_item cell's parts, with the 4.8.2 grouping — the
- *  screen's dailyCellText rule, unchanged: the values without
- *  a target first, then one part per target group. */
+/** One daily_item cell's parts as plain texts, with the
+ *  4.8.2 grouping — the screen's dailyCellText rule,
+ *  unchanged: the values without a target first, then one
+ *  part per target group. */
 function dailyCellParts(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string[] {
+  return dailyCellStyledParts(day, column, ctx).map((part) => part.text);
+}
+
+/** The cell's parts with the style each stands in (Issue
+ *  #250), composed exactly as the screen's dailyCellStyledParts
+ *  composes them: a value without a target is a part in its
+ *  own style, and the target axis's grouping runs inside a
+ *  run of one style — values that look different never share
+ *  a grouped part, and a grouped part stands in the style its
+ *  values share. */
+function dailyCellStyledParts(
+  day: RangeDay,
+  column: ViewColumnRow,
+  ctx: PrintContext,
+): StyledPrintLine[] {
   const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   if (!item) return [];
   const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
   if (values.length === 0) return [];
   const plain = values.filter((v) => targetNameOf(v, ctx) === null);
   const targeted = values.filter((v) => targetNameOf(v, ctx) !== null);
-  const parts: string[] = plain.map((v) => dailyValueText(v, item));
+  const parts: StyledPrintLine[] = plain.map((v) => ({
+    text: dailyValueText(v, item),
+    style: dailyValueStyle(v),
+  }));
   if (targeted.length > 0) {
-    const byTarget = new Map<string, string>();
+    const byTarget = new Map<string, { text: string; style: PrintEntryStyle }>();
     for (const v of targeted) {
       const name = targetNameOf(v, ctx);
-      if (name) byTarget.set(name, dailyValueText(v, item));
+      if (name) byTarget.set(name, { text: dailyValueText(v, item), style: dailyValueStyle(v) });
     }
     const entries = axisEntries(item, ctx)
       .filter((e) => byTarget.has(e.name))
-      .map((e) => ({ name: e.name, value: byTarget.get(e.name) ?? null }));
+      .map((e) => ({
+        name: e.name,
+        value: byTarget.get(e.name)?.text ?? null,
+        style: byTarget.get(e.name)?.style ?? PLAIN_PRINT_STYLE,
+      }));
     const known = new Set(entries.map((e) => e.name));
-    for (const [name, text] of byTarget) {
-      if (!known.has(name)) entries.push({ name, value: text });
+    for (const [name, cell] of byTarget) {
+      if (!known.has(name)) entries.push({ name, value: cell.text, style: cell.style });
     }
-    if (column.lineBreakParts) {
-      // One part per group (Issue #240): the groups stand as
-      // their own parts, so the join below puts each on its
-      // own line and no "／" appears.
-      for (const g of groupSameValues(entries, { groupSameValues: column.groupSameValues })) {
-        parts.push(`${g.label} ${g.value}`);
+    // The grouping runs inside a run of one style, in both
+    // drawings: a run's entries group together (the same-value
+    // grouping, or one part per group in a line-break column,
+    // Issue #240), and each part stands in its run's style.
+    let run: typeof entries = [];
+    const flush = () => {
+      if (run.length === 0) return;
+      const style = (run[0] as (typeof entries)[number]).style;
+      if (column.lineBreakParts) {
+        for (const g of groupSameValues(run, { groupSameValues: column.groupSameValues })) {
+          parts.push({ text: `${g.label} ${g.value}`, style });
+        }
+      } else {
+        parts.push({
+          text: formatGroupedValues(run, { groupSameValues: column.groupSameValues }),
+          style,
+        });
       }
-    } else {
-      parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
+      run = [];
+    };
+    for (const entry of entries) {
+      if (
+        run.length > 0 &&
+        !printStylesEqual(entry.style, (run[0] as (typeof entries)[number]).style)
+      ) {
+        flush();
+      }
+      run.push(entry);
     }
+    flush();
   }
-  return parts.filter((p) => p !== "");
+  return parts.filter((p) => p.text !== "");
 }
 
 /** One daily_item cell's text: the parts joined by "／", or —
@@ -804,42 +963,66 @@ function cellHtml(
 ): string {
   const lineClass = narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line";
   if (column.sourceKind === "event_category") {
-    const lines = entryLines(day, column, columns, ctx);
+    const lines = entryStyledLines(day, column, columns, ctx);
     // Vertical writing (Issue #241): the lines stand as
-    // upright strips side by side instead of stacking.
+    // upright strips side by side instead of stacking. A
+    // styled line's strip carries its style (Issue #250).
     if (column.verticalWriting) {
       return `<span class="cell-vertical">${lines
-        .map((line) => `<span class="v-strip">${entryLineHtml(line)}</span>`)
+        .map(
+          (line) =>
+            `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text)}</span>`,
+        )
         .join("")}</span>`;
     }
-    return lines.map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`).join("");
+    return lines
+      .map(
+        (line) =>
+          `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text)}</div>`,
+      )
+      .join("");
   }
   if (column.sourceKind === "daily_item") {
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
-      const lines = entryLines(day, column, columns, ctx);
+      const lines = entryStyledLines(day, column, columns, ctx);
       if (column.verticalWriting) {
         return `<span class="cell-vertical">${lines
-          .map((line) => `<span class="v-strip">${entryLineHtml(line)}</span>`)
+          .map(
+            (line) =>
+              `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text)}</span>`,
+          )
           .join("")}</span>`;
       }
-      return lines.map((line) => `<div class="${lineClass}">${entryLineHtml(line)}</div>`).join("");
+      return lines
+        .map(
+          (line) =>
+            `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text)}</div>`,
+        )
+        .join("");
     }
     if (column.verticalWriting) {
-      const text = dailyCellText(day, column, ctx);
-      // Free text keeps its own "／" (Issue #241 review):
-      // the prose is one value, not parts to split. Any other
-      // value is split at the join dailyCellText used — by
-      // "／", or by newlines in a line-break column (Issue
-      // #240) — so a column with both settings stands its
-      // parts as strips side by side (Issue #241 論点4).
+      // The parts stand as strips, each in its own value's
+      // style (Issue #250). A part splits at its own "／" —
+      // a grouped run's text joins its groups with them, and
+      // the strips stand per segment as they always did —
+      // except a free text's, whose "／" belong to the prose
+      // and stand inside its part (Issue #241 review), as on
+      // screen.
+      const styledParts = dailyCellStyledParts(day, column, ctx);
       const parts =
         item?.valueType === "text"
-          ? text === ""
-            ? []
-            : [text]
-          : text.split(column.lineBreakParts ? "\n" : "／").filter((part) => part !== "");
-      return parts.length > 0 ? verticalHtml(parts) : "";
+          ? styledParts
+          : styledParts.flatMap((part) =>
+              part.text.split("／").map((text) => ({ text, style: part.style })),
+            );
+      return parts.length > 0
+        ? `<span class="cell-vertical">${parts
+            .map(
+              (part) => `<span class="v-strip${styleSuffix(part.style)}">${esc(part.text)}</span>`,
+            )
+            .join("")}</span>`
+        : "";
     }
     if (column.lineBreakParts) {
       // One part per line (Issue #240), the way dutyLines
@@ -851,8 +1034,8 @@ function cellHtml(
       // line wraps inside itself when it is wider than the
       // printed column, so a line never forces the column
       // (and the table) past the paper's width.
-      return dailyCellParts(day, column, ctx)
-        .map((part) => `<div class="part-line">${esc(part)}</div>`)
+      return dailyCellStyledParts(day, column, ctx)
+        .map((part) => `<div class="part-line${styleSuffix(part.style)}">${esc(part.text)}</div>`)
         .join("");
     }
     // The joined drawing (Issue #240, decision 5): the parts
@@ -893,13 +1076,21 @@ function cellHtml(
  *  run of digits in a cell of its own would hold the printed
  *  table past the paper's width on its least width. */
 function joinedCellHtml(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
-  const text = dailyCellText(day, column, ctx);
-  const parts = text.split("／");
-  return parts
-    .map((part, i) => {
-      const sep = i < parts.length - 1 ? '<span class="part-sep">／</span>' : "";
-      const cls = part.length <= PART_LINE_MAX ? "part" : "part-long";
-      return `${i > 0 ? "<wbr>" : ""}<span class="${cls}">${esc(part)}${sep}</span>`;
+  // The segments are the styled parts split at their own
+  // "／" as well (Issue #250): a grouped run's text joins its
+  // groups with them, and the printed cell segments there
+  // exactly as it always did — each segment in its part's
+  // style, and the "／" between segments in the segment
+  // before it, unstyled: the separator takes no colour, as
+  // on screen.
+  const segments = dailyCellStyledParts(day, column, ctx).flatMap((part) =>
+    part.text.split("／").map((text) => ({ text, style: part.style })),
+  );
+  return segments
+    .map((segment, i) => {
+      const sep = i < segments.length - 1 ? '<span class="part-sep">／</span>' : "";
+      const cls = segment.text.length <= PART_LINE_MAX ? "part" : "part-long";
+      return `${i > 0 ? "<wbr>" : ""}<span class="${cls}${styleSuffix(segment.style)}">${esc(segment.text)}${sep}</span>`;
     })
     .join("");
 }
@@ -958,6 +1149,20 @@ export function calendarDayText(
   columns: ViewColumnRow[],
   ctx: PrintContext,
 ): string {
+  return calendarDayStyledLines(day, columns, ctx)
+    .map((line) => `${line.prefix ?? ""}${line.text}`)
+    .join("\n");
+}
+
+/** The calendar day's lines with their styles (Issue #250):
+ *  the entry lines in their records' styles, and each daily
+ *  one-liner as its styled parts under the item's name, which
+ *  itself stands unstyled in the prefix. */
+export function calendarDayStyledLines(
+  day: RangeDay,
+  columns: ViewColumnRow[],
+  ctx: PrintContext,
+): StyledPrintLine[] {
   const entries = [
     ...day.events.map((event) => ({
       kind: "event" as const,
@@ -972,12 +1177,12 @@ export function calendarDayText(
       text: entry.text,
     })),
   ];
-  const lines: string[] = applyEntryOrder(
+  const lines: StyledPrintLine[] = applyEntryOrder(
     entries,
     (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
     day.entryOrder,
     (entry) => clockStartMinutes(entry.record["time"]),
-  ).map((entry) => entry.text);
+  ).map((entry) => ({ text: entry.text, style: recordStyle(entry.record) }));
   for (const column of columns) {
     if (column.sourceKind !== "daily_item") continue;
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
@@ -987,10 +1192,21 @@ export function calendarDayText(
     // per line in the tables joins them here with "／", so
     // no part stands as a line of its own without the item's
     // name before it (Issue #240, review).
-    const text = dailyCellText(day, { ...column, lineBreakParts: false }, ctx);
-    if (text) lines.push(`${item.name}：${text}`);
+    // Split at a part's own "／" too, so every separator of
+    // the line stands unstyled between styled segments.
+    const parts = dailyCellStyledParts(day, { ...column, lineBreakParts: false }, ctx).flatMap(
+      (part) => part.text.split("／").map((text) => ({ text, style: part.style })),
+    );
+    if (parts.length > 0) {
+      lines.push({
+        text: parts.map((p) => p.text).join("／"),
+        style: (parts[0] as StyledPrintLine).style,
+        prefix: `${item.name}：`,
+        parts,
+      });
+    }
   }
-  return lines.join("\n");
+  return lines;
 }
 
 /** The school year (April start) a date belongs to. */
@@ -1245,11 +1461,9 @@ ${rows}
           continue;
         }
         const mark = dayMark(day, ctx);
-        const lines = calendarDayText(day, columns, ctx)
-          .split("\n")
-          .filter((line) => line !== "");
+        const lines = calendarDayStyledLines(day, columns, ctx).filter((line) => line.text !== "");
         cells.push(
-          `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${esc(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${esc(line)}</div>`).join("")}</td>`,
+          `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${esc(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${styledCalendarLineHtml(line)}</div>`).join("")}</td>`,
         );
       }
       weeks.push(`<tr>${cells.join("")}</tr>`);
@@ -1299,10 +1513,16 @@ ${rows}
     undecided.length > 0
       ? `<section class="undecided"><h2>${fromMonth === toMonth ? "その月の未定" : "未定の行事"}</h2><ul>${undecided
           .flatMap((group) =>
-            group.events.map(
-              (event) =>
-                `<li>${esc(eventTitle(event))}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`,
-            ),
+            group.events.map((event) => {
+              // An undecided entry's title prints in its style
+              // too (Issue #250); the precision note after it
+              // is the document's own, unstyled.
+              const cls = styleClassOf(recordStyle(event));
+              const title = cls
+                ? `<span class="${cls}">${esc(eventTitle(event))}</span>`
+                : esc(eventTitle(event));
+              return `<li>${title}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`;
+            }),
           )
           .join("")}</ul></section>`
       : "";
@@ -1345,6 +1565,13 @@ tr.closed { background: #f3f4f6; }
 .v-strip { writing-mode: vertical-rl; }
 th.col-vertical .v-head { writing-mode: vertical-rl; }
 .part-line { overflow-wrap: anywhere; }
+.entry-color-red { color: #b91c1c; }
+.entry-color-blue { color: #1d4ed8; }
+.entry-color-green { color: #166534; }
+.entry-color-orange { color: #c2410c; }
+.entry-color-purple { color: #7e22ce; }
+.entry-color-pink { color: #be185d; }
+.entry-bold { font-weight: 700; }
 .part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 .part-sep { color: #555; }
 th.year-month-head { text-align: center; font-size: 1.15em; }

@@ -190,6 +190,13 @@ interface DailyCellState {
   present: boolean;
   value?: unknown;
   row?: DailyValueData;
+  /** The cell's text style (Issue #250), for a state a
+   *  session write left: a seen row carries its own, in the
+   *  row. A write that named no style leaves the stored one
+   *  standing, so the state after it takes the style of the
+   *  state before it. */
+  textColor?: string | null;
+  bold?: boolean;
 }
 
 interface DailyValueStep {
@@ -664,6 +671,8 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     "confirmedBy",
     "confirmedAt",
     "subdivisionKey",
+    "textColor",
+    "bold",
   ];
   const EVENT_SHAPE_KEYS = [
     "schoolId",
@@ -690,6 +699,8 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     "targets",
     "impacts",
     "assignees",
+    "textColor",
+    "bold",
   ];
 
   /** The snapshot a record is stood back up from, or null
@@ -889,6 +900,15 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     refreshBoundaryRevisions(step.subjectKind, step.id, result.record, newRevision, entry);
   }
 
+  /** The text style a daily cell state stands in (Issue
+   *  #250): a seen row's own, or the one a session write left
+   *  on the state. A state that names neither stands plain —
+   *  the shape of a value written before the styles existed. */
+  function dailyStateStyle(state: DailyCellState): { textColor: string | null; bold: boolean } {
+    if (state.row) return { textColor: state.row.textColor, bold: state.row.bold };
+    return { textColor: state.textColor ?? null, bold: state.bold ?? false };
+  }
+
   async function applyDailyCell(
     step: { date: string; itemDefinitionId: string; slot: string },
     target: TargetRefData | null,
@@ -901,16 +921,24 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         if (!converted) throw new Error("値を書き戻せませんでした");
         value = converted.value;
       }
+      // The value goes back in the style its state stands in
+      // (Issue #250): an undo of a colour change brings the
+      // plain text back with the value.
+      const style = dailyStateStyle(state);
       await raw.setDailyValue({
         date: step.date,
         itemDefinitionId: step.itemDefinitionId,
         target,
         value,
+        textColor: style.textColor,
+        bold: style.bold,
         ...(step.slot !== "all_day" ? { slot: step.slot } : {}),
       } as Parameters<ScheduleApi["setDailyValue"]>[0]);
       dailyCache.set(dailyKey(step.date, step.itemDefinitionId, step.slot, target), {
         present: true,
         value,
+        textColor: style.textColor,
+        bold: style.bold,
       });
       return;
     }
@@ -1001,6 +1029,12 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       const a = dailyStateValue(current);
       const b = dailyStateValue(expected);
       if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) {
+        throw new UndoConflict("the daily value no longer stands as the operation left it");
+      }
+      // The style is part of what the operation left (Issue
+      // #250): a value recoloured since is no longer the
+      // state to write back over.
+      if (JSON.stringify(dailyStateStyle(current)) !== JSON.stringify(dailyStateStyle(expected))) {
         throw new UndoConflict("the daily value no longer stands as the operation left it");
       }
     }
@@ -1519,7 +1553,17 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       const slot = String((input as { slot?: unknown }).slot ?? "all_day");
       const before = dailyStateBefore(input.date, input.itemDefinitionId, slot, input.target);
       const result = await raw.setDailyValue(input);
-      const after: DailyCellState = { present: true, value: clone(input.value) };
+      // The state after the write stands in the style the
+      // write named, or — a write naming none leaves the
+      // stored style standing (the server's rule) — in the
+      // style of the state before it (Issue #250).
+      const beforeStyle = dailyStateStyle(before);
+      const after: DailyCellState = {
+        present: true,
+        value: clone(input.value),
+        textColor: input.textColor !== undefined ? input.textColor : beforeStyle.textColor,
+        bold: input.bold !== undefined ? input.bold : beforeStyle.bold,
+      };
       refreshDailyCache(input.date, input.itemDefinitionId, slot, input.target, after);
       noteStep({
         type: "dailyValue",

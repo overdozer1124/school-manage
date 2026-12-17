@@ -1,4 +1,5 @@
 import {
+  ENTRY_TEXT_COLOR_HEX,
   addDays,
   calendarTimeToPeriods,
   datesInRange,
@@ -545,6 +546,52 @@ function stringField(record: Record<string, unknown>, key: string): string | nul
   return typeof value === "string" && value !== "" ? value : null;
 }
 
+/**
+ * One entry's text style (Issue #250): a colour from the fixed
+ * palette — carried as its symbol, the shades living in the
+ * stylesheet — or null for the plain colour, and bold or not.
+ * Events and absences carry it on the platform record; a daily
+ * value carries it on its row. The style is presentation only:
+ * it never changes a line's text, only the classes the line is
+ * drawn with.
+ */
+export interface EntryStyle {
+  textColor: string | null;
+  bold: boolean;
+}
+
+export const PLAIN_ENTRY_STYLE: EntryStyle = { textColor: null, bold: false };
+
+/** The style a platform record (an event or an absence) carries;
+ *  a record shaped before the field existed reads as plain, and
+ *  a colour outside the fixed palette — the stylesheet has no
+ *  shade for it — reads as no colour. */
+export function entryStyleOf(record: Record<string, unknown>): EntryStyle {
+  const raw = stringField(record, "textColor");
+  return {
+    textColor: raw !== null && raw in ENTRY_TEXT_COLOR_HEX ? raw : null,
+    bold: record["bold"] === true,
+  };
+}
+
+/** The style one daily value carries. */
+export function dailyValueStyleOf(value: DailyValueData): EntryStyle {
+  return { textColor: value.textColor ?? null, bold: value.bold === true };
+}
+
+export function entryStylesEqual(a: EntryStyle, b: EntryStyle): boolean {
+  return a.textColor === b.textColor && a.bold === b.bold;
+}
+
+/** The stylesheet classes a style draws with: the colour's class
+ *  and the bold class, either possibly absent. */
+export function entryStyleClassName(style: EntryStyle): string {
+  const classes: string[] = [];
+  if (style.textColor) classes.push(`entry-color-${style.textColor}`);
+  if (style.bold) classes.push("entry-bold");
+  return classes.join(" ");
+}
+
 /** The display text of one event record, as the platform shapes it. */
 export function eventTitle(event: Record<string, unknown>): string {
   return stringField(event, "title") ?? stringField(event, "kindLabel") ?? "（無題）";
@@ -758,44 +805,86 @@ export function eventTargetIds(event: Record<string, unknown>): string[] {
  * unless the column switches grouping off; values without a target
  * are listed plainly.
  */
+/** One part of a daily_item cell, with the text style of the
+ *  value (or of the group's values) it stands for (Issue #250). */
+export interface DailyCellPart {
+  text: string;
+  style: EntryStyle;
+}
+
 export function dailyCellParts(
   day: RangeDayData,
   column: ViewColumnData,
   bootstrap: BootstrapData,
 ): string[] {
+  return dailyCellStyledParts(day, column, bootstrap).map((p) => p.text);
+}
+
+/** The parts of one daily_item cell, each with its style. The
+ *  grouping of Issue #32 never spans two styles (Issue #250):
+ *  targets whose values agree but whose styles differ stand in
+ *  separate groups — 「1年 14:30／2年 14:30」 with only the second
+ *  bold — so the axis entries are grouped within runs of one
+ *  style, each run through the shared grouping as before. */
+export function dailyCellStyledParts(
+  day: RangeDayData,
+  column: ViewColumnData,
+  bootstrap: BootstrapData,
+): DailyCellPart[] {
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   if (!item) return [];
   const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
   if (values.length === 0) return [];
   const plain = values.filter((v) => targetNameOf(v, item, bootstrap) === null);
   const targeted = values.filter((v) => targetNameOf(v, item, bootstrap) !== null);
-  const parts: string[] = plain.map((v) => dailyValueText(v, item));
+  const parts: DailyCellPart[] = plain.map((v) => ({
+    text: dailyValueText(v, item),
+    style: dailyValueStyleOf(v),
+  }));
   if (targeted.length > 0) {
-    const byTarget = new Map<string, string>();
+    const byTarget = new Map<string, { text: string; style: EntryStyle }>();
     for (const v of targeted) {
       const name = targetNameOf(v, item, bootstrap);
-      if (name) byTarget.set(name, dailyValueText(v, item));
+      if (name) byTarget.set(name, { text: dailyValueText(v, item), style: dailyValueStyleOf(v) });
     }
     const entries = axisEntries(item, bootstrap)
       .filter((e) => byTarget.has(e.name))
-      .map((e) => ({ name: e.name, value: byTarget.get(e.name) ?? null }));
+      .map((e) => ({
+        name: e.name,
+        value: byTarget.get(e.name)?.text ?? null,
+        style: byTarget.get(e.name)?.style ?? PLAIN_ENTRY_STYLE,
+      }));
     // Targets the axis list does not know keep their own line.
     const known = new Set(entries.map((e) => e.name));
-    for (const [name, text] of byTarget) {
-      if (!known.has(name)) entries.push({ name, value: text });
+    for (const [name, cell] of byTarget) {
+      if (!known.has(name)) entries.push({ name, value: cell.text, style: cell.style });
     }
-    if (column.lineBreakParts) {
-      // One part per group (Issue #240): the groups stand as
-      // their own parts, so the join below puts each on its
-      // own line and no "／" appears.
-      for (const g of groupSameValues(entries, { groupSameValues: column.groupSameValues })) {
-        parts.push(`${g.label} ${g.value}`);
+    let run: typeof entries = [];
+    const flush = () => {
+      if (run.length === 0) return;
+      const style = (run[0] as (typeof entries)[number]).style;
+      if (column.lineBreakParts) {
+        // One part per group (Issue #240): the groups stand as
+        // their own parts, so the join below puts each on its
+        // own line and no "／" appears.
+        for (const g of groupSameValues(run, { groupSameValues: column.groupSameValues })) {
+          parts.push({ text: `${g.label} ${g.value}`, style });
+        }
+      } else {
+        parts.push({
+          text: formatGroupedValues(run, { groupSameValues: column.groupSameValues }),
+          style,
+        });
       }
-    } else {
-      parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
+      run = [];
+    };
+    for (const entry of entries) {
+      if (run.length > 0 && !entryStylesEqual((run[0] as typeof entry).style, entry.style)) flush();
+      run.push(entry);
     }
+    flush();
   }
-  return parts.filter((p) => p !== "");
+  return parts.filter((p) => p.text !== "");
 }
 
 /**
@@ -942,7 +1031,19 @@ export function dutyCellLines(
  *  applied by every caller — the read-only tables included;
  *  absence records are not events and are never among them. */
 export function eventCellLines(day: RangeDayData, showTime = true): string[] {
-  return day.events.map((e) => `${eventTimeText(e, showTime)}${eventTitle(e)}`);
+  return eventCellStyledLines(day, showTime).map((line) => line.text);
+}
+
+/** The same lines with each event's text style (Issue #250):
+ *  a styled line draws in its colour / bold, its text unchanged. */
+export function eventCellStyledLines(
+  day: RangeDayData,
+  showTime = true,
+): { text: string; style: EntryStyle }[] {
+  return day.events.map((e) => ({
+    text: `${eventTimeText(e, showTime)}${eventTitle(e)}`,
+    style: entryStyleOf(e),
+  }));
 }
 
 /** The span of one event record, from its startsOn / endsOn.
@@ -1727,6 +1828,11 @@ function absenceGroupKey(absence: Record<string, unknown>): string | null {
   if (stringField(absence, "kind") === "leave") return null;
   const purpose = stringField(absence, "purpose")?.trim() ?? "";
   if (purpose === "") return null;
+  // The text style stands in the key (Issue #250): a line is
+  // drawn in one style, so absences whose styles differ never
+  // gather — each style stands on its own line, exactly as a
+  // different 件名 would part them.
+  const style = entryStyleOf(absence);
   return [
     stringField(absence, "kind") ?? "",
     stringField(absence, "subdivisionKey") ?? "",
@@ -1734,6 +1840,8 @@ function absenceGroupKey(absence: Record<string, unknown>): string | null {
     stringField(absence, "location")?.trim() ?? "",
     JSON.stringify(absence["time"] ?? null),
     stringField(absence, "certainty") ?? "confirmed",
+    style.textColor ?? "",
+    style.bold ? "bold" : "",
   ].join("\n");
 }
 
@@ -1746,6 +1854,10 @@ export interface AbsenceDisplayEntry {
   record: Record<string, unknown>;
   members: Record<string, unknown>[];
   text: string;
+  /** The line's text style (Issue #250): the first member's —
+   *  a gathered line's members all share it, the style standing
+   *  in the group key. */
+  style: EntryStyle;
 }
 
 /**
@@ -1795,6 +1907,7 @@ export function absenceDisplayEntries(
         record: absence,
         members: [absence],
         text: absenceLineText(absence, bootstrap, showTime),
+        style: entryStyleOf(absence),
       });
       continue;
     }
@@ -1812,6 +1925,7 @@ export function absenceDisplayEntries(
       record: first,
       members: ordered,
       text: absenceLineTextWithName(first, bootstrap, names, showTime),
+      style: entryStyleOf(first),
     });
   }
   return entries;

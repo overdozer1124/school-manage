@@ -228,6 +228,8 @@ function makeRange(view: ViewDefinitionData, fixture: RangeFixture = {}): RangeD
             valueBoolean: null,
             valueOptionId: "opt-lunch-yes",
             valuePersonId: null,
+            textColor: null,
+            bold: false,
           } satisfies DailyValueData,
         ]
       : [],

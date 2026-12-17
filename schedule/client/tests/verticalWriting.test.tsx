@@ -173,6 +173,8 @@ const day: RangeDayData = {
       valueNumber: null,
       valueBoolean: null,
       valuePersonId: null,
+      textColor: null,
+      bold: false,
       valueOptionId: "opt-yes",
     },
     {
@@ -188,6 +190,8 @@ const day: RangeDayData = {
       valueNumber: null,
       valueBoolean: null,
       valuePersonId: null,
+      textColor: null,
+      bold: false,
       valueOptionId: null,
     },
     {
@@ -203,6 +207,8 @@ const day: RangeDayData = {
       valueNumber: null,
       valueBoolean: null,
       valuePersonId: null,
+      textColor: null,
+      bold: false,
       valueOptionId: null,
     },
   ],
@@ -489,6 +495,8 @@ describe("free text in vertical writing (Issue #241 review)", () => {
           valueNumber: null,
           valueBoolean: null,
           valuePersonId: null,
+          textColor: null,
+          bold: false,
           valueOptionId: null,
         },
       ],
@@ -613,7 +621,12 @@ describe("editing a narrow column (Issue #241 re-review)", () => {
       (n) => n.textContent,
     );
     expect(names).toEqual(["①便", "②便"]);
-    expect(active.querySelectorAll(".daily-cell .daily-editor-row input")).toHaveLength(2);
+    // One value control per target row (the style chooser's
+    // bold checkbox stands beside each control since Issue
+    // #250, so the count leaves the checkboxes out).
+    expect(
+      active.querySelectorAll('.daily-cell .daily-editor-row input:not([type="checkbox"])'),
+    ).toHaveLength(2);
   });
 });
 

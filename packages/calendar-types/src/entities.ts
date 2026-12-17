@@ -174,6 +174,41 @@ export const eventAssigneeSchema = z.discriminatedUnion("kind", [
 ]);
 export type EventAssignee = z.infer<typeof eventAssigneeSchema>;
 
+/**
+ * The fixed palette an entry's text colour is chosen from
+ * (Issue #250): a record carries the colour's symbol, never a
+ * raw colour value, so a screen — or the printed publications —
+ * may re-tune the shade later without touching stored records.
+ * Every shade is dark enough to read as text (contrast 4.5:1 or
+ * more) on white and on every day tint the tables use (the
+ * Saturday blue, the Sunday / holiday pink, the closed-day
+ * lavender, today's pale yellow); ENTRY_TEXT_COLOR_HEX is the
+ * canonical shade per symbol, which the publications' renderer
+ * uses — the screen's stylesheet names the same shades.
+ */
+export const entryTextColorSchema = z.enum(["red", "blue", "green", "orange", "purple", "pink"]);
+export type EntryTextColor = z.infer<typeof entryTextColorSchema>;
+
+export const ENTRY_TEXT_COLOR_HEX: Record<EntryTextColor, string> = {
+  red: "#b91c1c",
+  blue: "#1d4ed8",
+  green: "#166534",
+  orange: "#c2410c",
+  purple: "#7e22ce",
+  pink: "#be185d",
+};
+
+/** The per-entry text style (Issue #250): a colour from the
+ *  fixed palette (or null for the plain colour) and a bold flag.
+ *  The style is presentation, not content: it is no part of what
+ *  the leave privacy rules hide, so every absence shape carries
+ *  it, the restricted one included — a hidden leave's line still
+ *  shows its colour and bold, exactly as it shows its time. */
+const entryStyleFields = {
+  textColor: entryTextColorSchema.nullable(),
+  bold: z.boolean(),
+};
+
 /** The fields an event carries besides identity and meta. The time is
  *  a CalendarTime stored exactly as entered (DESIGN-INTEGRATION
  *  8-1-2). The location master lives in the schedule app, so the
@@ -197,6 +232,10 @@ const eventFields = {
    *  not provisional-only. Its visibility is the event's own. */
   purpose: nonEmptyString.nullable(),
   description: z.string().nullable(),
+  /** The entry's own text style (Issue #250): a palette colour
+   *  or null, and bold or not. Chosen per entry, in the input
+   *  and detail screens. */
+  ...entryStyleFields,
   certainty: certaintySchema,
   visibility: visibilitySchema,
   targets: z.array(targetRefSchema),
@@ -282,13 +321,19 @@ export type CalendarEventRecord = z.infer<typeof calendarEventRecordSchema>;
  *  screen, another product — must not lose a stored purpose by
  *  saving over it, so on an update an omitted purpose keeps the
  *  stored value, and on a create it reads as null. Sending null
- *  explicitly still clears it. */
+ *  explicitly still clears it. The text style (Issue #250) takes
+ *  the same arrangement: textColor and bold may be left out
+ *  entirely, an omitted one keeps the stored value on an update
+ *  and reads as plain (null / false) on a create, and an explicit
+ *  null / false still clears it. */
 export const calendarEventInputSchema = z
   .object({
     schoolId: nonEmptyString,
     id: nonEmptyString,
     ...eventFields,
     purpose: nonEmptyString.nullable().optional(),
+    textColor: entryTextColorSchema.nullable().optional(),
+    bold: z.boolean().optional(),
   })
   .superRefine(checkEventDates);
 export type CalendarEventInput = z.infer<typeof calendarEventInputSchema>;
@@ -313,6 +358,10 @@ const absenceBase = {
    *  line, and a shared edit of 件名・場所・時間 asks before it
    *  spreads to the others. Null for a lone absence. */
   groupId: nonEmptyString.nullable(),
+  /** The absence's own text style (Issue #250), in the base so
+   *  every shape carries it — the restricted shape included,
+   *  the style being no part of what the privacy rules hide. */
+  ...entryStyleFields,
 };
 
 /** The absence's own texts. For a leave absence these are private in
@@ -360,7 +409,10 @@ export type Absence = z.infer<typeof absenceSchema>;
  *  an older screen, another product — must not strip them from a
  *  stored absence by saving over it, so on an update an omitted
  *  value keeps the stored one, and on a create it reads as null.
- *  Sending null explicitly still clears it. */
+ *  Sending null explicitly still clears it. The text style
+ *  (Issue #250) takes the same arrangement: textColor and bold
+ *  may be left out entirely, an omitted one keeps the stored
+ *  value on an update and reads as plain on a create. */
 export const absenceInputSchema = z
   .object({
     schoolId: nonEmptyString,
@@ -368,6 +420,8 @@ export const absenceInputSchema = z
     ...absenceBase,
     roleId: nonEmptyString.nullable().optional(),
     groupId: nonEmptyString.nullable().optional(),
+    textColor: entryTextColorSchema.nullable().optional(),
+    bold: z.boolean().optional(),
     ...absenceTexts,
     subdivisionKey: nonEmptyString.nullable(),
   })

@@ -15,20 +15,26 @@ import {
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
-import { EntryText, SegmentedText, VerticalSegmentedText } from "./cellText";
+import { EntryText, StyledPartsText, StyledVerticalParts } from "./cellText";
 import { ClockDial } from "./ClockPicker";
 import { entryNarrowRef } from "./entryNarrow";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
-import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
+import { EntryStyleSwatches } from "./detail/EntryStyleFields";
+import { eventValueInputOf, QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
   absenceDisplayEntries,
   absenceLineText,
   axisEntries,
   columnLabel,
-  dailyCellText,
+  dailyCellStyledParts,
   dailyValueForTarget,
+  dailyValueStyleOf,
   dailyValueText,
+  entryStyleClassName,
+  entryStyleOf,
+  PLAIN_ENTRY_STYLE,
+  type EntryStyle,
   eventTimeText,
   eventTitle,
   matchRoleByName,
@@ -43,6 +49,7 @@ import {
 import type {
   BootstrapData,
   DailyValueData,
+  EventValueData,
   ItemDefinitionData,
   KindTemplateData,
   RangeDayData,
@@ -51,26 +58,26 @@ import type {
   ViewColumnData,
 } from "./types";
 
-/** A daily value's display text in the column's own writing
+/** A daily value's display in the column's own writing
  *  (Issue #241): a column in vertical writing stands its
  *  parts as upright strips; any other column joins them the
  *  long-standing way, or stands them one per line in a
- *  line-break column (Issue #240). The parts arrive joined
- *  the way dailyCellText joined them — by "／", or by
- *  newlines in a line-break column — and each drawing splits
- *  them at the join it was given. Free text is never split:
- *  its own "／" belong to the prose (Issue #241 review). The
- *  editors themselves never stand vertical — this is the
- *  display the cell rests at. */
-function dailyDisplayText(column: ViewColumnData, text: string, item?: ItemDefinitionData) {
+ *  line-break column (Issue #240). The parts arrive styled
+ *  (Issue #250): each part is one value's — or one style
+ *  run's — text, drawn in that value's colour and weight.
+ *  In vertical writing a part splits at its own "／" into
+ *  strips, as the joined text always did — except a free
+ *  text's, whose "／" belong to the prose and stand inside
+ *  its strip (Issue #241 review). The editors themselves
+ *  never stand vertical — this is the display the cell rests
+ *  at. */
+function dailyDisplayText(column: ViewColumnData, day: RangeDayData, bootstrap: BootstrapData) {
+  const parts = dailyCellStyledParts(day, column, bootstrap);
+  const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   return column.verticalWriting ? (
-    <VerticalSegmentedText
-      text={text}
-      prose={item?.valueType === "text"}
-      lineBreak={column.lineBreakParts}
-    />
+    <StyledVerticalParts parts={parts} split={item?.valueType !== "text"} />
   ) : (
-    <SegmentedText text={text} lineBreak={column.lineBreakParts} />
+    <StyledPartsText parts={parts} lineBreak={column.lineBreakParts} />
   );
 }
 
@@ -456,6 +463,11 @@ export function buildEventRecord(
     locationText: null,
     purpose: null,
     description: null,
+    // A new entry stands plain (Issue #250): the style fields
+    // ride on every record, as the platform's own shape has
+    // them.
+    textColor: null,
+    bold: false,
     certainty: "confirmed",
     visibility: "staff_only",
     targets: [],
@@ -485,6 +497,10 @@ export function buildAbsenceRecord(
     note: null,
     location: null,
     subdivisionKey: null,
+    // A new absence stands plain (Issue #250), as a new event
+    // does.
+    textColor: null,
+    bold: false,
   };
 }
 
@@ -767,12 +783,7 @@ export function EntryCell({
     }
   }, [active, template?.key, inputMode]);
 
-  if (!plan)
-    return dailyDisplayText(
-      column,
-      dailyCellText(day, column, bootstrap),
-      bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId),
-    );
+  if (!plan) return dailyDisplayText(column, day, bootstrap);
 
   const fail = (cause: unknown) => {
     if (cause instanceof UnauthorizedError) {
@@ -1021,6 +1032,11 @@ export function EntryCell({
     // that trails a real drag is suppressed, so a drop never
     // also opens the modal.
     const grabbable = subjectKind === "event" && changeable && drag !== undefined;
+    // The entry's own text style (Issue #250): the line draws
+    // in the record's colour and weight — a gathered absence
+    // line's members all share the first member's style, the
+    // style standing in their group key.
+    const styleClass = entryStyleClassName(entryStyleOf(record));
     // The clip mark (Issue #253): a gathered line marks when any
     // of its members carries files; the count itself is read off
     // the member records, which carry it only when this reader
@@ -1039,7 +1055,7 @@ export function EntryCell({
             type="button"
             className={`entry-text entry-open${grabbable ? " drag-grabbable" : ""}${
               drag?.draggingId === id ? " dragging-source" : ""
-            }${drag?.justMovedId === id ? " just-moved" : ""}`}
+            }${drag?.justMovedId === id ? " just-moved" : ""}${styleClass ? ` ${styleClass}` : ""}`}
             onPointerDown={grabbable ? (e) => drag.startDrag(record, day.date, text, e) : undefined}
             onClick={(e) => {
               e.stopPropagation();
@@ -1055,7 +1071,7 @@ export function EntryCell({
             <AttachmentMark record={markRecord} />
           </button>
         ) : (
-          <span className="entry-text">
+          <span className={`entry-text${styleClass ? ` ${styleClass}` : ""}`}>
             <EntryText text={text} />
             <AttachmentMark record={markRecord} />
           </span>
@@ -1249,7 +1265,7 @@ export function EntryCell({
                 <li key={stringField(member, "id") ?? ""} className="entry-line">
                   <button
                     type="button"
-                    className="entry-text entry-open"
+                    className={`entry-text entry-open ${entryStyleClassName(entryStyleOf(member))}`}
                     onClick={() => {
                       setGroupPick(null);
                       openDetail("absence", member);
@@ -1419,6 +1435,20 @@ export function DailyCell({
 }: CellProps) {
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   const [notice, setNotice] = useState<string | null>(null);
+  // Style choices waiting for a value's first save (Issue
+  // #250), keyed by target; see the style editor below. The
+  // ref mirrors the drafts as they are applied, so a change
+  // made before the re-render lands still composes on the
+  // choice before it.
+  const [styleDrafts, setStyleDrafts] = useState<Record<string, EntryStyle>>({});
+  const styleDraftsRef = useRef<Record<string, EntryStyle>>({});
+  // The chain the style saves for standing values go out on,
+  // in the order they were chosen (see applyStyle below).
+  const styleSaveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const applyStyleDraft = (key: string, next: EntryStyle) => {
+    styleDraftsRef.current = { ...styleDraftsRef.current, [key]: next };
+    setStyleDrafts(styleDraftsRef.current);
+  };
   // The leave guards of this cell's time editors (Issue #194):
   // each time control adds its own to the set, and while the
   // cell is active the set, combined, is the guard the tables
@@ -1438,7 +1468,7 @@ export function DailyCell({
       if (activeLeaveGuard === combined) activeLeaveGuard = null;
     };
   }, [editorShown]);
-  if (!item) return dailyDisplayText(column, dailyCellText(day, column, bootstrap));
+  if (!item) return dailyDisplayText(column, day, bootstrap);
   // The transposed table's slice (Issue #45): this cell is one
   // row — one target — of the item, so it reads and writes only
   // that target's value; the data underneath is the same
@@ -1457,7 +1487,7 @@ export function DailyCell({
       const value = singleValue();
       return <>{value ? dailyValueText(value, item) : ""}</>;
     }
-    return dailyDisplayText(column, dailyCellText(day, column, bootstrap), item);
+    return dailyDisplayText(column, day, bootstrap);
   }
 
   /** Runs one write; true when it landed. A failure leaves the
@@ -1478,14 +1508,70 @@ export function DailyCell({
     }
   };
 
-  const save = (target: TargetRefData | null, value: unknown) =>
+  const save = (target: TargetRefData | null, value: unknown, style?: EntryStyle) =>
     runWrite(() =>
-      editor.api.setDailyValue({ date: day.date, itemDefinitionId: item.id, target, value }),
+      editor.api.setDailyValue({
+        date: day.date,
+        itemDefinitionId: item.id,
+        target,
+        value,
+        ...(style ? { textColor: style.textColor, bold: style.bold } : {}),
+      }),
     );
   const clear = (target: TargetRefData | null) =>
     runWrite(() =>
       editor.api.deleteDailyValue({ date: day.date, itemDefinitionId: item.id, target }),
     );
+
+  // The values' text styles (Issue #250): a style chosen in
+  // this editor for a target whose cell holds no value yet
+  // waits in styleDrafts (declared with the hooks above) and
+  // rides along with the value's first save; a style chosen
+  // for a value that already stands is saved at once, by
+  // writing the value back as it stands under the new style
+  // (the row-to-input conversion the undo uses). A save that
+  // carries no style leaves the stored style standing — the
+  // server's rule — so the value editors below need no style
+  // of their own.
+  const styleKeyOf = (target: TargetRefData | null): string =>
+    target === null ? "" : `${target.axis}:${target.id}`;
+  // Style saves for standing values go out in the order they
+  // were chosen, chained on styleSaveChainRef: two changes in
+  // quick succession are two writes to one cell, and the
+  // later choice must land last, not race the earlier one.
+  const applyStyle = (target: TargetRefData | null, row: DailyValueData | undefined) => {
+    return (next: EntryStyle) => {
+      applyStyleDraft(styleKeyOf(target), next);
+      if (!row) return;
+      const converted = eventValueInputOf(row as unknown as EventValueData, bootstrap);
+      if (!converted) return;
+      styleSaveChainRef.current = styleSaveChainRef.current.then(() =>
+        save(target, converted.value, next),
+      );
+    };
+  };
+  const styleEditorFor = (target: TargetRefData | null, row: DailyValueData | undefined) => {
+    const current =
+      styleDrafts[styleKeyOf(target)] ?? (row ? dailyValueStyleOf(row) : PLAIN_ENTRY_STYLE);
+    const apply = applyStyle(target, row);
+    // Each change is composed on the latest style this editor
+    // holds — the draft once one stands, the row's own before
+    // that — never on the style this render happened to draw:
+    // a colour and a bold chosen in quick succession are two
+    // changes to one style, and the second must not lose the
+    // first.
+    const latest = (): EntryStyle =>
+      styleDraftsRef.current[styleKeyOf(target)] ??
+      (row ? dailyValueStyleOf(row) : PLAIN_ENTRY_STYLE);
+    return (
+      <EntryStyleSwatches
+        textColor={current.textColor}
+        bold={current.bold}
+        onTextColorChange={(textColor) => apply({ ...latest(), textColor })}
+        onBoldChange={(bold) => apply({ ...latest(), bold })}
+      />
+    );
+  };
 
   if (single) {
     const target = targetId === null ? null : targetRefForTarget(item, bootstrap, targetId);
@@ -1502,11 +1588,12 @@ export function DailyCell({
           seedText={seedText}
           autoFocus
           people={bootstrap.masters.staff}
-          save={(value) => save(target, value)}
+          save={(value) => save(target, value, styleDrafts[styleKeyOf(target)])}
           clear={() => clear(target)}
           onNotice={setNotice}
           leaveGuards={leaveGuardsRef.current}
         />
+        {styleEditorFor(target, singleValue())}
         {notice && (
           <p className="cell-notice" role="alert">
             {notice}
@@ -1523,35 +1610,43 @@ export function DailyCell({
   return (
     <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
       {hasAxis ? (
-        entries.map((entry, index) => (
-          <div key={entry.id} className="daily-editor-row">
-            <span className="daily-target-name">{entry.name}</span>
-            <DailyValueControl
-              item={item}
-              value={dailyValueForTarget(day, item, entry.id)}
-              label={`${item.name}（${entry.name}）`}
-              autoFocus={index === 0}
-              people={bootstrap.masters.staff}
-              save={(value) => save(targetRefForTarget(item, bootstrap, entry.id), value)}
-              clear={() => clear(targetRefForTarget(item, bootstrap, entry.id))}
-              onNotice={setNotice}
-              leaveGuards={leaveGuardsRef.current}
-            />
-          </div>
-        ))
+        entries.map((entry, index) => {
+          const target = targetRefForTarget(item, bootstrap, entry.id);
+          const row = dailyValueForTarget(day, item, entry.id);
+          return (
+            <div key={entry.id} className="daily-editor-row">
+              <span className="daily-target-name">{entry.name}</span>
+              <DailyValueControl
+                item={item}
+                value={row}
+                label={`${item.name}（${entry.name}）`}
+                autoFocus={index === 0}
+                people={bootstrap.masters.staff}
+                save={(value) => save(target, value, styleDrafts[styleKeyOf(target)])}
+                clear={() => clear(target)}
+                onNotice={setNotice}
+                leaveGuards={leaveGuardsRef.current}
+              />
+              {styleEditorFor(target, row)}
+            </div>
+          );
+        })
       ) : (
-        <DailyValueControl
-          item={item}
-          value={plainDailyValue(day, item)}
-          label={item.name}
-          seedText={seedText}
-          autoFocus
-          people={bootstrap.masters.staff}
-          save={(value) => save(null, value)}
-          clear={() => clear(null)}
-          onNotice={setNotice}
-          leaveGuards={leaveGuardsRef.current}
-        />
+        <>
+          <DailyValueControl
+            item={item}
+            value={plainDailyValue(day, item)}
+            label={item.name}
+            seedText={seedText}
+            autoFocus
+            people={bootstrap.masters.staff}
+            save={(value) => save(null, value, styleDrafts[styleKeyOf(null)])}
+            clear={() => clear(null)}
+            onNotice={setNotice}
+            leaveGuards={leaveGuardsRef.current}
+          />
+          {styleEditorFor(null, plainDailyValue(day, item))}
+        </>
       )}
       {notice && (
         <p className="cell-notice" role="alert">

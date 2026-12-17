@@ -293,6 +293,8 @@ function dailyValue(partial: Partial<DailyValueData> & { date: string }): DailyV
     valueBoolean: null,
     valueOptionId: null,
     valuePersonId: null,
+    textColor: null,
+    bold: false,
     ...partial,
   };
 }

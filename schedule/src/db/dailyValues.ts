@@ -27,8 +27,20 @@ export interface DailyValueCell {
   slot: string;
 }
 
+/** The per-entry text style a set may carry (Issue #250): each
+ *  field is judged on its own — a field the set does not carry
+ *  keeps the stored value on a replace and reads as plain on a
+ *  first write, exactly the arrangement the platform gives the
+ *  events' and absences' style (Issue #200's purpose rule). An
+ *  explicit null colour / false bold still clears. */
+export interface DailyValueStyleInput {
+  textColor?: string | null;
+  bold?: boolean;
+}
+
 export interface SetDailyValueEntry extends DailyValueCell {
   columns: DailyValueColumns;
+  style?: DailyValueStyleInput | undefined;
 }
 
 type Executor = Pick<Db, "insert">;
@@ -59,6 +71,8 @@ async function upsertOne(
       valueOptionId: columns.valueOptionId,
       valuePersonId: columns.valuePersonId,
       valueJson: columns.valueJson,
+      textColor: entry.style?.textColor ?? null,
+      bold: entry.style?.bold ?? false,
       createdBy: actor,
       updatedBy: actor,
     })
@@ -81,6 +95,11 @@ async function upsertOne(
         valueOptionId: columns.valueOptionId,
         valuePersonId: columns.valuePersonId,
         valueJson: columns.valueJson,
+        // A style field the set does not carry names the column
+        // itself, so the stored value stands (Issue #250).
+        textColor:
+          entry.style?.textColor !== undefined ? entry.style.textColor : dailyValues.textColor,
+        bold: entry.style?.bold !== undefined ? entry.style.bold : dailyValues.bold,
         updatedBy: actor,
         updatedAt: new Date(),
       },

@@ -2149,6 +2149,110 @@ span.timeline-block {
   gap: 6px;
 }
 
+/* An entry's own text style (Issue #250): the colour and the
+   bold a person chose for that one entry or value, drawn
+   wherever its text stands — the rows tables, the calendar,
+   the timeline, the detail form's swatches. The palette is
+   fixed (calendar-types' ENTRY_TEXT_COLOR_HEX) and every
+   colour clears 4.5:1 on the tables' grounds, the weekend
+   and holiday tints included. The time prefix of a styled
+   line takes the colour too, so the line reads as one entry;
+   its smaller size still sets it apart. Bold is weight alone,
+   never a colour change. */
+.entry-color-red {
+  color: #b91c1c;
+}
+.entry-color-blue {
+  color: #1d4ed8;
+}
+.entry-color-green {
+  color: #166534;
+}
+.entry-color-orange {
+  color: #c2410c;
+}
+.entry-color-purple {
+  color: #7e22ce;
+}
+.entry-color-pink {
+  color: #be185d;
+}
+.entry-bold {
+  font-weight: 700;
+}
+
+/* The buttons an entry can stand as — the rows tables'
+   detail-opening line and the transposed table's event —
+   take "font: inherit; color: inherit" so they read as the
+   text they replace; a styled entry's own colour and bold
+   outrank that inherit, or the style would never reach the
+   button's text. */
+.entry-text.entry-open.entry-color-red,
+button.transposed-event.entry-color-red {
+  color: #b91c1c;
+}
+.entry-text.entry-open.entry-color-blue,
+button.transposed-event.entry-color-blue {
+  color: #1d4ed8;
+}
+.entry-text.entry-open.entry-color-green,
+button.transposed-event.entry-color-green {
+  color: #166534;
+}
+.entry-text.entry-open.entry-color-orange,
+button.transposed-event.entry-color-orange {
+  color: #c2410c;
+}
+.entry-text.entry-open.entry-color-purple,
+button.transposed-event.entry-color-purple {
+  color: #7e22ce;
+}
+.entry-text.entry-open.entry-color-pink,
+button.transposed-event.entry-color-pink {
+  color: #be185d;
+}
+.entry-text.entry-open.entry-bold,
+button.transposed-event.entry-bold {
+  font-weight: 700;
+}
+
+/* The style chooser (detail form and the daily value editor):
+   swatches whose letters stand in their own colour, the
+   chosen one ringed, and the bold checkbox beside them. */
+.style-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 4px;
+}
+.style-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.style-swatch {
+  padding: 2px 8px;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.style-swatch[aria-pressed="true"] {
+  border-color: currentColor;
+  box-shadow: 0 0 0 1px currentColor;
+  font-weight: 700;
+}
+.style-bold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 /* An entry's leading time (cellText.tsx): quieter and smaller
    than the title, in even-width figures, so the titles lead and
    the times line up. The title never drops under the time
@@ -2175,6 +2279,18 @@ span.timeline-block {
   color: var(--dim);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+/* A styled line's time prefix takes the entry's colour too
+   (Issue #250): the line reads as one entry, its smaller size
+   still setting the time apart. */
+.entry-color-red .entry-time,
+.entry-color-blue .entry-time,
+.entry-color-green .entry-time,
+.entry-color-orange .entry-time,
+.entry-color-purple .entry-time,
+.entry-color-pink .entry-time {
+  color: inherit;
 }
 
 .entry-title {

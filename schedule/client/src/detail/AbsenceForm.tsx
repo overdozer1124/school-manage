@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AbsenceSubdivisionData, BootstrapData, KindTemplateData } from "../types";
+import { EntryStyleFields } from "./EntryStyleFields";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
 /**
@@ -35,6 +36,10 @@ export function AbsenceForm({
   itemFields,
   note,
   onNoteChange,
+  textColor,
+  onTextColorChange,
+  bold,
+  onBoldChange,
   certaintyField,
 }: {
   template: KindTemplateData;
@@ -63,6 +68,13 @@ export function AbsenceForm({
   itemFields: ReactNode;
   note: string;
   onNoteChange(value: string): void;
+  /** The absence's text style (Issue #250). A leave's style is
+   *  editable like any absence's: it is presentation, not one of
+   *  the texts the privacy rules keep back. */
+  textColor: string | null;
+  onTextColorChange(value: string | null): void;
+  bold: boolean;
+  onBoldChange(value: boolean): void;
   certaintyField: ReactNode;
 }) {
   return (
@@ -173,6 +185,12 @@ export function AbsenceForm({
           : {})}
       />
       {itemFields}
+      <EntryStyleFields
+        textColor={textColor}
+        bold={bold}
+        onTextColorChange={onTextColorChange}
+        onBoldChange={onBoldChange}
+      />
       <div>
         <label className="detail-label" htmlFor="detail-note">
           メモ

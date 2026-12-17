@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { KindTemplateData } from "../types";
+import { EntryStyleFields } from "./EntryStyleFields";
 import { VISIBILITY_OPTIONS } from "./shared";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
@@ -34,6 +35,10 @@ export function ProvisionalForm({
   itemFields,
   description,
   onDescriptionChange,
+  textColor,
+  onTextColorChange,
+  bold,
+  onBoldChange,
   visibility,
   onVisibilityChange,
   certaintyField,
@@ -66,6 +71,13 @@ export function ProvisionalForm({
   itemFields: ReactNode;
   description: string;
   onDescriptionChange(value: string): void;
+  /** The entry's text style (Issue #250): the provisional entry
+   *  is an event, and its style is the event's own — a later
+   *  conversion into an absence carries it over. */
+  textColor: string | null;
+  onTextColorChange(value: string | null): void;
+  bold: boolean;
+  onBoldChange(value: boolean): void;
   visibility: string;
   onVisibilityChange(value: string): void;
   certaintyField: ReactNode;
@@ -128,6 +140,12 @@ export function ProvisionalForm({
       </div>
       <TimeEditor label="時間" state={time} periods={periods} onChange={onTimeChange} />
       {itemFields}
+      <EntryStyleFields
+        textColor={textColor}
+        bold={bold}
+        onTextColorChange={onTextColorChange}
+        onBoldChange={onBoldChange}
+      />
       <div>
         <label className="detail-label" htmlFor="detail-description">
           メモ

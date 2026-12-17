@@ -1529,3 +1529,117 @@ describe("vertical writing with line-break parts in the issued document (Issue #
     );
   });
 });
+
+describe("entry text styles in the issued document (Issue #250)", () => {
+  const styledDay = () => {
+    const d = day("2026-11-16");
+    d.events = [
+      {
+        id: "ev-styled",
+        kind: "event",
+        title: "避難訓練",
+        time: { kind: "all_day" },
+        textColor: "red",
+        bold: true,
+      },
+      {
+        id: "ev-plain",
+        kind: "event",
+        title: "職員会議",
+        time: { kind: "all_day" },
+      },
+    ] as never;
+    d.dailyValues = [
+      {
+        id: "dv-1",
+        date: "2026-11-16",
+        itemDefinitionId: "item-note",
+        targetId: null,
+        targetRef: null,
+        slot: "all_day",
+        valueText: "午後は体育館",
+        valueTime: null,
+        valueTimeEnd: null,
+        valueNumber: null,
+        valueBoolean: null,
+        valueOptionId: null,
+        valuePersonId: null,
+        textColor: "blue",
+        bold: false,
+      },
+    ] as never;
+    return d;
+  };
+
+  const docInput = (): RenderPublicationInput => {
+    const base = input("month_rows", [styledDay()]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-events",
+          sourceKind: "event_category",
+          itemDefinitionId: null,
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          lineBreakParts: false,
+          verticalWriting: false,
+          widthHint: null,
+          sort: 1,
+        },
+        {
+          id: "col-note",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-note",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          lineBreakParts: false,
+          verticalWriting: false,
+          widthHint: null,
+          sort: 2,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context.itemDefinitions = [
+      {
+        id: "item-note",
+        key: "note",
+        name: "連絡",
+        valueType: "text",
+        targetGroupId: null,
+        targetPlatformAxis: null,
+        options: [],
+      },
+    ] as never;
+    return base;
+  };
+
+  it("prints an event's line in its colour and bold, and a plain event plainly", () => {
+    const html = renderPublicationDocument(docInput());
+    expect(html).toContain('<div class="entry-line entry-color-red entry-bold">');
+    expect(html).toContain("避難訓練");
+    // The stylesheet carries the palette, so the class has a
+    // shade to print in.
+    expect(html).toMatch(/\.entry-color-red\s*\{\s*color:\s*#b91c1c/);
+    expect(html).toMatch(/\.entry-bold\s*\{\s*font-weight:\s*700/);
+  });
+
+  it("prints a daily value in its style, the separator rules unchanged", () => {
+    const html = renderPublicationDocument(docInput());
+    expect(html).toContain('<span class="part entry-color-blue">午後は体育館</span>');
+  });
+
+  it("keeps the snapshot text free of the styles", () => {
+    const rendered = docInput();
+    const d = rendered.range.days[0] as RangeDay;
+    const columns = rendered.range.view.columns as never[];
+    expect(cellText(d, columns[0] as never, columns as never, rendered.context)).toBe(
+      "避難訓練\n職員会議",
+    );
+    expect(cellText(d, columns[1] as never, columns as never, rendered.context)).toBe(
+      "午後は体育館",
+    );
+  });
+});

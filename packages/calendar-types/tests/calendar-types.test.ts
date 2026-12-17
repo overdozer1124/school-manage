@@ -265,6 +265,8 @@ describe("absence privacy shape", () => {
     purpose: null,
     note: null,
     location: "市民病院",
+    textColor: null,
+    bold: false,
     createdBy: "person-1",
     confirmedBy: "person-2",
     confirmedAt: "2026-11-01T09:00:00.000Z",
@@ -527,6 +529,8 @@ describe("roles (Issue #204)", () => {
     const record = absenceSchema.parse({
       ...meta,
       ...input,
+      textColor: null,
+      bold: false,
       roleId: "role-1",
       groupId: "grp-1",
       createdBy: "person-1",
@@ -535,6 +539,44 @@ describe("roles (Issue #204)", () => {
     });
     expect(record.roleId).toBe("role-1");
     expect(record.groupId).toBe("grp-1");
+  });
+});
+
+describe("entry text styles (Issue #250)", () => {
+  const absenceInput = {
+    schoolId: "school-1",
+    id: "absence-1",
+    staffId: "staff-1",
+    fromDate: "2026-11-10",
+    toDate: "2026-11-10",
+    time: { kind: "all_day" },
+    kind: "training",
+    certainty: "confirmed",
+    purpose: null,
+    note: null,
+    location: null,
+    subdivisionKey: null,
+  } as const;
+
+  it("lets an absence input omit the style, and carries it when sent", () => {
+    const omitted = absenceInputSchema.parse(absenceInput);
+    expect(omitted.textColor).toBeUndefined();
+    expect(omitted.bold).toBeUndefined();
+    const styled = absenceInputSchema.parse({ ...absenceInput, textColor: "pink", bold: true });
+    expect(styled.textColor).toBe("pink");
+    expect(styled.bold).toBe(true);
+    const cleared = absenceInputSchema.parse({ ...absenceInput, textColor: null, bold: false });
+    expect(cleared.textColor).toBeNull();
+    expect(cleared.bold).toBe(false);
+  });
+
+  it("refuses a colour outside the fixed palette", () => {
+    expect(absenceInputSchema.safeParse({ ...absenceInput, textColor: "magenta" }).success).toBe(
+      false,
+    );
+    expect(absenceInputSchema.safeParse({ ...absenceInput, textColor: "#ff0000" }).success).toBe(
+      false,
+    );
   });
 });
 

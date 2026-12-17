@@ -15,8 +15,11 @@ import { DetailModal, type DetailTarget } from "./DetailModal";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import {
   dailyValueForTarget,
+  dailyValueStyleOf,
   dailyValueText,
   dayMark,
+  entryStyleClassName,
+  entryStyleOf,
   eventTargetIds,
   eventTimeText,
   eventTitle,
@@ -212,7 +215,15 @@ export function TransposedTable({
             targetId={targetId}
           />
         ) : (
-          <>{value ? dailyValueText(value, item) : ""}</>
+          <>
+            {value ? (
+              <span className={entryStyleClassName(dailyValueStyleOf(value))}>
+                {dailyValueText(value, item)}
+              </span>
+            ) : (
+              ""
+            )}
+          </>
         )}
       </div>
     );
@@ -307,7 +318,7 @@ export function TransposedTable({
                         <button
                           key={id}
                           type="button"
-                          className="transposed-event"
+                          className={`transposed-event ${entryStyleClassName(entryStyleOf(event))}`}
                           ref={entryNarrowRef}
                           onClick={() => openEventDetail(event, day)}
                         >
@@ -315,7 +326,11 @@ export function TransposedTable({
                           <AttachmentMark record={event} />
                         </button>
                       ) : (
-                        <span key={id} className="transposed-event" ref={entryNarrowRef}>
+                        <span
+                          key={id}
+                          className={`transposed-event ${entryStyleClassName(entryStyleOf(event))}`}
+                          ref={entryNarrowRef}
+                        >
                           <EntryText text={text} />
                           <AttachmentMark record={event} />
                         </span>

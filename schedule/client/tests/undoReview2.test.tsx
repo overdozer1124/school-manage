@@ -84,7 +84,13 @@ function valueRow(itemDefinitionId: string, value: unknown): EventValueData {
 }
 
 function dailyRow(itemDefinitionId: string, value: unknown): DailyValueData {
-  return { ...valueRow(itemDefinitionId, value), date: DATE, slot: "all_day" };
+  return {
+    ...valueRow(itemDefinitionId, value),
+    date: DATE,
+    slot: "all_day",
+    textColor: null,
+    bold: false,
+  };
 }
 
 /** A complete event shape — every key of the platform's
@@ -109,6 +115,8 @@ function fullEvent(id: string, title: string, extra: Rec = {}): Rec {
     locationText: null,
     purpose: null,
     description: null,
+    textColor: null,
+    bold: false,
     certainty: "confirmed",
     visibility: "staff_only",
     targets: [],
@@ -137,6 +145,8 @@ function fullAbsence(id: string, extra: Rec = {}): Rec {
     purpose: "出張",
     note: null,
     location: null,
+    textColor: null,
+    bold: false,
     createdBy: "user-1",
     confirmedBy: "user-1",
     confirmedAt: "2026-11-01T00:00:00.000Z",

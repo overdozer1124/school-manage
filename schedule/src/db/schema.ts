@@ -254,6 +254,13 @@ export const dailyValues = pgTable(
     valueOptionId: text("value_option_id"),
     valuePersonId: text("value_person_id"),
     valueJson: jsonb("value_json"),
+    /** The value's text colour: a palette symbol of
+     *  calendar-types' entryTextColorSchema, or null for the
+     *  plain colour (Issue #250) — the same per-entry style the
+     *  platform's events and absences carry. */
+    textColor: text("text_color"),
+    /** Whether the value's text stands bold (Issue #250). */
+    bold: boolean("bold").default(false).notNull(),
     createdBy: text("created_by").notNull(),
     updatedBy: text("updated_by").notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -281,6 +288,10 @@ export const dailyValues = pgTable(
     check(
       "daily_values_slot_check",
       sql`${t.slot} in ('all_day', 'am', 'pm') or ${t.slot} ~ '^[0-9]+$'`,
+    ),
+    check(
+      "daily_values_text_color_check",
+      sql`${t.textColor} is null or ${t.textColor} in ('red', 'blue', 'green', 'orange', 'purple', 'pink')`,
     ),
   ],
 );
