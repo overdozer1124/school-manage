@@ -4,6 +4,7 @@ import {
   GRANULARITY_LABELS,
   VALUE_TYPE_LABELS,
   VisibilityButtons,
+  autoKey,
   newRowId,
   type SectionCtx,
 } from "./shared";
@@ -12,14 +13,14 @@ import {
  *  table — name, how a value is written, who it is shown to,
  *  its target, the views that use it — with the editing in a
  *  panel on the right, so the list stays in view while a row is
- *  changed. The making-side details (the key, the unit a value
- *  is written in) fold away under 詳しい設定； the key is typed
- *  only when the item is made, as the absence classifications
- *  have always done. Order is by dragging a row or by the
+ *  changed. The making-side details (the key, the options'
+ *  codes, the unit a value is written in) fold away under
+ *  詳しい設定； a key or code left blank there is made from
+ *  the name when the item is saved (Issue #236). Order is by dragging a row or by the
  *  up / down buttons — no number to type. Deleting stands at
  *  the panel's foot, behind the panel's own second step. */
 export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
-  const { defs, api, run, busy, deleteButton, setDefs, views, reloadDefinitions, setNotice } = ctx;
+  const { defs, api, run, busy, deleteButton, setDefs, views, reloadDefinitions } = ctx;
   const items = defs?.itemDefinitions ?? [];
   const groups = defs?.targetGroups ?? [];
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -170,20 +171,25 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
 
   const save = () => {
     const editing = items.find((i) => i.id === editingId);
-    // A new item's key cannot be empty — the server's schema
-    // refuses it, in zod's words. Say so here, before the
-    // save, in the screen's own words (PR #171 review). An
-    // existing item's key is settled and uneditable, so only
-    // the making of an item is checked.
-    if (!editing && key.trim() === "") {
-      setNotice("キーを入れてください");
-      return;
-    }
+    // A new item's key is no longer typed as a matter of
+    // course (Issue #236 論点1): 詳しい設定 may name one,
+    // and a blank there is made from the item's name. The
+    // same holds for an option's code, which lives in
+    // 詳しい設定 too. An existing item's key is settled and
+    // uneditable, so only the making of an item is filled in.
     return run(
       async () => {
+        const usedOptionCodes: string[] = [];
         const saved = await api.upsertItemDefinition({
           id: editingId ?? newRowId("item"),
-          key,
+          key: editing
+            ? editing.key
+            : key.trim() ||
+              autoKey(
+                name,
+                items.map((i) => i.key),
+                "item",
+              ),
           name,
           valueType,
           targetGroupId: axis.startsWith("group:") ? axis.slice("group:".length) : null,
@@ -196,13 +202,18 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
           // number when the numbers have gaps or a tie (PR
           // #171 review).
           sort: editing ? editing.sort : items.reduce((max, i) => Math.max(max, i.sort), 0) + 1,
-          options: options.map((o, i) => ({
-            id: o.id || newRowId("opt"),
-            code: o.code,
-            label: o.label,
-            meaning: o.meaning || null,
-            sort: i + 1,
-          })),
+          options: options.map((o, i) => {
+            const code =
+              o.code.trim() || autoKey(o.label || o.meaning || "", usedOptionCodes, "opt");
+            usedOptionCodes.push(code);
+            return {
+              id: o.id || newRowId("opt"),
+              code,
+              label: o.label,
+              meaning: o.meaning || null,
+              sort: i + 1,
+            };
+          }),
         });
         setDefs((current) =>
           current
@@ -315,7 +326,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
         </div>
         {formOpen && (
           <aside className="settings-editor" aria-label="項目の編集">
-            <h3>{editingItem ? `${editingItem.name}を直す` : "項目を足す"}</h3>
+            <h3>{editingItem ? `${editingItem.name}を直す` : "項目を追加"}</h3>
             <label>
               名前{" "}
               <input
@@ -346,16 +357,20 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
               対象{" "}
               <select aria-label="対象" value={axis} onChange={(e) => setAxis(e.target.value)}>
                 <option value="">なし（全体）</option>
-                <option value="platform:grade">学年（学校の情報）</option>
-                <option value="platform:class">クラス（学校の情報）</option>
-                <option value="platform:special_needs_class">特別支援学級（学校の情報）</option>
+                <option value="platform:grade">学年</option>
+                <option value="platform:class">クラス</option>
+                <option value="platform:special_needs_class">特別支援学級</option>
                 {groups.map((group) => (
                   <option key={group.id} value={`group:${group.id}`}>
-                    {group.name}（このアプリの対象のまとまり）
+                    {group.name}
                   </option>
                 ))}
               </select>
             </label>
+            <p className="dim">
+              <span className="shared-badge">共有</span>{" "}
+              学年・クラス・特別支援学級は学校の情報です。それ以外は、このアプリの対象のまとまりです。
+            </p>
             <label>
               <input
                 type="checkbox"
@@ -369,16 +384,6 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                 <legend>選べる値</legend>
                 {options.map((option, i) => (
                   <div key={option.id || i} className="settings-row">
-                    <input
-                      aria-label="選べる値のコード"
-                      placeholder="コード"
-                      value={option.code}
-                      onChange={(e) =>
-                        setOptions((list) =>
-                          list.map((o, j) => (j === i ? { ...o, code: e.target.value } : o)),
-                        )
-                      }
-                    />
                     <input
                       aria-label="選べる値の表示"
                       placeholder="表示（○ など）"
@@ -415,16 +420,17 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                     setOptions((list) => [...list, { id: "", code: "", label: "", meaning: null }])
                   }
                 >
-                  選べる値を足す
+                  選べる値を追加
                 </button>
               </fieldset>
             )}
-            {/* A new item stands with the 詳しい設定 open: the
-                key lives in there and a new item cannot be
-                saved without one, so it must not hide behind
-                the fold (PR #171 review). An existing item's
-                key is settled, and the fold starts closed. */}
-            <details open={editingItem === null}>
+            {/* The key and the options' codes live in the
+                詳しい設定 (Issue #236 論点1): the fold starts
+                closed for a new item too, because a blank key
+                or code is made from the name when the item is
+                saved. An existing item's key is settled and
+                uneditable. */}
+            <details>
               <summary>詳しい設定</summary>
               <div className="settings-detail-fields">
                 <label>
@@ -436,8 +442,30 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                     onChange={(e) => setKey(e.target.value)}
                   />
                 </label>
-                {editingItem !== null && (
+                {editingItem !== null ? (
                   <p className="dim">キーは作るときだけ決められます。あとからは変えません。</p>
+                ) : (
+                  <p className="dim">空欄なら、名前から自動で付けます。</p>
+                )}
+                {options.length > 0 && (
+                  <fieldset className="settings-checks">
+                    <legend>選べる値の記号（コード）</legend>
+                    {options.map((option, i) => (
+                      <label key={option.id || i}>
+                        {option.label || option.meaning || `${i + 1}番目の値`}{" "}
+                        <input
+                          aria-label={`選べる値${i + 1}のコード`}
+                          value={option.code}
+                          onChange={(e) =>
+                            setOptions((list) =>
+                              list.map((o, j) => (j === i ? { ...o, code: e.target.value } : o)),
+                            )
+                          }
+                        />
+                      </label>
+                    ))}
+                    <p className="dim">空欄なら、表示から自動で付けます。</p>
+                  </fieldset>
                 )}
                 <label>
                   書く単位{" "}
@@ -504,7 +532,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
             disabled={busy}
             onClick={() => openForm(null)}
           >
-            項目を足す
+            項目を追加
           </button>
         </p>
       )}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { KindTemplateData } from "../types";
-import { OrderButtons, STEP_KIND_LABELS, newRowId, type SectionCtx } from "./shared";
+import { OrderButtons, STEP_KIND_LABELS, autoKey, newRowId, type SectionCtx } from "./shared";
 
 /** The input templates screen (Issues #29 / #36, rebuilt in
  *  #168): one kind of entry's shape — which platform record it
@@ -8,8 +8,9 @@ import { OrderButtons, STEP_KIND_LABELS, newRowId, type SectionCtx } from "./sha
  *  a table, with the editing in a panel on the right. The
  *  steps stand in the order they are actually asked, both in
  *  the table's 入力の順番 column and in the editor, where they
- *  move by the up / down buttons. The key is typed only when
- *  a template is made, under 詳しい設定. Applying the default
+ *  move by the up / down buttons. The key stands under
+ *  詳しい設定 and may be left blank when a template is made:
+ *  one is then made from the name (Issue #236). Applying the default
  *  templates lives on the 標準の構成 screen (and stays here
  *  too, as Issue #168 allows). */
 export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
@@ -110,6 +111,9 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
   return (
     <div>
       <h2>入力のひな形</h2>
+      <p className="dim">
+        ひな形は、行事や不在を入力するときに、どの順番で何を聞くかを決めるものです。種別（出張・研修・休暇など）ごとに作ります。
+      </p>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
           <table className="settings-table">
@@ -168,11 +172,11 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
         </div>
         {formOpen && form && (
           <aside className="settings-editor" aria-label="入力のひな形の編集">
-            <h3>{editing ? `${editing.name}を直す` : "入力のひな形を足す"}</h3>
+            <h3>{editing ? `${editing.name}を直す` : "入力のひな形を追加"}</h3>
             <label>
               名前{" "}
               <input
-                aria-label="テンプレートの名前"
+                aria-label="ひな形の名前"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
               />
@@ -195,9 +199,9 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
               </select>
             </label>
             <label>
-              種別コード{" "}
+              種別{" "}
               <select
-                aria-label="種別コード"
+                aria-label="種別"
                 value={form.kindCode}
                 onChange={(e) => setForm({ ...form, kindCode: e.target.value })}
               >
@@ -248,7 +252,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                 <div key={i} className="settings-row">
                   <span>{i + 1}.</span>
                   <select
-                    aria-label="ステップの種類"
+                    aria-label="聞く順番の種類"
                     value={stepRow.kind}
                     onChange={(e) =>
                       setForm({
@@ -267,7 +271,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                   </select>
                   {stepRow.kind === "item" && (
                     <select
-                      aria-label="ステップの項目"
+                      aria-label="聞く順番の項目"
                       value={stepRow.itemDefinitionId ?? ""}
                       onChange={(e) =>
                         setForm({
@@ -321,7 +325,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                   })
                 }
               >
-                ステップを足す
+                聞く順番を追加
               </button>
             </fieldset>
             <fieldset className="settings-checks">
@@ -344,20 +348,22 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                 </label>
               ))}
             </fieldset>
-            <details open={editing === null}>
+            <details>
               <summary>詳しい設定</summary>
               <div className="settings-detail-fields">
                 <label>
                   キー（英数字）{" "}
                   <input
-                    aria-label="テンプレートのキー"
+                    aria-label="ひな形のキー"
                     value={form.key}
                     disabled={editing !== null}
                     onChange={(e) => setForm({ ...form, key: e.target.value })}
                   />
                 </label>
-                {editing !== null && (
+                {editing !== null ? (
                   <p className="dim">キーは作るときだけ決められます。あとからは変えません。</p>
+                ) : (
+                  <p className="dim">空欄なら、名前から自動で付けます。</p>
                 )}
               </div>
             </details>
@@ -371,7 +377,15 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                     async () => {
                       const saved = await api.upsertKindTemplate({
                         id: form.id ?? newRowId("tpl"),
-                        key: form.key,
+                        // No key typed: one is made from
+                        // the name (Issue #236 論点1).
+                        key:
+                          form.key.trim() ||
+                          autoKey(
+                            form.name,
+                            templates.map((t) => t.key),
+                            "template",
+                          ),
                         name: form.name,
                         subjectKind: form.subjectKind,
                         kindCode: form.kindCode,
@@ -393,7 +407,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                   )
                 }
               >
-                テンプレートを保存
+                ひな形を保存
               </button>
               <button
                 className="btn"
@@ -421,7 +435,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
             disabled={busy}
             onClick={() => openForm(null)}
           >
-            入力のひな形を足す
+            入力のひな形を追加
           </button>
         )}
         <button
@@ -434,11 +448,11 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                 const applied = (await api.applyDefaultKindTemplates()) as KindTemplateData[];
                 if (Array.isArray(applied)) setTemplates(applied);
               },
-              () => setNotice("既定の種別テンプレートを適用しました"),
+              () => setNotice("既定のひな形を入れました"),
             )
           }
         >
-          既定のテンプレートを適用
+          既定のひな形を入れる
         </button>
       </div>
     </div>

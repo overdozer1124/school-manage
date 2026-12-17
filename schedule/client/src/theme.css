@@ -2838,6 +2838,41 @@ span.timeline-block {
   padding: 8px 0 16px;
 }
 
+/* The shared mark and the folded explanations (Issue #236):
+   a small pill names what is shared with the school's other
+   apps, and くわしく keeps a screen's longer explanation one
+   press away instead of a grey paragraph at its head. */
+.shared-badge {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dim);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.settings-shared-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.settings-more {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.settings-more summary {
+  cursor: pointer;
+}
+
+.settings-more p {
+  margin: 4px 0;
+}
+
 .settings-list {
   list-style: none;
   margin: 0 0 8px;

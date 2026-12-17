@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MasterEntry, RoleReassignmentCandidateData } from "../types";
-import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+import { DetailsNote, OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
 
 /**
  * The roles screen (Issue #204): the school's posts （役職） —
@@ -226,7 +226,7 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
               ← 一覧へ戻る
             </button>
           </div>
-          <h3>{editing ? `${text(editing, "name")}を直す` : "役職を足す"}</h3>
+          <h3>{editing ? `${text(editing, "name")}を直す` : "役職を追加"}</h3>
           {editing && (
             <div className="settings-tabs" role="tablist" aria-label="役職の編集の切り替え">
               <button
@@ -372,7 +372,7 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
                     disabled={busy}
                     onClick={() => openAssignmentForm(null)}
                   >
-                    担当者を足す
+                    担当者を追加
                   </button>
                 </div>
               )}
@@ -474,9 +474,9 @@ export function RolesSection({ ctx }: { ctx: SectionCtx }) {
     <div>
       <h2>役職</h2>
       <SharedMasterNote />
-      <p className="dim">
-        学校の役職です（例：教務主任、学年主任）。職員動静の入力で、名前のほかに役職でも登録できるようになります。役職で登録すると、その日の担当者が参加者として選ばれ、不在として数えられます。並び順は、入力で役職が出る順を決めます。
-      </p>
+      <DetailsNote summary="学校の役職です（例：教務主任、学年主任）。">
+        職員動静の入力で、名前のほかに役職でも登録できるようになります。役職で登録すると、その日の担当者が参加者として選ばれ、不在として数えられます。並び順は、入力で役職が出る順を決めます。
+      </DetailsNote>
       <div className="settings-table-wrap">
         <table className="settings-table">
           <thead>
