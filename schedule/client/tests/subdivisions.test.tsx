@@ -462,9 +462,7 @@ describe("a reorder save that fails part-way, behind the panel (Issue #108)", ()
     // 病休 down: 看護's save lands with its new number, then
     // 病休's is refused — the same failure as Issue #98's.
     fireEvent.click(inDialog.getByRole("button", { name: "並べ替える" }));
-    fireEvent.click(
-      within(rowOf(inDialog, "病休")).getByRole("button", { name: "病休を下へ" }),
-    );
+    fireEvent.click(within(rowOf(inDialog, "病休")).getByRole("button", { name: "病休を下へ" }));
     await waitFor(
       () =>
         expect(

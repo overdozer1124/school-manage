@@ -242,4 +242,15 @@ describe("the settings screens' readability (Issue #239)", () => {
     expect(bar).toContain("position: sticky");
     expect(bar).toMatch(/bottom\s*:/);
   });
+
+  it("keeps the save bar inside the form, never hanging below it", () => {
+    expect(ruleBody(/\.settings-save-bar\s*\{([^}]*)\}/)).toMatch(/bottom\s*:\s*0\s*;/);
+  });
+
+  it("gives the clock picker's small words and the cell notice the settings label size", () => {
+    const small = ruleBody(
+      /\.settings-page \.clock-picker-label,\s*\.settings-page \.clock-picker-row button,\s*\.settings-page \.clock-dial-foot button,\s*\.settings-page \.cell-notice\s*\{([^}]*)\}/,
+    );
+    expect(small).toMatch(/font-size\s*:\s*13px/);
+  });
 });
