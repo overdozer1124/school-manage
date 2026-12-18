@@ -1411,12 +1411,19 @@ describe("Japanese input (IME) in cells (PR #75 review)", () => {
 });
 
 describe("daily-value cells (Issue #35)", () => {
-  it("shows the item's 入力時の補足 over the cell's controls (Issue #249)", async () => {
+  it("shows the item's 入力時の補足 under the cell's field (Issue #249)", async () => {
     await renderApp("Admin", "staff-9", { lunchHint: "欠食は前日までに" });
     const lunchCell = cell(DATE, 1);
     expect(within(lunchCell).queryByText("欠食は前日までに")).not.toBeInTheDocument();
     fireEvent.click(lunchCell);
-    expect(within(lunchCell).getByText("欠食は前日までに")).toHaveClass("input-hint");
+    const hint = within(lunchCell).getByText("欠食は前日までに");
+    expect(hint).toHaveClass("input-hint");
+    // Under the field, as decided (point 6): the field comes
+    // first in the document.
+    const field =
+      within(lunchCell).getAllByRole("combobox")[0] ?? within(lunchCell).getAllByRole("button")[0];
+    expect(field).toBeDefined();
+    expect(field!.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("a symbol column takes a choice", async () => {

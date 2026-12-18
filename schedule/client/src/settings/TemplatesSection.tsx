@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { NavIcon } from "../NavIcon";
 import type { KindTemplateData } from "../types";
 import type { SettingsScreenId } from "./HomeScreen";
 import { InputSettingsSection } from "./PresetSection";
-import { EmptyState, Field, Fields, Panel, SaveBar, ScreenHead } from "./ui";
+import { EmptyState, Field, Fields, Panel, SaveBar, ScreenHead, useListReturn } from "./ui";
 import {
   OrderButtons,
   ReorderToggle,
@@ -87,12 +87,11 @@ export function TemplatesSection({
   const [dragId, setDragId] = useState<string | null>(null);
   const [form, setForm] = useState<TemplateForm | null>(null);
 
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const returnFocusKey = useRef<string | null>(null);
+  const { listRef, leaveList, returnTo } = useListReturn(formOpen);
 
   const openForm = (template: KindTemplateData | null) => {
     setForm(formOf(template));
-    returnFocusKey.current = template ? `edit:${template.id}` : "add";
+    if (!formOpen) leaveList(template ? `edit:${template.id}` : "add");
     setFormOpen(true);
   };
 
@@ -100,14 +99,6 @@ export function TemplatesSection({
    *  screen's shape: the keyboard lands on the button that
    *  opened the editor — the row's 編集, or 入力のひな形を追加. */
   const closeForm = () => setFormOpen(false);
-  useEffect(() => {
-    if (formOpen || !returnFocusKey.current) return;
-    const target = listRef.current?.querySelector<HTMLElement>(
-      `[data-focus-key="${CSS.escape(returnFocusKey.current)}"]`,
-    );
-    returnFocusKey.current = null;
-    target?.focus();
-  }, [formOpen]);
 
   const editing = templates.find((t) => t.id === form?.id) ?? null;
 
@@ -462,7 +453,7 @@ export function TemplatesSection({
                 {deleteButton(`template:${editing.id}`, "削除", async () => {
                   await api.deleteKindTemplate({ id: editing.id });
                   setTemplates((list) => list.filter((t) => t.id !== editing.id));
-                  returnFocusKey.current = "add";
+                  returnTo("add");
                   setFormOpen(false);
                 })}
               </div>

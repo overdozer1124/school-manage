@@ -966,7 +966,6 @@ export function QuickPopover({
 
         {step.kind === "item" && itemDef && (
           <div>
-            <InputHint item={itemDef} />
             {itemDef.valueType === "text" ? (
               <input
                 aria-label={itemDef.name}
@@ -997,6 +996,7 @@ export function QuickPopover({
                 ))}
               </select>
             )}
+            <InputHint item={itemDef} />
             {itemValues === null && <p className="quick-hint">読み込み中…</p>}
           </div>
         )}

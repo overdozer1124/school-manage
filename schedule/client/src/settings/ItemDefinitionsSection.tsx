@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { ItemDefinitionData, ItemOptionData } from "../types";
 import {
   GRANULARITY_LABELS,
@@ -10,7 +10,17 @@ import {
   type SectionCtx,
 } from "./shared";
 import { NavIcon } from "../NavIcon";
-import { EmptyState, Field, Fields, Panel, SaveBar, ScreenHead, Switch, Tag } from "./ui";
+import {
+  EmptyState,
+  Field,
+  Fields,
+  Panel,
+  SaveBar,
+  ScreenHead,
+  Switch,
+  Tag,
+  useListReturn,
+} from "./ui";
 
 /** The items screen (Issue #166): the school's items as a
  *  table — name, how a value is written, who it is shown to,
@@ -31,6 +41,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
   const groups = defs?.targetGroups ?? [];
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const { listRef, leaveList, returnTo } = useListReturn(formOpen);
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [valueType, setValueType] = useState("event_list");
@@ -50,8 +61,6 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
   // primary colour only while the form carries a change
   // (Issue #239, point 4), in the view form's shape.
   const [openedSnapshot, setOpenedSnapshot] = useState("");
-  const returnFocusKey = useRef<string | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
 
   const formSnapshot = (values: {
     name: string;
@@ -97,7 +106,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
     setInputHint(values.inputHint);
     setOptions(values.options);
     setOpenedSnapshot(formSnapshot(values));
-    returnFocusKey.current = itemDef ? `edit:${itemDef.id}` : "add";
+    if (!formOpen) leaveList(itemDef ? `edit:${itemDef.id}` : "add");
     setFormOpen(true);
   };
 
@@ -105,14 +114,6 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
    *  where it stood, and the keyboard lands on the button that
    *  opened the editor — the row's 編集, or 項目を追加. */
   const closeForm = () => setFormOpen(false);
-  useEffect(() => {
-    if (formOpen || !returnFocusKey.current) return;
-    const target = listRef.current?.querySelector<HTMLElement>(
-      `[data-focus-key="${CSS.escape(returnFocusKey.current)}"]`,
-    );
-    returnFocusKey.current = null;
-    target?.focus();
-  }, [formOpen]);
 
   const dirty =
     formOpen &&
@@ -552,7 +553,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                           }
                         : current,
                     );
-                    returnFocusKey.current = "add";
+                    returnTo("add");
                     setFormOpen(false);
                   },
                   "削除すると、この項目の日次値・行事の追加項目・選べる値が全年度分すべて消えます。使うのをやめるだけなら、削除ではなく、上の「使用中」を切って停止してください。",

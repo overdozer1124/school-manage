@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
+import { useEffect, useState, type DragEvent as ReactDragEvent } from "react";
 import {
   COLUMN_WIDTH_MAX,
   DATE_COLUMN_WIDTH,
@@ -7,7 +7,7 @@ import {
   minColumnWidth,
 } from "../columnWidth";
 import { NavIcon } from "../NavIcon";
-import { EmptyState, Panel, ScreenHead, Switch } from "./ui";
+import { EmptyState, Panel, ScreenHead, Switch, useListReturn } from "./ui";
 import { VerticalParts } from "../cellText";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
@@ -92,7 +92,10 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
 
   const selected = views.find((v) => v.id === selectedId) ?? null;
 
+  const { listRef, leaveList, returnTo } = useListReturn(form !== null);
+
   const select = (view: ViewDefinitionData) => {
+    if (form === null) leaveList(`view:${view.id}`);
     setSelectedId(view.id);
     setForm(formOf(view));
     setTab("columns");
@@ -102,23 +105,14 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   // Back to the list (Issue #249, point 8): the editor is a
   // screen of its own, and leaving it hands the keyboard to the
   // button that opened it — the view's name, or 表を追加.
-  const returnFocusKey = useRef<string | null>(null);
-  const listRef = useRef<HTMLDivElement>(null);
   const closeForm = () => {
-    returnFocusKey.current = selectedId ? `view:${selectedId}` : "add";
+    returnTo(selectedId ? `view:${selectedId}` : "add");
     setSelectedId(null);
     setForm(null);
   };
-  useEffect(() => {
-    if (form !== null || !returnFocusKey.current) return;
-    const target = listRef.current?.querySelector<HTMLElement>(
-      `[data-focus-key="${CSS.escape(returnFocusKey.current)}"]`,
-    );
-    returnFocusKey.current = null;
-    target?.focus();
-  }, [form]);
 
   const startNew = () => {
+    if (form === null) leaveList("add");
     setSelectedId(null);
     setForm(formOf(null));
     setTab("columns");
@@ -151,7 +145,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
       if (archived) {
         // Put away from its editor: back to the list, where
         // the view has left the rows (Issue #249).
-        returnFocusKey.current = "add";
+        returnTo("add");
         setSelectedId(null);
         setForm(null);
       } else if (form) {
@@ -958,6 +952,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   <button
                     type="button"
                     className="btn btn-small"
+                    data-focus-key={`view:${view.id}`}
                     disabled={busy}
                     onClick={() => select(view)}
                   >

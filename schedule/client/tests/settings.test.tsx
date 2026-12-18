@@ -333,7 +333,17 @@ describe("settings page", () => {
     goTo(inPageAgain, "表");
     fireEvent.click(inPageAgain.getByRole("button", { name: /しまった表を表示/ }));
     const archivedRow = inPageAgain.getByText("職員用週表（2週間）").closest("li") as HTMLElement;
-    fireEvent.click(within(archivedRow).getByRole("button", { name: "戻す" }));
+    // An archived view's 編集 opens its editor, and back on the
+    // list the keyboard is on that 編集 again (Issue #249 review).
+    fireEvent.click(within(archivedRow).getByRole("button", { name: "編集" }));
+    fireEvent.click(inPageAgain.getByRole("button", { name: "一覧へ戻る" }));
+    const archivedRowAgain = inPageAgain
+      .getByText("職員用週表（2週間）")
+      .closest("li") as HTMLElement;
+    await waitFor(() =>
+      expect(within(archivedRowAgain).getByRole("button", { name: "編集" })).toHaveFocus(),
+    );
+    fireEvent.click(within(archivedRowAgain).getByRole("button", { name: "戻す" }));
     await waitFor(() =>
       expect(inPageAgain.getByRole("button", { name: "職員用週表（2週間）" })).toBeInTheDocument(),
     );

@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { NavIcon, type NavIconName } from "../NavIcon";
 
 /**
@@ -18,6 +18,46 @@ import { NavIcon, type NavIconName } from "../NavIcon";
  * one, a hint is tied to its field by aria-describedby, and a
  * switch is a real role="switch" button.
  */
+
+/** Leaving a list for its editor and coming back (Issue #249,
+ *  point 8): the editor opens at its top, and back on the list
+ *  the page stands where it stood when the editor was opened,
+ *  with the keyboard on the button that opened it (or the one
+ *  named by returnTo, after a delete). The focus does not
+ *  scroll the page again.
+ *  - leaveList(key) when the list opens the editor: the scroll
+ *    is remembered and the key is where focus returns.
+ *  - returnTo(key) to change where focus returns. */
+export function useListReturn(editorOpen: boolean) {
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const focusKey = useRef<string | null>(null);
+  const scrollTop = useRef<number | null>(null);
+  const scroller = () => document.scrollingElement ?? document.documentElement;
+  useLayoutEffect(() => {
+    if (editorOpen) {
+      if (scrollTop.current !== null) scroller().scrollTop = 0;
+      return;
+    }
+    if (scrollTop.current !== null) scroller().scrollTop = scrollTop.current;
+    scrollTop.current = null;
+    if (!focusKey.current) return;
+    const target = listRef.current?.querySelector<HTMLElement>(
+      `[data-focus-key="${CSS.escape(focusKey.current)}"]`,
+    );
+    focusKey.current = null;
+    target?.focus({ preventScroll: true });
+  }, [editorOpen]);
+  return {
+    listRef,
+    leaveList: (key: string) => {
+      focusKey.current = key;
+      scrollTop.current = scroller().scrollTop;
+    },
+    returnTo: (key: string) => {
+      focusKey.current = key;
+    },
+  };
+}
 
 /** A screen's head: the eyebrow (where the screen sits), the
  *  28px heading (Issue #249 point 5) and the one-line lead, with the screen's own
