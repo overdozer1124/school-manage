@@ -424,7 +424,7 @@ describe("settings page", () => {
     expect(inPage.getByRole("button", { name: "当番を保存" })).not.toHaveClass("btn-primary");
     fireEvent.click(inPage.getByLabelText("使用中"));
     expect(inPage.getByRole("button", { name: "当番を保存" })).toHaveClass("btn-primary");
-    fireEvent.click(inPage.getByRole("button", { name: "やめる" }));
+    fireEvent.click(inPage.getByRole("button", { name: "変更をやめる" }));
 
     // Input templates: the same shape again, on the name.
     // (The row is found by its first cell: 保存先 also
@@ -811,20 +811,21 @@ describe("settings page", () => {
     const inPage = await openSettings();
     goTo(inPage, "当番と順番");
 
-    // Stopping a duty is the editor's 使用中 checkbox, as
-    // before the screen's rebuild (Issue #168).
+    // Stopping a duty is the editor's 使用中 switch now
+    // (the shared parts, Issue #249): on and off read as
+    // aria-checked rather than a checkbox's checked state.
     const dutyRow = () => inPage.getByText("日番").closest("tr") as HTMLElement;
     fireEvent.click(within(dutyRow()).getByRole("button", { name: "編集" }));
-    const activeBox = inPage.getByLabelText("使用中") as HTMLInputElement;
-    expect(activeBox.checked).toBe(true);
+    const activeBox = inPage.getByLabelText("使用中");
+    expect(activeBox).toHaveAttribute("aria-checked", "true");
     fireEvent.click(activeBox);
     fireEvent.click(inPage.getByRole("button", { name: "当番を保存" }));
     await waitFor(() => expect(within(dutyRow()).getByText(/停止中/)).toBeInTheDocument());
 
     // Resume it: the mark goes away.
     fireEvent.click(within(dutyRow()).getByRole("button", { name: "編集" }));
-    const stoppedBox = inPage.getByLabelText("使用中") as HTMLInputElement;
-    expect(stoppedBox.checked).toBe(false);
+    const stoppedBox = inPage.getByLabelText("使用中");
+    expect(stoppedBox).toHaveAttribute("aria-checked", "false");
     fireEvent.click(stoppedBox);
     fireEvent.click(inPage.getByRole("button", { name: "当番を保存" }));
     await waitFor(() => expect(within(dutyRow()).queryByText(/停止中/)).not.toBeInTheDocument());
@@ -1088,8 +1089,11 @@ describe("settings page", () => {
     // row leaves the table until the show-everyone box is on.
     const row = inPage.getByText("田中先生").closest("tr") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "編集" }));
-    const activeBox = inPage.getByLabelText("在籍中") as HTMLInputElement;
-    expect(activeBox.checked).toBe(true);
+    // 在籍中 is the shared switch now (Issue #249): on and
+    // off read as aria-checked rather than a checkbox's
+    // checked state.
+    const activeBox = inPage.getByLabelText("在籍中");
+    expect(activeBox).toHaveAttribute("aria-checked", "true");
     fireEvent.click(activeBox);
     fireEvent.click(inPage.getByRole("button", { name: "教職員を保存" }));
     await waitFor(() => expect(inPage.queryByText("田中先生")).not.toBeInTheDocument());

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { KindTemplateData } from "../types";
-import { ABSENCE_KINDS, DetailsNote, PRESETS, Section, type SectionCtx } from "./shared";
+import { ABSENCE_KINDS, DetailsNote, PRESETS, type SectionCtx } from "./shared";
+import { Field, Panel, SaveBar, ScreenHead } from "./ui";
 
 /**
  * What the old PresetSection held, in the settings page's own
@@ -20,102 +21,112 @@ import { ABSENCE_KINDS, DetailsNote, PRESETS, Section, type SectionCtx } from ".
  * now), and the 入力のしかた setting joins the 入力のひな形
  * screen (InputSettingsSection below, used by
  * TemplatesSection).
+ *
+ * Issue #249 puts all three on the shared parts: the
+ * standard setup's two panels, the conflict kinds' panel
+ * with the shared save bar, and the input setting as a panel
+ * on the templates screen.
  */
 
 export function StandardSetupSection({ ctx }: { ctx: SectionCtx }) {
   const { api, run, busy, reloadDefinitions, setNotice, setTemplates, setSubdivisions } = ctx;
   return (
     <div>
-      <Section title="標準の構成と学校の種類ごとのひな形">
-        <DetailsNote summary="この画面の操作は、学校の最初の用意のときに使うもので、ふだんはめったに使いません。">
-          どの操作も、すでにあるものは上書きしません（足りないものだけが追加されます）。標準の構成を適用すると、校種に合わせた項目・表・当番などが、足りないものだけ追加されます（すでにあるものはそのまま残ります）。年休の区分（年休①など）は自治体ごとに違うため、標準の構成には含まれません。左の目次の「年休の区分」から、お住まいの自治体の区分を登録してください。
-        </DetailsNote>
-        <div className="settings-row">
-          <button
-            className="btn btn-small"
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const result = await api.applyStandardSetup();
-                await reloadDefinitions();
-                setNotice(
-                  `標準の構成を適用しました（項目 ${result.insertedItemDefinitions} 件・表 ${result.insertedViews} 件を追加）`,
-                );
-              })
-            }
-          >
-            標準の構成を適用（足りないものだけ追加）
-          </button>
-        </div>
-        <DetailsNote summary="学校の種類ごとのひな形は、最初の用意のための初期値です。">
-          すでに同じキーの項目がある学校では、その項目はそのまま残ります。
-        </DetailsNote>
-        <div className="settings-row">
-          {PRESETS.map((preset) => (
+      <ScreenHead eyebrow="設定 / 最初の用意" title="標準の構成" />
+      <Panel title="標準の構成と学校の種類ごとのひな形">
+        <div className="sx-panelbody">
+          <DetailsNote summary="この画面の操作は、学校の最初の用意のときに使うもので、ふだんはめったに使いません。">
+            どの操作も、すでにあるものは上書きしません（足りないものだけが追加されます）。標準の構成を適用すると、校種に合わせた項目・表・当番などが、足りないものだけ追加されます（すでにあるものはそのまま残ります）。年休の区分（年休①など）は自治体ごとに違うため、標準の構成には含まれません。左の目次の「年休の区分」から、お住まいの自治体の区分を登録してください。
+          </DetailsNote>
+          <div className="settings-row">
             <button
               className="btn btn-small"
-              key={preset.key}
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const result = await api.applyStandardSetup();
+                  await reloadDefinitions();
+                  setNotice(
+                    `標準の構成を適用しました（項目 ${result.insertedItemDefinitions} 件・表 ${result.insertedViews} 件を追加）`,
+                  );
+                })
+              }
+            >
+              標準の構成を適用（足りないものだけ追加）
+            </button>
+          </div>
+          <DetailsNote summary="学校の種類ごとのひな形は、最初の用意のための初期値です。">
+            すでに同じキーの項目がある学校では、その項目はそのまま残ります。
+          </DetailsNote>
+          <div className="settings-row">
+            {PRESETS.map((preset) => (
+              <button
+                className="btn btn-small"
+                key={preset.key}
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void run(
+                    async () => {
+                      await api.applyPreset({ preset: preset.key });
+                      await reloadDefinitions();
+                    },
+                    () => setNotice(`ひな形「${preset.label}」を適用しました`),
+                  )
+                }
+              >
+                {preset.label}を適用
+              </button>
+            ))}
+          </div>
+          <p className="dim">{PRESETS.map((p) => `${p.label}：${p.note}`).join("／")}</p>
+        </div>
+      </Panel>
+      <Panel title="既定のひな形と分類">
+        <div className="sx-panelbody">
+          <p className="dim">
+            既定の入力のひな形と、休暇の既定の分類を入れます。すでにあるものはそのまま残ります。
+          </p>
+          <div className="settings-row">
+            <button
+              className="btn btn-small"
               type="button"
               disabled={busy}
               onClick={() =>
                 void run(
                   async () => {
-                    await api.applyPreset({ preset: preset.key });
-                    await reloadDefinitions();
+                    const applied = (await api.applyDefaultKindTemplates()) as KindTemplateData[];
+                    if (Array.isArray(applied)) setTemplates(applied);
                   },
-                  () => setNotice(`ひな形「${preset.label}」を適用しました`),
+                  () => setNotice("既定のひな形を入れました"),
                 )
               }
             >
-              {preset.label}を適用
+              既定のひな形を入れる
             </button>
-          ))}
+            <button
+              className="btn btn-small"
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const { items } = await api.applyDefaultSubdivisions();
+                  const { items: now } = await api.getSubdivisions();
+                  setSubdivisions(now);
+                  setNotice(
+                    items.length > 0
+                      ? `既定の休暇分類を${items.length}件入れました`
+                      : "既定の休暇分類はすでに入っています",
+                  );
+                })
+              }
+            >
+              既定の休暇分類を入れる
+            </button>
+          </div>
         </div>
-        <p className="dim">{PRESETS.map((p) => `${p.label}：${p.note}`).join("／")}</p>
-      </Section>
-      <Section title="既定のひな形と分類">
-        <p className="dim">
-          既定の入力のひな形と、休暇の既定の分類を入れます。すでにあるものはそのまま残ります。
-        </p>
-        <div className="settings-row">
-          <button
-            className="btn btn-small"
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run(
-                async () => {
-                  const applied = (await api.applyDefaultKindTemplates()) as KindTemplateData[];
-                  if (Array.isArray(applied)) setTemplates(applied);
-                },
-                () => setNotice("既定のひな形を入れました"),
-              )
-            }
-          >
-            既定のひな形を入れる
-          </button>
-          <button
-            className="btn btn-small"
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const { items } = await api.applyDefaultSubdivisions();
-                const { items: now } = await api.getSubdivisions();
-                setSubdivisions(now);
-                setNotice(
-                  items.length > 0
-                    ? `既定の休暇分類を${items.length}件入れました`
-                    : "既定の休暇分類はすでに入っています",
-                );
-              })
-            }
-          >
-            既定の休暇分類を入れる
-          </button>
-        </div>
-      </Section>
+      </Panel>
     </div>
   );
 }
@@ -134,61 +145,64 @@ export function DutyConflictKindsEditor({ ctx }: { ctx: SectionCtx }) {
     if (settings) setKinds(settings.dutyConflictAbsenceKinds);
   }, [settings]);
 
+  const stored = settings?.dutyConflictAbsenceKinds ?? null;
+  const dirty = JSON.stringify(kinds) !== JSON.stringify(stored);
+
   return (
     <div>
-      <h2>当番の競合として数える種別</h2>
-      <div className="settings-form">
-        <fieldset className="settings-checks">
-          <legend>当番の競合として数える不在の種別</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={kinds === null}
-              onChange={(e) => setKinds(e.target.checked ? null : [])}
-            />{" "}
-            すべての種別
-          </label>
-          {ABSENCE_KINDS.map((kind) => (
-            <label key={kind.code}>
+      <ScreenHead eyebrow="設定 / 休暇と不在" title="当番の競合として数える種別" />
+      <Panel title="競合の種別">
+        <div className="sx-panelbody">
+          <fieldset className="settings-checks">
+            <legend>当番の競合として数える不在の種別</legend>
+            <label>
               <input
                 type="checkbox"
-                disabled={kinds === null}
-                checked={kinds !== null && kinds.includes(kind.code)}
-                onChange={(e) =>
-                  setKinds((current) => {
-                    const base = current ?? [];
-                    return e.target.checked
-                      ? [...base, kind.code]
-                      : base.filter((c) => c !== kind.code);
-                  })
-                }
+                checked={kinds === null}
+                onChange={(e) => setKinds(e.target.checked ? null : [])}
               />{" "}
-              {kind.label}
+              すべての種別
             </label>
-          ))}
-        </fieldset>
-        <div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() =>
-              void run(
-                async () => {
-                  await api.saveSettings({
-                    inputOpener: settings?.inputOpener ?? "popover",
-                    dutyConflictAbsenceKinds: kinds,
-                  });
-                  await reloadDefinitions();
-                },
-                () => setNotice("競合の種別を保存しました"),
-              )
-            }
-          >
-            競合の種別を保存
-          </button>
+            {ABSENCE_KINDS.map((kind) => (
+              <label key={kind.code}>
+                <input
+                  type="checkbox"
+                  disabled={kinds === null}
+                  checked={kinds !== null && kinds.includes(kind.code)}
+                  onChange={(e) =>
+                    setKinds((current) => {
+                      const base = current ?? [];
+                      return e.target.checked
+                        ? [...base, kind.code]
+                        : base.filter((c) => c !== kind.code);
+                    })
+                  }
+                />{" "}
+                {kind.label}
+              </label>
+            ))}
+          </fieldset>
         </div>
-      </div>
+      </Panel>
+      <SaveBar
+        dirty={dirty}
+        busy={busy}
+        alwaysSave
+        onCancel={() => setKinds(stored)}
+        onSave={() => {
+          void run(
+            async () => {
+              await api.saveSettings({
+                inputOpener: settings?.inputOpener ?? "popover",
+                dutyConflictAbsenceKinds: kinds,
+              });
+              await reloadDefinitions();
+            },
+            () => setNotice("競合の種別を保存しました"),
+          );
+        }}
+        saveLabel="競合の種別を保存"
+      />
     </div>
   );
 }
@@ -203,46 +217,52 @@ export function InputSettingsSection({ ctx }: { ctx: SectionCtx }) {
     }
   }, [settings]);
 
+  const dirty = settings !== null && opener !== settings.inputOpener;
+
   return (
-    <Section title="入力のしかた">
-      <div className="settings-form">
-        <label>
-          セル入力のあとに開くもの{" "}
-          <select
-            aria-label="セル入力のあとに開くもの"
-            value={opener}
-            onChange={(e) => setOpener(e.target.value as "popover" | "modal")}
-          >
-            <option value="popover">すぐ下に出る小さな入力欄</option>
-            <option value="modal">詳しい入力の画面</option>
-          </select>
-        </label>
-        <div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() =>
-              void run(
-                async () => {
-                  await api.saveSettings({
-                    inputOpener: opener,
-                    // The conflict kinds live on their own
-                    // screen now (Issue #237); the stored
-                    // record is one, so this save carries the
-                    // kinds as they stand.
-                    dutyConflictAbsenceKinds: settings?.dutyConflictAbsenceKinds ?? null,
-                  });
-                  await reloadDefinitions();
-                },
-                () => setNotice("入力のしかたを保存しました"),
-              )
-            }
-          >
-            入力のしかたを保存
-          </button>
+    <>
+      <Panel title="入力のしかた">
+        <div className="sx-panelbody">
+          <Field label="セル入力のあとに開くもの">
+            {({ id, describedBy }) => (
+              <select
+                id={id}
+                aria-describedby={describedBy}
+                aria-label="セル入力のあとに開くもの"
+                value={opener}
+                onChange={(e) => setOpener(e.target.value as "popover" | "modal")}
+              >
+                <option value="popover">すぐ下に出る小さな入力欄</option>
+                <option value="modal">詳しい入力の画面</option>
+              </select>
+            )}
+          </Field>
         </div>
-      </div>
-    </Section>
+      </Panel>
+      <SaveBar
+        dirty={dirty}
+        busy={busy}
+        onCancel={() => {
+          if (settings) setOpener(settings.inputOpener);
+        }}
+        onSave={() => {
+          void run(
+            async () => {
+              await api.saveSettings({
+                inputOpener: opener,
+                // The conflict kinds live on their own
+                // screen now (Issue #237); the stored
+                // record is one, so this save carries the
+                // kinds as they stand.
+                dutyConflictAbsenceKinds: settings?.dutyConflictAbsenceKinds ?? null,
+              });
+              await reloadDefinitions();
+            },
+            () => setNotice("入力のしかたを保存しました"),
+          );
+        }}
+        saveLabel="入力のしかたを保存"
+      />
+    </>
   );
 }

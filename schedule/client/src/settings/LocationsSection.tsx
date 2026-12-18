@@ -1,18 +1,33 @@
 import { useState } from "react";
+import { NavIcon } from "../NavIcon";
 import type { LocationData } from "../types";
 import { OrderButtons, ReorderToggle, newRowId, type SectionCtx } from "./shared";
+import {
+  EmptyState,
+  Field,
+  Fields,
+  Panel,
+  SaveBar,
+  ScreenHead,
+  Switch,
+  Tag,
+  useListReturn,
+} from "./ui";
 
 /** The locations screen (DESIGN schedule 4.5.1, rebuilt in
  *  Issue #168): this app's own places as a table, with the
- *  editing in a panel on the right. Order is by dragging or
- *  by the up / down buttons — no number to type — standing
- *  only in the list's reorder shape (Issue #239). Places are
- *  not school information: they belong to this app alone, so
- *  the screen carries no shared-masters note. */
+ *  editing on a full-width screen of its own (Issue #249,
+ *  point 8), in the items screen's shape. Order is by
+ *  dragging or by the up / down buttons — no number to
+ *  type — standing only in the list's reorder shape (Issue
+ *  #239). Places are not school information: they belong to
+ *  this app alone, so the screen carries no shared-masters
+ *  note. */
 export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
   const { defs, api, run, busy, deleteButton, setDefs } = ctx;
   const locations = defs?.locations ?? [];
   const [formOpen, setFormOpen] = useState(false);
+  const { listRef, leaveList, returnTo } = useListReturn(formOpen);
   const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [form, setForm] = useState<{
@@ -21,18 +36,26 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
     kind: string;
     isActive: boolean;
   } | null>(null);
+  const [openedSnapshot, setOpenedSnapshot] = useState("");
 
   const openForm = (location: LocationData | null) => {
-    setForm({
+    const values = {
       id: location?.id ?? null,
       name: location?.name ?? "",
       kind: location?.kind ?? "",
       isActive: location?.isActive !== false,
-    });
+    };
+    setForm(values);
+    setOpenedSnapshot(JSON.stringify(values));
+    if (!formOpen) leaveList(location ? `edit:${location.id}` : "add");
     setFormOpen(true);
   };
 
+  const closeForm = () => setFormOpen(false);
+
   const editing = locations.find((l) => l.id === form?.id) ?? null;
+
+  const dirty = form !== null && JSON.stringify(form) !== openedSnapshot;
 
   const upsertLocation = (row: LocationData, sort: number) =>
     api.upsertLocation({
@@ -85,149 +108,60 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
     if (neighbour) move(location.id, neighbour.id);
   };
 
-  return (
-    <div>
-      <h2>場所</h2>
-      <p className="dim">場所は、出張や行事の行き先として選べる候補です（例：体育館、市役所）。</p>
-      <div className="settings-with-editor">
-        <div className="settings-table-wrap">
-          <div className="settings-table-tools">
-            <ReorderToggle
-              active={reordering}
-              onToggle={() => setReordering((r) => !r)}
-              disabled={busy}
+  // The editor (Issue #249, point 8): a screen of its own,
+  // the full width, in place of the list.
+  if (formOpen && form) {
+    const reset = () => openForm(editing);
+    return (
+      <section className="settings-editor settings-editor-wide sx-editor" aria-label="場所の編集">
+        <button type="button" className="btn btn-quiet sx-backlink" onClick={closeForm}>
+          <NavIcon name="back" />
+          一覧へ戻る
+        </button>
+        <ScreenHead
+          eyebrow="設定 / 場所"
+          title={editing ? `${editing.name}を直す` : "場所を追加"}
+          lead="場所は、出張や行事の行き先として選べる候補です。"
+        />
+        <Panel title="基本">
+          <div className="sx-panelbody">
+            <Fields>
+              <Field label="場所の名前" required>
+                {({ id, describedBy }) => (
+                  <input
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-label="場所の名前"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label="種別">
+                {({ id, describedBy }) => (
+                  <input
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-label="場所の種別"
+                    value={form.kind}
+                    onChange={(e) => setForm({ ...form, kind: e.target.value })}
+                  />
+                )}
+              </Field>
+            </Fields>
+            <Switch
+              label="使用中"
+              checked={form.isActive}
+              onChange={(next) => setForm({ ...form, isActive: next })}
+              hint="切ると、この場所は行き先の候補に出なくなります。記録は残ります。"
             />
           </div>
-          <table className="settings-table">
-            <thead>
-              <tr>
-                <th>名前</th>
-                <th>種別</th>
-                <th>状態</th>
-                {reordering && <th>並び</th>}
-                <th aria-label="操作" />
-              </tr>
-            </thead>
-            <tbody>
-              {locations.map((location, index) => (
-                <tr
-                  key={location.id}
-                  aria-selected={formOpen && form?.id === location.id}
-                  draggable={reordering}
-                  onDragStart={() => setDragId(location.id)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
-                    if (dragId) move(dragId, location.id);
-                    setDragId(null);
-                  }}
-                  onClick={() => openForm(location)}
-                >
-                  <td>{location.name}</td>
-                  <td className="settings-nowrap">{location.kind ?? ""}</td>
-                  <td className="settings-nowrap">
-                    {location.isActive === false ? "停止中" : "使用中"}
-                  </td>
-                  {reordering && (
-                    <td>
-                      <OrderButtons
-                        name={location.name}
-                        index={index}
-                        count={locations.length}
-                        disabled={busy}
-                        onStep={(dir) => step(location, dir)}
-                      />
-                    </td>
-                  )}
-                  <td>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openForm(location);
-                      }}
-                    >
-                      編集
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {formOpen && form && (
-          <aside className="settings-editor" aria-label="場所の編集">
-            <h3>{editing ? `${editing.name}を直す` : "場所を追加"}</h3>
-            <label>
-              場所の名前{" "}
-              <input
-                aria-label="場所の名前"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-              />
-            </label>
-            <label>
-              種別{" "}
-              <input
-                aria-label="場所の種別"
-                value={form.kind}
-                onChange={(e) => setForm({ ...form, kind: e.target.value })}
-              />
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={form.isActive}
-                onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-              />{" "}
-              使用中
-            </label>
-            <div className="settings-editor-foot">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() =>
-                  void run(
-                    async () => {
-                      const saved: LocationData = await api.upsertLocation({
-                        id: form.id ?? newRowId("loc"),
-                        name: form.name,
-                        kind: form.kind || null,
-                        sort: editing
-                          ? editing.sort
-                          : locations.reduce((max, l) => Math.max(max, l.sort), 0) + 1,
-                        isActive: form.isActive,
-                      });
-                      setDefs((current) =>
-                        current
-                          ? {
-                              ...current,
-                              locations: [
-                                ...current.locations.filter((l) => l.id !== saved.id),
-                                saved,
-                              ].sort((a, b) => a.sort - b.sort),
-                            }
-                          : current,
-                      );
-                    },
-                    () => setFormOpen(false),
-                  )
-                }
-              >
-                場所を保存
-              </button>
-              <button
-                className="btn"
-                type="button"
-                disabled={busy}
-                onClick={() => setFormOpen(false)}
-              >
-                やめる
-              </button>
-              {editing &&
-                deleteButton(`location:${editing.id}`, "削除", async () => {
+        </Panel>
+        {editing && (
+          <Panel title="削除">
+            <div className="sx-panelbody settings-danger-zone">
+              <div>
+                {deleteButton(`location:${editing.id}`, "削除", async () => {
                   await api.deleteLocation({ id: editing.id });
                   setDefs((current) =>
                     current
@@ -237,24 +171,155 @@ export function LocationsSection({ ctx }: { ctx: SectionCtx }) {
                         }
                       : current,
                   );
+                  returnTo("add");
                   setFormOpen(false);
                 })}
+              </div>
             </div>
-          </aside>
+          </Panel>
         )}
-      </div>
-      {!formOpen && (
-        <p>
-          <button
-            className="btn btn-primary"
-            type="button"
+        <SaveBar
+          dirty={dirty || editing === null}
+          busy={busy}
+          onCancel={reset}
+          onSave={() => {
+            if (!form) return;
+            void run(
+              async () => {
+                const saved: LocationData = await api.upsertLocation({
+                  id: form.id ?? newRowId("loc"),
+                  name: form.name,
+                  kind: form.kind || null,
+                  sort: editing
+                    ? editing.sort
+                    : locations.reduce((max, l) => Math.max(max, l.sort), 0) + 1,
+                  isActive: form.isActive,
+                });
+                setDefs((current) =>
+                  current
+                    ? {
+                        ...current,
+                        locations: [
+                          ...current.locations.filter((l) => l.id !== saved.id),
+                          saved,
+                        ].sort((a, b) => a.sort - b.sort),
+                      }
+                    : current,
+                );
+              },
+              () => setFormOpen(false),
+            );
+          }}
+          saveLabel="場所を保存"
+        />
+      </section>
+    );
+  }
+
+  return (
+    <div ref={listRef}>
+      <ScreenHead
+        eyebrow="設定 / 学校の基本"
+        title="場所"
+        lead="場所は、出張や行事の行き先として選べる候補です（例：体育館、市役所）。"
+      />
+      <Panel
+        title="登録済みの場所"
+        count={`${locations.length}件`}
+        actions={
+          <ReorderToggle
+            active={reordering}
+            onToggle={() => setReordering((r) => !r)}
             disabled={busy}
-            onClick={() => openForm(null)}
-          >
-            場所を追加
-          </button>
-        </p>
-      )}
+          />
+        }
+      >
+        {locations.length === 0 ? (
+          <div className="sx-panelbody">
+            <EmptyState>まだ場所がありません。「場所を追加」から作ります。</EmptyState>
+          </div>
+        ) : (
+          <div className="sx-tablewrap">
+            <table className="settings-table sx-table">
+              <thead>
+                <tr>
+                  <th scope="col">名前</th>
+                  <th scope="col">種別</th>
+                  <th scope="col">状態</th>
+                  {reordering && <th scope="col">並び</th>}
+                  <th scope="col" aria-label="操作" />
+                </tr>
+              </thead>
+              <tbody>
+                {locations.map((location, index) => (
+                  <tr
+                    key={location.id}
+                    draggable={reordering}
+                    onDragStart={() => setDragId(location.id)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (dragId) move(dragId, location.id);
+                      setDragId(null);
+                    }}
+                    onClick={() => {
+                      if (!reordering) openForm(location);
+                    }}
+                  >
+                    <td className="sx-cell-name">{location.name}</td>
+                    <td className="settings-nowrap" data-label="種別">
+                      {location.kind ?? ""}
+                    </td>
+                    <td className="settings-nowrap" data-label="状態">
+                      {location.isActive === false ? (
+                        <Tag tone="off">停止中</Tag>
+                      ) : (
+                        <Tag tone="on">使用中</Tag>
+                      )}
+                    </td>
+                    {reordering && (
+                      <td className="settings-nowrap">
+                        <OrderButtons
+                          name={location.name}
+                          index={index}
+                          count={locations.length}
+                          disabled={busy}
+                          onStep={(dir) => step(location, dir)}
+                        />
+                      </td>
+                    )}
+                    <td className="sx-cell-actions">
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        data-focus-key={`edit:${location.id}`}
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openForm(location);
+                        }}
+                      >
+                        編集
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      <div className="sx-under">
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-focus-key="add"
+          disabled={busy}
+          onClick={() => openForm(null)}
+        >
+          <NavIcon name="plus" />
+          場所を追加
+        </button>
+      </div>
     </div>
   );
 }

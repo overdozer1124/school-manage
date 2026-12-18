@@ -252,6 +252,7 @@ export function SaveBar({
   onSave,
   saveLabel = "保存",
   status,
+  alwaysSave = false,
 }: {
   dirty: boolean;
   busy: boolean;
@@ -259,6 +260,12 @@ export function SaveBar({
   onSave: () => void;
   saveLabel?: string | undefined;
   status?: string | undefined;
+  /** Some forms keep the save pressable even with no
+   *  change standing — the duty editor's decided shape
+   *  (Issue #239, point 4): pressing it writes the form
+   *  back exactly as it stands. The button still takes
+   *  the primary colour only while a change stands. */
+  alwaysSave?: boolean;
 }) {
   return (
     <div className="sx-savebar">
@@ -271,7 +278,7 @@ export function SaveBar({
       <button
         type="button"
         className={dirty ? "btn btn-primary" : "btn"}
-        disabled={busy || !dirty}
+        disabled={busy || (!dirty && !alwaysSave)}
         onClick={onSave}
       >
         {saveLabel}

@@ -1,7 +1,19 @@
 import { useState } from "react";
 import { ClockPicker } from "../ClockPicker";
+import { NavIcon } from "../NavIcon";
 import type { MasterKindData } from "../types";
 import { OrderButtons, ReorderToggle, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+import {
+  EmptyState,
+  Field,
+  Fields,
+  Panel,
+  SaveBar,
+  ScreenHead,
+  Switch,
+  Tag,
+  useListReturn,
+} from "./ui";
 
 const MASTER_KIND_LABELS: Record<MasterKindData, string> = {
   staff: "教職員",
@@ -92,6 +104,53 @@ export function nextPeriodDraft(periods: PeriodDraft[]): PeriodDraft {
   };
 }
 
+/** The form's fields as they stand for a stored record (or
+ *  the blank shape for a new one): opening the editor and
+ *  telling whether the form carries a change both read the
+ *  record through here. */
+function fieldsForRecord(
+  kind: MasterKindData,
+  record: MasterRecord | null,
+  grades: MasterRecord[],
+): Record<string, string | boolean> {
+  const fields: Record<string, string | boolean> = {};
+  if (kind === "staff") {
+    fields.name = record ? masterText(record, "name") : "";
+    fields.shortName = record ? masterText(record, "shortName") : "";
+    fields.active = record ? record["active"] !== false : true;
+    fields.personId = record ? masterText(record, "personId") : "";
+  } else if (kind === "grade") {
+    fields.name = record ? masterText(record, "name") : "";
+    fields.stage = record ? masterText(record, "stage") : "";
+  } else if (kind === "class") {
+    fields.name = record ? masterText(record, "name") : "";
+    fields.gradeId = record ? masterText(record, "gradeId") : ((grades[0]?.["id"] as string) ?? "");
+  } else if (kind === "special_needs_class") {
+    fields.name = record ? masterText(record, "name") : "";
+  } else {
+    fields.code = record ? masterText(record, "code") : "";
+    fields.name = record ? masterText(record, "name") : "";
+    fields.kind = record ? masterText(record, "kind") || "normal" : "normal";
+  }
+  return fields;
+}
+
+/** A day pattern's periods as the form's drafts (a pattern
+ *  with none stored starts from the one-period guess). */
+function periodsForRecord(record: MasterRecord | null): PeriodDraft[] {
+  return (
+    (record?.["periods"] as
+      { period: number; label: string; startsAt: string; endsAt: string }[] | undefined) ?? [
+      { period: 1, label: "1限", startsAt: "08:45", endsAt: "09:35" },
+    ]
+  ).map((p) => ({
+    period: String(p.period),
+    label: p.label,
+    startsAt: p.startsAt,
+    endsAt: p.endsAt,
+  }));
+}
+
 /** The form state and saves the three school-information
  *  screens share: the masters are the platform's, written
  *  through the relay with their revision, and a conflict
@@ -118,49 +177,12 @@ function useMasterForm(ctx: SectionCtx) {
     );
 
   const openForm = (kind: MasterKindData, record: MasterRecord | null) => {
-    const records = listOf(kind);
-    const grades = listOf("grade");
-    const fields: Record<string, string | boolean> = {};
-    if (kind === "staff") {
-      fields.name = record ? masterText(record, "name") : "";
-      fields.shortName = record ? masterText(record, "shortName") : "";
-      fields.active = record ? record["active"] !== false : true;
-      fields.personId = record ? masterText(record, "personId") : "";
-    } else if (kind === "grade") {
-      fields.name = record ? masterText(record, "name") : "";
-      fields.stage = record ? masterText(record, "stage") : "";
-    } else if (kind === "class") {
-      fields.name = record ? masterText(record, "name") : "";
-      fields.gradeId = record
-        ? masterText(record, "gradeId")
-        : ((grades[0]?.["id"] as string) ?? "");
-    } else if (kind === "special_needs_class") {
-      fields.name = record ? masterText(record, "name") : "";
-    } else {
-      fields.code = record ? masterText(record, "code") : "";
-      fields.name = record ? masterText(record, "name") : "";
-      fields.kind = record ? masterText(record, "kind") || "normal" : "normal";
-    }
-    void records;
-    const periods: PeriodDraft[] =
-      kind === "day_pattern"
-        ? (
-            (record?.["periods"] as
-              | { period: number; label: string; startsAt: string; endsAt: string }[]
-              | undefined) ?? [{ period: 1, label: "1限", startsAt: "08:45", endsAt: "09:35" }]
-          ).map((p) => ({
-            period: String(p.period),
-            label: p.label,
-            startsAt: p.startsAt,
-            endsAt: p.endsAt,
-          }))
-        : [];
     setForm({
       kind,
       id: record ? String(record["id"]) : null,
       revision: record ? masterNum(record, "revision") || 1 : 1,
-      fields,
-      periods,
+      fields: fieldsForRecord(kind, record, listOf("grade")),
+      periods: kind === "day_pattern" ? periodsForRecord(record) : [],
     });
   };
 
@@ -357,11 +379,23 @@ function useMasterForm(ctx: SectionCtx) {
 
 type MasterFormApi = ReturnType<typeof useMasterForm>;
 
-/** The right-hand editor the three screens share. For a day
- *  pattern the periods stand as a table on the editor's right
+/** The editor the three school-information screens share:
+ *  since Issue #249 it is its own full-width screen on the
+ *  shared parts, where the side panel stood before. For a
+ *  day pattern the periods stand as rows in the editor
  *  (時限・表示・始まり・終わり), each time picked on the
  *  24-hour dial (Issue #192). */
-function MasterEditor({ ctx, masters }: { ctx: SectionCtx; masters: MasterFormApi }) {
+function MasterEditor({
+  ctx,
+  masters,
+  eyebrow,
+  returnTo,
+}: {
+  ctx: SectionCtx;
+  masters: MasterFormApi;
+  eyebrow: string;
+  returnTo: (key: string) => void;
+}) {
   const { busy, deleteButton } = ctx;
   const { form, setForm, saveForm, deleteFor, listOf } = masters;
   if (!form) return null;
@@ -373,189 +407,254 @@ function MasterEditor({ ctx, masters }: { ctx: SectionCtx; masters: MasterFormAp
       current ? { ...current, fields: { ...current.fields, [key]: value } } : current,
     );
 
+  const storedFields = editing ? fieldsForRecord(kind, editing, grades) : null;
+  const storedPeriods = kind === "day_pattern" ? periodsForRecord(editing) : [];
+  const dirty =
+    editing === null ||
+    JSON.stringify(form.fields) !== JSON.stringify(storedFields) ||
+    JSON.stringify(form.periods) !== JSON.stringify(storedPeriods);
+  const reset = () => {
+    setForm({
+      kind,
+      id: editing ? String(editing["id"]) : null,
+      revision: editing ? masterNum(editing, "revision") || 1 : 1,
+      fields: fieldsForRecord(kind, editing, grades),
+      periods: kind === "day_pattern" ? periodsForRecord(editing) : [],
+    });
+  };
+
   return (
-    <aside className="settings-editor settings-form" aria-label="学校の情報の編集">
-      <h3>
-        {editing
-          ? `${masterText(editing, "name") || MASTER_KIND_LABELS[kind]}を直す`
-          : `${MASTER_KIND_LABELS[kind]}を追加`}
-      </h3>
-      {kind === "day_pattern" && (
-        <label>
-          記号（コード）{" "}
-          <input
-            aria-label="日課の記号（コード）"
-            value={String(form.fields.code ?? "")}
-            onChange={(e) => setField("code", e.target.value)}
-          />
-        </label>
-      )}
-      <label>
-        名前{" "}
-        <input
-          aria-label="マスタの名前"
-          value={String(form.fields.name ?? "")}
-          onChange={(e) => setField("name", e.target.value)}
-        />
-      </label>
-      {kind === "staff" && (
-        <>
-          <label>
-            略称{" "}
-            <input
-              aria-label="略称"
-              value={String(form.fields.shortName ?? "")}
-              onChange={(e) => setField("shortName", e.target.value)}
-            />
-          </label>
-          <label>
-            ログイン利用者のID（任意）{" "}
-            <input
-              aria-label="ログイン利用者のID"
-              value={String(form.fields.personId ?? "")}
-              onChange={(e) => setField("personId", e.target.value)}
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
+    <section
+      className="settings-editor settings-editor-wide settings-form sx-editor"
+      aria-label="学校の情報の編集"
+    >
+      <button
+        type="button"
+        className="btn btn-quiet sx-backlink"
+        disabled={busy}
+        onClick={() => setForm(null)}
+      >
+        <NavIcon name="back" />
+        一覧へ戻る
+      </button>
+      <ScreenHead
+        eyebrow={eyebrow}
+        title={
+          editing
+            ? `${masterText(editing, "name") || MASTER_KIND_LABELS[kind]}を直す`
+            : `${MASTER_KIND_LABELS[kind]}を追加`
+        }
+      />
+      <Panel title="内容">
+        <div className="sx-panelbody">
+          <Fields>
+            {kind === "day_pattern" && (
+              <Field label="記号（コード）">
+                {({ id, describedBy }) => (
+                  <input
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-label="日課の記号（コード）"
+                    value={String(form.fields.code ?? "")}
+                    onChange={(e) => setField("code", e.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+            <Field label="名前" required>
+              {({ id, describedBy }) => (
+                <input
+                  id={id}
+                  aria-describedby={describedBy}
+                  aria-label="マスタの名前"
+                  value={String(form.fields.name ?? "")}
+                  onChange={(e) => setField("name", e.target.value)}
+                />
+              )}
+            </Field>
+            {kind === "staff" && (
+              <>
+                <Field label="略称">
+                  {({ id, describedBy }) => (
+                    <input
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-label="略称"
+                      value={String(form.fields.shortName ?? "")}
+                      onChange={(e) => setField("shortName", e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field label="ログイン利用者のID" hint="任意です。">
+                  {({ id, describedBy }) => (
+                    <input
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-label="ログイン利用者のID"
+                      value={String(form.fields.personId ?? "")}
+                      onChange={(e) => setField("personId", e.target.value)}
+                    />
+                  )}
+                </Field>
+              </>
+            )}
+            {kind === "grade" && (
+              <Field label="課程" hint="全日制・定時制など。任意です。">
+                {({ id, describedBy }) => (
+                  <input
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-label="課程"
+                    value={String(form.fields.stage ?? "")}
+                    onChange={(e) => setField("stage", e.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+            {kind === "class" && (
+              <Field label="学年">
+                {({ id, describedBy }) => (
+                  <select
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-label="クラスが属する学年"
+                    value={String(form.fields.gradeId ?? "")}
+                    onChange={(e) => setField("gradeId", e.target.value)}
+                  >
+                    {grades.map((grade) => (
+                      <option key={String(grade["id"])} value={String(grade["id"])}>
+                        {masterText(grade, "name")}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
+            {kind === "day_pattern" && (
+              <Field label="種別">
+                {({ id, describedBy }) => (
+                  <select
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-label="日課の種別"
+                    value={String(form.fields.kind ?? "normal")}
+                    onChange={(e) => setField("kind", e.target.value)}
+                  >
+                    {Object.entries(DAY_PATTERN_KIND_LABELS).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
+          </Fields>
+          {kind === "staff" && (
+            <Switch
+              label="在籍中"
               checked={form.fields.active === true}
-              onChange={(e) => setField("active", e.target.checked)}
-            />{" "}
-            在籍中
-          </label>
-        </>
-      )}
-      {kind === "grade" && (
-        <label>
-          課程（全日制・定時制など、任意）{" "}
-          <input
-            aria-label="課程"
-            value={String(form.fields.stage ?? "")}
-            onChange={(e) => setField("stage", e.target.value)}
-          />
-        </label>
-      )}
-      {kind === "class" && (
-        <label>
-          学年{" "}
-          <select
-            aria-label="クラスが属する学年"
-            value={String(form.fields.gradeId ?? "")}
-            onChange={(e) => setField("gradeId", e.target.value)}
-          >
-            {grades.map((grade) => (
-              <option key={String(grade["id"])} value={String(grade["id"])}>
-                {masterText(grade, "name")}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+              onChange={(next) => setField("active", next)}
+            />
+          )}
+        </div>
+      </Panel>
       {kind === "day_pattern" && (
-        <>
-          <label>
-            種別{" "}
-            <select
-              aria-label="日課の種別"
-              value={String(form.fields.kind ?? "normal")}
-              onChange={(e) => setField("kind", e.target.value)}
-            >
-              {Object.entries(DAY_PATTERN_KIND_LABELS).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
+        <Panel title="時限と時刻">
+          <div className="sx-panelbody">
+            <fieldset className="settings-checks">
+              <legend className="visually-hidden">時限と時刻</legend>
+              {form.periods.map((period, i) => (
+                <div key={i} className="settings-row">
+                  <input
+                    aria-label="時限番号"
+                    type="number"
+                    value={period.period}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        periods: form.periods.map((p, j) =>
+                          j === i ? { ...p, period: e.target.value } : p,
+                        ),
+                      })
+                    }
+                  />
+                  <input
+                    aria-label="時限の表示"
+                    value={period.label}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        periods: form.periods.map((p, j) =>
+                          j === i ? { ...p, label: e.target.value } : p,
+                        ),
+                      })
+                    }
+                  />
+                  <ClockPicker
+                    label="開始"
+                    value={period.startsAt}
+                    onChange={(v) =>
+                      setForm({
+                        ...form,
+                        periods: form.periods.map((p, j) => (j === i ? { ...p, startsAt: v } : p)),
+                      })
+                    }
+                  />
+                  <ClockPicker
+                    label="終了"
+                    value={period.endsAt}
+                    onChange={(v) =>
+                      setForm({
+                        ...form,
+                        periods: form.periods.map((p, j) => (j === i ? { ...p, endsAt: v } : p)),
+                      })
+                    }
+                  />
+                  <button
+                    className="btn btn-small btn-quiet"
+                    type="button"
+                    onClick={() =>
+                      setForm({ ...form, periods: form.periods.filter((_, j) => j !== i) })
+                    }
+                  >
+                    外す
+                  </button>
+                </div>
               ))}
-            </select>
-          </label>
-          <fieldset className="settings-checks">
-            <legend>時限と時刻</legend>
-            {form.periods.map((period, i) => (
-              <div key={i} className="settings-row">
-                <input
-                  aria-label="時限番号"
-                  type="number"
-                  value={period.period}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      periods: form.periods.map((p, j) =>
-                        j === i ? { ...p, period: e.target.value } : p,
-                      ),
-                    })
-                  }
-                />
-                <input
-                  aria-label="時限の表示"
-                  value={period.label}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      periods: form.periods.map((p, j) =>
-                        j === i ? { ...p, label: e.target.value } : p,
-                      ),
-                    })
-                  }
-                />
-                <ClockPicker
-                  label="開始"
-                  value={period.startsAt}
-                  onChange={(v) =>
-                    setForm({
-                      ...form,
-                      periods: form.periods.map((p, j) => (j === i ? { ...p, startsAt: v } : p)),
-                    })
-                  }
-                />
-                <ClockPicker
-                  label="終了"
-                  value={period.endsAt}
-                  onChange={(v) =>
-                    setForm({
-                      ...form,
-                      periods: form.periods.map((p, j) => (j === i ? { ...p, endsAt: v } : p)),
-                    })
-                  }
-                />
-                <button
-                  className="btn btn-small btn-quiet"
-                  type="button"
-                  onClick={() =>
-                    setForm({ ...form, periods: form.periods.filter((_, j) => j !== i) })
-                  }
-                >
-                  外す
-                </button>
-              </div>
-            ))}
-            <button
-              className="btn btn-small"
-              type="button"
-              onClick={() =>
-                setForm({ ...form, periods: [...form.periods, nextPeriodDraft(form.periods)] })
-              }
-            >
-              時限を追加
-            </button>
-          </fieldset>
-        </>
+              <button
+                className="btn btn-small"
+                type="button"
+                onClick={() =>
+                  setForm({ ...form, periods: [...form.periods, nextPeriodDraft(form.periods)] })
+                }
+              >
+                時限を追加
+              </button>
+            </fieldset>
+          </div>
+        </Panel>
       )}
-      <div className="settings-editor-foot">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={busy}
-          onClick={() => saveForm()}
-        >
-          {MASTER_KIND_LABELS[kind]}を保存
-        </button>
-        <button className="btn" type="button" disabled={busy} onClick={() => setForm(null)}>
-          やめる
-        </button>
-        {editing &&
-          deleteButton(`master:${kind}:${String(editing["id"])}`, "削除", deleteFor(kind, editing))}
-      </div>
-    </aside>
+      {editing && (
+        <Panel title="削除">
+          <div className="sx-panelbody settings-danger-zone">
+            <div>
+              {deleteButton(`master:${kind}:${String(editing["id"])}`, "削除", async () => {
+                await deleteFor(kind, editing)();
+                returnTo("add");
+              })}
+            </div>
+          </div>
+        </Panel>
+      )}
+      <SaveBar
+        dirty={dirty}
+        busy={busy}
+        onCancel={reset}
+        onSave={() => saveForm()}
+        saveLabel={`${MASTER_KIND_LABELS[kind]}を保存`}
+      />
+    </section>
   );
 }
 
@@ -563,19 +662,32 @@ function MasterEditor({ ctx, masters }: { ctx: SectionCtx; masters: MasterFormAp
  *  略称・ログイン・状態. People who have left are hidden
  *  until the reader asks for them. The login link stays a
  *  typed ID (Issue #168: choosing from a user list is a
- *  separate Issue). */
+ *  separate Issue). Issue #249 puts the list on the shared
+ *  parts and the editor on its own screen. */
 export function StaffSection({ ctx }: { ctx: SectionCtx }) {
   const masters = useMasterForm(ctx);
   const { busy } = ctx;
   const [showInactive, setShowInactive] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
+  const { listRef, leaveList, returnTo } = useListReturn(masters.form !== null);
   const all = masters.listOf("staff");
   const rows = all.filter((r) => showInactive || r["active"] !== false);
 
+  const openMaster = (record: MasterRecord | null) => {
+    leaveList(record ? `edit:${String(record["id"])}` : "add");
+    masters.openForm("staff", record);
+  };
+
+  if (masters.form) {
+    return (
+      <MasterEditor ctx={ctx} masters={masters} eyebrow="設定 / 学校の情報" returnTo={returnTo} />
+    );
+  }
+
   return (
-    <div>
-      <h2>教職員</h2>
+    <div ref={listRef}>
+      <ScreenHead eyebrow="設定 / 学校の情報" title="教職員" />
       <SharedMasterNote />
       <label>
         <input
@@ -585,32 +697,40 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
         />{" "}
         在籍していない人も表示
       </label>
-      <div className="settings-with-editor">
-        <div className="settings-table-wrap">
-          <div className="settings-table-tools">
-            <ReorderToggle
-              active={reordering}
-              onToggle={() => setReordering((r) => !r)}
-              disabled={busy}
-            />
+      <Panel
+        title="登録済みの教職員"
+        count={`${rows.length}件`}
+        actions={
+          <ReorderToggle
+            active={reordering}
+            onToggle={() => setReordering((r) => !r)}
+            disabled={busy}
+          />
+        }
+      >
+        {rows.length === 0 ? (
+          <div className="sx-panelbody">
+            <EmptyState>
+              教職員はまだ登録されていません。「教職員を追加」から登録してください。
+            </EmptyState>
           </div>
-          <table className="settings-table">
-            <thead>
-              <tr>
-                <th>名前</th>
-                <th>表での略称</th>
-                <th>ログイン</th>
-                <th>状態</th>
-                {reordering && <th>並び</th>}
-                <th aria-label="操作" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((record, index) => {
-                return (
+        ) : (
+          <div className="sx-tablewrap">
+            <table className="settings-table sx-table">
+              <thead>
+                <tr>
+                  <th scope="col">名前</th>
+                  <th scope="col">表での略称</th>
+                  <th scope="col">ログイン</th>
+                  <th scope="col">状態</th>
+                  {reordering && <th scope="col">並び</th>}
+                  <th scope="col" aria-label="操作" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((record, index) => (
                   <tr
                     key={String(record["id"])}
-                    aria-selected={masters.form?.id === String(record["id"])}
                     draggable={reordering}
                     onDragStart={() => setDragId(String(record["id"]))}
                     onDragOver={(e) => e.preventDefault()}
@@ -619,18 +739,26 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
                       if (dragged) masters.moveRecordTo("staff", dragged, record, rows);
                       setDragId(null);
                     }}
-                    onClick={() => masters.openForm("staff", record)}
+                    onClick={() => {
+                      if (!reordering) openMaster(record);
+                    }}
                   >
-                    <td>{masterText(record, "name")}</td>
-                    <td className="settings-nowrap">{masterText(record, "shortName")}</td>
-                    <td className="settings-nowrap">
+                    <td className="sx-cell-name">{masterText(record, "name")}</td>
+                    <td className="settings-nowrap" data-label="表での略称">
+                      {masterText(record, "shortName")}
+                    </td>
+                    <td className="settings-nowrap" data-label="ログイン">
                       {masterText(record, "personId") ? "結び付け済み" : "未設定"}
                     </td>
-                    <td className="settings-nowrap">
-                      {record["active"] === false ? "在籍していない" : "在籍中"}
+                    <td className="settings-nowrap" data-label="状態">
+                      {record["active"] === false ? (
+                        <Tag tone="off">在籍していない</Tag>
+                      ) : (
+                        <Tag tone="on">在籍中</Tag>
+                      )}
                     </td>
                     {reordering && (
-                      <td>
+                      <td className="settings-nowrap">
                         <OrderButtons
                           name={masterText(record, "name")}
                           index={index}
@@ -640,39 +768,39 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
                         />
                       </td>
                     )}
-                    <td>
+                    <td className="sx-cell-actions">
                       <button
                         type="button"
                         className="btn btn-small"
+                        data-focus-key={`edit:${String(record["id"])}`}
                         disabled={busy}
                         onClick={(e) => {
                           e.stopPropagation();
-                          masters.openForm("staff", record);
+                          openMaster(record);
                         }}
                       >
                         編集
                       </button>
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <MasterEditor ctx={ctx} masters={masters} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      <div className="sx-under">
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-focus-key="add"
+          disabled={busy}
+          onClick={() => openMaster(null)}
+        >
+          <NavIcon name="plus" />
+          教職員を追加
+        </button>
       </div>
-      {!masters.form && (
-        <p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() => masters.openForm("staff", null)}
-          >
-            教職員を追加
-          </button>
-        </p>
-      )}
     </div>
   );
 }
@@ -680,15 +808,22 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
 /** The grades and classes screen (Issue #168): each grade's
  *  classes stand under the grade's own row, and the
  *  special-needs classes stand in their own table at the
- *  foot of the same screen. */
+ *  foot of the same screen. Issue #249 puts both tables in
+ *  panels of their own and the editor on its own screen. */
 export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
   const masters = useMasterForm(ctx);
   const { busy } = ctx;
   const [reordering, setReordering] = useState(false);
   const [dragRow, setDragRow] = useState<{ kind: MasterKindData; id: string } | null>(null);
+  const { listRef, leaveList, returnTo } = useListReturn(masters.form !== null);
   const grades = masters.listOf("grade");
   const classes = masters.listOf("class");
   const specialNeeds = masters.listOf("special_needs_class");
+
+  const openMaster = (kind: MasterKindData, record: MasterRecord | null) => {
+    leaveList(record ? `edit:${kind}:${String(record["id"])}` : `add:${kind}`);
+    masters.openForm(kind, record);
+  };
 
   /** A drop on a row of the dragged row's own kind moves
    *  the dragged row among the rows the drop stands in —
@@ -702,26 +837,35 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
     setDragRow(null);
   };
 
+  if (masters.form) {
+    return (
+      <MasterEditor ctx={ctx} masters={masters} eyebrow="設定 / 学校の情報" returnTo={returnTo} />
+    );
+  }
+
   return (
-    <div>
-      <h2>学年・クラス</h2>
+    <div ref={listRef}>
+      <ScreenHead eyebrow="設定 / 学校の情報" title="学年・クラス" />
       <SharedMasterNote />
-      <div className="settings-with-editor">
-        <div className="settings-table-wrap">
-          <div className="settings-table-tools">
-            <ReorderToggle
-              active={reordering}
-              onToggle={() => setReordering((r) => !r)}
-              disabled={busy}
-            />
-          </div>
-          <table className="settings-table">
+      <Panel
+        title="学年とクラス"
+        count={`${grades.length}学年`}
+        actions={
+          <ReorderToggle
+            active={reordering}
+            onToggle={() => setReordering((r) => !r)}
+            disabled={busy}
+          />
+        }
+      >
+        <div className="sx-tablewrap">
+          <table className="settings-table sx-table">
             <thead>
               <tr>
-                <th>学年・クラス</th>
-                <th>課程</th>
-                {reordering && <th>並び</th>}
-                <th aria-label="操作" />
+                <th scope="col">学年・クラス</th>
+                <th scope="col">課程</th>
+                {reordering && <th scope="col">並び</th>}
+                <th scope="col" aria-label="操作" />
               </tr>
             </thead>
             <tbody>
@@ -730,19 +874,22 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                 return [
                   <tr
                     key={String(grade["id"])}
-                    aria-selected={masters.form?.id === String(grade["id"])}
                     draggable={reordering}
                     onDragStart={() => setDragRow({ kind: "grade", id: String(grade["id"]) })}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => dropOn("grade", grade, grades)}
-                    onClick={() => masters.openForm("grade", grade)}
+                    onClick={() => {
+                      if (!reordering) openMaster("grade", grade);
+                    }}
                   >
-                    <td>
+                    <td className="sx-cell-name">
                       <strong>{masterText(grade, "name")}</strong>
                     </td>
-                    <td className="settings-nowrap">{masterText(grade, "stage")}</td>
+                    <td className="settings-nowrap" data-label="課程">
+                      {masterText(grade, "stage")}
+                    </td>
                     {reordering && (
-                      <td>
+                      <td className="settings-nowrap">
                         <OrderButtons
                           name={masterText(grade, "name")}
                           index={gradeIndex}
@@ -752,14 +899,15 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                         />
                       </td>
                     )}
-                    <td>
+                    <td className="sx-cell-actions">
                       <button
                         type="button"
                         className="btn btn-small"
+                        data-focus-key={`edit:grade:${String(grade["id"])}`}
                         disabled={busy}
                         onClick={(e) => {
                           e.stopPropagation();
-                          masters.openForm("grade", grade);
+                          openMaster("grade", grade);
                         }}
                       >
                         編集
@@ -769,17 +917,18 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                   ...gradeClasses.map((record, classIndex) => (
                     <tr
                       key={String(record["id"])}
-                      aria-selected={masters.form?.id === String(record["id"])}
                       draggable={reordering}
                       onDragStart={() => setDragRow({ kind: "class", id: String(record["id"]) })}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={() => dropOn("class", record, gradeClasses)}
-                      onClick={() => masters.openForm("class", record)}
+                      onClick={() => {
+                        if (!reordering) openMaster("class", record);
+                      }}
                     >
-                      <td>└ {masterText(record, "name")}</td>
+                      <td className="sx-cell-name">└ {masterText(record, "name")}</td>
                       <td />
                       {reordering && (
-                        <td>
+                        <td className="settings-nowrap">
                           <OrderButtons
                             name={masterText(record, "name")}
                             index={classIndex}
@@ -794,14 +943,15 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                           />
                         </td>
                       )}
-                      <td>
+                      <td className="sx-cell-actions">
                         <button
                           type="button"
                           className="btn btn-small"
+                          data-focus-key={`edit:class:${String(record["id"])}`}
                           disabled={busy}
                           onClick={(e) => {
                             e.stopPropagation();
-                            masters.openForm("class", record);
+                            openMaster("class", record);
                           }}
                         >
                           編集
@@ -813,190 +963,199 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
               })}
             </tbody>
           </table>
-          <h3>特別支援学級</h3>
-          <table className="settings-table">
-            <thead>
-              <tr>
-                <th>名前</th>
-                {reordering && <th>並び</th>}
-                <th aria-label="操作" />
-              </tr>
-            </thead>
-            <tbody>
-              {specialNeeds.map((record, index) => (
-                <tr
-                  key={String(record["id"])}
-                  aria-selected={masters.form?.id === String(record["id"])}
-                  draggable={reordering}
-                  onDragStart={() =>
-                    setDragRow({ kind: "special_needs_class", id: String(record["id"]) })
-                  }
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => dropOn("special_needs_class", record, specialNeeds)}
-                  onClick={() => masters.openForm("special_needs_class", record)}
-                >
-                  <td>{masterText(record, "name")}</td>
-                  {reordering && (
-                    <td>
-                      <OrderButtons
-                        name={masterText(record, "name")}
-                        index={index}
-                        count={specialNeeds.length}
-                        disabled={busy}
-                        onStep={(dir) => masters.moveRecord("special_needs_class", record, dir)}
-                      />
-                    </td>
-                  )}
-                  <td>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        masters.openForm("special_needs_class", record);
-                      }}
-                    >
-                      編集
-                    </button>
-                  </td>
+        </div>
+      </Panel>
+      <Panel title="特別支援学級" count={`${specialNeeds.length}件`}>
+        {specialNeeds.length === 0 ? (
+          <div className="sx-panelbody">
+            <EmptyState>特別支援学級はまだ登録されていません。</EmptyState>
+          </div>
+        ) : (
+          <div className="sx-tablewrap">
+            <table className="settings-table sx-table">
+              <thead>
+                <tr>
+                  <th scope="col">名前</th>
+                  {reordering && <th scope="col">並び</th>}
+                  <th scope="col" aria-label="操作" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <MasterEditor ctx={ctx} masters={masters} />
+              </thead>
+              <tbody>
+                {specialNeeds.map((record, index) => (
+                  <tr
+                    key={String(record["id"])}
+                    draggable={reordering}
+                    onDragStart={() =>
+                      setDragRow({ kind: "special_needs_class", id: String(record["id"]) })
+                    }
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => dropOn("special_needs_class", record, specialNeeds)}
+                    onClick={() => {
+                      if (!reordering) openMaster("special_needs_class", record);
+                    }}
+                  >
+                    <td className="sx-cell-name">{masterText(record, "name")}</td>
+                    {reordering && (
+                      <td className="settings-nowrap">
+                        <OrderButtons
+                          name={masterText(record, "name")}
+                          index={index}
+                          count={specialNeeds.length}
+                          disabled={busy}
+                          onStep={(dir) => masters.moveRecord("special_needs_class", record, dir)}
+                        />
+                      </td>
+                    )}
+                    <td className="sx-cell-actions">
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        data-focus-key={`edit:special_needs_class:${String(record["id"])}`}
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openMaster("special_needs_class", record);
+                        }}
+                      >
+                        編集
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      <div className="sx-under">
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-focus-key="add:grade"
+          disabled={busy}
+          onClick={() => openMaster("grade", null)}
+        >
+          <NavIcon name="plus" />
+          学年を追加
+        </button>
+        <button
+          type="button"
+          className="btn"
+          data-focus-key="add:class"
+          disabled={busy}
+          onClick={() => openMaster("class", null)}
+        >
+          クラスを追加
+        </button>
+        <button
+          type="button"
+          className="btn"
+          data-focus-key="add:special_needs_class"
+          disabled={busy}
+          onClick={() => openMaster("special_needs_class", null)}
+        >
+          特別支援学級を追加
+        </button>
       </div>
-      {!masters.form && (
-        <div className="settings-row">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() => masters.openForm("grade", null)}
-          >
-            学年を追加
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => masters.openForm("class", null)}
-          >
-            クラスを追加
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => masters.openForm("special_needs_class", null)}
-          >
-            特別支援学級を追加
-          </button>
-        </div>
-      )}
     </div>
   );
 }
 
 /** The day patterns screen (Issue #168): the patterns stand
- *  on the left; the chosen pattern's periods stand as a
- *  table on the right （時限・表示・始まり・終わり）, edited
- *  in place in the pattern's panel. Adding a period pre-fills
- *  the continuation of the last period's time. */
+ *  in a table; choosing one opens its editor, where the
+ *  periods stand as rows. Adding a period pre-fills the
+ *  continuation of the last period's time. The side-by-side
+ *  preview table the list used to carry under the patterns
+ *  goes away in Issue #249: the editor itself now holds the
+ *  periods, on its own full-width screen like every other
+ *  editor. */
 export function DayPatternsSection({ ctx }: { ctx: SectionCtx }) {
   const masters = useMasterForm(ctx);
   const { busy } = ctx;
+  const { listRef, leaveList, returnTo } = useListReturn(masters.form !== null);
   const patterns = masters.listOf("day_pattern");
 
+  const openMaster = (record: MasterRecord | null) => {
+    leaveList(record ? `edit:${String(record["id"])}` : "add");
+    masters.openForm("day_pattern", record);
+  };
+
+  if (masters.form) {
+    return (
+      <MasterEditor ctx={ctx} masters={masters} eyebrow="設定 / 学校の情報" returnTo={returnTo} />
+    );
+  }
+
   return (
-    <div>
-      <h2>日課と時限</h2>
+    <div ref={listRef}>
+      <ScreenHead eyebrow="設定 / 学校の情報" title="日課と時限" />
       <SharedMasterNote />
-      <div className="settings-with-editor">
-        <div className="settings-table-wrap">
-          <table className="settings-table">
-            <thead>
-              <tr>
-                <th>日課</th>
-                <th>種別</th>
-                <th>時限</th>
-                <th aria-label="操作" />
-              </tr>
-            </thead>
-            <tbody>
-              {patterns.map((record) => (
-                <tr
-                  key={String(record["id"])}
-                  aria-selected={masters.form?.id === String(record["id"])}
-                  onClick={() => masters.openForm("day_pattern", record)}
-                >
-                  <td>
-                    {masterText(record, "code")} {masterText(record, "name")}
-                  </td>
-                  <td>
-                    {DAY_PATTERN_KIND_LABELS[masterText(record, "kind")] ??
-                      masterText(record, "kind")}
-                  </td>
-                  <td>
-                    {Array.isArray(record["periods"])
-                      ? `${(record["periods"] as unknown[]).length}時限`
-                      : ""}
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        masters.openForm("day_pattern", record);
-                      }}
-                    >
-                      編集
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {masters.form?.kind === "day_pattern" && masters.form.id !== null && (
-            <table className="settings-table" aria-label="時限の表">
+      <Panel title="登録済みの日課" count={`${patterns.length}件`}>
+        {patterns.length === 0 ? (
+          <div className="sx-panelbody">
+            <EmptyState>
+              日課はまだ登録されていません。「日課・時限を追加」から登録してください。
+            </EmptyState>
+          </div>
+        ) : (
+          <div className="sx-tablewrap">
+            <table className="settings-table sx-table">
               <thead>
                 <tr>
-                  <th>時限</th>
-                  <th>表示</th>
-                  <th>始まり</th>
-                  <th>終わり</th>
+                  <th scope="col">日課</th>
+                  <th scope="col">種別</th>
+                  <th scope="col">時限</th>
+                  <th scope="col" aria-label="操作" />
                 </tr>
               </thead>
               <tbody>
-                {masters.form.periods.map((period, i) => (
-                  <tr key={i}>
-                    <td>{period.period}</td>
-                    <td>{period.label}</td>
-                    <td>{period.startsAt}</td>
-                    <td>{period.endsAt}</td>
+                {patterns.map((record) => (
+                  <tr key={String(record["id"])} onClick={() => openMaster(record)}>
+                    <td className="sx-cell-name">
+                      {masterText(record, "code")} {masterText(record, "name")}
+                    </td>
+                    <td className="settings-nowrap" data-label="種別">
+                      {DAY_PATTERN_KIND_LABELS[masterText(record, "kind")] ??
+                        masterText(record, "kind")}
+                    </td>
+                    <td className="settings-nowrap" data-label="時限">
+                      {Array.isArray(record["periods"])
+                        ? `${(record["periods"] as unknown[]).length}時限`
+                        : ""}
+                    </td>
+                    <td className="sx-cell-actions">
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        data-focus-key={`edit:${String(record["id"])}`}
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openMaster(record);
+                        }}
+                      >
+                        編集
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          )}
-        </div>
-        <MasterEditor ctx={ctx} masters={masters} />
+          </div>
+        )}
+      </Panel>
+      <div className="sx-under">
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-focus-key="add"
+          disabled={busy}
+          onClick={() => openMaster(null)}
+        >
+          <NavIcon name="plus" />
+          日課・時限を追加
+        </button>
       </div>
-      {!masters.form && (
-        <p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() => masters.openForm("day_pattern", null)}
-          >
-            日課・時限を追加
-          </button>
-        </p>
-      )}
     </div>
   );
 }
