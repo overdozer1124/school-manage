@@ -82,6 +82,15 @@ export interface DefinitionSet {
   badges: BadgeDefinitionRow[];
 }
 
+/** An item's 入力時の補足 as stored (Issue #249): trimmed, and
+ *  an empty line is no line. Undefined stays undefined — the
+ *  caller keeps what is stored. */
+function inputHintOf(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value?.trim() ?? "";
+  return trimmed === "" ? null : trimmed;
+}
+
 export async function getDefinitionSet(db: Db, schoolId: string): Promise<DefinitionSet> {
   const [settingsRows, groupRows, targetRows, itemRows, optionRows, locationRows, badgeRows] =
     await Promise.all([
@@ -311,6 +320,7 @@ export async function upsertItemDefinition(
           isAggregatable: input.isAggregatable ?? false,
           sort: input.sort ?? 0,
           isActive: input.isActive ?? true,
+          inputHint: inputHintOf(input.inputHint) ?? null,
         })
         .onConflictDoUpdate({
           target: [itemDefinitions.schoolId, itemDefinitions.id],
@@ -325,6 +335,11 @@ export async function upsertItemDefinition(
             isAggregatable: input.isAggregatable ?? false,
             sort: input.sort ?? 0,
             isActive: input.isActive ?? true,
+            // Sent nothing, the stored hint stays (Issue #249).
+            inputHint:
+              input.inputHint === undefined
+                ? itemDefinitions.inputHint
+                : (inputHintOf(input.inputHint) ?? null),
           },
         })
         .returning();

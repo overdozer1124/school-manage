@@ -66,6 +66,11 @@ export function monthLabel(anchor: string): string {
   return `${anchor.slice(0, 4)}年${Number(anchor.slice(5, 7))}月`;
 }
 
+/** "2026-11-15" -> "11/15", for a view that hides the weekday. */
+export function dateOnlyLabel(date: string): string {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+}
+
 /** "2026-11-15" -> "11/15（日）" */
 export function dayLabel(date: string): string {
   return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}（${weekdayLabel(date)}）`;
@@ -512,6 +517,11 @@ const DAY_TYPE_LABELS: Record<string, string> = {
 export function dayMark(
   day: RangeDayData,
   dayPatterns: BootstrapData["masters"]["dayPatterns"],
+  /** Whether the view tells Saturdays and Sundays apart by
+   *  colour (Issue #249, point 6). Off, a plain Saturday or
+   *  Sunday takes no colour; a holiday keeps its red, as the
+   *  holiday is the day's meaning, not its weekday. */
+  options: { weekendColor?: boolean } = {},
 ): DayMark {
   const weekday = weekdayOf(day.date);
   const holidayNames = day.holidays
@@ -530,8 +540,16 @@ export function dayMark(
     const pattern = dayPatterns.find((p) => p.id === scheduleId);
     if (pattern?.code) parts.push(`${pattern.code}日課`);
   }
-  const kind: DayMark["kind"] =
-    isHoliday || weekday === "sun" ? "holiday" : weekday === "sat" ? "sat" : "";
+  const weekendColor = options.weekendColor !== false;
+  const kind: DayMark["kind"] = isHoliday
+    ? "holiday"
+    : !weekendColor
+      ? ""
+      : weekday === "sun"
+        ? "holiday"
+        : weekday === "sat"
+          ? "sat"
+          : "";
   return {
     kind,
     sub: parts.join(" "),
@@ -693,6 +711,27 @@ export function absenceTimeText(absence: Record<string, unknown>, showTime = tru
  */
 export function showEventTimeOf(view: ViewDefinitionData): boolean {
   return view.layoutParams?.["showEventTime"] !== false;
+}
+
+/**
+ * Whether a view shows the weekday beside each date (Issue
+ * #249, point 6): layout_params.showWeekday, chosen on the
+ * settings 表 screen. A view that never said shows it, as
+ * every view always has. The calendar's weekday heads are its
+ * columns' names and always stay.
+ */
+export function showWeekdayOf(view: ViewDefinitionData): boolean {
+  return view.layoutParams?.["showWeekday"] !== false;
+}
+
+/**
+ * Whether a view colours Saturdays and Sundays (Issue #249,
+ * point 6): layout_params.weekendColor. A view that never said
+ * colours them, as it always has. Holidays keep their colour
+ * either way (dayMark).
+ */
+export function weekendColorOf(view: ViewDefinitionData): boolean {
+  return view.layoutParams?.["weekendColor"] !== false;
 }
 
 /** The text one daily value shows, before any target grouping. */

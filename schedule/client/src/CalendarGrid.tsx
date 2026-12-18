@@ -24,6 +24,7 @@ import {
   provisionalLineText,
   provisionalTemplateOf,
   showEventTimeOf,
+  weekendColorOf,
   templateForKind,
   weekdayLabel,
 } from "./lib";
@@ -341,7 +342,15 @@ export function CalendarGrid({
               return (
                 <div
                   key={date}
-                  className={`grid-weekday${weekday === "土" ? " kind-sat" : weekday === "日" ? " kind-holiday" : ""}`}
+                  className={`grid-weekday${
+                    !weekendColorOf(range.view)
+                      ? ""
+                      : weekday === "土"
+                        ? " kind-sat"
+                        : weekday === "日"
+                          ? " kind-holiday"
+                          : ""
+                  }`}
                 >
                   {weekday}
                 </div>
@@ -448,7 +457,9 @@ export function CalendarGrid({
                     const day = byDate.get(date);
                     if (!day)
                       return <div key={date} className="grid-cell empty" data-date={date} />;
-                    const mark = dayMark(day, bootstrap.masters.dayPatterns);
+                    const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+                      weekendColor: weekendColorOf(range.view),
+                    });
                     const lines = dayLines(day, bootstrap, showEventTimeOf(range.view));
                     const shown = lines.slice(0, MAX_CELL_ENTRIES);
                     const hidden = lines.length - shown.length;

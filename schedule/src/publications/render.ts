@@ -102,6 +102,15 @@ export interface PrintContext {
    *  layout params, so the snapshot built from the same context
    *  carries the same lines. */
   showEventTime?: boolean;
+  /** The view's showWeekday (Issue #249, point 6): false
+   *  prints the date without its weekday. Undefined prints it,
+   *  as every view that never said does. The calendar's
+   *  weekday heads are its columns' names and always print. */
+  showWeekday?: boolean;
+  /** The view's weekendColor (Issue #249, point 6): false
+   *  prints plain Saturdays and Sundays without their colour;
+   *  a holiday keeps its own. Undefined colours them. */
+  weekendColor?: boolean;
 }
 
 export interface RenderPublicationInput {
@@ -142,6 +151,14 @@ function weekdayLabel(date: string): string {
   return WEEKDAY_LABELS[weekdayOf(date)] ?? "";
 }
 
+/** The weekday after a date's number — nothing when the view
+ *  hides it (Issue #249, point 6). */
+function weekdaySpan(date: string, ctx: PrintContext): string {
+  return ctx.showWeekday === false
+    ? ""
+    : ` <span class="date-weekday">${weekdayLabel(date)}</span>`;
+}
+
 const DAY_TYPE_LABELS: Record<string, string> = {
   class_day: "",
   event_day: "行事日",
@@ -177,8 +194,17 @@ function dayMark(day: RangeDay, ctx: PrintContext): DayMark {
     const code = pattern ? stringField(pattern, "code") : null;
     if (code) parts.push(`${code}日課`);
   }
+  const weekendColor = ctx.weekendColor !== false;
   return {
-    kind: isHoliday || weekday === "sun" ? "holiday" : weekday === "sat" ? "sat" : "",
+    kind: isHoliday
+      ? "holiday"
+      : !weekendColor
+        ? ""
+        : weekday === "sun"
+          ? "holiday"
+          : weekday === "sat"
+            ? "sat"
+            : "",
     sub: parts.join(" "),
     closed:
       dayType === "closed_day" || dayType === "long_vacation" || isHoliday || weekday === "sun",
@@ -1469,7 +1495,7 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
         const cells = columns
           .map((column) => `<td>${cellHtml(day, column, columns, ctx, narrowColumns)}</td>`)
           .join("");
-        return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
+        return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span>${weekdaySpan(day.date, ctx)}${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
       })
       .join("\n");
     return `<table>
@@ -1510,7 +1536,7 @@ ${rows}
             return `<th scope="row" class="date-cell no-date"></th>${columns.map(() => `<td class="no-date"></td>`).join("")}`;
           }
           const mark = dayMark(day, ctx);
-          const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>`;
+          const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span>${weekdaySpan(day.date, ctx)}${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>`;
           return (
             dateCell +
             columns
@@ -1543,7 +1569,7 @@ ${rows}
     const headCells = order
       .map(
         (weekday) =>
-          `<th scope="col" class="cal-weekday${weekday === "sat" ? " wd-sat" : weekday === "sun" ? " wd-sun" : ""}">${WEEKDAY_LABELS[weekday]}</th>`,
+          `<th scope="col" class="cal-weekday${ctx.weekendColor === false ? "" : weekday === "sat" ? " wd-sat" : weekday === "sun" ? " wd-sun" : ""}">${WEEKDAY_LABELS[weekday]}</th>`,
       )
       .join("");
     const weeks: string[] = [];

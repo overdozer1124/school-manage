@@ -392,9 +392,12 @@ export function createPublicActions(db: Db, publicClient: PublicPlatformClient) 
       const columns = view.columns.filter((column) => keptColumnIds.has(column.id));
       const keptItems = audienceItems(itemSlices, keptColumns, rank);
       const keptItemIds = new Set(keptItems.map((item) => item.id));
-      const itemDefinitions = definitionSet.itemDefinitions.filter((item) =>
-        keptItemIds.has(item.id),
-      );
+      // An item's 入力時の補足 (Issue #249) speaks to whoever
+      // enters the value; the public page enters nothing, so the
+      // line stays at school.
+      const itemDefinitions = definitionSet.itemDefinitions
+        .filter((item) => keptItemIds.has(item.id))
+        .map((item) => ({ ...item, inputHint: null }));
       const usedGroupIds = new Set<string>();
       for (const column of columns) {
         if (column.targetGroupId) usedGroupIds.add(column.targetGroupId);

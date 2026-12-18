@@ -23,6 +23,8 @@ import { TargetsSection } from "./settings/TargetsSection";
 import { TemplatesSection } from "./settings/TemplatesSection";
 import { ViewsSection } from "./settings/ViewsSection";
 import type { RunFn, SectionCtx } from "./settings/shared";
+import { Notice } from "./settings/ui";
+import { NavIcon } from "./NavIcon";
 
 /**
  * The settings page (Issue #166, first stage; Issue #168,
@@ -124,6 +126,13 @@ const SEARCH_KEYWORDS: Partial<Record<SettingsScreenId, string[]>> = {
   standard: ["プリセット", "既定のひな形", "既定の休暇分類"],
 };
 
+/** Whether the page opens on a narrow screen, where the index
+ *  starts folded. A browser without matchMedia (the tests')
+ *  counts as wide. */
+function narrowScreen(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches;
+}
+
 export function SettingsPage({
   bootstrap,
   api,
@@ -156,6 +165,28 @@ export function SettingsPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
+  // The index on a narrow screen (Issue #249): the mockup folds
+  // it into 「設定メニュー」 under 760px, so the screen comes
+  // first; on a wider screen it always stands open.
+  const [menuOpen, setMenuOpen] = useState(() => !narrowScreen());
+  const [narrow, setNarrow] = useState(() => narrowScreen());
+
+  // The width can change while the page stands (a phone turned
+  // sideways, a window widened): follow it, and hand the index
+  // back when the screen grows past the fold — up there the
+  // 「設定メニュー」 summary that could reopen it is not shown,
+  // so a fold left over from the narrow screen would strand
+  // the index and the search with no way to open them.
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 760px)");
+    const onChange = (event: MediaQueryListEvent) => {
+      setNarrow(event.matches);
+      if (!event.matches) setMenuOpen(true);
+    };
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
 
   // A page, not a dialog: the heading takes the focus on
   // arrival, and 「表に戻る」 hands it back to the button that
@@ -365,83 +396,102 @@ export function SettingsPage({
 
   return (
     <main className="settings-page">
-      <div className="settings-topbar">
-        <button type="button" className="btn btn-quiet" onClick={onClose}>
-          ← 表に戻る
+      <header className="settings-topbar">
+        <div className="sx-brand">
+          <span className="sx-brandmark" aria-hidden="true">
+            <NavIcon name="school" />
+          </span>
+          <div>
+            <h1 ref={headingRef} tabIndex={-1}>
+              設定
+            </h1>
+            <span className="sx-brand-sub">{bootstrap.school.name}</span>
+          </div>
+        </div>
+        <button type="button" className="btn sx-back" onClick={onClose}>
+          <NavIcon name="back" />
+          表に戻る
         </button>
-        <h1 ref={headingRef} tabIndex={-1}>
-          設定
-        </h1>
-        <span className="dim">{bootstrap.school.name}</span>
-      </div>
-      {error && (
-        <p className="duty-panel-error" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && <p className="cell-notice">{notice}</p>}
+      </header>
       {defs === null || masters === null || subdivisions === null ? (
-        <p>読み込み中…</p>
+        <div className="sx-loading">
+          {error && <Notice tone="error">{error}</Notice>}
+          <p>読み込み中…</p>
+        </div>
       ) : (
         <div className="settings-layout">
-          <nav className="settings-index" aria-label="設定の目次">
-            <div className="settings-search">
-              <input
-                type="search"
-                aria-label="設定を探す"
-                placeholder="設定を探す"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-            {trimmedQuery ? (
-              searchResults.length === 0 ? (
-                <p className="dim">「{trimmedQuery}」に合う設定は見つかりませんでした。</p>
-              ) : (
-                searchResults.map((result) => (
-                  <button
-                    key={result.id}
-                    type="button"
-                    className="settings-index-item"
-                    aria-current={screen === result.id ? "page" : undefined}
-                    onClick={() => {
-                      if (result.id === screen) {
-                        // Already here: the heading is on the
-                        // page now, so hand it the focus before
-                        // this button leaves with the query.
-                        focusScreenHeading();
-                      } else {
-                        focusHeadingOnMove.current = true;
-                        setScreen(result.id);
-                      }
-                      setQuery("");
-                    }}
-                  >
-                    {result.label}
-                    {result.note && <span className="settings-search-note">{result.note}</span>}
-                  </button>
-                ))
-              )
-            ) : (
-              INDEX.map((entry, gi) => (
-                <div key={gi} style={{ display: "contents" }}>
-                  {entry.group && <p className="settings-index-group">{entry.group}</p>}
-                  {entry.items.map((item) => (
+          <details
+            className="sx-aside"
+            open={menuOpen || !narrow}
+            onToggle={(e) => setMenuOpen((e.currentTarget as HTMLDetailsElement).open)}
+          >
+            <summary className="sx-aside-summary">設定メニュー</summary>
+            <nav className="settings-index" aria-label="設定の目次">
+              <div className="settings-search">
+                <NavIcon name="search" />
+                <input
+                  type="search"
+                  aria-label="設定を探す"
+                  placeholder="設定を探す"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
+              {trimmedQuery ? (
+                searchResults.length === 0 ? (
+                  <p className="dim">「{trimmedQuery}」に合う設定は見つかりませんでした。</p>
+                ) : (
+                  searchResults.map((result) => (
                     <button
-                      key={item.id}
+                      key={result.id}
                       type="button"
                       className="settings-index-item"
-                      aria-current={screen === item.id ? "page" : undefined}
-                      onClick={() => setScreen(item.id)}
+                      aria-current={screen === result.id ? "page" : undefined}
+                      onClick={() => {
+                        if (result.id === screen) {
+                          // Already here: the heading is on the
+                          // page now, so hand it the focus before
+                          // this button leaves with the query.
+                          focusScreenHeading();
+                        } else {
+                          focusHeadingOnMove.current = true;
+                          setScreen(result.id);
+                        }
+                        setQuery("");
+                      }}
                     >
-                      {item.label}
+                      {result.label}
+                      {result.note && <span className="settings-search-note">{result.note}</span>}
                     </button>
-                  ))}
-                </div>
-              ))
-            )}
-          </nav>
+                  ))
+                )
+              ) : (
+                INDEX.map((entry, gi) => (
+                  <div key={gi} style={{ display: "contents" }}>
+                    {entry.group && <p className="settings-index-group">{entry.group}</p>}
+                    {entry.items.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="settings-index-item"
+                        aria-current={screen === item.id ? "page" : undefined}
+                        onClick={() => {
+                          setScreen(item.id);
+                          if (narrow) setMenuOpen(false);
+                        }}
+                      >
+                        {item.id === "home" && <NavIcon name="home" />}
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                ))
+              )}
+            </nav>
+          </details>
           <div className="settings-screen" ref={screenRef}>
+            {error && <Notice tone="error">{error}</Notice>}
+            {notice && <Notice tone="ok">{notice}</Notice>}
             {screenBody()}
           </div>
         </div>

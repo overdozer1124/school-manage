@@ -36,6 +36,8 @@ import {
   eventCellStyledLines,
   localToday,
   showEventTimeOf,
+  showWeekdayOf,
+  weekendColorOf,
   weekdayLabel,
   weekStartOf,
 } from "./lib";
@@ -235,7 +237,9 @@ export function RowsTable({
         </thead>
         <tbody>
           {range.days.map((day, index) => {
-            const mark = dayMark(day, bootstrap.masters.dayPatterns);
+            const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+              weekendColor: weekendColorOf(range.view),
+            });
             const isToday = day.date === today;
             const rowClass = [
               `kind-${mark.kind || "plain"}`,
@@ -258,7 +262,9 @@ export function RowsTable({
                   aria-current={isToday ? "date" : undefined}
                 >
                   <span className="date-num">{Number(day.date.slice(8, 10))}</span>{" "}
-                  <span className="date-weekday">{weekdayLabel(day.date)}</span>
+                  {showWeekdayOf(range.view) && (
+                    <span className="date-weekday">{weekdayLabel(day.date)}</span>
+                  )}
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
                 {columns.map((column, columnIndex) => (

@@ -238,9 +238,11 @@ describe("the settings screens' readability (Issue #239)", () => {
     return rule?.[1] ?? "";
   };
 
-  it("stands the settings text at 15px and the screen headings at 20px", () => {
+  it("stands the settings text at 15px and the screen headings at 28px", () => {
     expect(ruleBody(/\.settings-page\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*15px/);
-    expect(ruleBody(/\.settings-screen h2\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*20px/);
+    // Issue #249, point 5: the screen headings take the
+    // mockup's larger size (28px) over #239's 20px.
+    expect(ruleBody(/\.settings-screen h2\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*28px/);
     expect(ruleBody(/\.settings-table\s*\{([^}]*)\}/)).toMatch(/font-size\s*:\s*15px/);
   });
 
@@ -248,7 +250,7 @@ describe("the settings screens' readability (Issue #239)", () => {
     for (const selector of [
       /\.settings-index-group\s*\{([^}]*)\}/,
       /\.settings-checks legend\s*\{([^}]*)\}/,
-      /\.settings-home-counts dt\s*\{([^}]*)\}/,
+      /\.sx-stat-label\s*\{([^}]*)\}/,
       /\.settings-delete-note\s*\{([^}]*)\}/,
       /\.settings-search-note\s*\{([^}]*)\}/,
     ]) {

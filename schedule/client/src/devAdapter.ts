@@ -31,6 +31,8 @@ import {
   eventTitle,
   monthEndOf,
   showEventTimeOf,
+  showWeekdayOf,
+  weekendColorOf,
   provisionalLineText,
   provisionalTemplateOf,
   publicationPeriodOf,
@@ -1191,6 +1193,10 @@ function buildDevDocument(input: {
   const staffView = view.audience === "staff";
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const claimedEventKinds = claimedEventKindsOf(bootstrap, columns);
+  // The weekday after a date's number, as the server prints it
+  // (Issue #249): nothing when the view hides it.
+  const weekdaySpan = (date: string): string =>
+    showWeekdayOf(view) ? ` <span class="date-weekday">${weekdayLabel(date)}</span>` : "";
   const cellLines = (day: RangeDayData, column: (typeof columns)[number]): string[] =>
     devCellLines({
       bootstrap,
@@ -1312,9 +1318,11 @@ function buildDevDocument(input: {
     })
     .join("");
   const rowFor = (day: RangeDayData): string => {
-    const mark = dayMark(day, bootstrap.masters.dayPatterns);
+    const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+      weekendColor: weekendColorOf(view),
+    });
     const cells = columns.map((column) => `<td>${cellHtml(day, column)}</td>`).join("");
-    return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
+    return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span>${weekdaySpan(day.date)}${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
   };
   const tableFor = (days: RangeDayData[]): string => `<table>
 <thead><tr><th scope="col" class="date-cell">日</th>${head}</tr></thead>
@@ -1353,8 +1361,10 @@ ${days.map(rowFor).join("\n")}
           if (!day) {
             return `<th scope="row" class="date-cell no-date"></th>${columns.map(() => `<td class="no-date"></td>`).join("")}`;
           }
-          const mark = dayMark(day, bootstrap.masters.dayPatterns);
-          const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>`;
+          const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+            weekendColor: weekendColorOf(view),
+          });
+          const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span>${weekdaySpan(day.date)}${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>`;
           return dateCell + columns.map((column) => `<td>${cellHtml(day, column)}</td>`).join("");
         })
         .join("");
@@ -1373,7 +1383,7 @@ ${days.map(rowFor).join("\n")}
     const headCells = (weeks[0] ?? [])
       .map((date) => {
         const weekday = weekdayOf(date);
-        return `<th scope="col" class="cal-weekday${weekday === "sat" ? " wd-sat" : weekday === "sun" ? " wd-sun" : ""}">${weekdayLabel(date)}</th>`;
+        return `<th scope="col" class="cal-weekday${!weekendColorOf(view) ? "" : weekday === "sat" ? " wd-sat" : weekday === "sun" ? " wd-sun" : ""}">${weekdayLabel(date)}</th>`;
       })
       .join("");
     const weekRows = weeks
@@ -1384,7 +1394,9 @@ ${days.map(rowFor).join("\n")}
             if (!day) {
               return `<td class="cal-cell outside"><div class="cal-date">${Number(date.slice(8, 10))}</div></td>`;
             }
-            const mark = dayMark(day, bootstrap.masters.dayPatterns);
+            const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+              weekendColor: weekendColorOf(view),
+            });
             const lines = devCalendarLines({
               bootstrap,
               day,
@@ -2946,6 +2958,16 @@ export function createDevApi(): ScheduleApi {
     },
 
     async upsertItemDefinition(input) {
+      const stored = boot.itemDefinitions.find((i) => i.id === String(input["id"]));
+      // 入力時の補足, as the server keeps it (Issue #249): sent
+      // nothing, the stored line stays; an empty line is none.
+      const rawHint = input["inputHint"];
+      const inputHint =
+        rawHint === undefined
+          ? (stored?.inputHint ?? null)
+          : typeof rawHint === "string" && rawHint.trim() !== ""
+            ? rawHint.trim()
+            : null;
       const saved: ItemDefinitionData = {
         id: String(input["id"]),
         key: String(input["key"]),
@@ -2956,6 +2978,7 @@ export function createDevApi(): ScheduleApi {
         granularity: String(input["granularity"]),
         defaultVisibility: String(input["defaultVisibility"]),
         isActive: input["isActive"] !== false,
+        inputHint,
         sort: typeof input["sort"] === "number" ? (input["sort"] as number) : 0,
         options: ((input["options"] as ItemDefinitionData["options"] | undefined) ?? []).map(
           (o) => ({ ...o }),
@@ -3895,7 +3918,11 @@ export function createDevPublicApi(tokenValue: string): PublicApi {
           .filter((c) => c.sourceKind === "daily_item" && c.itemDefinitionId)
           .map((c) => c.itemDefinitionId as string),
       );
-      const itemDefinitions = boot.itemDefinitions.filter((i) => itemIds.has(i.id));
+      // The public page never carries an item's 入力時の補足
+      // (Issue #249), as the server strips it.
+      const itemDefinitions = boot.itemDefinitions
+        .filter((i) => itemIds.has(i.id))
+        .map((i) => ({ ...i, inputHint: null }));
       const groupIds = new Set<string>();
       for (const column of view.columns) {
         if (column.targetGroupId) groupIds.add(column.targetGroupId);

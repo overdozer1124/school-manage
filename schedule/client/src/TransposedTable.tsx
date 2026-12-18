@@ -29,6 +29,8 @@ import {
   plainDailyValue,
   provisionalTemplateOf,
   showEventTimeOf,
+  showWeekdayOf,
+  weekendColorOf,
   templateForKind,
   transposedModel,
   weekdayLabel,
@@ -245,7 +247,13 @@ export function TransposedTable({
   };
 
   const marks = new Map(
-    range.days.map((day) => [day.date, dayMark(day, bootstrap.masters.dayPatterns)] as const),
+    range.days.map(
+      (day) =>
+        [
+          day.date,
+          dayMark(day, bootstrap.masters.dayPatterns, { weekendColor: weekendColorOf(range.view) }),
+        ] as const,
+    ),
   );
   // A span that crosses a month boundary (a school year, a
   // two-week span over the turn of a month) names the month
@@ -282,7 +290,9 @@ export function TransposedTable({
                     <span className="date-month">{Number(day.date.slice(5, 7))}月</span>
                   )}
                   <span className="date-num">{Number(day.date.slice(8, 10))}</span>{" "}
-                  <span className="date-weekday">{weekdayLabel(day.date)}</span>
+                  {showWeekdayOf(range.view) && (
+                    <span className="date-weekday">{weekdayLabel(day.date)}</span>
+                  )}
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
               );

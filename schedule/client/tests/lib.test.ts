@@ -32,6 +32,8 @@ import {
   schoolYearListRange,
   schoolYearOf,
   showEventTimeOf,
+  showWeekdayOf,
+  weekendColorOf,
   stepAnchor,
   timelineNavLabel,
   timelineRange,
@@ -270,6 +272,19 @@ describe("day marks (colour plus text, DESIGN 9.1)", () => {
     expect(dayMark(day({ date: "2026-11-14" }), []).kind).toBe("sat"); // Saturday
     expect(dayMark(day({ date: "2026-11-15" }), []).kind).toBe("holiday"); // Sunday
     expect(dayMark(day({ date: "2026-11-16" }), []).kind).toBe(""); // Monday
+  });
+
+  it("a view that turns the weekend colour off leaves plain weekends uncoloured, holidays red (Issue #249)", () => {
+    const off = { weekendColor: false };
+    expect(dayMark(day({ date: "2026-11-14" }), [], off).kind).toBe("");
+    expect(dayMark(day({ date: "2026-11-15" }), [], off).kind).toBe("");
+    // A Sunday is still a day off: closed is its meaning, not its colour.
+    expect(dayMark(day({ date: "2026-11-15" }), [], off).closed).toBe(true);
+    const holiday = day({
+      date: "2026-11-03",
+      holidays: [{ id: "h1", date: "2026-11-03", name: "文化の日", kind: "national_holiday" }],
+    });
+    expect(dayMark(holiday, [], off).kind).toBe("holiday");
   });
 
   it("a weekday holiday is marked by name as well as by kind", () => {
@@ -924,6 +939,13 @@ describe("event time text (Issue #191)", () => {
     expect(showEventTimeOf({ ...monthView, layoutParams: {} })).toBe(true);
     expect(showEventTimeOf({ ...monthView, layoutParams: { showEventTime: true } })).toBe(true);
     expect(showEventTimeOf({ ...monthView, layoutParams: { showEventTime: false } })).toBe(false);
+  });
+
+  it("reads showWeekday and weekendColor from the layout params, defaulting to on (Issue #249)", () => {
+    expect(showWeekdayOf(monthView)).toBe(true);
+    expect(weekendColorOf({ ...monthView, layoutParams: null })).toBe(true);
+    expect(showWeekdayOf({ ...monthView, layoutParams: { showWeekday: false } })).toBe(false);
+    expect(weekendColorOf({ ...monthView, layoutParams: { weekendColor: false } })).toBe(false);
   });
 });
 

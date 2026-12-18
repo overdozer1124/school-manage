@@ -1438,6 +1438,13 @@ export function EntryCell({
 
 // ---- daily-value cells ----------------------------------------------
 
+/** An item's 入力時の補足 (Issue #249, point 6): the school's
+ *  help line, over the controls where its value is entered.
+ *  Nothing when the item has none. */
+export function InputHint({ item }: { item: Pick<ItemDefinitionData, "inputHint"> }) {
+  if (!item.inputHint) return null;
+  return <p className="input-hint">{item.inputHint}</p>;
+}
 export function DailyCell({
   day,
   column,
@@ -1719,6 +1726,8 @@ export function DailyCell({
           onNotice={setNotice}
           leaveGuards={leaveGuardsRef.current}
         />
+        {/* 入力時の補足 under the field (Issue #249, point 6). */}
+        <InputHint item={item} />
         {styleEditorFor(target, singleValue())}
         {badgeEditorFor(target, singleValue())}
         {notice && (
@@ -1736,32 +1745,36 @@ export function DailyCell({
 
   return (
     <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
-      {hasAxis ? (
-        entries.map((entry, index) => {
-          const target = targetRefForTarget(item, bootstrap, entry.id);
-          const row = dailyValueForTarget(day, item, entry.id);
-          return (
-            <div key={entry.id} className="daily-editor-row">
-              <span className="daily-target-name">{entry.name}</span>
-              <DailyValueControl
-                item={item}
-                value={row}
-                label={`${item.name}（${entry.name}）`}
-                autoFocus={index === 0}
-                people={bootstrap.masters.staff}
-                save={(value) =>
-                  save(target, value, styleDrafts[styleKeyOf(target)], badgeDraftOf(target))
-                }
-                clear={() => clear(target)}
-                onNotice={setNotice}
-                leaveGuards={leaveGuardsRef.current}
-              />
-              {styleEditorFor(target, row)}
-              {badgeEditorFor(target, row)}
-            </div>
-          );
-        })
-      ) : (
+      {hasAxis
+        ? entries.map((entry, index) => {
+            const target = targetRefForTarget(item, bootstrap, entry.id);
+            const row = dailyValueForTarget(day, item, entry.id);
+            return (
+              <div key={entry.id} className="daily-editor-row">
+                <span className="daily-target-name">{entry.name}</span>
+                <DailyValueControl
+                  item={item}
+                  value={row}
+                  label={`${item.name}（${entry.name}）`}
+                  autoFocus={index === 0}
+                  people={bootstrap.masters.staff}
+                  save={(value) =>
+                    save(target, value, styleDrafts[styleKeyOf(target)], badgeDraftOf(target))
+                  }
+                  clear={() => clear(target)}
+                  onNotice={setNotice}
+                  leaveGuards={leaveGuardsRef.current}
+                />
+                {styleEditorFor(target, row)}
+                {badgeEditorFor(target, row)}
+              </div>
+            );
+          })
+        : null}
+      {/* 入力時の補足 under the fields (Issue #249, point 6): one
+          line for the item, after the targets' rows. */}
+      {hasAxis && <InputHint item={item} />}
+      {hasAxis ? null : (
         <>
           <DailyValueControl
             item={item}
@@ -1775,6 +1788,8 @@ export function DailyCell({
             onNotice={setNotice}
             leaveGuards={leaveGuardsRef.current}
           />
+          {/* 入力時の補足 under the field (Issue #249, point 6). */}
+          <InputHint item={item} />
           {styleEditorFor(null, plainDailyValue(day, item))}
           {badgeEditorFor(null, plainDailyValue(day, item))}
         </>

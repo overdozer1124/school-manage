@@ -708,6 +708,8 @@ async function renderApp(
     withRoles?: boolean;
     withLeave?: boolean;
     withDeadline?: boolean;
+    /** 給食's 入力時の補足 (Issue #249). */
+    lunchHint?: string;
   } = {},
 ) {
   const bootstrap = makeBootstrap(
@@ -719,6 +721,11 @@ async function renderApp(
     options.withLeave ?? false,
     options.withDeadline ?? false,
   );
+  if (options.lunchHint !== undefined) {
+    bootstrap.itemDefinitions = bootstrap.itemDefinitions.map((item) =>
+      item.id === "item-lunch" ? { ...item, inputHint: options.lunchHint ?? null } : item,
+    );
+  }
   const fake = makeFakeApi(bootstrap, options.seedEvents ?? [], options.seedAbsences ?? []);
   render(<App api={fake.api} initialAnchor={DATE} />);
   await screen.findByText("テスト学校");
@@ -1404,6 +1411,21 @@ describe("Japanese input (IME) in cells (PR #75 review)", () => {
 });
 
 describe("daily-value cells (Issue #35)", () => {
+  it("shows the item's 入力時の補足 under the cell's field (Issue #249)", async () => {
+    await renderApp("Admin", "staff-9", { lunchHint: "欠食は前日までに" });
+    const lunchCell = cell(DATE, 1);
+    expect(within(lunchCell).queryByText("欠食は前日までに")).not.toBeInTheDocument();
+    fireEvent.click(lunchCell);
+    const hint = within(lunchCell).getByText("欠食は前日までに");
+    expect(hint).toHaveClass("input-hint");
+    // Under the field, as decided (point 6): the field comes
+    // first in the document.
+    const field =
+      within(lunchCell).getAllByRole("combobox")[0] ?? within(lunchCell).getAllByRole("button")[0];
+    expect(field).toBeDefined();
+    expect(field!.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("a symbol column takes a choice", async () => {
     const { calls } = await renderApp();
     const lunchCell = cell(DATE, 1);

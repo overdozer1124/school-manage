@@ -78,6 +78,10 @@ export const itemDefinitionInputSchema = z
     isAggregatable: z.boolean().optional(),
     sort: z.number().int().optional(),
     isActive: z.boolean().optional(),
+    // 入力時の補足 (Issue #249): sent nothing, the stored line
+    // stays — a reorder that sends the row back keeps it; null
+    // or an empty string clears it.
+    inputHint: z.string().max(200).nullable().optional(),
     options: z.array(itemOptionInputSchema).optional(),
   })
   .refine((v) => !(v.targetGroupId && v.targetPlatformAxis), {

@@ -67,6 +67,10 @@ export interface ItemDefinitionData {
   /** Whether the item's days are counted by the summary
    *  (Issue #47); absent on older payloads. */
   isAggregatable?: boolean;
+  /** 入力時の補足 (Issue #249): the school's help line for
+   *  whoever enters the item's value; absent on older payloads
+   *  and on the public pages. */
+  inputHint?: string | null;
   sort: number;
   options: ItemOptionData[];
 }

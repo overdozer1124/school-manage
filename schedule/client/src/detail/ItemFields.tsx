@@ -1,5 +1,6 @@
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ClockPicker } from "../ClockPicker";
+import { InputHint } from "../cells";
 import type { BootstrapData, EventValueData, ItemDefinitionData, KindTemplateData } from "../types";
 
 /**
@@ -214,6 +215,7 @@ export function ItemFields({
                 onChange={(e) => setDraft({ ...draft, text: e.target.value })}
               />
             )}
+            <InputHint item={def} />
           </div>
         );
       })}

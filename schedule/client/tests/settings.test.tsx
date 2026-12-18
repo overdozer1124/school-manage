@@ -66,7 +66,7 @@ describe("settings page", () => {
     expect(inPage.getByRole("heading", { name: "はじめに" })).toBeInTheDocument();
 
     // 表に戻る hands the table screen back.
-    fireEvent.click(inPage.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(inPage.getByRole("button", { name: "表に戻る" }));
     expect(await screen.findByRole("button", { name: "設定" })).toBeInTheDocument();
   }, 20000);
 
@@ -104,13 +104,13 @@ describe("settings page", () => {
     expect(within(preview).getByText("連絡メモ")).toBeInTheDocument();
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
 
-    fireEvent.click(inPage.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(inPage.getByRole("button", { name: "表に戻る" }));
     await waitFor(() =>
       expect(document.querySelector(".rows-table thead")?.textContent).toContain("連絡メモ"),
     );
   }, 20000);
 
-  it("the item editor opens beside the list, and saving updates the list", async () => {
+  it("the item editor opens as its own screen, and saving returns to the updated list (Issue #249)", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
     const inPage = await openSettings();
@@ -118,10 +118,12 @@ describe("settings page", () => {
 
     const lunchRow = inPage.getByText("給食").closest("tr") as HTMLElement;
     fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
-    // The editor stands to the right; the list is still there.
+    // The editor is a full-width screen of its own (Issue #249,
+    // point 8): the list gives way to it.
     const nameInput = inPage.getByLabelText("項目の名前") as HTMLInputElement;
     expect(nameInput.value).toBe("給食");
-    expect(inPage.getByText("下校時刻")).toBeInTheDocument();
+    expect(inPage.getByRole("heading", { name: "給食を直す" })).toBeInTheDocument();
+    expect(inPage.queryByText("下校時刻")).not.toBeInTheDocument();
     // An existing item's audience shows as the pressed button:
     // 給食 reaches families in this school (Issue #163).
     expect(inPage.getByRole("button", { name: "保護者・生徒まで" })).toHaveAttribute(
@@ -136,6 +138,9 @@ describe("settings page", () => {
     fireEvent.change(nameInput, { target: { value: "給食（変更）" } });
     fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
     await waitFor(() => expect(inPage.getByText("給食（変更）")).toBeInTheDocument());
+    // Back on the list, the keyboard lands on the row's 編集.
+    const changedRow = inPage.getByText("給食（変更）").closest("tr") as HTMLElement;
+    expect(within(changedRow).getByRole("button", { name: "編集" })).toHaveFocus();
   }, 20000);
 
   it("items reorder by the up and down buttons", async () => {
@@ -226,6 +231,32 @@ describe("settings page", () => {
     );
   }, 20000);
 
+  it("saves an item's 入力時の補足, and a reorder keeps it (Issue #249)", async () => {
+    const api = createDevApi();
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "項目");
+
+    const lunchRow = inPage.getByText("給食").closest("tr") as HTMLElement;
+    fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
+    const hint = inPage.getByLabelText("入力時の補足");
+    expect(hint).toHaveAccessibleDescription(/入力欄のそばに出す説明/);
+    fireEvent.change(hint, { target: { value: "  欠食は前日までに  " } });
+    fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
+    await waitFor(() => expect(inPage.getByRole("heading", { name: "項目" })).toBeInTheDocument());
+    const lunchOf = async () =>
+      (await api.getDefinitions()).itemDefinitions.find((i) => i.id === "item-lunch");
+    expect((await lunchOf())?.inputHint).toBe("欠食は前日までに");
+
+    // A reorder sends the rows back without the hint; the
+    // stored line stays.
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
+    fireEvent.click(inPage.getByRole("button", { name: "給食を下へ" }));
+    await waitFor(async () => expect((await lunchOf())?.sort).toBeGreaterThan(2));
+    expect((await lunchOf())?.inputHint).toBe("欠食は前日までに");
+  }, 20000);
+
   it("a new item's key may be left blank: one is made from the name (Issue #236)", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
@@ -238,7 +269,7 @@ describe("settings page", () => {
     fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
     const settledKey = inPage.getByLabelText("項目のキー") as HTMLInputElement;
     expect((settledKey.closest("details") as HTMLDetailsElement).open).toBe(false);
-    fireEvent.click(inPage.getByRole("button", { name: "やめる" }));
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
 
     fireEvent.click(inPage.getByRole("button", { name: "項目を追加" }));
     // A new item's fold starts folded too: the key no longer
@@ -280,6 +311,9 @@ describe("settings page", () => {
     expect(inPage.getByText(/発行した版がある表は削除できません/)).toBeInTheDocument();
     expect(inPage.getByText(/削除ではなく「しまう」を使ってください/)).toBeInTheDocument();
 
+    // The editor is a screen of its own (Issue #249): back to
+    // the list to choose another view.
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
     fireEvent.click(inPage.getByRole("button", { name: "職員用週表（2週間）" }));
     fireEvent.click(inPage.getByRole("tab", { name: "しまう・削除" }));
     fireEvent.click(inPage.getByRole("button", { name: "しまう" }));
@@ -291,7 +325,7 @@ describe("settings page", () => {
     expect(inPage.getByRole("button", { name: /しまった表を表示/ })).toBeInTheDocument();
 
     // Behind the page, the table screen's switcher loses it too.
-    fireEvent.click(inPage.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(inPage.getByRole("button", { name: "表に戻る" }));
     const viewSelect = (await screen.findByLabelText("表")) as HTMLSelectElement;
     expect([...viewSelect.options].map((o) => o.text)).not.toContain("職員用週表（2週間）");
 
@@ -299,7 +333,17 @@ describe("settings page", () => {
     goTo(inPageAgain, "表");
     fireEvent.click(inPageAgain.getByRole("button", { name: /しまった表を表示/ }));
     const archivedRow = inPageAgain.getByText("職員用週表（2週間）").closest("li") as HTMLElement;
-    fireEvent.click(within(archivedRow).getByRole("button", { name: "戻す" }));
+    // An archived view's 編集 opens its editor, and back on the
+    // list the keyboard is on that 編集 again (Issue #249 review).
+    fireEvent.click(within(archivedRow).getByRole("button", { name: "編集" }));
+    fireEvent.click(inPageAgain.getByRole("button", { name: "一覧へ戻る" }));
+    const archivedRowAgain = inPageAgain
+      .getByText("職員用週表（2週間）")
+      .closest("li") as HTMLElement;
+    await waitFor(() =>
+      expect(within(archivedRowAgain).getByRole("button", { name: "編集" })).toHaveFocus(),
+    );
+    fireEvent.click(within(archivedRowAgain).getByRole("button", { name: "戻す" }));
     await waitFor(() =>
       expect(inPageAgain.getByRole("button", { name: "職員用週表（2週間）" })).toBeInTheDocument(),
     );
@@ -323,9 +367,12 @@ describe("settings page", () => {
     const nameInput = inPage.getByLabelText("表の名前") as HTMLInputElement;
     expect(nameInput.value).toBe("職員用月表のコピー");
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    // The saved copy stays open in its editor; the list has it.
     await waitFor(() =>
-      expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument(),
+      expect(inPage.getByRole("heading", { name: "職員用月表のコピーの設定" })).toBeInTheDocument(),
     );
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
+    expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument();
   }, 20000);
 
   it("the view form's save stands quiet until the form carries a change (Issue #239)", async () => {
@@ -334,8 +381,9 @@ describe("settings page", () => {
     const inPage = await openSettings();
     goTo(inPage, "表");
 
-    // The first view stands open, unchanged: the save bar at
-    // the form's foot is present, but its button is quiet.
+    // A view opened unchanged: the save bar at the form's foot
+    // is present, but its button is quiet.
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
     const saveBar = document.querySelector(".settings-save-bar");
     expect(saveBar).not.toBeNull();
     expect(inPage.getByRole("button", { name: "表を保存" })).not.toHaveClass("btn-primary");
@@ -366,7 +414,7 @@ describe("settings page", () => {
     expect(inPage.getByRole("button", { name: "項目を保存" })).toHaveClass("btn-primary");
     fireEvent.change(itemName, { target: { value: "給食" } });
     expect(inPage.getByRole("button", { name: "項目を保存" })).not.toHaveClass("btn-primary");
-    fireEvent.click(inPage.getByRole("button", { name: "やめる" }));
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
 
     // Duties: the same shape — quiet as opened, lit by the
     // 使用中 toggle.
@@ -588,6 +636,26 @@ describe("settings page", () => {
     expect(savedStepKinds).toEqual(["location", "time", "person"]);
   }, 20000);
 
+  it("a template opens in an editing screen of its own, and back returns to its 編集 (Issue #249)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "入力のひな形");
+    const templateRow = [...document.querySelectorAll(".settings-table tbody tr")].find(
+      (tr) => tr.querySelector("td")?.textContent === "行事",
+    ) as HTMLElement;
+    const edit = within(templateRow).getByRole("button", { name: "編集" });
+    fireEvent.click(edit);
+    // The editor stands in place of the list.
+    expect(inPage.getByRole("heading", { name: "行事を直す" })).toBeInTheDocument();
+    expect(document.querySelector(".settings-table")).toBeNull();
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
+    const editAgain = [...document.querySelectorAll(".settings-table tbody tr")]
+      .find((tr) => tr.querySelector("td")?.textContent === "行事")
+      ?.querySelector("button") as HTMLElement;
+    await waitFor(() => expect(editAgain).toHaveFocus());
+  }, 20000);
+
   it("a duplicated view's columns carry ids of their own, not the original's", async () => {
     const base = createDevApi();
     const savedInputs: Record<string, unknown>[] = [];
@@ -614,7 +682,7 @@ describe("settings page", () => {
     fireEvent.click(inPage.getByRole("button", { name: "この表を複製して追加" }));
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
     await waitFor(() =>
-      expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument(),
+      expect(inPage.getByRole("heading", { name: "職員用月表のコピーの設定" })).toBeInTheDocument(),
     );
 
     // A column's id is unique across the school's views on
@@ -915,7 +983,8 @@ describe("settings page", () => {
       { timeout: 5000 },
     );
     expect(inPage.getByRole("alert").textContent).not.toContain("保存できませんでした");
-    expect(inPage.getByText("給食")).toBeInTheDocument();
+    // The item stays, and so does its editor.
+    expect(inPage.getByRole("heading", { name: "給食を直す" })).toBeInTheDocument();
   }, 20000);
 
   it("a settings load that fails is headed as a load, not a save", async () => {
@@ -1237,13 +1306,11 @@ describe("the view's event-time toggle (Issue #191)", () => {
     goTo(inPage, "表");
 
     fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
-    const toggle = inPage.getByRole("checkbox", {
-      name: "時刻を表示する",
-    }) as HTMLInputElement;
+    const toggle = inPage.getByRole("switch", { name: "時刻を表示する" });
     // A view that never said reads as shown.
-    expect(toggle.checked).toBe(true);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
     fireEvent.click(toggle);
-    expect(toggle.checked).toBe(false);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
     await waitFor(() => expect(savedInputs).toHaveLength(1));
     expect(savedInputs[0]?.["layoutParams"]).toMatchObject({ showEventTime: false });
@@ -1256,6 +1323,50 @@ describe("the view's event-time toggle (Issue #191)", () => {
     goTo(inPage, "表");
 
     fireEvent.click(inPage.getByRole("button", { name: "職員用タイムライン" }));
-    expect(inPage.queryByRole("checkbox", { name: "時刻を表示する" })).not.toBeInTheDocument();
+    expect(inPage.queryByRole("switch", { name: "時刻を表示する" })).not.toBeInTheDocument();
+  }, 20000);
+});
+
+describe("the view's weekday and weekend-colour switches (Issue #249, point 6)", () => {
+  it("saves showWeekday and weekendColor in the view's layout params", async () => {
+    const base = createDevApi();
+    const savedInputs: Record<string, unknown>[] = [];
+    const api: ScheduleApi = {
+      ...base,
+      upsertViewDefinition: async (input) => {
+        savedInputs.push(input as Record<string, unknown>);
+        return base.upsertViewDefinition(input);
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    const weekday = inPage.getByRole("switch", { name: "曜日を表示する" });
+    const weekend = inPage.getByRole("switch", { name: "土日を色で区別する" });
+    // A view that never said reads as shown and coloured.
+    expect(weekday).toHaveAttribute("aria-checked", "true");
+    expect(weekend).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(weekday);
+    fireEvent.click(weekend);
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(() => expect(savedInputs).toHaveLength(1));
+    expect(savedInputs[0]?.["layoutParams"]).toMatchObject({
+      showWeekday: false,
+      weekendColor: false,
+    });
+  }, 20000);
+
+  it("offers no weekday switch on a calendar, whose weekday heads name its columns", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    fireEvent.click(inPage.getByRole("button", { name: "職員用カレンダー" }));
+    expect(inPage.queryByRole("switch", { name: "曜日を表示する" })).not.toBeInTheDocument();
+    expect(inPage.getByRole("switch", { name: "土日を色で区別する" })).toBeInTheDocument();
   }, 20000);
 });

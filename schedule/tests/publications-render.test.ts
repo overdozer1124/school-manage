@@ -217,6 +217,36 @@ describe("renderPublicationDocument: the date column (Issue #196)", () => {
   });
 });
 
+describe("renderPublicationDocument: the weekday and weekend colour switches (Issue #249)", () => {
+  // 2026-11-14 is a Saturday, 2026-11-15 a Sunday.
+  const doc = (flags: { showWeekday?: boolean; weekendColor?: boolean }) => {
+    const base = input("month_rows", [day("2026-11-14"), day("2026-11-15"), day("2026-11-16")]);
+    Object.assign(base.context, flags);
+    return renderPublicationDocument(base);
+  };
+
+  it("prints the weekday and colours the weekend when the view never said", () => {
+    const html = doc({});
+    expect(html).toContain('<span class="date-num">14</span> <span class="date-weekday">土</span>');
+    expect(html).toContain('class="date-cell kind-sat"');
+    expect(html).toContain('class="date-cell kind-holiday"');
+  });
+
+  it("drops the weekday when the view hides it", () => {
+    const html = doc({ showWeekday: false });
+    expect(html).toContain('<span class="date-num">14</span><');
+    expect(html).not.toContain('class="date-weekday"');
+  });
+
+  it("leaves plain Saturdays and Sundays uncoloured when the view turns the colour off", () => {
+    const html = doc({ weekendColor: false });
+    expect(html).not.toContain('class="date-cell kind-sat"');
+    expect(html).not.toContain('class="date-cell kind-holiday"');
+    // The Sunday is still a day off.
+    expect(html).toContain('<tr class="closed">');
+  });
+});
+
 describe("entry lines in the issued document (Issue #191)", () => {
   const timedDay = () => {
     const d = day("2026-11-16");

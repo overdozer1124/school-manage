@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
-import { isCommitEnter } from "./cells";
+import { InputHint, isCommitEnter } from "./cells";
 import { useDialogFocus } from "./useDialogFocus";
 import { ClockPicker } from "./ClockPicker";
 import {
@@ -996,6 +996,7 @@ export function QuickPopover({
                 ))}
               </select>
             )}
+            <InputHint item={itemDef} />
             {itemValues === null && <p className="quick-hint">読み込み中…</p>}
           </div>
         )}

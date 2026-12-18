@@ -11,7 +11,14 @@ import {
   useWrapperWidth,
 } from "./columnWidth";
 import type { EventDragContext } from "./drag";
-import { columnLabel, dayLabel, dayMark, showEventTimeOf, weekdayLabel } from "./lib";
+import {
+  columnLabel,
+  dayLabel,
+  dayMark,
+  showEventTimeOf,
+  weekdayLabel,
+  weekendColorOf,
+} from "./lib";
 import { TableBodyCell, useCellActivation } from "./RowsTable";
 import { useDialogFocus } from "./useDialogFocus";
 import type { BootstrapData, RangeData, RangeDayData } from "./types";
@@ -73,7 +80,9 @@ export function DayDetail({
       )
     : null;
   const activation = useCellActivation();
-  const mark = dayMark(day, bootstrap.masters.dayPatterns);
+  const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+    weekendColor: weekendColorOf(range.view),
+  });
 
   // Input starts on the entry column: the event category when
   // the view carries one, else its first daily-item column (an

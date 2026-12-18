@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { NavIcon, type NavIconName } from "../NavIcon";
 import type { ItemDefinitionData, MastersData, ViewDefinitionData } from "../types";
 import type { SectionCtx } from "./shared";
+import { EmptyState, IconTile, ScreenHead, SectionHead, Tag } from "./ui";
 
 /**
  * The settings page's opening screen (Issue #166): the school's
@@ -15,6 +17,12 @@ import type { SectionCtx } from "./shared";
  * every step holds something, the steps stand open with the
  * next one named; once all are done the list folds away and
  * the common fixes take the top.
+ *
+ * Issue #249 rebuilds the screen in the mockup's shape, from
+ * the shared parts (./ui): the counts as tiles that lead to
+ * their screens, the common fixes as cards with an icon and a
+ * line of what each does, the hints as rows in one panel with
+ * their count. The words decided in #236 / #237 stay.
  */
 
 export type SettingsScreenId =
@@ -143,14 +151,34 @@ export function setupSteps(counts: {
   ];
 }
 
-const COMMON_FIXES: { label: string; screen: SettingsScreenId }[] = [
-  { label: "表に列を追加", screen: "views" },
-  { label: "見せる相手を変える", screen: "items" },
-  { label: "当番の順番を直す", screen: "duties" },
-  { label: "教職員の異動", screen: "staff" },
-  { label: "日課の時刻を直す", screen: "patterns" },
-  { label: "公開URLを出す", screen: "views" },
+/** The common fixes (Issue #166), each with its icon and a
+ *  short line of what it does (the mockup's よく使う設定
+ *  cards, Issue #249). */
+const COMMON_FIXES: {
+  label: string;
+  note: string;
+  icon: NavIconName;
+  screen: SettingsScreenId;
+}[] = [
+  { label: "表に列を追加", note: "表に出す項目を増やす", icon: "plus", screen: "views" },
+  { label: "見せる相手を変える", note: "項目を見せる相手を見直す", icon: "eye", screen: "items" },
+  { label: "当番の順番を直す", note: "担当する人の並びを変える", icon: "sort", screen: "duties" },
+  { label: "教職員の異動", note: "教職員の情報を直す", icon: "people", screen: "staff" },
+  {
+    label: "日課の時刻を直す",
+    note: "時限の始まりと終わりを直す",
+    icon: "clock",
+    screen: "patterns",
+  },
+  { label: "公開URLを出す", note: "公開用のリンクを確かめる", icon: "link", screen: "views" },
 ];
+
+/** Which icon a hint's row wears, by the screen it leads to. */
+const HINT_ICON: Partial<Record<SettingsScreenId, NavIconName>> = {
+  views: "table",
+  items: "list",
+  staff: "people",
+};
 
 export function HomeScreen({
   ctx,
@@ -165,6 +193,7 @@ export function HomeScreen({
   const hints = settingsHints({ views, items, masters });
   const staffCount = masters?.staff.length ?? bootstrap.masters.staff.length;
   const [stepsOpen, setStepsOpen] = useState(false);
+  const idBase = useId();
 
   // The first setup's progress (Issue #237): judged from the
   // loaded masters and definitions, with the bootstrap's own
@@ -181,13 +210,13 @@ export function HomeScreen({
   const allDone = steps.every((step) => step.done);
   const nextIndex = steps.findIndex((step) => !step.done);
   const stepsList = (
-    <ol className="settings-setup-list">
+    <ol className="settings-setup-list sx-rows">
       {steps.map((step, i) => (
-        <li key={step.screen} className={i === nextIndex ? "is-next" : undefined}>
+        <li key={step.screen} className={i === nextIndex ? "sx-row is-next" : "sx-row"}>
           <span className="settings-setup-state">
             {step.done ? "✓ 済み" : i === nextIndex ? "次にすること" : "まだ"}
           </span>
-          <span>
+          <span className="sx-row-main">
             {i + 1}. {step.label}
           </span>
           <button type="button" className="btn btn-small" onClick={() => go(step.screen)}>
@@ -198,73 +227,121 @@ export function HomeScreen({
     </ol>
   );
 
+  const counts: { label: string; value: string; icon: NavIconName; screen: SettingsScreenId }[] = [
+    { label: "表", value: `${listedViews.length}件`, icon: "table", screen: "views" },
+    { label: "項目", value: `${items.length}件`, icon: "list", screen: "items" },
+    { label: "当番", value: `${duties.length}件`, icon: "sort", screen: "duties" },
+    { label: "教職員", value: `${staffCount}名`, icon: "people", screen: "staff" },
+  ];
+
   return (
-    <div>
-      <h2>はじめに</h2>
+    <div className="sx-home">
+      <ScreenHead
+        eyebrow={`${bootstrap.school.name} / 設定`}
+        title="はじめに"
+        lead="行事予定の表、当番、学校の基本を、ここから用意し、直します。"
+      />
       {!allDone && (
-        <>
-          <h3>最初の用意</h3>
-          <p className="dim">
-            最初は、この順番で用意すると迷いません。済んだところは、そのまま使えます。
-          </p>
+        <section className="sx-section" aria-labelledby={`${idBase}-setup`}>
+          <SectionHead
+            id={`${idBase}-setup`}
+            title="最初の用意"
+            aside={<span className="sx-note">最初は、この順番で用意すると迷いません。</span>}
+          />
+          <p className="sx-lead">済んだところは、そのまま使えます。</p>
           {stepsList}
-        </>
+        </section>
       )}
-      <dl className="settings-home-counts">
-        <div>
-          <dt>表</dt>
-          <dd>{listedViews.length}件</dd>
-        </div>
-        <div>
-          <dt>項目</dt>
-          <dd>{items.length}件</dd>
-        </div>
-        <div>
-          <dt>当番</dt>
-          <dd>{duties.length}件</dd>
-        </div>
-        <div>
-          <dt>教職員</dt>
-          <dd>{staffCount}件</dd>
-        </div>
-      </dl>
-      <h3>見ておくとよいところ</h3>
-      {hints.length === 0 ? (
-        <p className="dim">今のところ、気になるところはありません。</p>
-      ) : (
-        <ul className="settings-hint-list">
-          {hints.map((hint) => (
-            <li key={hint.text}>
-              <span>{hint.text}</span>
-              <button type="button" className="btn btn-small" onClick={() => go(hint.screen)}>
-                {hint.actionLabel}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <h3>よくある直しかた</h3>
-      <div className="settings-fix-list">
-        {COMMON_FIXES.map((fix) => (
-          <button key={fix.label} type="button" className="btn" onClick={() => go(fix.screen)}>
-            {fix.label}
+      <div className="settings-home-counts sx-stats" aria-label="登録の状況" role="group">
+        {counts.map((count) => (
+          <button
+            key={count.label}
+            type="button"
+            className="sx-stat"
+            onClick={() => go(count.screen)}
+          >
+            <IconTile name={count.icon} />
+            <span>
+              <span className="sx-stat-label">{count.label}</span>
+              <strong>{count.value}</strong>
+            </span>
           </button>
         ))}
       </div>
+      <section className="sx-section" aria-labelledby={`${idBase}-fixes`}>
+        <SectionHead id={`${idBase}-fixes`} title="よくある直しかた" />
+        <div className="settings-fix-list sx-actions">
+          {COMMON_FIXES.map((fix, i) => (
+            <button
+              key={fix.label}
+              type="button"
+              className="sx-action"
+              aria-labelledby={`${idBase}-fix-${i}`}
+              aria-describedby={`${idBase}-fix-${i}-note`}
+              onClick={() => go(fix.screen)}
+            >
+              <IconTile name={fix.icon} />
+              <span>
+                <strong id={`${idBase}-fix-${i}`}>{fix.label}</strong>
+                <span className="sx-action-note" id={`${idBase}-fix-${i}-note`}>
+                  {fix.note}
+                </span>
+              </span>
+              <span className="sx-chev" aria-hidden="true">
+                <NavIcon name="right" />
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="sx-section" aria-labelledby={`${idBase}-hints`}>
+        <SectionHead
+          id={`${idBase}-hints`}
+          title="見ておくとよいところ"
+          aside={
+            hints.length > 0 ? (
+              <>
+                <Tag tone="warn">{hints.length}件</Tag>
+                <span className="sx-note">今すぐ直さなくても使えます</span>
+              </>
+            ) : undefined
+          }
+        />
+        {hints.length === 0 ? (
+          <EmptyState>今のところ、気になるところはありません。</EmptyState>
+        ) : (
+          <ul className="settings-hint-list sx-panel sx-rows">
+            {hints.map((hint) => (
+              <li key={hint.text} className="sx-row sx-review">
+                <IconTile name={HINT_ICON[hint.screen] ?? "alert"} tone="warn" />
+                <span className="sx-row-main">{hint.text}</span>
+                <button type="button" className="btn btn-small" onClick={() => go(hint.screen)}>
+                  {hint.actionLabel}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {allDone && (
-        <>
-          <h3>最初の用意</h3>
-          <p className="dim">最初の用意は、すべて済んでいます。</p>
-          <button
-            type="button"
-            className="btn btn-small"
-            aria-expanded={stepsOpen}
-            onClick={() => setStepsOpen((open) => !open)}
-          >
-            {stepsOpen ? "一覧をたたむ" : "一覧を見る"}
-          </button>
+        <section className="sx-section" aria-labelledby={`${idBase}-setup`}>
+          <SectionHead
+            id={`${idBase}-setup`}
+            title="最初の用意"
+            aside={
+              <button
+                type="button"
+                className="btn btn-small"
+                aria-expanded={stepsOpen}
+                onClick={() => setStepsOpen((open) => !open)}
+              >
+                {stepsOpen ? "一覧をたたむ" : "一覧を見る"}
+              </button>
+            }
+          />
+          <p className="sx-lead">最初の用意は、すべて済んでいます。</p>
           {stepsOpen && stepsList}
-        </>
+        </section>
       )}
     </div>
   );
