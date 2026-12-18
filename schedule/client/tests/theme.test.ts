@@ -248,7 +248,7 @@ describe("the settings screens' readability (Issue #239)", () => {
     for (const selector of [
       /\.settings-index-group\s*\{([^}]*)\}/,
       /\.settings-checks legend\s*\{([^}]*)\}/,
-      /\.settings-home-counts dt\s*\{([^}]*)\}/,
+      /\.sx-stat-label\s*\{([^}]*)\}/,
       /\.settings-delete-note\s*\{([^}]*)\}/,
       /\.settings-search-note\s*\{([^}]*)\}/,
     ]) {

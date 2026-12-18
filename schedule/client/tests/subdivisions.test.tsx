@@ -94,7 +94,7 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
       timeout: 5000,
     });
 
-    fireEvent.click(inDialog.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(inDialog.getByRole("button", { name: "表に戻る" }));
     await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
 
     // The leave on 11/13: its classification select now offers
@@ -241,7 +241,7 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     await waitFor(() => expect(rowLabels()[0]).toBe("特休"), { timeout: 5000 });
     expect(rowLabels()[1]).toBe("年休");
 
-    fireEvent.click(inDialog.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(inDialog.getByRole("button", { name: "表に戻る" }));
     await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
 
     // The absence modal offers the classifications in the new
@@ -483,7 +483,7 @@ describe("a reorder save that fails part-way, behind the panel (Issue #108)", ()
       { timeout: 5000 },
     );
 
-    fireEvent.click(inDialog.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(inDialog.getByRole("button", { name: "表に戻る" }));
     await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
 
     // The modal's choices are the stored order: 看護 carries

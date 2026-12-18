@@ -208,7 +208,7 @@ describe("dialog focus discipline (Issue #89)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const heading = await screen.findByRole("heading", { name: "設定" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
-    fireEvent.click(screen.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(screen.getByRole("button", { name: "表に戻る" }));
     await waitFor(() => expect(document.querySelector(".settings-page")).not.toBeInTheDocument());
     // Leaving the page hands the focus back to the settings
     // button — a fresh node, since the table screen remounted

@@ -66,7 +66,7 @@ describe("settings page", () => {
     expect(inPage.getByRole("heading", { name: "はじめに" })).toBeInTheDocument();
 
     // 表に戻る hands the table screen back.
-    fireEvent.click(inPage.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(inPage.getByRole("button", { name: "表に戻る" }));
     expect(await screen.findByRole("button", { name: "設定" })).toBeInTheDocument();
   }, 20000);
 
@@ -104,7 +104,7 @@ describe("settings page", () => {
     expect(within(preview).getByText("連絡メモ")).toBeInTheDocument();
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
 
-    fireEvent.click(inPage.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(inPage.getByRole("button", { name: "表に戻る" }));
     await waitFor(() =>
       expect(document.querySelector(".rows-table thead")?.textContent).toContain("連絡メモ"),
     );
@@ -291,7 +291,7 @@ describe("settings page", () => {
     expect(inPage.getByRole("button", { name: /しまった表を表示/ })).toBeInTheDocument();
 
     // Behind the page, the table screen's switcher loses it too.
-    fireEvent.click(inPage.getByRole("button", { name: "← 表に戻る" }));
+    fireEvent.click(inPage.getByRole("button", { name: "表に戻る" }));
     const viewSelect = (await screen.findByLabelText("表")) as HTMLSelectElement;
     expect([...viewSelect.options].map((o) => o.text)).not.toContain("職員用週表（2週間）");
 

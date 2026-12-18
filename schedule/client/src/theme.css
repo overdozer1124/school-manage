@@ -3578,32 +3578,112 @@ button.transposed-event.entry-bold {
 /* The page's text stands at 15px and its quiet grey one
    step darker than the table screens' (Issue #239, point
    1): the settings are read closely and changed rarely, so
-   they take the larger, darker reading size. */
+   they take the larger, darker reading size.
+
+   Issue #249 rebuilds the page in the mockups' look, on the
+   settings page alone (the table screens keep the app's navy
+   and cream): a blue-grey ground, navy words, light blue-grey
+   frames, a white top band and a white index on the left.
+   The page's tokens are set here, so every settings rule —
+   the shared parts below and the screens' own — reads them. */
 .settings-page {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 16px;
+  min-height: 100vh;
+  box-sizing: border-box;
   font-size: 15px;
-  --dim: #475061;
+  line-height: 1.55;
+  background: #f4f7fb;
+  --bg: #f4f7fb;
+  --surface: #ffffff;
+  --text: #19334d;
+  --dim: #44566b;
+  --border: #dce4ed;
+  --line: #dce4ed;
+  --line-soft: #e9eef4;
+  --border-strong: #7b8ea3;
+  --tint: #eaf2fc;
+  --accent: #21578f;
+  --accent-hover: #1a4775;
+  --accent-active: #143a60;
+  --surface-hover: #eef4fb;
+  --surface-active: #e2ecf7;
+  --sx-navy: #19334d;
+  --sx-field-border: #7b8ea3;
+  --sx-focus: #235b95;
+  --sx-warn: #785115;
+  --sx-warn-bg: #fff4d7;
+  --sx-ok: #1d6b3a;
+  --sx-ok-bg: #e5f4ea;
+  --radius: 14px;
+  color: var(--text);
 }
 
+/* The top band: the school's mark, the page's name and the
+   school's, and 表に戻る on the right. */
 .settings-topbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 16px;
-  margin-bottom: 12px;
+  min-height: 72px;
+  padding: 12px 30px;
+  box-sizing: border-box;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.sx-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sx-brandmark {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: #1d4a76;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.sx-brandmark .nav-icon {
+  width: 22px;
+  height: 22px;
 }
 
 .settings-topbar h1 {
   font-size: 20px;
+  line-height: 1.2;
   margin: 0;
+}
+
+.sx-brand-sub {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
 }
 
 .settings-layout {
   display: grid;
-  grid-template-columns: 210px minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
+  grid-template-columns: 230px minmax(0, 1fr);
+  min-height: calc(100vh - 72px);
+  align-items: stretch;
+}
+
+/* The index: a white column on the left. On a wide screen its
+   fold (「設定メニュー」) never shows; under 760px it folds
+   (SettingsPage keeps it shut there until opened). */
+.sx-aside {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 20px 15px;
+}
+
+.sx-aside-summary {
+  display: none;
 }
 
 .settings-index {
@@ -3615,73 +3695,90 @@ button.transposed-event.entry-bold {
 }
 
 .settings-index-group {
-  margin: 12px 0 4px;
+  margin: 16px 0 4px;
+  padding: 0 11px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--dim);
 }
 
-.settings-index-group:first-child {
-  margin-top: 0;
-}
-
 .settings-index-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  padding: 7px 10px;
-  border: 1px solid transparent;
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 0;
   border-radius: 8px;
   background: none;
   color: var(--text);
   font: inherit;
   font-size: 14px;
+  line-height: 1.4;
   text-align: left;
   cursor: pointer;
 }
 
 .settings-index-item:hover {
-  background: #f3efe6;
+  background: var(--surface-hover);
 }
 
-.settings-index-item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.settings-index-item .nav-icon {
+  width: 17px;
+  height: 17px;
+  flex: none;
 }
 
+/* The chosen screen: the light blue face and a short bar on
+   its left (the mockup's mark). */
 .settings-index-item[aria-current="page"] {
-  background: var(--surface);
-  border-color: var(--border);
-  font-weight: 600;
+  background: var(--tint);
+  color: #174f87;
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 #2667a3;
 }
 
 /* The search over the index (Issue #237): found by a screen's
    name, or by the name of a setting the screen holds — the
    note under a result says which of the two found it. */
 .settings-search {
+  position: relative;
   margin-bottom: 8px;
 }
 
-.settings-search input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-}
-
-.settings-search input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.settings-search .nav-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
+  color: var(--dim);
+  pointer-events: none;
 }
 
 .settings-search-note {
   display: block;
   font-size: 13px;
   color: var(--dim);
+  font-weight: 400;
+}
+
+/* A search result stacks its name over its note. */
+.settings-index-item:has(.settings-search-note) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+
+/* The screen column: centred, at most 1300px wide. */
+.settings-screen {
+  width: 100%;
+  max-width: 1300px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 28px clamp(20px, 4vw, 60px) 40px;
 }
 
 .settings-screen h2 {
@@ -3689,22 +3786,51 @@ button.transposed-event.entry-bold {
   margin: 0 0 12px;
 }
 
-@media (max-width: 820px) {
+.sx-loading {
+  padding: 28px 30px;
+}
+
+@media (max-width: 1050px) {
   .settings-layout {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 186px minmax(0, 1fr);
+  }
+  .settings-screen {
+    padding-inline: 22px;
+  }
+}
+
+@media (max-width: 760px) {
+  .settings-topbar {
+    min-height: 60px;
+    padding: 10px 14px;
+  }
+  .sx-brandmark {
+    width: 32px;
+    height: 32px;
+  }
+  .settings-layout {
+    display: block;
+    min-height: 0;
+  }
+  .sx-aside {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 8px 14px;
+  }
+  .sx-aside-summary {
+    display: list-item;
+    min-height: 36px;
+    line-height: 36px;
+    font-weight: 700;
+    color: var(--accent);
+    cursor: pointer;
   }
   .settings-index {
     position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
+    padding-bottom: 8px;
   }
-  .settings-index-group {
-    width: 100%;
-    margin: 8px 0 2px;
-  }
-  .settings-index-item {
-    width: auto;
+  .settings-screen {
+    padding: 18px 14px 28px;
   }
 }
 
@@ -4012,98 +4138,510 @@ button.transposed-event.entry-bold {
   font-weight: 600;
 }
 
-/* The home screen (Issue #166): the school's counts, the
-   things worth a look, and the common fixes. */
-.settings-home-counts {
+/* The settings screens' shared parts (Issue #249, point 1):
+   the parts in settings/ui.tsx and the home screen built from
+   them. Sizes follow the mockups except where a decision
+   stands over them: headings 20px, no word under 13px
+   (Issue #239). */
+
+/* The buttons: the mockups' white, framed button, 9px
+   corners; the primary one navy. */
+.settings-page .btn {
+  border-color: var(--border);
+  border-radius: 9px;
+  box-shadow: none;
+  font-size: 14px;
+}
+
+.settings-page .btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: #86a9cd;
+}
+
+.settings-page .btn.btn-primary {
+  background: var(--sx-navy);
+  border-color: var(--sx-navy);
+  color: #fff;
+}
+
+.settings-page .btn.btn-primary:hover:not(:disabled) {
+  background: #10263c;
+  border-color: #10263c;
+}
+
+.settings-page .btn.btn-small {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.settings-page .btn.btn-quiet {
+  border-color: transparent;
+  background: transparent;
+}
+
+.sx-back .nav-icon {
+  width: 17px;
+  height: 17px;
+}
+
+/* The one focus ring on the page: the mockups' 3px blue. */
+.settings-page button:focus-visible,
+.settings-page a:focus-visible,
+.settings-page summary:focus-visible,
+.settings-page .btn:focus-visible,
+.settings-page input:focus-visible,
+.settings-page select:focus-visible,
+.settings-page textarea:focus-visible {
+  outline: 3px solid var(--sx-focus);
+  outline-offset: 2px;
+}
+
+/* A screen's head. */
+.sx-screenhead {
   display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 16px;
+  margin-bottom: 18px;
 }
 
-.settings-home-counts div {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  padding: 6px 12px;
+.sx-screenhead h2 {
+  margin: 0;
+}
+
+.sx-screenhead-actions {
   display: flex;
   gap: 8px;
-  align-items: baseline;
+  flex-wrap: wrap;
 }
 
-.settings-home-counts dt {
+.sx-eyebrow {
+  margin: 0 0 3px;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.sx-lead {
+  margin: 6px 0 0;
+  color: var(--dim);
+}
+
+.sx-note {
   color: var(--dim);
   font-size: 13px;
 }
 
-.settings-home-counts dd {
-  margin: 0;
-  font-weight: 600;
+.sx-section {
+  margin-top: 24px;
 }
 
-.settings-hint-list {
-  list-style: none;
-  margin: 0 0 8px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.sx-section > .sx-lead {
+  margin: 0 0 10px;
 }
 
-.settings-hint-list li {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  padding: 8px 10px;
+.sx-sectionhead {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
   justify-content: space-between;
-}
-
-.settings-fix-list {
-  display: flex;
+  gap: 12px;
   flex-wrap: wrap;
-  gap: 8px;
+  margin: 0 0 9px;
 }
 
-/* The first setup's steps on the home screen (Issue #237):
-   each step's state, its name, and the way to its screen;
-   the next step stands out. */
-.settings-setup-list {
-  list-style: none;
-  margin: 0 0 16px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.sx-sectionhead h3 {
+  margin: 0;
+  font-size: 17px;
 }
 
-.settings-setup-list li {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  padding: 8px 10px;
+.sx-sectionhead-aside {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.settings-setup-list li.is-next {
-  border-color: var(--accent);
+/* A panel: the white frame with 14px corners, and its head
+   row. */
+.sx-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
 }
 
-.settings-setup-state {
-  min-width: 76px;
-  font-size: 12px;
+.sx-panelhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sx-panelhead h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.sx-count {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.sx-panelhead-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Rows inside a panel (or standing as a list): a thin line
+   between them. */
+.sx-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+ol.sx-rows,
+ul.sx-rows:not(.sx-panel) {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.sx-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 10px 14px;
+}
+
+.sx-row + .sx-row {
+  border-top: 1px solid var(--line-soft);
+}
+
+.sx-row-main {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+
+.sx-row.is-next {
+  background: var(--tint);
+}
+
+/* The icon's square. */
+.sx-icontile {
+  width: 33px;
+  height: 33px;
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.sx-icontile .nav-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.sx-icontile.is-warn {
+  background: var(--sx-warn-bg);
+  color: var(--sx-warn);
+}
+
+/* A state mark. */
+.sx-tag {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  background: var(--line-soft);
+  color: var(--text);
+}
+
+.sx-tag.is-on {
+  background: var(--sx-ok-bg);
+  color: var(--sx-ok);
+}
+
+.sx-tag.is-off {
+  background: #eef0f3;
   color: var(--dim);
 }
 
-.settings-setup-list li.is-next .settings-setup-state {
+.sx-tag.is-warn {
+  background: var(--sx-warn-bg);
+  color: var(--sx-warn);
+}
+
+/* Fields: the label over its control, the hint under it. */
+.sx-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px 18px;
+}
+
+.sx-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.sx-field > label {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.sx-required {
+  margin-left: 6px;
+  color: var(--sx-warn);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sx-hint {
+  margin: 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+/* The switch: a 44 x 24 track with its knob. */
+.sx-switchrow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
+}
+
+.sx-switchrow .sx-hint {
+  grid-column: 2;
+}
+
+.sx-switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--sx-field-border);
+  border-radius: 999px;
+  background: #e4e9ef;
+  cursor: pointer;
+}
+
+.sx-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.3);
+  transition: transform 0.14s;
+}
+
+.sx-switch[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.sx-switch[aria-checked="true"] .sx-switch-knob {
+  transform: translateX(20px);
+}
+
+.sx-switch-label {
+  cursor: pointer;
+}
+
+/* The save bar at an editing screen's foot, held in view
+   while the screen scrolls. */
+.sx-savebar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 -6px 18px rgb(25 51 77 / 0.08);
+}
+
+.sx-savebar-status {
+  margin: 0 auto 0 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+/* An empty list's line. */
+.sx-empty {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: 14px;
+  color: var(--dim);
+}
+
+.sx-empty p {
+  margin: 0;
+}
+
+.sx-empty p + * {
+  margin-top: 10px;
+}
+
+/* A notice line: saved, or an error. */
+.sx-notice {
+  margin: 0 0 14px;
+  padding: 9px 14px;
+  border-radius: 11px;
+  border: 1px solid;
+}
+
+.sx-notice.is-ok {
+  background: var(--sx-ok-bg);
+  border-color: #b9dcc5;
+  color: var(--sx-ok);
+}
+
+.sx-notice.is-error {
+  background: #fdecec;
+  border-color: #f1c4c4;
+  color: var(--danger);
+}
+
+/* The home screen (Issue #166, rebuilt in Issue #249): the
+   counts as four tiles, the common fixes as cards in three
+   columns, the hints as rows in one panel. */
+.sx-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.sx-stat,
+.sx-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.14s,
+    border-color 0.14s;
+}
+
+.sx-stat {
+  padding: 9px 12px;
+}
+
+.sx-stat:hover,
+.sx-action:hover {
+  border-color: #86a9cd;
+  background: #f9fbff;
+}
+
+.sx-stat-label {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.sx-stat strong {
+  display: block;
+  font-size: 21px;
+  line-height: 1.16;
+}
+
+.sx-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.sx-action {
+  min-height: 67px;
+  padding: 9px 10px;
+}
+
+.sx-action strong {
+  display: block;
+  font-size: 14px;
+}
+
+.sx-action-note {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+  margin-top: 1px;
+}
+
+.sx-chev {
+  margin-left: auto;
+  color: #527394;
+  display: flex;
+  flex: none;
+}
+
+.sx-chev .nav-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.sx-review .btn {
   color: var(--accent);
-  font-weight: 600;
+  font-weight: 650;
+}
+
+/* The first setup's state word (Issue #237): the next step
+   stands out. */
+.settings-setup-state {
+  min-width: 6.5em;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.sx-row.is-next .settings-setup-state {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+@media (max-width: 1050px) {
+  .sx-action .sx-chev {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .sx-stats,
+  .sx-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sx-review .sx-icontile {
+    display: none;
+  }
 }
 
 /* A quiet note's text, wherever it stands (the duty panel's
@@ -4682,19 +5220,12 @@ button.transposed-event.entry-bold {
   box-sizing: border-box;
   min-height: 36px;
   padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid var(--sx-field-border);
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: 15px;
-}
-
-.settings-page input:focus-visible,
-.settings-page select:focus-visible,
-.settings-page textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 /* The label exceptions (point 3): a checkbox's or radio's
@@ -4754,4 +5285,13 @@ button.transposed-event.entry-bold {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+/* The settings search's field keeps room for its magnifier
+   (Issue #249): stated after the fields' one look, which
+   would otherwise put the padding back. */
+.settings-page .settings-search input[type="search"] {
+  width: 100%;
+  padding-left: 34px;
+  font-size: 14px;
 }
