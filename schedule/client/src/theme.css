@@ -4396,11 +4396,28 @@ ul.sx-rows:not(.sx-panel) {
   color: var(--sx-warn);
 }
 
-/* Fields: the label over its control, the hint under it. */
+/* Fields: the label over its control, the hint under it.
+   The row caps at three columns (the Fields part's own rule,
+   Issue #249): an auto-fit row would stretch to four or five
+   on a wide screen, so the count steps down with the width
+   instead — two under the layout's own tightening point, one
+   on a narrow screen. */
 .sx-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px 18px;
+}
+
+@media (max-width: 1050px) {
+  .sx-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .sx-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .sx-field {

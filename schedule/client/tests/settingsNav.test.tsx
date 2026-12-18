@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/App";
 import { createDevApi } from "../src/devAdapter";
@@ -175,5 +175,72 @@ describe("settings index (Issue #237)", () => {
     await waitFor(() =>
       expect(screen.queryByRole("heading", { name: "設定" })).not.toBeInTheDocument(),
     );
+  }, 20000);
+});
+
+describe("the settings index fold follows the width (Issue #249 review)", () => {
+  // A stand-in for the 760px query whose answer the test can
+  // turn while the page stands, the way turning a phone or
+  // widening a window does. Other queries (the App's own) stay
+  // wide throughout.
+  function installWidth(startNarrow: boolean) {
+    let narrow = startNarrow;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const query = {
+      get matches() {
+        return narrow;
+      },
+      media: "(max-width: 760px)",
+      addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) =>
+        listeners.add(listener),
+      removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) =>
+        listeners.delete(listener),
+    };
+    const original = window.matchMedia;
+    window.matchMedia = ((text: string) =>
+      text.includes("760px")
+        ? query
+        : {
+            matches: false,
+            media: text,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          }) as unknown as typeof window.matchMedia;
+    return {
+      set(next: boolean) {
+        narrow = next;
+        const event = { matches: next, media: query.media } as MediaQueryListEvent;
+        listeners.forEach((listener) => listener(event));
+      },
+      restore() {
+        window.matchMedia = original;
+      },
+    };
+  }
+
+  it("reopens the index when a narrow screen widens, and folds it again back on narrow", async () => {
+    const width = installWidth(true);
+    try {
+      const inPage = await openSettings();
+      const aside = inPage.getByText("設定メニュー").closest("details") as HTMLDetailsElement;
+      // Opened at a phone's width, the index starts folded.
+      expect(aside.open).toBe(false);
+
+      // The screen widens (the phone turns, the window grows):
+      // the summary that could reopen the fold is not shown up
+      // there, so the page itself must hand the index back.
+      act(() => width.set(false));
+      expect(aside.open).toBe(true);
+      expect(inPage.getByRole("searchbox", { name: "設定を探す" })).toBeInTheDocument();
+      expect(inPage.getByRole("navigation", { name: "設定の目次" })).toBeInTheDocument();
+
+      // Back on a narrow screen the fold works again: the
+      // summary folds the index shut.
+      act(() => width.set(true));
+      fireEvent.click(inPage.getByText("設定メニュー"));
+      expect(aside.open).toBe(false);
+    } finally {
+      width.restore();
+    }
   }, 20000);
 });
