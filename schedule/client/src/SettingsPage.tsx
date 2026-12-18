@@ -169,6 +169,24 @@ export function SettingsPage({
   // it into 「設定メニュー」 under 760px, so the screen comes
   // first; on a wider screen it always stands open.
   const [menuOpen, setMenuOpen] = useState(() => !narrowScreen());
+  const [narrow, setNarrow] = useState(() => narrowScreen());
+
+  // The width can change while the page stands (a phone turned
+  // sideways, a window widened): follow it, and hand the index
+  // back when the screen grows past the fold — up there the
+  // 「設定メニュー」 summary that could reopen it is not shown,
+  // so a fold left over from the narrow screen would strand
+  // the index and the search with no way to open them.
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(max-width: 760px)");
+    const onChange = (event: MediaQueryListEvent) => {
+      setNarrow(event.matches);
+      if (!event.matches) setMenuOpen(true);
+    };
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
 
   // A page, not a dialog: the heading takes the focus on
   // arrival, and 「表に戻る」 hands it back to the button that
@@ -404,7 +422,7 @@ export function SettingsPage({
         <div className="settings-layout">
           <details
             className="sx-aside"
-            open={menuOpen}
+            open={menuOpen || !narrow}
             onToggle={(e) => setMenuOpen((e.currentTarget as HTMLDetailsElement).open)}
           >
             <summary className="sx-aside-summary">設定メニュー</summary>
@@ -459,7 +477,7 @@ export function SettingsPage({
                         aria-current={screen === item.id ? "page" : undefined}
                         onClick={() => {
                           setScreen(item.id);
-                          if (narrowScreen()) setMenuOpen(false);
+                          if (narrow) setMenuOpen(false);
                         }}
                       >
                         {item.id === "home" && <NavIcon name="home" />}
