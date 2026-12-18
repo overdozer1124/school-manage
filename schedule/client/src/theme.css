@@ -3781,9 +3781,16 @@ button.transposed-event.entry-bold {
   padding: 28px clamp(20px, 4vw, 60px) 40px;
 }
 
+/* A screen's heading (Issue #249, point 5): ODN chose the
+   mockup's larger heading for every settings screen, not only
+   the entrance — 28px against the mockup's 31px, so a long
+   screen name still sits on one line beside the screen's
+   buttons; 24px on a narrow screen. */
 .settings-screen h2 {
-  font-size: 20px;
-  margin: 0 0 12px;
+  font-size: 28px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  margin: 0 0 14px;
 }
 
 .sx-loading {
@@ -3831,6 +3838,9 @@ button.transposed-event.entry-bold {
   }
   .settings-screen {
     padding: 18px 14px 28px;
+  }
+  .settings-screen h2 {
+    font-size: 24px;
   }
 }
 
@@ -3915,7 +3925,7 @@ button.transposed-event.entry-bold {
 }
 
 .settings-editor h3 {
-  font-size: 15px;
+  font-size: 17px;
   margin: 0;
 }
 
@@ -4254,7 +4264,8 @@ button.transposed-event.entry-bold {
 
 .sx-sectionhead h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: 19px;
+  letter-spacing: -0.01em;
 }
 
 .sx-sectionhead-aside {
@@ -4283,7 +4294,7 @@ button.transposed-event.entry-bold {
 
 .sx-panelhead h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .sx-count {
