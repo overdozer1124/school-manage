@@ -399,6 +399,8 @@ function toRecord(row: EventRow, children: Children): CalendarEventRecord {
     locationText: row.locationText,
     purpose: row.purpose,
     description: row.description,
+    textColor: row.textColor as CalendarEventRecord["textColor"],
+    bold: row.bold,
     certainty: row.certainty as CalendarEventRecord["certainty"],
     visibility: row.visibility as CalendarEventRecord["visibility"],
     targets,
@@ -590,6 +592,10 @@ export function createEventStore(db: Db): EventStore {
                 locationText: input.locationText,
                 purpose: input.purpose ?? null,
                 description: input.description,
+                // A create that does not send the style reads as
+                // plain (Issue #250, the purpose arrangement).
+                textColor: input.textColor ?? null,
+                bold: input.bold ?? false,
                 certainty: input.certainty,
                 visibility: input.visibility,
                 revision: 1,
@@ -668,6 +674,16 @@ export function createEventStore(db: Db): EventStore {
                   // Sending null explicitly still clears it.
                   purpose: input.purpose === undefined ? existing[0].purpose : input.purpose,
                   description: input.description,
+                  // The style takes the purpose arrangement too
+                  // (Issue #250): an update that does not send a
+                  // colour or the bold flag keeps the stored one,
+                  // so a caller that does not know the fields —
+                  // an older screen, another product — never
+                  // erases them by saving. An explicit null /
+                  // false still clears.
+                  textColor:
+                    input.textColor === undefined ? existing[0].textColor : input.textColor,
+                  bold: input.bold === undefined ? existing[0].bold : input.bold,
                   certainty: input.certainty,
                   visibility: input.visibility,
                   ...stamps,

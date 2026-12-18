@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { AttachmentMark } from "./AttachmentMark";
-import { EntryText, SegmentedText, VerticalParts, VerticalSegmentedText } from "./cellText";
+import { EntryText, StyledPartsText, StyledVerticalParts, VerticalParts } from "./cellText";
 import {
   DATE_COLUMN_WIDTH,
   WEEK_DATE_COLUMN_WIDTH,
@@ -28,11 +28,12 @@ import {
 import type { EventDragContext } from "./drag";
 import {
   columnLabel,
-  dailyCellText,
+  dailyCellStyledParts,
   dayAttributeText,
   dayMark,
   dutyCellLines,
-  eventCellLines,
+  entryStyleClassName,
+  eventCellStyledLines,
   localToday,
   showEventTimeOf,
   weekdayLabel,
@@ -495,21 +496,17 @@ export function TableBodyCell({
 
   // A daily value on a read-only table: horizontal, its
   // parts join the long-standing way; in vertical writing
-  // the parts stand as strips — except free text, whose own
-  // "／" belong to the prose, not to the parts (Issue #241
-  // review: a note reading 保護者／職員 is one value).
+  // the parts stand as strips. Each part draws in its own
+  // value's text style (Issue #250), and a part is never
+  // split — a free text's own "／" belong to the prose and
+  // stand inside its part (Issue #241 review: a note reading
+  // 保護者／職員 is one value).
   const renderDailyReadOnly = () => {
-    const text = dailyCellText(day, column, bootstrap);
+    const parts = dailyCellStyledParts(day, column, bootstrap);
     if (!column.verticalWriting)
-      return <SegmentedText text={text} lineBreak={column.lineBreakParts} />;
+      return <StyledPartsText parts={parts} lineBreak={column.lineBreakParts} />;
     const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
-    return (
-      <VerticalSegmentedText
-        text={text}
-        prose={item?.valueType === "text"}
-        lineBreak={column.lineBreakParts}
-      />
-    );
+    return <StyledVerticalParts parts={parts} split={item?.valueType !== "text"} />;
   };
 
   const renderCell = () => {
@@ -528,11 +525,15 @@ export function TableBodyCell({
         <>
           {column.sourceKind === "event_category" &&
             (column.verticalWriting ? (
-              <VerticalParts parts={eventCellLines(eventDay, showEventTime)} />
+              <StyledVerticalParts parts={eventCellStyledLines(eventDay, showEventTime)} />
             ) : (
-              eventCellLines(eventDay, showEventTime).map((line, i) => (
-                <div key={i} className="entry-line" ref={entryNarrowRef}>
-                  <EntryText text={line} />
+              eventCellStyledLines(eventDay, showEventTime).map((line, i) => (
+                <div
+                  key={i}
+                  className={`entry-line ${entryStyleClassName(line.style)}`}
+                  ref={entryNarrowRef}
+                >
+                  <EntryText text={line.text} />
                   {/* The clip mark (Issue #253): the lines stand
                       in the events' own order, so each line's
                       event is at hand. */}

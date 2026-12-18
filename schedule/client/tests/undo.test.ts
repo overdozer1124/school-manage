@@ -76,6 +76,8 @@ function dailyRow(itemDefinitionId: string, value: unknown): DailyValueData {
     ...valueRow(itemDefinitionId, value),
     date: DATE,
     slot: "all_day",
+    textColor: null,
+    bold: false,
   };
 }
 
@@ -292,6 +294,8 @@ const eventBody = (id: string, title: string): Rec => ({
   locationText: null,
   purpose: null,
   description: null,
+  textColor: null,
+  bold: false,
   certainty: "confirmed",
   visibility: "staff_only",
   targets: [],
@@ -445,6 +449,8 @@ describe("undo / redo (Issue #224)", () => {
       purpose: "出張",
       note: null,
       location: null,
+      textColor: null,
+      bold: false,
       createdBy: "user-1",
       confirmedBy: "user-1",
       confirmedAt: "2026-11-01T00:00:00.000Z",

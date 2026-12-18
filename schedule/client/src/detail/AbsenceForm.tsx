@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AbsenceSubdivisionData, BootstrapData, KindTemplateData } from "../types";
+import { EntryStyleFields } from "./EntryStyleFields";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
 /**
@@ -35,6 +36,11 @@ export function AbsenceForm({
   itemFields,
   note,
   onNoteChange,
+  textColor,
+  onTextColorChange,
+  bold,
+  onBoldChange,
+  canEditStyle,
   certaintyField,
 }: {
   template: KindTemplateData;
@@ -63,6 +69,17 @@ export function AbsenceForm({
   itemFields: ReactNode;
   note: string;
   onNoteChange(value: string): void;
+  /** The absence's text style (Issue #250), and whether the
+   *  fields for it are offered at all: setting the style is an
+   *  Editor's or an Admin's work, and a hidden leave's style is
+   *  the person's and the Admins' to see — for a reader in
+   *  neither standing the modal keeps the fields away (ODN's
+   *  decisions, 2026-12-18). */
+  textColor: string | null;
+  onTextColorChange(value: string | null): void;
+  bold: boolean;
+  onBoldChange(value: boolean): void;
+  canEditStyle: boolean;
   certaintyField: ReactNode;
 }) {
   return (
@@ -173,6 +190,14 @@ export function AbsenceForm({
           : {})}
       />
       {itemFields}
+      {canEditStyle && (
+        <EntryStyleFields
+          textColor={textColor}
+          bold={bold}
+          onTextColorChange={onTextColorChange}
+          onBoldChange={onBoldChange}
+        />
+      )}
       <div>
         <label className="detail-label" htmlFor="detail-note">
           メモ

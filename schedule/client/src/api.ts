@@ -122,6 +122,10 @@ export interface ScheduleApi {
     itemDefinitionId: string;
     target?: TargetRefData | null;
     value: unknown;
+    /** The value's text style (Issue #250): a field the call
+     *  leaves out keeps the value it stands in. */
+    textColor?: string | null;
+    bold?: boolean;
   }): Promise<unknown>;
   deleteDailyValue(input: {
     date: string;

@@ -50,6 +50,8 @@ const eventBody = (id: string, title: string): Rec => ({
   targets: [],
   impacts: [],
   assignees: [],
+  textColor: null,
+  bold: false,
 });
 
 /** A complete absence shape, for the same reason as the
@@ -75,6 +77,8 @@ const absenceBody = (id: string, staffId: string): Rec => ({
   note: null,
   location: null,
   subdivisionKey: null,
+  textColor: null,
+  bold: false,
 });
 
 interface FakeAttachment {

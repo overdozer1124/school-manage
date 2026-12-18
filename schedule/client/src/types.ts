@@ -331,6 +331,11 @@ export interface DailyValueData {
   valueBoolean: boolean | null;
   valueOptionId: string | null;
   valuePersonId: string | null;
+  /** The value's text style (Issue #250): a palette colour
+   *  symbol or null, and bold or not — the same per-entry style
+   *  the events and absences carry. */
+  textColor: string | null;
+  bold: boolean;
 }
 
 export interface DutyAssignmentData {

@@ -1,6 +1,7 @@
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { matchStaffByName, normalizeName, roleNameOf } from "../lib";
 import type { BootstrapData, KindTemplateData } from "../types";
+import { EntryStyleFields } from "./EntryStyleFields";
 import { VISIBILITY_OPTIONS, type Assignee } from "./shared";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
@@ -38,6 +39,11 @@ export function EventForm({
   onTimeChange,
   locationText,
   onLocationTextChange,
+  textColor,
+  onTextColorChange,
+  bold,
+  onBoldChange,
+  canEditStyle,
   personLabel,
   assignees,
   setAssignees,
@@ -74,6 +80,14 @@ export function EventForm({
   onTimeChange(state: TimeState): void;
   locationText: string;
   onLocationTextChange(value: string): void;
+  /** The entry's text style (Issue #250), and whether the
+   *  fields for it are offered: setting the style is an Editor's
+   *  or an Admin's work alone (ODN's decision, 2026-12-18). */
+  textColor: string | null;
+  onTextColorChange(value: string | null): void;
+  bold: boolean;
+  onBoldChange(value: boolean): void;
+  canEditStyle: boolean;
   personLabel: string;
   assignees: Assignee[];
   setAssignees: Dispatch<SetStateAction<Assignee[]>>;
@@ -243,6 +257,14 @@ export function EventForm({
             <p className="detail-note">未登録の場所です。テキストとして保存されます（§6.4）。</p>
           )}
       </div>
+      {canEditStyle && (
+        <EntryStyleFields
+          textColor={textColor}
+          bold={bold}
+          onTextColorChange={onTextColorChange}
+          onBoldChange={onBoldChange}
+        />
+      )}
       <div>
         <span className="detail-label">{personLabel}（複数選択可・直接入力可）</span>
         <div className="detail-people">

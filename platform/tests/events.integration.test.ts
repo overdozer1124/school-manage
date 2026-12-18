@@ -786,6 +786,75 @@ describe.skipIf(!url)("calendar events", () => {
     expect(fetched.json.purpose).toBe("県教委研修");
   });
 
+  it("stores, reads back and updates an event's text style (Issue #250)", async () => {
+    const created = await api("POST", BASE, {
+      cookie: editorA(),
+      body: dayEvent("ev-style", { textColor: "red", bold: true }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.textColor).toBe("red");
+    expect(created.json.bold).toBe(true);
+
+    const fetched = await api("GET", `${BASE}/ev-style`, { cookie: viewerA() });
+    expect(fetched.status).toBe(200);
+    expect(fetched.json.textColor).toBe("red");
+    expect(fetched.json.bold).toBe(true);
+
+    // An update that replaces the style.
+    const replaced = await api("PUT", `${BASE}/ev-style`, {
+      cookie: editorA(),
+      body: { ...dayEvent("ev-style", { textColor: "blue", bold: false }), revision: 1 },
+    });
+    expect(replaced.status).toBe(200);
+    expect(replaced.json.textColor).toBe("blue");
+    expect(replaced.json.bold).toBe(false);
+
+    // An update that sends textColor: null clears the colour.
+    const cleared = await api("PUT", `${BASE}/ev-style`, {
+      cookie: editorA(),
+      body: { ...dayEvent("ev-style", { textColor: null, bold: true }), revision: 2 },
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.json.textColor).toBeNull();
+    expect(cleared.json.bold).toBe(true);
+  });
+
+  it("keeps the stored text style when an update does not send one (Issue #250)", async () => {
+    const created = await api("POST", BASE, {
+      cookie: editorA(),
+      body: dayEvent("ev-style-kept", { textColor: "green", bold: true }),
+    });
+    expect(created.status).toBe(201);
+
+    // A caller that does not know the style fields at all
+    // saves the event for an unrelated change; the stored
+    // style must survive — the rule every added field follows
+    // (Issue #250, 論点6).
+    const body = dayEvent("ev-style-kept", { title: "行事（変更）" }) as Record<string, unknown>;
+    expect("textColor" in body).toBe(false);
+    expect("bold" in body).toBe(false);
+    const updated = await api("PUT", `${BASE}/ev-style-kept`, {
+      cookie: editorA(),
+      body: { ...body, revision: 1 },
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.json.title).toBe("行事（変更）");
+    expect(updated.json.textColor).toBe("green");
+    expect(updated.json.bold).toBe(true);
+
+    const fetched = await api("GET", `${BASE}/ev-style-kept`, { cookie: viewerA() });
+    expect(fetched.json.textColor).toBe("green");
+    expect(fetched.json.bold).toBe(true);
+  });
+
+  it("refuses a text colour outside the fixed palette (Issue #250)", async () => {
+    const refused = await api("POST", BASE, {
+      cookie: editorA(),
+      body: dayEvent("ev-style-bad", { textColor: "magenta" }),
+    });
+    expect(refused.status).toBe(400);
+  });
+
   it("reads a purpose-less event's purpose back as null (Issue #200)", async () => {
     const created = await api("POST", BASE, {
       cookie: editorA(),

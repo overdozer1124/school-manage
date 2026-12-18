@@ -148,6 +148,13 @@
       "when": 1797505433527,
       "tag": "0020_vertical_writing",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797543287415,
+      "tag": "0021_entry_text_style",
+      "breakpoints": true
     }
   ]
 }

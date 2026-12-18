@@ -425,6 +425,105 @@ describe("the detail modal (Issue #37)", () => {
     expect(within(dialog).getByText("確定")).toBeInTheDocument();
   }, 20000);
 
+  it("the text style fields are an Editor's/Admin's alone: a Viewer is not offered them (Issue #250 follow-up)", async () => {
+    // As the dev Admin, the trip's detail offers the style fields.
+    const adminApi = createDevApi();
+    await renderApp(adminApi);
+    fireEvent.click(
+      within(cellFor("2026-11-20", 7)).getByRole("button", { name: "田中先生 県教研大会" }),
+    );
+    let dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
+    expect(within(dialog).getByText("文字の見た目")).toBeInTheDocument();
+    expect(within(dialog).getByRole("checkbox", { name: "太字" })).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    cleanup();
+
+    // A Viewer opening their own trip — a form they may fill in
+    // and save — is offered no style fields: setting the style
+    // is an Editor's or an Admin's work (ODN's decision,
+    // 2026-12-18), and the platform takes none from them either.
+    const viewerApi = withRole(createDevApi(), "Viewer", ["view.read"]);
+    await renderApp(viewerApi);
+    fireEvent.click(
+      within(cellFor("2026-11-20", 7)).getByRole("button", { name: "田中先生 県教研大会" }),
+    );
+    dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
+    expect(within(dialog).queryByText("文字の見た目")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("group", { name: "文字の色" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox", { name: "太字" })).not.toBeInTheDocument();
+  }, 20000);
+
+  it("a hidden leave's record — no style keys in its shape — offers no style fields (Issue #250 follow-up)", () => {
+    const api = createDevApi();
+    const template = DEV_BOOTSTRAP.kindTemplates.find((t) => t.key === "leave");
+    if (!template) throw new Error("no leave template");
+    const base = {
+      id: "abs-x",
+      staffId: "teacher-2",
+      fromDate: "2026-11-13",
+      toDate: "2026-11-13",
+      time: { kind: "all_day" },
+      kind: "leave",
+      certainty: "confirmed",
+      roleId: null,
+      groupId: null,
+      revision: 1,
+    };
+    // The restricted shape the platform answers a colleague
+    // with: no subdivision, no texts — and no style keys, the
+    // style being private under the subdivision's judgment.
+    render(
+      <DetailModal
+        target={{
+          subjectKind: "absence",
+          template,
+          record: { ...base },
+          date: "2026-11-13",
+          dayScheduleId: "pattern-a",
+        }}
+        bootstrap={DEV_BOOTSTRAP}
+        api={api}
+        onSaved={() => {}}
+        onUnauthorizedError={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.queryByText("文字の見た目")).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "太字" })).not.toBeInTheDocument();
+    cleanup();
+
+    // The same leave in its full shape — the person's own read,
+    // or an Admin's — carries the style, and the fields are
+    // there, showing it.
+    render(
+      <DetailModal
+        target={{
+          subjectKind: "absence",
+          template,
+          record: {
+            ...base,
+            subdivisionKey: "annual",
+            purpose: null,
+            note: null,
+            location: null,
+            textColor: "red",
+            bold: true,
+          },
+          date: "2026-11-13",
+          dayScheduleId: "pattern-a",
+        }}
+        bootstrap={DEV_BOOTSTRAP}
+        api={api}
+        onSaved={() => {}}
+        onUnauthorizedError={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("文字の見た目")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "太字" })).toBeChecked();
+  });
+
   it("the popover's 詳細を開く opens the modal on the new entry", async () => {
     const api = createDevApi();
     await renderApp(api);

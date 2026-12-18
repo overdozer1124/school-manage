@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { entryStyleClassName, type DailyCellPart } from "./lib";
 
 /**
  * Display helpers for the text inside table cells. They only add
@@ -187,4 +188,96 @@ export function VerticalSegmentedText({
   const parts = text.split(lineBreak ? "\n" : "／").filter((part) => part !== "");
   if (parts.length === 0) return <>{text}</>;
   return <VerticalParts parts={parts} />;
+}
+
+/**
+ * A daily value's parts, each drawn in its own text style
+ * (Issue #250): the parts of dailyCellStyledParts, joined the
+ * way SegmentedText joins its text — by "／" in the quieter
+ * separator colour (the separator itself takes no part's
+ * colour), or one per line in a line-break column. The cell's
+ * text is the parts' text joined the same way, so what a
+ * screen reader reads is unchanged.
+ */
+export function StyledPartsText({
+  parts,
+  lineBreak = false,
+}: {
+  parts: DailyCellPart[];
+  lineBreak?: boolean;
+}) {
+  if (parts.length === 0) return null;
+  if (lineBreak) {
+    return (
+      <span className="seg-lines">
+        {parts.map((part, i) => (
+          <Fragment key={i}>
+            {i > 0 && "\n"}
+            <span
+              className={`${part.text.length <= SEGMENT_MAX ? "seg-line" : "seg-line-long"} ${entryStyleClassName(part.style)}`}
+            >
+              {part.text}
+            </span>
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
+  // A part's own text may still carry "／" inside it — a
+  // grouped run's text joins its groups with them — and the
+  // segments split there too, each in its part's style, so a
+  // styled cell segments exactly as the plain text always
+  // did; the separators between segments never take a style.
+  const segments = parts.flatMap((part) =>
+    part.text.split("／").map((text) => ({ text, style: part.style })),
+  );
+  if (segments.length === 1) {
+    const segment = segments[0] as (typeof segments)[number];
+    return <span className={entryStyleClassName(segment.style)}>{segment.text}</span>;
+  }
+  return (
+    <span className="seg-text">
+      {segments.map((segment, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          <span
+            className={`${segment.text.length <= SEGMENT_MAX ? "seg" : "seg-long"} ${entryStyleClassName(segment.style)}`}
+          >
+            {segment.text}
+            {i < segments.length - 1 && <span className="seg-sep">／</span>}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** The vertical form of the styled parts (Issue #241's strips
+ *  with Issue #250's styles): one strip a part, each strip in
+ *  its part's colour and weight. */
+export function StyledVerticalParts({
+  parts,
+  split = false,
+}: {
+  parts: DailyCellPart[];
+  /** A daily cell's parts split at their own "／" as well
+   *  (Issue #241): a grouped run's text joins its groups with
+   *  them, and the strips stand per segment as they always
+   *  did. Free text is never split — its "／" belong to the
+   *  prose — so a text item's caller leaves this off, and an
+   *  entry line's caller does too: a title's "／" is its own. */
+  split?: boolean;
+}) {
+  const strips = split
+    ? parts.flatMap((part) => part.text.split("／").map((text) => ({ text, style: part.style })))
+    : parts;
+  return (
+    <span className="cell-vertical">
+      {strips.map((part, i) => (
+        <span key={i} className={`v-strip ${entryStyleClassName(part.style)}`}>
+          {part.text}
+        </span>
+      ))}
+    </span>
+  );
 }

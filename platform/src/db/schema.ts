@@ -308,6 +308,13 @@ export const events = pgTable(
     /** What the event is for （用務）, or null (Issue #200). */
     purpose: text("purpose"),
     description: text("description"),
+    /** The entry's text colour: a palette symbol of
+     *  calendar-types' entryTextColorSchema, or null for the
+     *  plain colour (Issue #250). The shade itself lives in the
+     *  displays, never in the record. */
+    textColor: text("text_color"),
+    /** Whether the entry's text stands bold (Issue #250). */
+    bold: boolean("bold").default(false).notNull(),
     certainty: text("certainty").notNull(),
     visibility: text("visibility").notNull(),
     revision: integer("revision").notNull(),
@@ -326,6 +333,10 @@ export const events = pgTable(
       sql`${t.datePrecision} in ('day', 'range', 'month', 'undecided')`,
     ),
     check("events_certainty_check", sql`${t.certainty} in ('tentative', 'confirmed')`),
+    check(
+      "events_text_color_check",
+      sql`${t.textColor} is null or ${t.textColor} in ('red', 'blue', 'green', 'orange', 'purple', 'pink')`,
+    ),
     check(
       "events_confirmation_stamps",
       sql`(${t.certainty} = 'tentative' and ${t.confirmedBy} is null and ${t.confirmedAt} is null)
@@ -630,6 +641,12 @@ export const absences = pgTable(
      *  share (Issue #204): a bare id the readers gather by, not a
      *  reference — the group has no row of its own. */
     groupId: text("group_id"),
+    /** The absence's text colour: a palette symbol of
+     *  calendar-types' entryTextColorSchema, or null for the
+     *  plain colour (Issue #250). */
+    textColor: text("text_color"),
+    /** Whether the absence's text stands bold (Issue #250). */
+    bold: boolean("bold").default(false).notNull(),
     /** 確定度：仮／確定 (calendar-types certaintySchema). */
     certainty: text("certainty").notNull(),
     createdBy: text("created_by").notNull(),
@@ -640,6 +657,10 @@ export const absences = pgTable(
   (t) => [
     primaryKey({ columns: [t.schoolId, t.id] }),
     check("absences_kind_check", sql`${t.kind} in ('business_trip', 'training', 'leave', 'other')`),
+    check(
+      "absences_text_color_check",
+      sql`${t.textColor} is null or ${t.textColor} in ('red', 'blue', 'green', 'orange', 'purple', 'pink')`,
+    ),
     check("absences_certainty_check", sql`${t.certainty} in ('tentative', 'confirmed')`),
     check("absences_period_order", sql`${t.toDate} >= ${t.fromDate}`),
     check(

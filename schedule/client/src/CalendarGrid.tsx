@@ -12,6 +12,8 @@ import {
   barLanes,
   dailyCellText,
   dayMark,
+  entryStyleClassName,
+  entryStyleOf,
   eventSpan,
   eventTimeText,
   eventTitle,
@@ -377,6 +379,10 @@ export function CalendarGrid({
                         grabbable(bar) ? "drag-grabbable" : "",
                         drag?.draggingId === barId && barId !== null ? "dragging-source" : "",
                         drag?.justMovedId === barId && barId !== null ? "just-moved" : "",
+                        // The bar's text draws in its entry's
+                        // style (Issue #250); the bar's own
+                        // background stays the calendar's.
+                        entryStyleClassName(entryStyleOf(bar.record)),
                       ]
                         .filter(Boolean)
                         .join(" ");
@@ -485,7 +491,7 @@ export function CalendarGrid({
                                 stringField(line.record, "id") !== null
                                   ? " just-moved"
                                   : ""
-                              }`}
+                              } ${entryStyleClassName(entryStyleOf(line.record))}`}
                               onPointerDown={
                                 grabbable(line)
                                   ? (e) => drag?.startDrag(line.record, date, line.text, e)
@@ -503,7 +509,7 @@ export function CalendarGrid({
                           ) : (
                             <span
                               key={stringField(line.record, "id") ?? line.text}
-                              className="grid-entry"
+                              className={`grid-entry ${entryStyleClassName(entryStyleOf(line.record))}`}
                             >
                               {line.text}
                               <AttachmentMark record={line.record} />

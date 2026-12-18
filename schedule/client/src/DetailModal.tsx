@@ -124,6 +124,15 @@ export function DetailModal({
   const headingId = useId();
   const isViewer = bootstrap.role === "Viewer";
   const [record, setRecord] = useState(target.record);
+  // The text style is an Editor's or an Admin's to set (Issue
+  // #250, ODN's decision 2026-12-18): a Viewer never sees the
+  // fields. An absence whose style this reader may not see — a
+  // hidden leave's — carries no style keys in the shape the
+  // platform answered with, and the fields stay away then too:
+  // the form would open on a plain stand-in, and the platform
+  // keeps the stored style over a save regardless, so offering
+  // the fields would only mislead.
+  const canEditStyle = !isViewer && (subjectKind !== "absence" || "textColor" in record);
   const recordId = stringField(record, "id") ?? "";
   const provisional =
     subjectKind === "event" &&
@@ -185,6 +194,14 @@ export function DetailModal({
   const [description, setDescription] = useState(
     () => stringField(target.record, "description") ?? "",
   );
+  // The entry's text style (Issue #250): one state for every
+  // form of this modal — the record's own colour and bold, as
+  // opened. A record shaped before the fields existed reads as
+  // plain.
+  const [textColor, setTextColor] = useState<string | null>(() =>
+    stringField(target.record, "textColor"),
+  );
+  const [bold, setBold] = useState(() => target.record["bold"] === true);
 
   // The targets the form offers: the app's own target groups and
   // the platform's grade axis. A stored target the form does not
@@ -456,6 +473,11 @@ export function DetailModal({
           location: isLeaveAbsence ? (record["location"] ?? null) : absenceLocation.trim() || null,
           note: note || null,
           subdivisionKey: subdivisionKey || null,
+          // The style is the form's own for every absence, a
+          // leave included: it is not one of the texts the
+          // privacy rules keep with the person (Issue #250).
+          textColor,
+          bold,
         },
       });
       setRecord(result.record);
@@ -581,6 +603,8 @@ export function DetailModal({
               locationText: roleMatchedLocation ? null : roleLocation || null,
               time: calendarTimeOf(time, record["time"] == null, bootstrap),
               description: description || null,
+              textColor,
+              bold,
               visibility,
               certainty: finalCertainty,
             },
@@ -643,8 +667,14 @@ export function DetailModal({
                       time: calendarTimeOf(time, record["time"] == null, bootstrap) ?? {
                         kind: "all_day",
                       },
+                      // The converted absence takes the entry's
+                      // text style with it (Issue #250): the
+                      // style was the entry's own, chosen on
+                      // this form.
+                      textColor,
+                      bold,
                     }
-                  : built,
+                  : { ...built, textColor, bold },
             });
             conversionRef.current.absenceId =
               stringField(created.record, "id") ?? stringField(built, "id");
@@ -722,6 +752,8 @@ export function DetailModal({
                 }),
             time: calendarTimeOf(time, record["time"] == null, bootstrap),
             description: description || null,
+            textColor,
+            bold,
             visibility,
             certainty: finalCertainty,
           },
@@ -807,6 +839,8 @@ export function DetailModal({
           locationId: matchedLocation?.id ?? null,
           locationText: matchedLocation ? null : location || null,
           description: description || null,
+          textColor,
+          bold,
           certainty: finalCertainty,
           visibility,
           targets: [...keptTargets, ...chosenTargets],
@@ -875,6 +909,11 @@ export function DetailModal({
             time: calendarTimeOf(time, record["time"] == null, bootstrap) ?? {
               kind: "all_day",
             },
+            // The settled absences take the entry's text style
+            // with them (Issue #250), as the direct conversion
+            // above does.
+            textColor,
+            bold,
             roleId: eventRoleId,
             groupId,
           },
@@ -1024,6 +1063,11 @@ export function DetailModal({
               itemFields={itemFields}
               note={note}
               onNoteChange={setNote}
+              textColor={textColor}
+              onTextColorChange={setTextColor}
+              bold={bold}
+              onBoldChange={setBold}
+              canEditStyle={canEditStyle}
               certaintyField={certaintyField}
             />
           ) : provisional ? (
@@ -1055,6 +1099,11 @@ export function DetailModal({
               itemFields={itemFields}
               description={description}
               onDescriptionChange={setDescription}
+              textColor={textColor}
+              onTextColorChange={setTextColor}
+              bold={bold}
+              onBoldChange={setBold}
+              canEditStyle={canEditStyle}
               visibility={visibility}
               onVisibilityChange={setVisibility}
               certaintyField={certaintyField}
@@ -1086,6 +1135,11 @@ export function DetailModal({
               onTimeChange={setTime}
               locationText={locationText}
               onLocationTextChange={setLocationText}
+              textColor={textColor}
+              onTextColorChange={setTextColor}
+              bold={bold}
+              onBoldChange={setBold}
+              canEditStyle={canEditStyle}
               personLabel={personLabel}
               assignees={assignees}
               setAssignees={setAssignees}

@@ -201,6 +201,8 @@ describe("calendarEventRecordSchema", () => {
     locationText: "体育館",
     purpose: null,
     description: null,
+    textColor: null,
+    bold: false,
     certainty: "confirmed" as const,
     visibility: "family" as const,
     targets: [{ axis: "grade" as const, id: "grade-7" }],

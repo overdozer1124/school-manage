@@ -13,6 +13,8 @@ import {
   dayPeriodBands,
   entryClockSpan,
   entryPeriod,
+  entryStyleClassName,
+  entryStyleOf,
   eventTimeText,
   eventTitle,
   minutesToTimeText,
@@ -355,7 +357,7 @@ export function WeekTimeline({
         type="button"
         className={`${className}${grabbable(entry) ? " drag-grabbable" : ""}${
           drag?.draggingId === entry.id ? " dragging-source" : ""
-        }${drag?.justMovedId === entry.id ? " just-moved" : ""}`}
+        }${drag?.justMovedId === entry.id ? " just-moved" : ""} ${entryStyleClassName(entryStyleOf(entry.record))}`}
         onPointerDown={
           grabbable(entry)
             ? (e) => drag?.startDrag(entry.record, day.date, entry.text, e)
@@ -371,7 +373,10 @@ export function WeekTimeline({
         <AttachmentMark record={entry.record} />
       </button>
     ) : (
-      <span key={entry.id} className={className}>
+      <span
+        key={entry.id}
+        className={`${className} ${entryStyleClassName(entryStyleOf(entry.record))}`}
+      >
         {entry.text}
         <AttachmentMark record={entry.record} />
       </span>

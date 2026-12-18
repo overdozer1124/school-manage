@@ -389,4 +389,36 @@ describe.skipIf(!url)("leave classification visibility", () => {
       startsAfter: null,
     });
   });
+
+  it("carries a visible classification's text style to other staff, its texts still back (Issue #250 follow-up)", async () => {
+    const created = await api("POST", ABSENCES, {
+      cookie: adminA(),
+      body: {
+        id: "abs-annual-styled",
+        staffId: "staff-1",
+        fromDate: "2026-11-11",
+        toDate: "2026-11-11",
+        time: { kind: "all_day" },
+        kind: "leave",
+        subdivisionKey: "annual",
+        purpose: "私用のため",
+        note: null,
+        location: null,
+        textColor: "green",
+        bold: true,
+        certainty: "confirmed",
+      },
+    });
+    expect(created.status, JSON.stringify(created.json)).toBe(201);
+
+    // 年休 is set visible to staff (an earlier test), so the
+    // style rides with the classification: it can tell a
+    // colleague nothing the classification's name does not.
+    // The texts stay back, as they do for every classification.
+    const forColleague = await listedAbsence(teacher2A(), "abs-annual-styled");
+    expect(forColleague.subdivisionKey).toBe("annual");
+    expect(forColleague.textColor).toBe("green");
+    expect(forColleague.bold).toBe(true);
+    expect("purpose" in forColleague).toBe(false);
+  });
 });

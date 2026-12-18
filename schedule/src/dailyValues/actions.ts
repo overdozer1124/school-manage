@@ -16,6 +16,21 @@ import { normalizeSlot, validateDailyValue } from "./value.js";
  *  never imports the raw client (kept behind src/db by lint). */
 type Db = Parameters<typeof tenantDb>[0];
 
+/** The style a set input carries (Issue #250), or undefined when
+ *  it carries neither field — the store then keeps the stored
+ *  style whole. A field present in the input rides along even
+ *  when it is the clearing value (null / false). */
+function styleOf(input: {
+  textColor?: string | null | undefined;
+  bold?: boolean | undefined;
+}): store.DailyValueStyleInput | undefined {
+  if (input.textColor === undefined && input.bold === undefined) return undefined;
+  return {
+    ...(input.textColor !== undefined ? { textColor: input.textColor } : {}),
+    ...(input.bold !== undefined ? { bold: input.bold } : {}),
+  };
+}
+
 /**
  * The daily-value actions (Issue #28), with the permissions of
  * DESIGN-AUTH-TENANCY 4.4: reading a range is view.read, setting
@@ -52,6 +67,7 @@ export function createDailyValueActions(db: Db) {
           ...resolved,
           slot: normalizeSlot(input.slot ?? "all_day"),
           columns,
+          style: styleOf(input),
         },
         auth.userId,
       );
@@ -74,6 +90,7 @@ export function createDailyValueActions(db: Db) {
           ...resolved,
           slot,
           columns,
+          style: styleOf(input),
         });
       }
       return store.setDailyValues(db, auth.schoolId, entries, auth.userId);

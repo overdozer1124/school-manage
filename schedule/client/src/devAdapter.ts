@@ -723,6 +723,8 @@ function value(
     valueBoolean: null,
     valueOptionId: null,
     valuePersonId: null,
+    textColor: null,
+    bold: false,
     ...partial,
   };
 }
@@ -752,6 +754,12 @@ function fixtureEvent(
     locationText: null,
     purpose: null,
     description: null,
+    // The entry's text style (Issue #250): the platform's shapes
+    // always carry the two keys, so the fixtures do too — a
+    // record without them reads as one whose style its reader
+    // may not see (a hidden leave's restricted shape).
+    textColor: null,
+    bold: false,
     certainty: "confirmed",
     // The seeded events are whole-school events, written with
     // family reach: the family month tables' 行事 column is
@@ -784,6 +792,10 @@ function fixtureAbsences(): Record<string, unknown>[] {
     groupId: null,
     note: null,
     location: null,
+    // The text style (Issue #250), carried as the platform's
+    // shapes carry it — see fixtureEvent.
+    textColor: null,
+    bold: false,
     revision: 1,
     createdBy: "dev-user",
     confirmedBy: "dev-user",
@@ -874,6 +886,10 @@ function fixtureProvisionals(): Record<string, unknown>[] {
     locationId: null,
     locationText: null,
     description: null,
+    // The text style (Issue #250), carried as the platform's
+    // shapes carry it — see fixtureEvent.
+    textColor: null,
+    bold: false,
     certainty: "tentative",
     visibility: "staff_only",
     targets: [],
@@ -2457,6 +2473,13 @@ export function createDevApi(): ScheduleApi {
         ...input.event,
         id: input.id,
         revision: input.revision + 1,
+        // An omitted text style keeps the stored one, as on
+        // the platform (Issue #250).
+        textColor:
+          input.event["textColor"] === undefined
+            ? (existing["textColor"] ?? null)
+            : input.event["textColor"],
+        bold: input.event["bold"] === undefined ? (existing["bold"] ?? false) : input.event["bold"],
       };
       if (record["certainty"] === "confirmed") {
         if (existing["certainty"] === "confirmed" && existing["confirmedBy"]) {
@@ -2510,6 +2533,14 @@ export function createDevApi(): ScheduleApi {
           input.absence["groupId"] === undefined
             ? (existing["groupId"] ?? null)
             : input.absence["groupId"],
+        // An omitted text style keeps the stored one, as on
+        // the platform (Issue #250).
+        textColor:
+          input.absence["textColor"] === undefined
+            ? (existing["textColor"] ?? null)
+            : input.absence["textColor"],
+        bold:
+          input.absence["bold"] === undefined ? (existing["bold"] ?? false) : input.absence["bold"],
       };
       state.absences[index] = record;
       return { record, values: null };
@@ -2538,6 +2569,11 @@ export function createDevApi(): ScheduleApi {
           valueOptionId: null,
           valuePersonId: null,
           ...columns,
+          // A style field the call leaves out keeps the value
+          // it stands in, as the server's rule goes (Issue
+          // #250).
+          ...(input.textColor !== undefined ? { textColor: input.textColor } : {}),
+          ...(input.bold !== undefined ? { bold: input.bold } : {}),
         });
         return existing;
       }
@@ -2549,6 +2585,8 @@ export function createDevApi(): ScheduleApi {
           input.target && input.target.axis !== "app"
             ? { axis: input.target.axis, id: input.target.id }
             : null,
+        textColor: input.textColor ?? null,
+        bold: input.bold ?? false,
         ...columns,
       });
       values.push(stored);
