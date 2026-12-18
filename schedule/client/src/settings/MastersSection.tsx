@@ -390,11 +390,18 @@ function MasterEditor({
   masters,
   eyebrow,
   returnTo,
+  deleteFocusKey,
 }: {
   ctx: SectionCtx;
   masters: MasterFormApi;
   eyebrow: string;
   returnTo: (key: string) => void;
+  /** Where focus lands after a delete: the screen's own
+   *  ［追加］ button. The key is the screen's to give — the
+   *  grades screen carries one add button per kind
+   *  (`add:grade` and its kin), where the staff and day
+   *  pattern screens carry the plain `add`. */
+  deleteFocusKey: string;
 }) {
   const { busy, deleteButton } = ctx;
   const { form, setForm, saveForm, deleteFor, listOf } = masters;
@@ -641,7 +648,7 @@ function MasterEditor({
             <div>
               {deleteButton(`master:${kind}:${String(editing["id"])}`, "削除", async () => {
                 await deleteFor(kind, editing)();
-                returnTo("add");
+                returnTo(deleteFocusKey);
               })}
             </div>
           </div>
@@ -681,7 +688,13 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
 
   if (masters.form) {
     return (
-      <MasterEditor ctx={ctx} masters={masters} eyebrow="設定 / 学校の情報" returnTo={returnTo} />
+      <MasterEditor
+        ctx={ctx}
+        masters={masters}
+        eyebrow="設定 / 学校の情報"
+        returnTo={returnTo}
+        deleteFocusKey="add"
+      />
     );
   }
 
@@ -839,7 +852,13 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
 
   if (masters.form) {
     return (
-      <MasterEditor ctx={ctx} masters={masters} eyebrow="設定 / 学校の情報" returnTo={returnTo} />
+      <MasterEditor
+        ctx={ctx}
+        masters={masters}
+        eyebrow="設定 / 学校の情報"
+        returnTo={returnTo}
+        deleteFocusKey={`add:${masters.form.kind}`}
+      />
     );
   }
 
@@ -1082,7 +1101,13 @@ export function DayPatternsSection({ ctx }: { ctx: SectionCtx }) {
 
   if (masters.form) {
     return (
-      <MasterEditor ctx={ctx} masters={masters} eyebrow="設定 / 学校の情報" returnTo={returnTo} />
+      <MasterEditor
+        ctx={ctx}
+        masters={masters}
+        eyebrow="設定 / 学校の情報"
+        returnTo={returnTo}
+        deleteFocusKey="add"
+      />
     );
   }
 

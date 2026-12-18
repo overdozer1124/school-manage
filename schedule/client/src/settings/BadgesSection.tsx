@@ -36,6 +36,11 @@ export function BadgesSection({ ctx }: { ctx: SectionCtx }) {
     absences: number;
     dailyValues: number;
   } | null>(null);
+  // Which opening of the editor this is: the delete button's
+  // key carries it, so an armed 本当に削除 never survives
+  // into a later opening — coming back to the same badge
+  // starts the two steps over, with the count read afresh.
+  const [openSeq, setOpenSeq] = useState(0);
 
   const openForm = (badge: BadgeDefinitionData | null) => {
     const values = {
@@ -43,10 +48,16 @@ export function BadgesSection({ ctx }: { ctx: SectionCtx }) {
       label: badge?.label ?? "",
       color: badge?.color ?? "red",
     };
+    // The count is cleared only when the form turns to a
+    // different badge: 変更をやめる reopens the same badge,
+    // and its count — already read — stands.
+    if (form?.id !== values.id) setUsage(null);
     setForm(values);
     setOpenedSnapshot(JSON.stringify({ label: values.label, color: values.color }));
-    setUsage(null);
-    if (!formOpen) leaveList(badge ? `edit:${badge.id}` : "add");
+    if (!formOpen) {
+      leaveList(badge ? `edit:${badge.id}` : "add");
+      setOpenSeq((n) => n + 1);
+    }
     setFormOpen(true);
   };
 
@@ -57,8 +68,12 @@ export function BadgesSection({ ctx }: { ctx: SectionCtx }) {
   const dirty =
     form !== null && JSON.stringify({ label: form.label, color: form.color }) !== openedSnapshot;
 
+  // The count is read on every opening of the editor, not
+  // only when the badge changes: going back to the list and
+  // opening the same badge again reads it afresh, so the
+  // delete's note never goes missing on a reopening.
   useEffect(() => {
-    if (!editing) return;
+    if (!formOpen || !editing) return;
     let live = true;
     api
       .getBadgeUsage({ id: editing.id })
@@ -71,7 +86,7 @@ export function BadgesSection({ ctx }: { ctx: SectionCtx }) {
     return () => {
       live = false;
     };
-  }, [editing?.id, api]);
+  }, [formOpen, editing?.id, api]);
 
   const upsertBadge = (row: BadgeDefinitionData, sort: number) =>
     api.upsertBadgeDefinition({ id: row.id, label: row.label, color: row.color, sort });
@@ -187,7 +202,7 @@ export function BadgesSection({ ctx }: { ctx: SectionCtx }) {
             <div className="sx-panelbody settings-danger-zone">
               <div>
                 {deleteButton(
-                  `badge:${editing.id}`,
+                  `badge:${editing.id}:${openSeq}`,
                   "削除",
                   async () => {
                     await api.deleteBadgeDefinition({ id: editing.id });
