@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
 import { AttachmentMark } from "./AttachmentMark";
-import { EntryText } from "./cellText";
+import { BadgeMark, EntryText } from "./cellText";
 import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
@@ -15,6 +15,7 @@ import { DetailModal, type DetailTarget } from "./DetailModal";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import {
   badgeDefinitionOf,
+  dailyValueBadgeIdOf,
   dailyValueForTarget,
   dailyValueStyleOf,
   dailyValueText,
@@ -220,6 +221,18 @@ export function TransposedTable({
           <>
             {value ? (
               <span className={entryStyleClassName(dailyValueStyleOf(value))}>
+                {/* The value's badge stands before its text
+                    here too (Issue #251): this read-only branch
+                    is what a viewer and the public screen see,
+                    so the mark must not wait for the editor's
+                    DailyCell resting display. */}
+                {badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(value)) ? (
+                  <>
+                    <BadgeMark
+                      badge={badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(value))}
+                    />{" "}
+                  </>
+                ) : null}
                 {dailyValueText(value, item)}
               </span>
             ) : (

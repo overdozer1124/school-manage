@@ -3908,6 +3908,12 @@ export function createDevPublicApi(tokenValue: string): PublicApi {
         view: structuredClone(view),
         itemDefinitions: structuredClone(itemDefinitions),
         targetGroups: structuredClone(boot.targetGroups.filter((g) => groupIds.has(g.id))),
+        // The badge definitions ride along, as the server's
+        // public bootstrap sends them (Issue #251): without
+        // them the public table cannot resolve an entry's
+        // badge id, and this fixture would hide the mark the
+        // real path draws.
+        badges: structuredClone(boot.badges ?? []),
         grades: structuredClone(boot.masters.grades),
         holidays: Object.entries(HOLIDAYS).map(([date, name]) => ({
           id: `hol-${date}`,
