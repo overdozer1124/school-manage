@@ -2181,6 +2181,57 @@ span.timeline-block {
   font-weight: 700;
 }
 
+/* An entry's badge (Issue #251): the school's registered word
+   in a rounded frame of its own colour, standing before the
+   title it marks — in every table, the calendar, the timeline
+   and the day detail alike, as the word stands in the printed
+   documents. The word is one size smaller than the entry text
+   around it and never under 13px (the Issue #239 floor the
+   論点2 decision carries); the frame is what reads in
+   black-and-white. The tints are the print stylesheet's own,
+   so screen and paper agree. */
+.entry-badge {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: max(13px, 0.85em);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+.entry-badge-red {
+  color: #b91c1c;
+  border-color: #b91c1c;
+  background: #fdecec;
+}
+.entry-badge-blue {
+  color: #1d4ed8;
+  border-color: #1d4ed8;
+  background: #e3ecfd;
+}
+.entry-badge-green {
+  color: #166534;
+  border-color: #166534;
+  background: #e2f2e5;
+}
+.entry-badge-orange {
+  color: #c2410c;
+  border-color: #c2410c;
+  background: #fdeee2;
+}
+.entry-badge-purple {
+  color: #7e22ce;
+  border-color: #7e22ce;
+  background: #f3e8fd;
+}
+.entry-badge-pink {
+  color: #be185d;
+  border-color: #be185d;
+  background: #fde7f1;
+}
+
 /* The buttons an entry can stand as — the rows tables'
    detail-opening line and the transposed table's event —
    take "font: inherit; color: inherit" so they read as the

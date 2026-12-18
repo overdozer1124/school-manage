@@ -118,6 +118,15 @@ const unusedWrites = {
   deleteLocation: async (): Promise<never> => {
     throw new Error("not used");
   },
+  upsertBadgeDefinition: async (): Promise<never> => {
+    throw new Error("not used");
+  },
+  getBadgeUsage: async (): Promise<never> => {
+    throw new Error("not used");
+  },
+  deleteBadgeDefinition: async (): Promise<never> => {
+    throw new Error("not used");
+  },
   saveSettings: async (): Promise<never> => {
     throw new Error("not used");
   },

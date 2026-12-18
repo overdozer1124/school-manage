@@ -1011,9 +1011,9 @@ describe("entry text styles (Issue #250)", () => {
       ),
     };
     expect(dailyCellStyledParts(styled, column, DEV_BOOTSTRAP)).toEqual([
-      { text: "1・2年 14:30", style: { textColor: null, bold: false } },
-      { text: "3年 14:30", style: { textColor: "red", bold: true } },
-      { text: "4～6年 15:20", style: { textColor: null, bold: false } },
+      { text: "1・2年 14:30", style: { textColor: null, bold: false }, badge: null },
+      { text: "3年 14:30", style: { textColor: "red", bold: true }, badge: null },
+      { text: "4～6年 15:20", style: { textColor: null, bold: false }, badge: null },
     ]);
     // The plain text follows the split parts, as it follows
     // every grouping.
@@ -1024,7 +1024,7 @@ describe("entry text styles (Issue #250)", () => {
     // plain run, whose grouped text is one part — the shape
     // the parts have always had.
     expect(dailyCellStyledParts(monday, column, DEV_BOOTSTRAP)).toEqual([
-      { text: "1～3年 14:30／4～6年 15:20", style: { textColor: null, bold: false } },
+      { text: "1～3年 14:30／4～6年 15:20", style: { textColor: null, bold: false }, badge: null },
     ]);
   });
 });

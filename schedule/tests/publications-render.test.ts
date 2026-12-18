@@ -64,6 +64,7 @@ function input(layout: string, days: RangeDay[]): RenderPublicationInput {
       roles: [],
       roleAssignments: [],
       locations: [],
+      badges: [],
       staff: [],
       grades: [],
       dayPatterns: [],
@@ -152,6 +153,7 @@ describe("calendarDayText: a leave taken by slots (Issue #202)", () => {
       { id: "s3", name: "年休③", mark: "③", startsAt: "16:15", endsAt: "16:40", sortOrder: 30 },
     ],
     locations: [],
+    badges: [],
     staff: [{ id: "staff-1", name: "山田太郎" }],
     grades: [],
     dayPatterns: [],
@@ -554,6 +556,7 @@ describe("absence lines carry their times (Issue #225)", () => {
       roles: [],
       roleAssignments: [],
       locations: [],
+      badges: [],
       staff: [
         { id: "staff-1", name: "田中一郎" },
         { id: "staff-2", name: "佐藤花" },
@@ -806,6 +809,7 @@ describe("calendarDayText: the entry order (Issue #228)", () => {
     roles: [],
     roleAssignments: [],
     locations: [],
+    badges: [],
     staff: [],
     grades: [],
     dayPatterns: [],
@@ -1637,6 +1641,134 @@ describe("entry text styles in the issued document (Issue #250)", () => {
     const columns = rendered.range.view.columns as never[];
     expect(cellText(d, columns[0] as never, columns as never, rendered.context)).toBe(
       "避難訓練\n職員会議",
+    );
+    expect(cellText(d, columns[1] as never, columns as never, rendered.context)).toBe(
+      "午後は体育館",
+    );
+  });
+});
+
+describe("entry badges in the issued document (Issue #251)", () => {
+  const BADGES = [
+    { id: "badge-confirm", label: "確認", color: "blue", sort: 1 },
+    { id: "badge-important", label: "重要！", color: "red", sort: 2 },
+  ];
+
+  const badgedDay = () => {
+    const d = day("2026-11-16");
+    d.events = [
+      {
+        id: "ev-timed",
+        kind: "event",
+        title: "避難訓練",
+        time: { kind: "clock", startsAt: "09:00", endsAt: "10:00" },
+        badgeId: "badge-important",
+      },
+      {
+        id: "ev-plain",
+        kind: "event",
+        title: "職員会議",
+        time: { kind: "all_day" },
+        badgeId: null,
+      },
+    ] as never;
+    d.dailyValues = [
+      {
+        id: "dv-1",
+        date: "2026-11-16",
+        itemDefinitionId: "item-note",
+        targetId: null,
+        targetRef: null,
+        slot: "all_day",
+        valueText: "午後は体育館",
+        valueTime: null,
+        valueTimeEnd: null,
+        valueNumber: null,
+        valueBoolean: null,
+        valueOptionId: null,
+        valuePersonId: null,
+        textColor: null,
+        bold: false,
+        badgeId: "badge-confirm",
+      },
+    ] as never;
+    return d;
+  };
+
+  const docInput = (): RenderPublicationInput => {
+    const base = input("month_rows", [badgedDay()]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-events",
+          sourceKind: "event_category",
+          itemDefinitionId: null,
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          lineBreakParts: false,
+          verticalWriting: false,
+          widthHint: null,
+          sort: 1,
+        },
+        {
+          id: "col-note",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-note",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          lineBreakParts: false,
+          verticalWriting: false,
+          widthHint: null,
+          sort: 2,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context.itemDefinitions = [
+      {
+        id: "item-note",
+        key: "note",
+        name: "連絡",
+        valueType: "text",
+        targetGroupId: null,
+        targetPlatformAxis: null,
+        options: [],
+      },
+    ] as never;
+    base.context.badges = BADGES as never;
+    return base;
+  };
+
+  it("prints an event's badge between its time and its title, in the badge's colour frame", () => {
+    const html = renderPublicationDocument(docInput());
+    expect(html).toContain(
+      '<span class="entry-time"><span class="entry-time-start">09:00〜</span>' +
+        '<span class="entry-time-end">10:00</span></span> ' +
+        '<span class="entry-badge entry-badge-red">重要！</span> ' +
+        '<span class="entry-title">避難訓練</span>',
+    );
+    // The stylesheet carries the frame, so the badge prints
+    // framed even in black and white.
+    expect(html).toMatch(/\.entry-badge-red\s*\{[^}]*border-color:\s*#b91c1c/);
+    // The plain event carries no badge: exactly two badge
+    // spans stand in the document — this event's and the daily
+    // value's below (the stylesheet's own colour rules aside).
+    expect(html.match(/<span class="entry-badge /g)).toHaveLength(2);
+  });
+
+  it("prints a daily value's badge before its text", () => {
+    const html = renderPublicationDocument(docInput());
+    expect(html).toContain('<span class="entry-badge entry-badge-blue">確認</span> 午後は体育館');
+  });
+
+  it("keeps the snapshot text free of the badges", () => {
+    const rendered = docInput();
+    const d = rendered.range.days[0] as RangeDay;
+    const columns = rendered.range.view.columns as never[];
+    expect(cellText(d, columns[0] as never, columns as never, rendered.context)).toBe(
+      "09:00〜10:00 避難訓練\n職員会議",
     );
     expect(cellText(d, columns[1] as never, columns as never, rendered.context)).toBe(
       "午後は体育館",

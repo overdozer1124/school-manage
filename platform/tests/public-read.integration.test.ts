@@ -165,6 +165,7 @@ describe.skipIf(!url)("public read path", () => {
         certainty: "confirmed",
         textColor: "red",
         bold: true,
+        badgeId: "badge-important",
         visibility: "family",
         targets: [
           { axis: "grade", id: "grade-a1" },
@@ -294,6 +295,10 @@ describe.skipIf(!url)("public read path", () => {
     // with the colour and bold it was given.
     expect(event["textColor"]).toBe("red");
     expect(event["bold"]).toBe(true);
+    // The badge id (Issue #251) rides along the same way: it is
+    // an id into the school's own definitions, which the public
+    // bootstrap carries, so the public page draws the badge.
+    expect(event["badgeId"]).toBe("badge-important");
     expect(event["assignees"]).toEqual([]);
     expect(event["targets"]).toEqual([{ axis: "grade", id: "grade-a1" }]);
     // No person ids or internal stamps anywhere in the shape.

@@ -18,6 +18,7 @@ import {
   type Weekday,
 } from "@school-manage/calendar-types";
 import type {
+  BadgeDefinitionData,
   BootstrapData,
   DailyValueData,
   DutyConflictData,
@@ -579,6 +580,41 @@ export function dailyValueStyleOf(value: DailyValueData): EntryStyle {
   return { textColor: value.textColor ?? null, bold: value.bold === true };
 }
 
+/**
+ * The badge an entry wears (Issue #251): the id of one of the
+ * school's badge definitions, carried on the platform record
+ * (events and absences) and on the daily value's row alike, or
+ * null for no badge. The word and its colour live on the
+ * definition; the tables resolve the id where they draw.
+ */
+export function entryBadgeIdOf(record: Record<string, unknown>): string | null {
+  return stringField(record, "badgeId");
+}
+
+/** The badge one daily value wears: the row's own id. */
+export function dailyValueBadgeIdOf(value: DailyValueData): string | null {
+  return value.badgeId ?? null;
+}
+
+/** A badge id resolved against the school's definitions: the
+ *  definition it names, or null when it names none of them —
+ *  a definition deleted since (the delete clears the entries,
+ *  so this is a stale bundle's caution) or a colour outside
+ *  the fixed palette, which the stylesheet has no frame for. */
+export function badgeDefinitionOf(
+  bootstrap: BootstrapData,
+  badgeId: string | null,
+): BadgeDefinitionData | null {
+  if (badgeId === null) return null;
+  const found = (bootstrap.badges ?? []).find((b) => b.id === badgeId);
+  if (!found || !(found.color in ENTRY_TEXT_COLOR_HEX)) return null;
+  return found;
+}
+
+export function badgesEqual(a: BadgeDefinitionData | null, b: BadgeDefinitionData | null): boolean {
+  return a?.id === b?.id;
+}
+
 export function entryStylesEqual(a: EntryStyle, b: EntryStyle): boolean {
   return a.textColor === b.textColor && a.bold === b.bold;
 }
@@ -806,10 +842,12 @@ export function eventTargetIds(event: Record<string, unknown>): string[] {
  * are listed plainly.
  */
 /** One part of a daily_item cell, with the text style of the
- *  value (or of the group's values) it stands for (Issue #250). */
+ *  value (or of the group's values) it stands for (Issue #250),
+ *  and the badge it wears (Issue #251). */
 export interface DailyCellPart {
   text: string;
   style: EntryStyle;
+  badge: BadgeDefinitionData | null;
 }
 
 export function dailyCellParts(
@@ -840,12 +878,21 @@ export function dailyCellStyledParts(
   const parts: DailyCellPart[] = plain.map((v) => ({
     text: dailyValueText(v, item),
     style: dailyValueStyleOf(v),
+    badge: badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(v)),
   }));
   if (targeted.length > 0) {
-    const byTarget = new Map<string, { text: string; style: EntryStyle }>();
+    const byTarget = new Map<
+      string,
+      { text: string; style: EntryStyle; badge: BadgeDefinitionData | null }
+    >();
     for (const v of targeted) {
       const name = targetNameOf(v, item, bootstrap);
-      if (name) byTarget.set(name, { text: dailyValueText(v, item), style: dailyValueStyleOf(v) });
+      if (name)
+        byTarget.set(name, {
+          text: dailyValueText(v, item),
+          style: dailyValueStyleOf(v),
+          badge: badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(v)),
+        });
     }
     const entries = axisEntries(item, bootstrap)
       .filter((e) => byTarget.has(e.name))
@@ -853,33 +900,42 @@ export function dailyCellStyledParts(
         name: e.name,
         value: byTarget.get(e.name)?.text ?? null,
         style: byTarget.get(e.name)?.style ?? PLAIN_ENTRY_STYLE,
+        badge: byTarget.get(e.name)?.badge ?? null,
       }));
     // Targets the axis list does not know keep their own line.
     const known = new Set(entries.map((e) => e.name));
     for (const [name, cell] of byTarget) {
-      if (!known.has(name)) entries.push({ name, value: cell.text, style: cell.style });
+      if (!known.has(name))
+        entries.push({ name, value: cell.text, style: cell.style, badge: cell.badge });
     }
     let run: typeof entries = [];
     const flush = () => {
       if (run.length === 0) return;
       const style = (run[0] as (typeof entries)[number]).style;
+      const badge = (run[0] as (typeof entries)[number]).badge;
       if (column.lineBreakParts) {
         // One part per group (Issue #240): the groups stand as
         // their own parts, so the join below puts each on its
         // own line and no "／" appears.
         for (const g of groupSameValues(run, { groupSameValues: column.groupSameValues })) {
-          parts.push({ text: `${g.label} ${g.value}`, style });
+          parts.push({ text: `${g.label} ${g.value}`, style, badge });
         }
       } else {
         parts.push({
           text: formatGroupedValues(run, { groupSameValues: column.groupSameValues }),
           style,
+          badge,
         });
       }
       run = [];
     };
     for (const entry of entries) {
-      if (run.length > 0 && !entryStylesEqual((run[0] as typeof entry).style, entry.style)) flush();
+      if (
+        run.length > 0 &&
+        (!entryStylesEqual((run[0] as typeof entry).style, entry.style) ||
+          !badgesEqual((run[0] as typeof entry).badge, entry.badge))
+      )
+        flush();
       run.push(entry);
     }
     flush();
@@ -1035,14 +1091,18 @@ export function eventCellLines(day: RangeDayData, showTime = true): string[] {
 }
 
 /** The same lines with each event's text style (Issue #250):
- *  a styled line draws in its colour / bold, its text unchanged. */
+ *  a styled line draws in its colour / bold, its text unchanged.
+ *  Each line carries the event's badge too (Issue #251),
+ *  resolved against the bootstrap's definitions. */
 export function eventCellStyledLines(
   day: RangeDayData,
   showTime = true,
-): { text: string; style: EntryStyle }[] {
+  bootstrap?: BootstrapData,
+): DailyCellPart[] {
   return day.events.map((e) => ({
     text: `${eventTimeText(e, showTime)}${eventTitle(e)}`,
     style: entryStyleOf(e),
+    badge: bootstrap ? badgeDefinitionOf(bootstrap, entryBadgeIdOf(e)) : null,
   }));
 }
 
@@ -1842,6 +1902,10 @@ function absenceGroupKey(absence: Record<string, unknown>): string | null {
     stringField(absence, "certainty") ?? "confirmed",
     style.textColor ?? "",
     style.bold ? "bold" : "",
+    // The badge stands in the key too (Issue #251): a gathered
+    // line wears one badge, so absences whose badges differ
+    // never gather, exactly as a different style parts them.
+    entryBadgeIdOf(absence) ?? "",
   ].join("\n");
 }
 
@@ -1858,6 +1922,10 @@ export interface AbsenceDisplayEntry {
    *  a gathered line's members all share it, the style standing
    *  in the group key. */
   style: EntryStyle;
+  /** The line's badge (Issue #251): the first member's —
+   *  a gathered line's members all share it, the badge standing
+   *  in the group key as the style does. */
+  badge: BadgeDefinitionData | null;
 }
 
 /**
@@ -1908,6 +1976,7 @@ export function absenceDisplayEntries(
         members: [absence],
         text: absenceLineText(absence, bootstrap, showTime),
         style: entryStyleOf(absence),
+        badge: badgeDefinitionOf(bootstrap, entryBadgeIdOf(absence)),
       });
       continue;
     }
@@ -1926,6 +1995,7 @@ export function absenceDisplayEntries(
       members: ordered,
       text: absenceLineTextWithName(first, bootstrap, names, showTime),
       style: entryStyleOf(first),
+      badge: badgeDefinitionOf(bootstrap, entryBadgeIdOf(first)),
     });
   }
   return entries;

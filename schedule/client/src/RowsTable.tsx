@@ -525,15 +525,17 @@ export function TableBodyCell({
         <>
           {column.sourceKind === "event_category" &&
             (column.verticalWriting ? (
-              <StyledVerticalParts parts={eventCellStyledLines(eventDay, showEventTime)} />
+              <StyledVerticalParts
+                parts={eventCellStyledLines(eventDay, showEventTime, bootstrap)}
+              />
             ) : (
-              eventCellStyledLines(eventDay, showEventTime).map((line, i) => (
+              eventCellStyledLines(eventDay, showEventTime, bootstrap).map((line, i) => (
                 <div
                   key={i}
                   className={`entry-line ${entryStyleClassName(line.style)}`}
                   ref={entryNarrowRef}
                 >
-                  <EntryText text={line.text} />
+                  <EntryText text={line.text} badge={line.badge} />
                   {/* The clip mark (Issue #253): the lines stand
                       in the events' own order, so each line's
                       event is at hand. */}

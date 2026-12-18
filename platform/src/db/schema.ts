@@ -315,6 +315,11 @@ export const events = pgTable(
     textColor: text("text_color"),
     /** Whether the entry's text stands bold (Issue #250). */
     bold: boolean("bold").default(false).notNull(),
+    /** The badge on the entry (Issue #251): the id of one of
+     *  the school's badge definitions, or null. The definitions
+     *  live in the schedule product, so this is a bare id with
+     *  no reference, as location_id is. */
+    badgeId: text("badge_id"),
     certainty: text("certainty").notNull(),
     visibility: text("visibility").notNull(),
     revision: integer("revision").notNull(),
@@ -647,6 +652,11 @@ export const absences = pgTable(
     textColor: text("text_color"),
     /** Whether the absence's text stands bold (Issue #250). */
     bold: boolean("bold").default(false).notNull(),
+    /** The badge on the absence (Issue #251): the id of one of
+     *  the school's badge definitions, or null — a bare id, as
+     *  on the events, the definitions living in the schedule
+     *  product. */
+    badgeId: text("badge_id"),
     /** 確定度：仮／確定 (calendar-types certaintySchema). */
     certainty: text("certainty").notNull(),
     createdBy: text("created_by").notNull(),

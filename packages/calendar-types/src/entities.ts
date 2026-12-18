@@ -240,6 +240,14 @@ const eventFields = {
    *  or null, and bold or not. Chosen per entry, in the input
    *  and detail screens. */
   ...entryStyleFields,
+  /** The badge on the entry (Issue #251): the id of one of the
+   *  school's badge definitions, or null for no badge. The
+   *  definitions live in the schedule product (the school's own
+   *  settings there), so the platform holds the id as a bare
+   *  string, exactly as it holds a location id; the word and
+   *  its colour are read off the definition where the entry is
+   *  drawn. Chosen per entry, in the input and detail screens. */
+  badgeId: nonEmptyString.nullable(),
   certainty: certaintySchema,
   visibility: visibilitySchema,
   targets: z.array(targetRefSchema),
@@ -329,7 +337,11 @@ export type CalendarEventRecord = z.infer<typeof calendarEventRecordSchema>;
  *  the same arrangement: textColor and bold may be left out
  *  entirely, an omitted one keeps the stored value on an update
  *  and reads as plain (null / false) on a create, and an explicit
- *  null / false still clears it. */
+ *  null / false still clears it. The badge (Issue #251) takes
+ *  the same arrangement again: badgeId may be left out entirely,
+ *  an omitted one keeps the stored badge on an update and reads
+ *  as no badge on a create, and an explicit null still clears
+ *  it. */
 export const calendarEventInputSchema = z
   .object({
     schoolId: nonEmptyString,
@@ -338,6 +350,7 @@ export const calendarEventInputSchema = z
     purpose: nonEmptyString.nullable().optional(),
     textColor: entryTextColorSchema.nullable().optional(),
     bold: z.boolean().optional(),
+    badgeId: nonEmptyString.nullable().optional(),
   })
   .superRefine(checkEventDates);
 export type CalendarEventInput = z.infer<typeof calendarEventInputSchema>;
@@ -374,6 +387,14 @@ const absenceBase = {
    *  leave's style is private under the subdivision's judgment
    *  (canViewAbsenceStyle). */
   ...entryStyleFields,
+  /** The badge on the absence (Issue #251): the id of one of
+   *  the school's badge definitions, or null. In the base, with
+   *  the text style, for the same reason: a badge word a school
+   *  keeps for one classification ("病休は要確認") would name
+   *  the classification as plainly as a colour would, so a
+   *  hidden leave's badge is private under the same judgment
+   *  (canViewAbsenceBadge). */
+  badgeId: nonEmptyString.nullable(),
 };
 
 /** The absence's own texts. For a leave absence these are private in
@@ -424,7 +445,10 @@ export type Absence = z.infer<typeof absenceSchema>;
  *  Sending null explicitly still clears it. The text style
  *  (Issue #250) takes the same arrangement: textColor and bold
  *  may be left out entirely, an omitted one keeps the stored
- *  value on an update and reads as plain on a create. */
+ *  value on an update and reads as plain on a create. The badge
+ *  (Issue #251) takes the same arrangement again: badgeId may
+ *  be left out entirely, an omitted one keeps the stored badge
+ *  on an update and reads as no badge on a create. */
 export const absenceInputSchema = z
   .object({
     schoolId: nonEmptyString,
@@ -434,6 +458,7 @@ export const absenceInputSchema = z
     groupId: nonEmptyString.nullable().optional(),
     textColor: entryTextColorSchema.nullable().optional(),
     bold: z.boolean().optional(),
+    badgeId: nonEmptyString.nullable().optional(),
     ...absenceTexts,
     subdivisionKey: nonEmptyString.nullable(),
   })
@@ -615,6 +640,27 @@ export function canViewAbsenceTexts(
  * classification's name does not.
  */
 export function canViewAbsenceStyle(
+  absence: { staffId: string; kind: AbsenceKind },
+  viewer: AbsenceViewer,
+  subdivisionVisibleToStaff = false,
+): boolean {
+  return (
+    absence.kind !== "leave" ||
+    canViewAbsenceSubdivision(absence, viewer, subdivisionVisibleToStaff)
+  );
+}
+
+/**
+ * Who may see an absence's badge (Issue #251): the same
+ * judgment as the text style's. A badge is a word the school
+ * registered, and a word kept for one classification — a
+ * "要確認" the school only ever puts on 病休 — names the
+ * classification as plainly as a colour would, so a hidden
+ * leave's badge stays with the Admin and the person, exactly
+ * as its style and its subdivision do. A classification the
+ * school set visible to staff carries its badge to staff too.
+ */
+export function canViewAbsenceBadge(
   absence: { staffId: string; kind: AbsenceKind },
   viewer: AbsenceViewer,
   subdivisionVisibleToStaff = false,

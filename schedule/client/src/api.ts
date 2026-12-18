@@ -10,6 +10,7 @@ import type {
   EventValueData,
   ItemDefinitionData,
   KindTemplateData,
+  BadgeDefinitionData,
   LocationData,
   MasterKindData,
   MastersData,
@@ -126,6 +127,10 @@ export interface ScheduleApi {
      *  leaves out keeps the value it stands in. */
     textColor?: string | null;
     bold?: boolean;
+    /** The value's badge (Issue #251): the id of one of the
+     *  school's badge definitions, or null for none — a field
+     *  the call leaves out keeps the badge it stands in. */
+    badgeId?: string | null;
   }): Promise<unknown>;
   deleteDailyValue(input: {
     date: string;
@@ -226,6 +231,14 @@ export interface ScheduleApi {
   deleteTarget(input: { id: string }): Promise<{ deleted: true }>;
   upsertLocation(input: Record<string, unknown>): Promise<LocationData>;
   deleteLocation(input: { id: string }): Promise<{ deleted: true }>;
+  // Issue #251: the school's badge words — their registration
+  // is an Admin's work (school.admin), and deleting one in use
+  // first asks how many entries wear it.
+  upsertBadgeDefinition(input: Record<string, unknown>): Promise<BadgeDefinitionData>;
+  getBadgeUsage(input: {
+    id: string;
+  }): Promise<{ events: number; absences: number; dailyValues: number }>;
+  deleteBadgeDefinition(input: { id: string }): Promise<{ deleted: true }>;
   saveSettings(input: {
     inputOpener: "popover" | "modal";
     dutyConflictAbsenceKinds?: string[] | null;
@@ -592,6 +605,10 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     deleteTarget: (input) => call<{ deleted: true }>("deleteTarget", input),
     upsertLocation: (input) => call<LocationData>("upsertLocation", input),
     deleteLocation: (input) => call<{ deleted: true }>("deleteLocation", input),
+    upsertBadgeDefinition: (input) => call<BadgeDefinitionData>("upsertBadgeDefinition", input),
+    getBadgeUsage: (input) =>
+      call<{ events: number; absences: number; dailyValues: number }>("getBadgeUsage", input),
+    deleteBadgeDefinition: (input) => call<{ deleted: true }>("deleteBadgeDefinition", input),
     saveSettings: (input) => call<unknown>("saveSettings", input),
     applyPreset: (input) => call<unknown>("applyPreset", input),
     applyStandardSetup: () => call<StandardSetupSummaryData>("applyStandardSetup", {}),

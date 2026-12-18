@@ -143,6 +143,36 @@ describe("public viewing screen (Issue #41)", () => {
     expect(screen.queryByRole("button", { name: "発行・印刷" })).not.toBeInTheDocument();
   });
 
+  it("draws an entry's badge on the public table (Issue #251 review)", async () => {
+    // The public bundle carries the school's badge definitions
+    // and the entries' badge ids; the reshaped bootstrap must
+    // hand the definitions to the shared table parts, or the
+    // badge id never resolves and the public table silently
+    // draws no badge while the issued document shows it.
+    render(
+      <PublicApp
+        api={fakeApi({
+          getPublicBootstrap: async () => ({
+            ...structuredClone(BOOT),
+            badges: [{ id: "badge-important", label: "重要！", color: "red", sort: 1 }],
+          }),
+          getPublicRange: async () => {
+            const range = structuredClone(RANGE);
+            const day = range.days[0];
+            if (day) {
+              day.events = day.events.map((e) => ({ ...e, badgeId: "badge-important" }));
+            }
+            return range;
+          },
+        })}
+      />,
+    );
+    const mark = await screen.findByText("重要！");
+    expect(mark).toHaveClass("entry-badge");
+    expect(mark).toHaveClass("entry-badge-red");
+    expect(await screen.findByText("運動会")).toBeInTheDocument();
+  });
+
   it("a revoked token's page says the URL cannot be used", async () => {
     render(
       <PublicApp

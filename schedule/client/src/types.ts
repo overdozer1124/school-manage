@@ -168,6 +168,18 @@ export interface LocationData {
   isActive: boolean;
 }
 
+/** One of the school's badge definitions (Issue #251): a
+ *  registered word and the colour it draws in — a symbol of
+ *  the fixed palette of Issue #250. Entries name a badge by
+ *  its id; the tables resolve the id against these, and the
+ *  input screens offer them. */
+export interface BadgeDefinitionData {
+  id: string;
+  label: string;
+  color: string;
+  sort: number;
+}
+
 /** One of the school's absence subdivision definitions, as the
  *  platform keeps them (Issue #25): under a fixed absence kind
  *  (code), the school's own key and word （年休 under leave). The
@@ -281,6 +293,11 @@ export interface BootstrapData {
   dutyDefinitions: DutyDefinitionData[];
   /** The quick-entry popover's raw materials (Issue #36). */
   locations: LocationData[];
+  /** The school's badge definitions (Issue #251): the tables
+   *  resolve an entry's badge id against these, and the input
+   *  and detail screens offer them. Optional because older
+   *  fixtures omit them; the server always sends them. */
+  badges?: BadgeDefinitionData[];
   absenceSubdivisions: AbsenceSubdivisionData[];
   /** The school's leave slots (Issue #202): the choices of the
    *  leave input's 区分 step and the marks of its display. */
@@ -336,6 +353,10 @@ export interface DailyValueData {
    *  the events and absences carry. */
   textColor: string | null;
   bold: boolean;
+  /** The badge on the value (Issue #251): the id of one of the
+   *  school's badge definitions, or null. Optional because
+   *  older fixtures omit it; the server always sends it. */
+  badgeId?: string | null;
 }
 
 export interface DutyAssignmentData {
@@ -442,6 +463,10 @@ export interface DefinitionSetData {
   targetGroups: TargetGroupData[];
   itemDefinitions: ItemDefinitionData[];
   locations: LocationData[];
+  /** The school's badge definitions (Issue #251), which the
+   *  settings screen maintains. Optional because older
+   *  fixtures omit them; the server always sends them. */
+  badges?: BadgeDefinitionData[];
 }
 
 /** The shared masters, as the master relay returns them
@@ -731,4 +756,9 @@ export interface PublicBootstrapData {
   targetGroups: TargetGroupData[];
   grades: MasterEntry[];
   holidays: Record<string, unknown>[];
+  /** The school's badge definitions (Issue #251), so a public
+   *  table resolves an entry's badge id as the staff table
+   *  does. Optional because older fixtures omit them; the
+   *  server always sends them. */
+  badges?: BadgeDefinitionData[];
 }

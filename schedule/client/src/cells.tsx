@@ -15,22 +15,25 @@ import {
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
-import { EntryText, StyledPartsText, StyledVerticalParts } from "./cellText";
+import { BadgeMark, EntryText, StyledPartsText, StyledVerticalParts } from "./cellText";
 import { ClockDial } from "./ClockPicker";
 import { entryNarrowRef } from "./entryNarrow";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
-import { EntryStyleSwatches } from "./detail/EntryStyleFields";
+import { BadgeSelect, EntryStyleSwatches } from "./detail/EntryStyleFields";
 import { eventValueInputOf, QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
   absenceDisplayEntries,
   absenceLineText,
   axisEntries,
+  badgeDefinitionOf,
   columnLabel,
   dailyCellStyledParts,
+  dailyValueBadgeIdOf,
   dailyValueForTarget,
   dailyValueStyleOf,
   dailyValueText,
+  entryBadgeIdOf,
   entryStyleClassName,
   entryStyleOf,
   PLAIN_ENTRY_STYLE,
@@ -465,9 +468,10 @@ export function buildEventRecord(
     description: null,
     // A new entry stands plain (Issue #250): the style fields
     // ride on every record, as the platform's own shape has
-    // them.
+    // them. It wears no badge either (Issue #251).
     textColor: null,
     bold: false,
+    badgeId: null,
     certainty: "confirmed",
     visibility: "staff_only",
     targets: [],
@@ -498,9 +502,10 @@ export function buildAbsenceRecord(
     location: null,
     subdivisionKey: null,
     // A new absence stands plain (Issue #250), as a new event
-    // does.
+    // does, and wears no badge (Issue #251).
     textColor: null,
     bold: false,
+    badgeId: null,
   };
 }
 
@@ -1045,6 +1050,13 @@ export function EntryCell({
       entry && (entry.members?.length ?? 0) > 1
         ? { attachmentCount: attachmentCountOf(entry.members ?? []) }
         : record;
+    // The entry's badge (Issue #251): the record names it by id
+    // — a gathered line's members all share the first member's,
+    // the badge standing in their group key — and the bootstrap's
+    // definitions give it its word and colour. A record shaped
+    // without the field (a hidden leave's restricted shape)
+    // names none, so no badge stands.
+    const badge = badgeDefinitionOf(bootstrap, entryBadgeIdOf(record));
     return (
       <li key={id} className="entry-line" ref={entryNarrowRef}>
         {editable ? (
@@ -1067,12 +1079,12 @@ export function EntryCell({
               openDetail(subjectKind, record);
             }}
           >
-            <EntryText text={text} />
+            <EntryText text={text} badge={badge} />
             <AttachmentMark record={markRecord} />
           </button>
         ) : (
           <span className={`entry-text${styleClass ? ` ${styleClass}` : ""}`}>
-            <EntryText text={text} />
+            <EntryText text={text} badge={badge} />
             <AttachmentMark record={markRecord} />
           </span>
         )}
@@ -1271,7 +1283,10 @@ export function EntryCell({
                       openDetail("absence", member);
                     }}
                   >
-                    {absenceLineText(member, bootstrap, showEventTime !== false)}
+                    <EntryText
+                      text={absenceLineText(member, bootstrap, showEventTime !== false)}
+                      badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(member))}
+                    />
                   </button>
                 </li>
               ))}
@@ -1464,6 +1479,26 @@ export function DailyCell({
     styleDraftsRef.current = next;
     setStyleDrafts(next);
   };
+  // Badge choices waiting for a value's first save (Issue
+  // #251), under the same draft discipline as the styles: a
+  // draft is the badge id (or null, for バッジなし) chosen for a
+  // target, it rides with the value's first save, and it is
+  // spent once a save has carried it — a draft left standing
+  // would put a badge back over an undo or a newer choice.
+  const [badgeDrafts, setBadgeDrafts] = useState<Record<string, string | null>>({});
+  const badgeDraftsRef = useRef<Record<string, string | null>>({});
+  const badgeSaveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const applyBadgeDraft = (key: string, next: string | null) => {
+    badgeDraftsRef.current = { ...badgeDraftsRef.current, [key]: next };
+    setBadgeDrafts(badgeDraftsRef.current);
+  };
+  const dropBadgeDraftIfCurrent = (key: string, badgeId: string | null) => {
+    if (badgeDraftsRef.current[key] !== badgeId) return;
+    const next = { ...badgeDraftsRef.current };
+    delete next[key];
+    badgeDraftsRef.current = next;
+    setBadgeDrafts(next);
+  };
   // The leave guards of this cell's time editors (Issue #194):
   // each time control adds its own to the set, and while the
   // cell is active the set, combined, is the guard the tables
@@ -1510,6 +1545,15 @@ export function DailyCell({
         <>
           {value ? (
             <span className={entryStyleClassName(dailyValueStyleOf(value))}>
+              {/* The value's badge stands before its text here
+                  too (Issue #251). */}
+              {badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(value)) ? (
+                <>
+                  <BadgeMark
+                    badge={badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(value))}
+                  />{" "}
+                </>
+              ) : null}
               {dailyValueText(value, item)}
             </span>
           ) : (
@@ -1541,7 +1585,17 @@ export function DailyCell({
 
   const styleKeyOf = (target: TargetRefData | null): string =>
     target === null ? "" : `${target.axis}:${target.id}`;
-  const save = (target: TargetRefData | null, value: unknown, style?: EntryStyle) =>
+  // A save carries a style and a badge independently (Issues
+  // #250 and #251): a field the save does not carry keeps its
+  // stored value — the server's rule — so the value editors
+  // pass only what their own control changed, and the draft a
+  // save carried is spent by that save.
+  const save = (
+    target: TargetRefData | null,
+    value: unknown,
+    style?: EntryStyle,
+    badge?: { badgeId: string | null },
+  ) =>
     runWrite(() =>
       editor.api.setDailyValue({
         date: day.date,
@@ -1549,9 +1603,11 @@ export function DailyCell({
         target,
         value,
         ...(style ? { textColor: style.textColor, bold: style.bold } : {}),
+        ...(badge ? { badgeId: badge.badgeId } : {}),
       }),
     ).then((landed) => {
       if (landed && style) dropStyleDraftIfCurrent(styleKeyOf(target), style);
+      if (landed && badge) dropBadgeDraftIfCurrent(styleKeyOf(target), badge.badgeId);
       return landed;
     });
   const clear = (target: TargetRefData | null) =>
@@ -1608,6 +1664,39 @@ export function DailyCell({
     );
   };
 
+  // The values' badges (Issue #251): the badge twin of the
+  // style editor above. A badge chosen for a target whose cell
+  // holds no value yet waits in badgeDrafts and rides with the
+  // value's first save; a badge chosen for a standing value is
+  // saved at once by writing the value back as it stands, and
+  // the saves go out in choice order on their own chain.
+  const applyBadge = (target: TargetRefData | null, row: DailyValueData | undefined) => {
+    return (next: string | null) => {
+      applyBadgeDraft(styleKeyOf(target), next);
+      if (!row) return;
+      const converted = eventValueInputOf(row as unknown as EventValueData, bootstrap);
+      if (!converted) return;
+      badgeSaveChainRef.current = badgeSaveChainRef.current.then(() =>
+        save(target, converted.value, undefined, { badgeId: next }),
+      );
+    };
+  };
+  const badgeEditorFor = (target: TargetRefData | null, row: DailyValueData | undefined) => {
+    const badges = bootstrap.badges ?? [];
+    if (badges.length === 0) return null;
+    const current = badgeDrafts[styleKeyOf(target)] ?? (row ? dailyValueBadgeIdOf(row) : null);
+    return (
+      <div className="badge-fields">
+        <BadgeSelect badges={badges} value={current} onChange={applyBadge(target, row)} />
+      </div>
+    );
+  };
+  /** The badge draft a value save carries, if one stands. */
+  const badgeDraftOf = (target: TargetRefData | null): { badgeId: string | null } | undefined =>
+    badgeDrafts[styleKeyOf(target)] !== undefined
+      ? { badgeId: badgeDrafts[styleKeyOf(target)] as string | null }
+      : undefined;
+
   if (single) {
     const target = targetId === null ? null : targetRefForTarget(item, bootstrap, targetId);
     const targetName =
@@ -1623,12 +1712,15 @@ export function DailyCell({
           seedText={seedText}
           autoFocus
           people={bootstrap.masters.staff}
-          save={(value) => save(target, value, styleDrafts[styleKeyOf(target)])}
+          save={(value) =>
+            save(target, value, styleDrafts[styleKeyOf(target)], badgeDraftOf(target))
+          }
           clear={() => clear(target)}
           onNotice={setNotice}
           leaveGuards={leaveGuardsRef.current}
         />
         {styleEditorFor(target, singleValue())}
+        {badgeEditorFor(target, singleValue())}
         {notice && (
           <p className="cell-notice" role="alert">
             {notice}
@@ -1657,12 +1749,15 @@ export function DailyCell({
                 label={`${item.name}（${entry.name}）`}
                 autoFocus={index === 0}
                 people={bootstrap.masters.staff}
-                save={(value) => save(target, value, styleDrafts[styleKeyOf(target)])}
+                save={(value) =>
+                  save(target, value, styleDrafts[styleKeyOf(target)], badgeDraftOf(target))
+                }
                 clear={() => clear(target)}
                 onNotice={setNotice}
                 leaveGuards={leaveGuardsRef.current}
               />
               {styleEditorFor(target, row)}
+              {badgeEditorFor(target, row)}
             </div>
           );
         })
@@ -1675,12 +1770,13 @@ export function DailyCell({
             seedText={seedText}
             autoFocus
             people={bootstrap.masters.staff}
-            save={(value) => save(null, value, styleDrafts[styleKeyOf(null)])}
+            save={(value) => save(null, value, styleDrafts[styleKeyOf(null)], badgeDraftOf(null))}
             clear={() => clear(null)}
             onNotice={setNotice}
             leaveGuards={leaveGuardsRef.current}
           />
           {styleEditorFor(null, plainDailyValue(day, item))}
+          {badgeEditorFor(null, plainDailyValue(day, item))}
         </>
       )}
       {notice && (

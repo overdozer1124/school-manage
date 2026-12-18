@@ -41,6 +41,13 @@ export interface DailyValueStyleInput {
 export interface SetDailyValueEntry extends DailyValueCell {
   columns: DailyValueColumns;
   style?: DailyValueStyleInput | undefined;
+  /** The badge the set carries (Issue #251), judged like the
+   *  style: a set that does not carry it keeps the stored badge
+   *  on a replace and reads as no badge on a first write; an
+   *  explicit null clears it. The badge names one of the
+   *  school's badge definitions — the composite foreign key on
+   *  the table refuses any other school's, or a deleted one. */
+  badgeId?: string | null | undefined;
 }
 
 type Executor = Pick<Db, "insert">;
@@ -73,6 +80,7 @@ async function upsertOne(
       valueJson: columns.valueJson,
       textColor: entry.style?.textColor ?? null,
       bold: entry.style?.bold ?? false,
+      badgeId: entry.badgeId ?? null,
       createdBy: actor,
       updatedBy: actor,
     })
@@ -100,6 +108,8 @@ async function upsertOne(
         textColor:
           entry.style?.textColor !== undefined ? entry.style.textColor : dailyValues.textColor,
         bold: entry.style?.bold !== undefined ? entry.style.bold : dailyValues.bold,
+        // The badge takes the style's arrangement (Issue #251).
+        badgeId: entry.badgeId !== undefined ? entry.badgeId : dailyValues.badgeId,
         updatedBy: actor,
         updatedAt: new Date(),
       },

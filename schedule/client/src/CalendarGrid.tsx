@@ -1,6 +1,7 @@
-import { useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
 import { AttachmentMark } from "./AttachmentMark";
+import { BadgedText } from "./cellText";
 import type { CellEditorContext } from "./cells";
 import { DayDetail } from "./DayDetail";
 import type { EventDragContext } from "./drag";
@@ -9,9 +10,12 @@ import {
   absenceDisplayEntries,
   absenceLineText,
   absenceSpan,
+  badgeDefinitionOf,
   barLanes,
+  dailyCellStyledParts,
   dailyCellText,
   dayMark,
+  entryBadgeIdOf,
   entryStyleClassName,
   entryStyleOf,
   eventSpan,
@@ -24,6 +28,7 @@ import {
   weekdayLabel,
 } from "./lib";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
+import type { DailyCellPart } from "./lib";
 import type { BootstrapData, RangeData, RangeDayData } from "./types";
 
 /**
@@ -414,7 +419,10 @@ export function CalendarGrid({
                             openDetail(bar, day);
                           }}
                         >
-                          {bar.text}
+                          <BadgedText
+                            text={bar.text}
+                            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(bar.record))}
+                          />
                           <AttachmentMark record={bar.record} />
                         </button>
                       ) : (
@@ -425,7 +433,10 @@ export function CalendarGrid({
                           data-start={bar.start}
                           data-end={bar.end}
                         >
-                          {bar.text}
+                          <BadgedText
+                            text={bar.text}
+                            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(bar.record))}
+                          />
                           <AttachmentMark record={bar.record} />
                         </span>
                       );
@@ -503,7 +514,10 @@ export function CalendarGrid({
                                 openDetail(line, day);
                               }}
                             >
-                              {line.text}
+                              <BadgedText
+                                text={line.text}
+                                badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
+                              />
                               <AttachmentMark record={line.record} />
                             </button>
                           ) : (
@@ -511,7 +525,10 @@ export function CalendarGrid({
                               key={stringField(line.record, "id") ?? line.text}
                               className={`grid-entry ${entryStyleClassName(entryStyleOf(line.record))}`}
                             >
-                              {line.text}
+                              <BadgedText
+                                text={line.text}
+                                badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
+                              />
                               <AttachmentMark record={line.record} />
                             </span>
                           ),
@@ -519,7 +536,19 @@ export function CalendarGrid({
                         {hidden > 0 && <div className="grid-more">他{hidden}件</div>}
                         {dailyLines.map((line) => (
                           <div key={line.columnId} className="grid-daily">
-                            {line.text}
+                            {line.parts.some((p) => p.badge) ? (
+                              <>
+                                {line.itemName}：
+                                {line.parts.map((part, i) => (
+                                  <Fragment key={i}>
+                                    {i > 0 && "／"}
+                                    <BadgedText text={part.text} badge={part.badge} />
+                                  </Fragment>
+                                ))}
+                              </>
+                            ) : (
+                              line.text
+                            )}
                           </div>
                         ))}
                       </div>
@@ -565,8 +594,8 @@ function compactDailyLinesFor(
   day: RangeDayData,
   bootstrap: BootstrapData,
   range: RangeData,
-): { columnId: string; text: string }[] {
-  const out: { columnId: string; text: string }[] = [];
+): { columnId: string; text: string; parts: DailyCellPart[]; itemName: string }[] {
+  const out: { columnId: string; text: string; parts: DailyCellPart[]; itemName: string }[] = [];
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   for (const column of columns) {
     if (column.sourceKind !== "daily_item") continue;
@@ -579,7 +608,16 @@ function compactDailyLinesFor(
     // The day detail draws the column itself, with its own
     // setting.
     const text = dailyCellText(day, { ...column, lineBreakParts: false }, bootstrap);
-    if (text) out.push({ columnId: column.id, text: `${item.name}：${text}` });
+    if (text)
+      out.push({
+        columnId: column.id,
+        text: `${item.name}：${text}`,
+        // The parts ride along for their badges (Issue #251):
+        // the line's text is the parts' join, and a part's
+        // badge stands before the part, as in the tables.
+        parts: dailyCellStyledParts(day, { ...column, lineBreakParts: false }, bootstrap),
+        itemName: item.name,
+      });
   }
   return out;
 }

@@ -87,6 +87,9 @@ export interface PrintContext {
   roles: Record_[];
   roleAssignments: Record_[];
   locations: DefinitionSet["locations"];
+  /** The school's badge definitions (Issue #251): an entry's
+   *  badge id resolves against these for its word and colour. */
+  badges: DefinitionSet["badges"];
   staff: Record_[];
   grades: Record_[];
   dayPatterns: Record_[];
@@ -249,9 +252,10 @@ const TIME_RANGE_PARTS = /^(\d{1,2}:\d{2}〜)(\d{1,2}:\d{2})$/;
  *  prints as it is. The line's text is unchanged — the column
  *  is the stylesheet's width, never padding characters, and a
  *  range's two boxes join with no characters between them. */
-function entryLineHtml(line: string): string {
+function entryLineHtml(line: string, badge?: PrintBadge | null): string {
+  const badgePart = badge ? `${badgeHtml(badge)} ` : "";
   const match = TIME_PREFIX.exec(line);
-  if (!match) return esc(line);
+  if (!match) return `${badgePart}${esc(line)}`;
   const time = match[1] as string;
   const range = TIME_RANGE_PARTS.exec(time);
   const start = range ? (range[1] as string) : time;
@@ -260,7 +264,10 @@ function entryLineHtml(line: string): string {
     end !== null
       ? `<span class="entry-time-start">${esc(start)}</span><span class="entry-time-end">${esc(end)}</span>`
       : `<span class="entry-time-start">${esc(start)}</span>`;
-  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> <span class="entry-title">${esc(line.slice(match[0].length))}</span></span>`;
+  // The badge stands between the time and the title (Issue
+  // #251, 論点2): the time column keeps its width, and the
+  // badge leads the title it marks.
+  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> ${badgePart}<span class="entry-title">${esc(line.slice(match[0].length))}</span></span>`;
 }
 
 /** One entry's or value's text style as printed (Issue #250,
@@ -298,6 +305,44 @@ function printStylesEqual(a: PrintEntryStyle, b: PrintEntryStyle): boolean {
   return a.textColor === b.textColor && a.bold === b.bold;
 }
 
+/** A badge as printed (Issue #251): the word and the colour of
+ *  the school's definition the entry names. The definitions
+ *  ride in the print context; an id they do not carry — a
+ *  definition deleted since, which the delete clears from the
+ *  entries, so this is only a stale bundle's caution — prints
+ *  no badge. */
+export interface PrintBadge {
+  label: string;
+  color: EntryTextColor;
+}
+
+function badgeOf(ctx: PrintContext, badgeId: string | null): PrintBadge | null {
+  if (badgeId === null) return null;
+  const found = ctx.badges.find((b) => b.id === badgeId);
+  if (!found || !(found.color in ENTRY_TEXT_COLOR_HEX)) return null;
+  return { label: found.label, color: found.color as EntryTextColor };
+}
+
+/** A platform record's badge, resolved against the context. */
+function recordBadge(record: Record_, ctx: PrintContext): PrintBadge | null {
+  return badgeOf(ctx, stringField(record, "badgeId"));
+}
+
+/** A daily value row's badge, resolved against the context. */
+function dailyValueBadge(value: DailyValueRow, ctx: PrintContext): PrintBadge | null {
+  return badgeOf(ctx, value.badgeId);
+}
+
+function printBadgesEqual(a: PrintBadge | null, b: PrintBadge | null): boolean {
+  return a?.label === b?.label && a?.color === b?.color;
+}
+
+/** A badge's document HTML: the word in its colour's frame,
+ *  standing before the title it marks. */
+function badgeHtml(badge: PrintBadge): string {
+  return `<span class="entry-badge entry-badge-${badge.color}">${esc(badge.label)}</span>`;
+}
+
 /** The stylesheet classes a style prints under: the colour
  *  class and the bold class, either possibly absent. */
 function styleClassOf(style: PrintEntryStyle): string {
@@ -329,7 +374,11 @@ export interface StyledPrintLine {
   text: string;
   style: PrintEntryStyle;
   prefix?: string;
-  parts?: { text: string; style: PrintEntryStyle }[];
+  /** The badge the line wears (Issue #251), standing before
+   *  its title; a line of parts carries each part's badge in
+   *  the part instead. */
+  badge?: PrintBadge | null;
+  parts?: { text: string; style: PrintEntryStyle; badge?: PrintBadge | null }[];
 }
 
 /** A calendar cell's line as HTML: plain text in its style's
@@ -345,13 +394,15 @@ function styledCalendarLineHtml(line: StyledPrintLine): string {
         .map((part, i) => {
           const cls = styleClassOf(part.style);
           const sep = i > 0 ? '<span class="part-sep">／</span>' : "";
-          return `${sep}${cls ? `<span class="${cls}">${esc(part.text)}</span>` : esc(part.text)}`;
+          const badge = part.badge ? `${badgeHtml(part.badge)} ` : "";
+          return `${sep}${badge}${cls ? `<span class="${cls}">${esc(part.text)}</span>` : esc(part.text)}`;
         })
         .join("")
     );
   }
   const cls = styleClassOf(line.style);
-  return `${prefix}${cls ? `<span class="${cls}">${esc(line.text)}</span>` : esc(line.text)}`;
+  const badge = line.badge ? `${badgeHtml(line.badge)} ` : "";
+  return `${prefix}${badge}${cls ? `<span class="${cls}">${esc(line.text)}</span>` : esc(line.text)}`;
 }
 
 function staffName(ctx: PrintContext, personId: string | null): string {
@@ -546,6 +597,10 @@ function absenceGroupKey(absence: Record_): string | null {
     stringField(absence, "certainty") ?? "confirmed",
     style.textColor ?? "",
     style.bold ? "bold" : "",
+    // The badge stands in the key too (Issue #251): a gathered
+    // line wears one badge, so absences whose badges differ
+    // never gather, exactly as a different style parts them.
+    stringField(absence, "badgeId") ?? "",
   ].join("\n");
 }
 
@@ -663,7 +718,11 @@ function entryStyledLines(
       (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
       day.entryOrder,
       (entry) => clockStartMinutes(entry.record["time"]),
-    ).map((entry) => ({ text: entry.text, style: recordStyle(entry.record) }));
+    ).map((entry) => ({
+      text: entry.text,
+      style: recordStyle(entry.record),
+      badge: recordBadge(entry.record, ctx),
+    }));
   };
   if (column.sourceKind === "event_category") {
     const claimedKinds = claimedEventKinds(column, columns, ctx);
@@ -804,12 +863,21 @@ function dailyCellStyledParts(
   const parts: StyledPrintLine[] = plain.map((v) => ({
     text: dailyValueText(v, item),
     style: dailyValueStyle(v),
+    badge: dailyValueBadge(v, ctx),
   }));
   if (targeted.length > 0) {
-    const byTarget = new Map<string, { text: string; style: PrintEntryStyle }>();
+    const byTarget = new Map<
+      string,
+      { text: string; style: PrintEntryStyle; badge: PrintBadge | null }
+    >();
     for (const v of targeted) {
       const name = targetNameOf(v, ctx);
-      if (name) byTarget.set(name, { text: dailyValueText(v, item), style: dailyValueStyle(v) });
+      if (name)
+        byTarget.set(name, {
+          text: dailyValueText(v, item),
+          style: dailyValueStyle(v),
+          badge: dailyValueBadge(v, ctx),
+        });
     }
     const entries = axisEntries(item, ctx)
       .filter((e) => byTarget.has(e.name))
@@ -817,27 +885,34 @@ function dailyCellStyledParts(
         name: e.name,
         value: byTarget.get(e.name)?.text ?? null,
         style: byTarget.get(e.name)?.style ?? PLAIN_PRINT_STYLE,
+        badge: byTarget.get(e.name)?.badge ?? null,
       }));
     const known = new Set(entries.map((e) => e.name));
     for (const [name, cell] of byTarget) {
-      if (!known.has(name)) entries.push({ name, value: cell.text, style: cell.style });
+      if (!known.has(name))
+        entries.push({ name, value: cell.text, style: cell.style, badge: cell.badge });
     }
     // The grouping runs inside a run of one style, in both
     // drawings: a run's entries group together (the same-value
     // grouping, or one part per group in a line-break column,
     // Issue #240), and each part stands in its run's style.
+    // A run shares one badge too (Issue #251): values wearing
+    // different badges never group, exactly as values in
+    // different styles do not.
     let run: typeof entries = [];
     const flush = () => {
       if (run.length === 0) return;
       const style = (run[0] as (typeof entries)[number]).style;
+      const badge = (run[0] as (typeof entries)[number]).badge;
       if (column.lineBreakParts) {
         for (const g of groupSameValues(run, { groupSameValues: column.groupSameValues })) {
-          parts.push({ text: `${g.label} ${g.value}`, style });
+          parts.push({ text: `${g.label} ${g.value}`, style, badge });
         }
       } else {
         parts.push({
           text: formatGroupedValues(run, { groupSameValues: column.groupSameValues }),
           style,
+          badge,
         });
       }
       run = [];
@@ -845,7 +920,8 @@ function dailyCellStyledParts(
     for (const entry of entries) {
       if (
         run.length > 0 &&
-        !printStylesEqual(entry.style, (run[0] as (typeof entries)[number]).style)
+        (!printStylesEqual(entry.style, (run[0] as (typeof entries)[number]).style) ||
+          !printBadgesEqual(entry.badge, (run[0] as (typeof entries)[number]).badge))
       ) {
         flush();
       }
@@ -971,14 +1047,14 @@ function cellHtml(
       return `<span class="cell-vertical">${lines
         .map(
           (line) =>
-            `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text)}</span>`,
+            `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</span>`,
         )
         .join("")}</span>`;
     }
     return lines
       .map(
         (line) =>
-          `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text)}</div>`,
+          `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</div>`,
       )
       .join("");
   }
@@ -990,14 +1066,14 @@ function cellHtml(
         return `<span class="cell-vertical">${lines
           .map(
             (line) =>
-              `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text)}</span>`,
+              `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</span>`,
           )
           .join("")}</span>`;
       }
       return lines
         .map(
           (line) =>
-            `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text)}</div>`,
+            `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</div>`,
         )
         .join("");
     }
@@ -1014,12 +1090,17 @@ function cellHtml(
         item?.valueType === "text"
           ? styledParts
           : styledParts.flatMap((part) =>
-              part.text.split("／").map((text) => ({ text, style: part.style })),
+              part.text.split("／").map((text, i) => ({
+                text,
+                style: part.style,
+                badge: i === 0 ? (part.badge ?? null) : null,
+              })),
             );
       return parts.length > 0
         ? `<span class="cell-vertical">${parts
             .map(
-              (part) => `<span class="v-strip${styleSuffix(part.style)}">${esc(part.text)}</span>`,
+              (part) =>
+                `<span class="v-strip${styleSuffix(part.style)}">${part.badge ? `${badgeHtml(part.badge)} ` : ""}${esc(part.text)}</span>`,
             )
             .join("")}</span>`
         : "";
@@ -1035,7 +1116,10 @@ function cellHtml(
       // printed column, so a line never forces the column
       // (and the table) past the paper's width.
       return dailyCellStyledParts(day, column, ctx)
-        .map((part) => `<div class="part-line${styleSuffix(part.style)}">${esc(part.text)}</div>`)
+        .map(
+          (part) =>
+            `<div class="part-line${styleSuffix(part.style)}">${part.badge ? `${badgeHtml(part.badge)} ` : ""}${esc(part.text)}</div>`,
+        )
         .join("");
     }
     // The joined drawing (Issue #240, decision 5): the parts
@@ -1084,13 +1168,18 @@ function joinedCellHtml(day: RangeDay, column: ViewColumnRow, ctx: PrintContext)
   // before it, unstyled: the separator takes no colour, as
   // on screen.
   const segments = dailyCellStyledParts(day, column, ctx).flatMap((part) =>
-    part.text.split("／").map((text) => ({ text, style: part.style })),
+    part.text.split("／").map((text, i) => ({
+      text,
+      style: part.style,
+      badge: i === 0 ? (part.badge ?? null) : null,
+    })),
   );
   return segments
     .map((segment, i) => {
       const sep = i < segments.length - 1 ? '<span class="part-sep">／</span>' : "";
       const cls = segment.text.length <= PART_LINE_MAX ? "part" : "part-long";
-      return `${i > 0 ? "<wbr>" : ""}<span class="${cls}${styleSuffix(segment.style)}">${esc(segment.text)}${sep}</span>`;
+      const badge = segment.badge ? `${badgeHtml(segment.badge)} ` : "";
+      return `${i > 0 ? "<wbr>" : ""}<span class="${cls}${styleSuffix(segment.style)}">${badge}${esc(segment.text)}${sep}</span>`;
     })
     .join("");
 }
@@ -1182,7 +1271,11 @@ export function calendarDayStyledLines(
     (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
     day.entryOrder,
     (entry) => clockStartMinutes(entry.record["time"]),
-  ).map((entry) => ({ text: entry.text, style: recordStyle(entry.record) }));
+  ).map((entry) => ({
+    text: entry.text,
+    style: recordStyle(entry.record),
+    badge: recordBadge(entry.record, ctx),
+  }));
   for (const column of columns) {
     if (column.sourceKind !== "daily_item") continue;
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
@@ -1195,7 +1288,12 @@ export function calendarDayStyledLines(
     // Split at a part's own "／" too, so every separator of
     // the line stands unstyled between styled segments.
     const parts = dailyCellStyledParts(day, { ...column, lineBreakParts: false }, ctx).flatMap(
-      (part) => part.text.split("／").map((text) => ({ text, style: part.style })),
+      (part) =>
+        part.text.split("／").map((text, i) => ({
+          text,
+          style: part.style,
+          badge: i === 0 ? (part.badge ?? null) : null,
+        })),
     );
     if (parts.length > 0) {
       lines.push({
@@ -1572,6 +1670,13 @@ th.col-vertical .v-head { writing-mode: vertical-rl; }
 .entry-color-purple { color: #7e22ce; }
 .entry-color-pink { color: #be185d; }
 .entry-bold { font-weight: 700; }
+.entry-badge { display: inline-block; border: 1px solid; border-radius: 6px; padding: 0 4px; font-size: 0.85em; line-height: 1.5; white-space: nowrap; }
+.entry-badge-red { color: #b91c1c; border-color: #b91c1c; background: #fdecec; }
+.entry-badge-blue { color: #1d4ed8; border-color: #1d4ed8; background: #e3ecfd; }
+.entry-badge-green { color: #166534; border-color: #166534; background: #e2f2e5; }
+.entry-badge-orange { color: #c2410c; border-color: #c2410c; background: #fdeee2; }
+.entry-badge-purple { color: #7e22ce; border-color: #7e22ce; background: #f3e8fd; }
+.entry-badge-pink { color: #be185d; border-color: #be185d; background: #fde7f1; }
 .part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 .part-sep { color: #555; }
 th.year-month-head { text-align: center; font-size: 1.15em; }

@@ -197,6 +197,10 @@ function makeBootstrap(views: ViewDefinitionData[] = [clubView]): BootstrapData 
     ],
     dutyDefinitions: [],
     locations: [],
+    badges: [
+      { id: "badge-confirm", label: "確認", color: "blue", sort: 1 },
+      { id: "badge-important", label: "重要！", color: "red", sort: 2 },
+    ],
     absenceSubdivisions: [],
     leaveSlots: [],
     inputOpener: "popover",
@@ -211,6 +215,7 @@ interface ValueFixture {
   optionCode?: string;
   textColor?: string | null;
   bold?: boolean;
+  badgeId?: string | null;
 }
 
 interface RangeFixture {
@@ -253,6 +258,7 @@ function makeRange(
           valuePersonId: null,
           textColor: v.textColor ?? null,
           bold: v.bold ?? false,
+          badgeId: v.badgeId ?? null,
         } as DailyValueData;
       });
     return {
@@ -544,6 +550,35 @@ describe("TransposedTable: rows are targets, columns are days", () => {
     expect(cell("2026-11-16", "tgt-club-baseball")).toHaveTextContent("練");
     expect(document.querySelectorAll(".transposed-table select")).toHaveLength(0);
     expect(cell("2026-11-16", "tgt-club-baseball").getAttribute("tabindex")).toBeNull();
+  });
+
+  it("shows a value's badge in the read-only display too (Issue #251 review)", () => {
+    // Without an editor the cell is this table's own read-only
+    // branch — the face a viewer and the public screen get.
+    // The badge must stand there as it does in the editor's
+    // DailyCell resting display, or readers see the bare value
+    // (「休」) where editors see the mark (「確認 休」).
+    render(
+      <TransposedTable
+        bootstrap={makeBootstrap()}
+        range={makeRange(clubView, {
+          values: [
+            {
+              date: "2026-11-16",
+              itemId: "item-club-activity",
+              targetId: "tgt-club-baseball",
+              optionCode: "off",
+              badgeId: "badge-confirm",
+            },
+          ],
+        })}
+      />,
+    );
+    const mark = cell("2026-11-16", "tgt-club-baseball").querySelector(".entry-badge");
+    expect(mark).not.toBeNull();
+    expect(mark).toHaveTextContent("確認");
+    expect(mark).toHaveClass("entry-badge-blue");
+    expect(cell("2026-11-16", "tgt-club-baseball")).toHaveTextContent("確認 休");
   });
 });
 

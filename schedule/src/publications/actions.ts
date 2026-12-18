@@ -207,6 +207,7 @@ export function createPublicationActions(
         roles,
         roleAssignments,
         locations: definitionSet.locations,
+        badges: definitionSet.badges,
         staff,
         grades,
         dayPatterns,

@@ -203,6 +203,7 @@ describe("calendarEventRecordSchema", () => {
     description: null,
     textColor: null,
     bold: false,
+    badgeId: null,
     certainty: "confirmed" as const,
     visibility: "family" as const,
     targets: [{ axis: "grade" as const, id: "grade-7" }],

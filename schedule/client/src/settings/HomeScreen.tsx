@@ -27,6 +27,7 @@ export type SettingsScreenId =
   | "grades"
   | "patterns"
   | "locations"
+  | "badges"
   | "targets"
   | "subdivisions"
   | "leave-slots"

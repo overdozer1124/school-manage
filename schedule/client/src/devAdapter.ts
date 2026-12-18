@@ -43,6 +43,7 @@ import { splitEntryTime } from "./cellText";
 import type {
   AbsenceSubdivisionData,
   AttachmentData,
+  BadgeDefinitionData,
   BootstrapData,
   DailyValueData,
   DefinitionSetData,
@@ -157,6 +158,12 @@ const CLUB_TARGETS = [
 
 export const DEV_BOOTSTRAP: BootstrapData = {
   school: { id: "dev-school", name: "開発用小学校" },
+  // The school's badge words (Issue #251): the two shipped
+  // defaults, as a fresh school's first read seeds them.
+  badges: [
+    { id: "badge-confirm", label: "確認", color: "blue", sort: 1 },
+    { id: "badge-important", label: "重要！", color: "red", sort: 2 },
+  ],
   // The header's session area (Issue #131): one fixture person,
   // signed in at the one fixture school — a single school, so the
   // header offers no school switch here.
@@ -725,6 +732,7 @@ function value(
     valuePersonId: null,
     textColor: null,
     bold: false,
+    badgeId: null,
     ...partial,
   };
 }
@@ -760,6 +768,7 @@ function fixtureEvent(
     // may not see (a hidden leave's restricted shape).
     textColor: null,
     bold: false,
+    badgeId: null,
     certainty: "confirmed",
     // The seeded events are whole-school events, written with
     // family reach: the family month tables' 行事 column is
@@ -793,9 +802,11 @@ function fixtureAbsences(): Record<string, unknown>[] {
     note: null,
     location: null,
     // The text style (Issue #250), carried as the platform's
-    // shapes carry it — see fixtureEvent.
+    // shapes carry it — see fixtureEvent. The badge rides with
+    // it (Issue #251).
     textColor: null,
     bold: false,
+    badgeId: null,
     revision: 1,
     createdBy: "dev-user",
     confirmedBy: "dev-user",
@@ -1620,6 +1631,12 @@ export function createDevApi(): ScheduleApi {
     { id: "loc-ground", name: "運動場", kind: "屋外", sort: 2, isActive: true },
     { id: "loc-music", name: "音楽室", kind: "特別教室", sort: 3, isActive: true },
   ];
+  // The school's badge words (Issue #251): the two shipped
+  // defaults, as a fresh school's settings screen opens with.
+  const badgesState: BadgeDefinitionData[] = [
+    { id: "badge-confirm", label: "確認", color: "blue", sort: 1 },
+    { id: "badge-important", label: "重要！", color: "red", sort: 2 },
+  ];
   let settingsState: SchoolSettingsData = {
     inputOpener: "popover",
     dutyConflictAbsenceKinds: null,
@@ -1680,6 +1697,7 @@ export function createDevApi(): ScheduleApi {
   const bootstrapNow = (): BootstrapData =>
     structuredClone({
       ...boot,
+      badges: badgesState,
       leaveSlots: mastersState.leave_slot.map((slot) => ({
         id: String(slot["id"]),
         name: String(slot["name"] ?? ""),
@@ -1729,6 +1747,7 @@ export function createDevApi(): ScheduleApi {
     targetGroups: structuredClone(boot.targetGroups),
     itemDefinitions: structuredClone(boot.itemDefinitions),
     locations: structuredClone(locationsState),
+    badges: structuredClone(badgesState),
   });
 
   // The duty state of this adapter instance (Issue #38): the
@@ -2133,6 +2152,12 @@ export function createDevApi(): ScheduleApi {
     // A record's additional items (Issue #36), keyed by subject.
     eventValues: new Map<string, EventValueData[]>(),
   };
+  // One entry opens wearing a badge (Issue #251), so the word
+  // and its frame are on the screen before anyone attaches
+  // one: the excursion wears 重要！.
+  for (const event of state.events) {
+    if (event["title"] === "遠足") event["badgeId"] = "badge-important";
+  }
   let eventValueSeq = 0;
 
   // Attachments (Issue #253), the fixture's mirror of the
@@ -2480,6 +2505,11 @@ export function createDevApi(): ScheduleApi {
             ? (existing["textColor"] ?? null)
             : input.event["textColor"],
         bold: input.event["bold"] === undefined ? (existing["bold"] ?? false) : input.event["bold"],
+        // An omitted badge keeps the stored one too (Issue #251).
+        badgeId:
+          input.event["badgeId"] === undefined
+            ? (existing["badgeId"] ?? null)
+            : input.event["badgeId"],
       };
       if (record["certainty"] === "confirmed") {
         if (existing["certainty"] === "confirmed" && existing["confirmedBy"]) {
@@ -2541,6 +2571,10 @@ export function createDevApi(): ScheduleApi {
             : input.absence["textColor"],
         bold:
           input.absence["bold"] === undefined ? (existing["bold"] ?? false) : input.absence["bold"],
+        badgeId:
+          input.absence["badgeId"] === undefined
+            ? (existing["badgeId"] ?? null)
+            : input.absence["badgeId"],
       };
       state.absences[index] = record;
       return { record, values: null };
@@ -2574,6 +2608,7 @@ export function createDevApi(): ScheduleApi {
           // #250).
           ...(input.textColor !== undefined ? { textColor: input.textColor } : {}),
           ...(input.bold !== undefined ? { bold: input.bold } : {}),
+          ...(input.badgeId !== undefined ? { badgeId: input.badgeId } : {}),
         });
         return existing;
       }
@@ -2587,6 +2622,7 @@ export function createDevApi(): ScheduleApi {
             : null,
         textColor: input.textColor ?? null,
         bold: input.bold ?? false,
+        badgeId: input.badgeId ?? null,
         ...columns,
       });
       values.push(stored);
@@ -3012,6 +3048,46 @@ export function createDevApi(): ScheduleApi {
     async deleteLocation(input) {
       const index = locationsState.findIndex((l) => l.id === input.id);
       if (index >= 0) locationsState.splice(index, 1);
+      return { deleted: true as const };
+    },
+
+    async upsertBadgeDefinition(input) {
+      const saved: BadgeDefinitionData = {
+        id: String(input["id"]),
+        label: String(input["label"]),
+        color: String(input["color"]),
+        sort: typeof input["sort"] === "number" ? (input["sort"] as number) : 0,
+      };
+      const index = badgesState.findIndex((b) => b.id === saved.id);
+      if (index >= 0) badgesState[index] = saved;
+      else badgesState.push(saved);
+      badgesState.sort((a, b) => a.sort - b.sort);
+      return structuredClone(saved);
+    },
+
+    async getBadgeUsage(input) {
+      // The dev mirror of the server's count: the records and
+      // the stored daily values of this adapter instance.
+      let events = 0;
+      let absences = 0;
+      let dailyValues = 0;
+      for (const event of state.events) if (event["badgeId"] === input.id) events += 1;
+      for (const absence of state.absences) if (absence["badgeId"] === input.id) absences += 1;
+      for (const values of state.daily.values())
+        for (const v of values) if (v.badgeId === input.id) dailyValues += 1;
+      return { events, absences, dailyValues };
+    },
+
+    async deleteBadgeDefinition(input) {
+      const index = badgesState.findIndex((b) => b.id === input.id);
+      if (index >= 0) badgesState.splice(index, 1);
+      // The badge comes off every entry that wore it, as on
+      // the server (Issue #251).
+      for (const event of state.events) if (event["badgeId"] === input.id) event["badgeId"] = null;
+      for (const absence of state.absences)
+        if (absence["badgeId"] === input.id) absence["badgeId"] = null;
+      for (const values of state.daily.values())
+        for (const v of values) if (v.badgeId === input.id) v.badgeId = null;
       return { deleted: true as const };
     },
 
@@ -3832,6 +3908,12 @@ export function createDevPublicApi(tokenValue: string): PublicApi {
         view: structuredClone(view),
         itemDefinitions: structuredClone(itemDefinitions),
         targetGroups: structuredClone(boot.targetGroups.filter((g) => groupIds.has(g.id))),
+        // The badge definitions ride along, as the server's
+        // public bootstrap sends them (Issue #251): without
+        // them the public table cannot resolve an entry's
+        // badge id, and this fixture would hide the mark the
+        // real path draws.
+        badges: structuredClone(boot.badges ?? []),
         grades: structuredClone(boot.masters.grades),
         holidays: Object.entries(HOLIDAYS).map(([date, name]) => ({
           id: `hol-${date}`,

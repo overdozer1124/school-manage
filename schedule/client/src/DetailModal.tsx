@@ -133,6 +133,12 @@ export function DetailModal({
   // keeps the stored style over a save regardless, so offering
   // the fields would only mislead.
   const canEditStyle = !isViewer && (subjectKind !== "absence" || "textColor" in record);
+  // The badge stands under the same gate as the style (Issue
+  // #251): an absence whose badge this reader may not see — a
+  // hidden leave's — carries no badgeId in the shape the
+  // platform answered with, and the field stays away then too,
+  // for the same reason the style fields do.
+  const canEditBadge = !isViewer && (subjectKind !== "absence" || "badgeId" in record);
   const recordId = stringField(record, "id") ?? "";
   const provisional =
     subjectKind === "event" &&
@@ -202,6 +208,12 @@ export function DetailModal({
     stringField(target.record, "textColor"),
   );
   const [bold, setBold] = useState(() => target.record["bold"] === true);
+  // The entry's badge (Issue #251): the record's own badge id,
+  // as opened — one state for every form of this modal, as the
+  // style is. A record shaped without the field wears none.
+  const [badgeId, setBadgeId] = useState<string | null>(() =>
+    stringField(target.record, "badgeId"),
+  );
 
   // The targets the form offers: the app's own target groups and
   // the platform's grade axis. A stored target the form does not
@@ -476,8 +488,10 @@ export function DetailModal({
           // The style is the form's own for every absence, a
           // leave included: it is not one of the texts the
           // privacy rules keep with the person (Issue #250).
+          // The badge stands with the style (Issue #251).
           textColor,
           bold,
+          badgeId,
         },
       });
       setRecord(result.record);
@@ -673,8 +687,9 @@ export function DetailModal({
                       // this form.
                       textColor,
                       bold,
+                      badgeId,
                     }
-                  : { ...built, textColor, bold },
+                  : { ...built, textColor, bold, badgeId },
             });
             conversionRef.current.absenceId =
               stringField(created.record, "id") ?? stringField(built, "id");
@@ -754,6 +769,7 @@ export function DetailModal({
             description: description || null,
             textColor,
             bold,
+            badgeId,
             visibility,
             certainty: finalCertainty,
           },
@@ -841,6 +857,7 @@ export function DetailModal({
           description: description || null,
           textColor,
           bold,
+          badgeId,
           certainty: finalCertainty,
           visibility,
           targets: [...keptTargets, ...chosenTargets],
@@ -914,6 +931,7 @@ export function DetailModal({
             // above does.
             textColor,
             bold,
+            badgeId,
             roleId: eventRoleId,
             groupId,
           },
@@ -1068,6 +1086,9 @@ export function DetailModal({
               bold={bold}
               onBoldChange={setBold}
               canEditStyle={canEditStyle}
+              badgeId={badgeId}
+              onBadgeChange={setBadgeId}
+              canEditBadge={canEditBadge}
               certaintyField={certaintyField}
             />
           ) : provisional ? (
@@ -1104,6 +1125,10 @@ export function DetailModal({
               bold={bold}
               onBoldChange={setBold}
               canEditStyle={canEditStyle}
+              badgeId={badgeId}
+              onBadgeChange={setBadgeId}
+              canEditBadge={canEditBadge}
+              badges={bootstrap.badges ?? []}
               visibility={visibility}
               onVisibilityChange={setVisibility}
               certaintyField={certaintyField}
@@ -1140,6 +1165,9 @@ export function DetailModal({
               bold={bold}
               onBoldChange={setBold}
               canEditStyle={canEditStyle}
+              badgeId={badgeId}
+              onBadgeChange={setBadgeId}
+              canEditBadge={canEditBadge}
               personLabel={personLabel}
               assignees={assignees}
               setAssignees={setAssignees}
