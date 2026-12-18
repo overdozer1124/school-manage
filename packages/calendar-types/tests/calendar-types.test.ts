@@ -4,6 +4,7 @@ import {
   absenceRestrictedSchema,
   absenceSchema,
   absenceSubdivisionSchema,
+  canViewAbsenceStyle,
   canViewAbsenceSubdivision,
   canViewAbsenceTexts,
   defaultLeaveSubdivisions,
@@ -305,6 +306,36 @@ describe("absence privacy shape", () => {
     expect("location" in parsed).toBe(false);
     expect(parsed.kind).toBe("leave");
     expect(parsed.staffId).toBe("staff-1");
+  });
+
+  it("drops a hidden leave's text style in the restricted shape too (Issue #250 follow-up)", () => {
+    // A colour chosen for a classification can name it as
+    // plainly as a purpose can, so the style is private under
+    // the subdivision's judgment (ODN's decision, 2026-12-18).
+    const styled = { ...absence, textColor: "red" as const, bold: true };
+    const parsed = absenceRestrictedSchema.parse(styled);
+    expect("textColor" in parsed).toBe(false);
+    expect("bold" in parsed).toBe(false);
+    // The shapes a reader of the style may see keep it.
+    expect(absencePublicSchema.parse(styled).textColor).toBe("red");
+    expect(absenceSchema.parse(styled).textColor).toBe("red");
+  });
+
+  it("shows a leave's text style under the subdivision's judgment, other kinds' to everyone", () => {
+    const other = { teacherId: "staff-2", isAdmin: false };
+    // A hidden leave's style stays with the Admin and the person.
+    expect(canViewAbsenceStyle(absence, { teacherId: "staff-2", isAdmin: true })).toBe(true);
+    expect(canViewAbsenceStyle(absence, { teacherId: "staff-1", isAdmin: false })).toBe(true);
+    expect(canViewAbsenceStyle(absence, other)).toBe(false);
+    expect(canViewAbsenceStyle(absence, { teacherId: null, isAdmin: false })).toBe(false);
+    // A classification the school set visible to staff carries
+    // its style to staff too — the colour tells them nothing
+    // the classification's name does not.
+    expect(canViewAbsenceStyle(absence, other, true)).toBe(true);
+    // A trip's style is ordinary presentation for every member.
+    const trip = { ...absence, kind: "business_trip" as const };
+    expect(canViewAbsenceStyle(trip, other)).toBe(true);
+    expect(canViewAbsenceStyle(trip, { teacherId: null, isAdmin: false })).toBe(true);
   });
 
   it("shows the subdivision to other staff too when the school set it visible (Issue #203)", () => {

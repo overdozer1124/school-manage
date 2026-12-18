@@ -43,6 +43,7 @@ export function EventForm({
   onTextColorChange,
   bold,
   onBoldChange,
+  canEditStyle,
   personLabel,
   assignees,
   setAssignees,
@@ -79,11 +80,14 @@ export function EventForm({
   onTimeChange(state: TimeState): void;
   locationText: string;
   onLocationTextChange(value: string): void;
-  /** The entry's text style (Issue #250). */
+  /** The entry's text style (Issue #250), and whether the
+   *  fields for it are offered: setting the style is an Editor's
+   *  or an Admin's work alone (ODN's decision, 2026-12-18). */
   textColor: string | null;
   onTextColorChange(value: string | null): void;
   bold: boolean;
   onBoldChange(value: boolean): void;
+  canEditStyle: boolean;
   personLabel: string;
   assignees: Assignee[];
   setAssignees: Dispatch<SetStateAction<Assignee[]>>;
@@ -253,12 +257,14 @@ export function EventForm({
             <p className="detail-note">未登録の場所です。テキストとして保存されます（§6.4）。</p>
           )}
       </div>
-      <EntryStyleFields
-        textColor={textColor}
-        bold={bold}
-        onTextColorChange={onTextColorChange}
-        onBoldChange={onBoldChange}
-      />
+      {canEditStyle && (
+        <EntryStyleFields
+          textColor={textColor}
+          bold={bold}
+          onTextColorChange={onTextColorChange}
+          onBoldChange={onBoldChange}
+        />
+      )}
       <div>
         <span className="detail-label">{personLabel}（複数選択可・直接入力可）</span>
         <div className="detail-people">

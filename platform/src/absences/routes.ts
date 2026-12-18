@@ -7,6 +7,7 @@ import {
   absenceSubdivisionPublicSchema,
   absenceSubdivisionInputSchema,
   absenceSubdivisionRecordSchema,
+  canViewAbsenceStyle,
   canViewAbsenceSubdivision,
   canViewAbsenceTexts,
   isOwnAbsence,
@@ -64,6 +65,17 @@ import type { Membership, Product } from "../db/schema.js";
  * below) is named to other staff too, in the shape that carries
  * the subdivision without the texts. The texts' judgment does
  * not move with the setting.
+ *
+ * The text style (Issue #250) has two judgments of its own, both
+ * ODN's decisions of 2026-12-18. Setting it is an Editor's or an
+ * Admin's work alone (the 論点4 decision): a non-writer's save
+ * of their own absence never takes a colour or the bold from
+ * the body — a create stores a plain style and an update keeps
+ * the stored one, the same treatment storedCertainty gives the
+ * certainty. And a hidden leave's style is private under the
+ * subdivision's judgment (canViewAbsenceStyle): the restricted
+ * shape has no style fields, and a save by a caller who may not
+ * see the style carries the stored one over, like the texts.
  *
  * The write-check endpoint answers the write judgment for one
  * existing absence — the same rule a PUT runs — without writing
@@ -269,7 +281,8 @@ function canWriteAbsence(existing: Absence, authed: AuthedMember, flags: RoleFla
  * caller may not see. The input schema requires every field, but a
  * caller who was never shown a field — the subdivision for anyone
  * but an Admin and the person, a leave's texts (purpose, note, location) under the
- * same judgment — cannot name its value: leaving the key out would
+ * same judgment, and a hidden leave's text style under the
+ * subdivision's judgment — cannot name its value: leaving the key out would
  * refuse the edit with a 400, and sending null would silently clear
  * what is stored. So whatever the body carries for such a field is
  * ignored and the stored value is carried over instead; a caller
@@ -291,6 +304,10 @@ function carriedFields(
     carried.purpose = existing.purpose;
     carried.note = existing.note;
     carried.location = existing.location;
+  }
+  if (!canViewAbsenceStyle(existing, viewer, subdivisionVisible)) {
+    carried.textColor = existing.textColor;
+    carried.bold = existing.bold;
   }
   return carried;
 }
@@ -510,8 +527,14 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const input = parseAbsenceInput(withSchool(bodyObject(req), authed.claims.schoolId));
       const flags = await roleFlags(deps.authStore, authed.membership.id);
       assertSelfService(input, authed, flags);
+      // The text style is an Editor's or an Admin's to set (Issue
+      // #250, ODN's decision 2026-12-18): a non-writer registering
+      // their own absence gets a plain style, whatever the body
+      // asks for — the same treatment storedCertainty gives the
+      // certainty below.
+      const stored = flags.isWriter ? input : { ...input, textColor: undefined, bold: undefined };
       const created = await deps.absenceStore.create(
-        input,
+        stored,
         { userId: authed.claims.personId, via: "platform" },
         storedCertainty(input, flags),
       );
@@ -566,8 +589,17 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
           throw new AuthError(403, "権限がありません");
         }
       }
+      // A non-writer's save never changes the text style either
+      // (Issue #250, ODN's decision 2026-12-18): only an Editor
+      // or an Admin sets a colour or the bold, so the stored
+      // style stands over whatever the body carries — the save
+      // itself still goes through, for the fields that are the
+      // member's own to edit.
+      const styledInput = flags.isWriter
+        ? input
+        : { ...input, textColor: existing.textColor, bold: existing.bold };
       const updated = await deps.absenceStore.update(
-        { ...input, revision },
+        { ...styledInput, revision },
         { userId: authed.claims.personId, via: "platform" },
         storedCertainty(input, flags),
       );

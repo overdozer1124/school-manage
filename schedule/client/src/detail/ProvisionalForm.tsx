@@ -39,6 +39,7 @@ export function ProvisionalForm({
   onTextColorChange,
   bold,
   onBoldChange,
+  canEditStyle,
   visibility,
   onVisibilityChange,
   certaintyField,
@@ -73,11 +74,15 @@ export function ProvisionalForm({
   onDescriptionChange(value: string): void;
   /** The entry's text style (Issue #250): the provisional entry
    *  is an event, and its style is the event's own — a later
-   *  conversion into an absence carries it over. */
+   *  conversion into an absence carries it over. Whether the
+   *  fields are offered follows the same rule as every form:
+   *  an Editor's or an Admin's work alone (ODN's decision,
+   *  2026-12-18). */
   textColor: string | null;
   onTextColorChange(value: string | null): void;
   bold: boolean;
   onBoldChange(value: boolean): void;
+  canEditStyle: boolean;
   visibility: string;
   onVisibilityChange(value: string): void;
   certaintyField: ReactNode;
@@ -140,12 +145,14 @@ export function ProvisionalForm({
       </div>
       <TimeEditor label="時間" state={time} periods={periods} onChange={onTimeChange} />
       {itemFields}
-      <EntryStyleFields
-        textColor={textColor}
-        bold={bold}
-        onTextColorChange={onTextColorChange}
-        onBoldChange={onBoldChange}
-      />
+      {canEditStyle && (
+        <EntryStyleFields
+          textColor={textColor}
+          bold={bold}
+          onTextColorChange={onTextColorChange}
+          onBoldChange={onBoldChange}
+        />
+      )}
       <div>
         <label className="detail-label" htmlFor="detail-description">
           メモ

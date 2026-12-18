@@ -754,6 +754,12 @@ function fixtureEvent(
     locationText: null,
     purpose: null,
     description: null,
+    // The entry's text style (Issue #250): the platform's shapes
+    // always carry the two keys, so the fixtures do too — a
+    // record without them reads as one whose style its reader
+    // may not see (a hidden leave's restricted shape).
+    textColor: null,
+    bold: false,
     certainty: "confirmed",
     // The seeded events are whole-school events, written with
     // family reach: the family month tables' 行事 column is
@@ -786,6 +792,10 @@ function fixtureAbsences(): Record<string, unknown>[] {
     groupId: null,
     note: null,
     location: null,
+    // The text style (Issue #250), carried as the platform's
+    // shapes carry it — see fixtureEvent.
+    textColor: null,
+    bold: false,
     revision: 1,
     createdBy: "dev-user",
     confirmedBy: "dev-user",
@@ -876,6 +886,10 @@ function fixtureProvisionals(): Record<string, unknown>[] {
     locationId: null,
     locationText: null,
     description: null,
+    // The text style (Issue #250), carried as the platform's
+    // shapes carry it — see fixtureEvent.
+    textColor: null,
+    bold: false,
     certainty: "tentative",
     visibility: "staff_only",
     targets: [],

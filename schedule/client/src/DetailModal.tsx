@@ -124,6 +124,15 @@ export function DetailModal({
   const headingId = useId();
   const isViewer = bootstrap.role === "Viewer";
   const [record, setRecord] = useState(target.record);
+  // The text style is an Editor's or an Admin's to set (Issue
+  // #250, ODN's decision 2026-12-18): a Viewer never sees the
+  // fields. An absence whose style this reader may not see — a
+  // hidden leave's — carries no style keys in the shape the
+  // platform answered with, and the fields stay away then too:
+  // the form would open on a plain stand-in, and the platform
+  // keeps the stored style over a save regardless, so offering
+  // the fields would only mislead.
+  const canEditStyle = !isViewer && (subjectKind !== "absence" || "textColor" in record);
   const recordId = stringField(record, "id") ?? "";
   const provisional =
     subjectKind === "event" &&
@@ -1058,6 +1067,7 @@ export function DetailModal({
               onTextColorChange={setTextColor}
               bold={bold}
               onBoldChange={setBold}
+              canEditStyle={canEditStyle}
               certaintyField={certaintyField}
             />
           ) : provisional ? (
@@ -1093,6 +1103,7 @@ export function DetailModal({
               onTextColorChange={setTextColor}
               bold={bold}
               onBoldChange={setBold}
+              canEditStyle={canEditStyle}
               visibility={visibility}
               onVisibilityChange={setVisibility}
               certaintyField={certaintyField}
@@ -1128,6 +1139,7 @@ export function DetailModal({
               onTextColorChange={setTextColor}
               bold={bold}
               onBoldChange={setBold}
+              canEditStyle={canEditStyle}
               personLabel={personLabel}
               assignees={assignees}
               setAssignees={setAssignees}
