@@ -11,7 +11,8 @@ import { NavIcon, type NavIconName } from "../NavIcon";
  * wiring and their roles.
  *
  * What the mockups had and the decisions changed (the table
- * in Issue #249): headings stay at 20px (Issue #239), no word
+ * in Issue #249): headings follow the mockups' larger size
+ * (point 5: 28px, 24px on a narrow screen), no word
  * is smaller than 13px, the save button is emphasised only
  * while there is a change, the focus ring is the mockups' 3px
  * one, a hint is tied to its field by aria-describedby, and a
@@ -19,7 +20,7 @@ import { NavIcon, type NavIconName } from "../NavIcon";
  */
 
 /** A screen's head: the eyebrow (where the screen sits), the
- *  20px heading and the one-line lead, with the screen's own
+ *  28px heading (Issue #249 point 5) and the one-line lead, with the screen's own
  *  buttons on the right. The heading stays an h2 — the page's
  *  h1 is 「設定」 in the top band. */
 export function ScreenHead({

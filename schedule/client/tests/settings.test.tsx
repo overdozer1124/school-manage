@@ -311,6 +311,9 @@ describe("settings page", () => {
     expect(inPage.getByText(/発行した版がある表は削除できません/)).toBeInTheDocument();
     expect(inPage.getByText(/削除ではなく「しまう」を使ってください/)).toBeInTheDocument();
 
+    // The editor is a screen of its own (Issue #249): back to
+    // the list to choose another view.
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
     fireEvent.click(inPage.getByRole("button", { name: "職員用週表（2週間）" }));
     fireEvent.click(inPage.getByRole("tab", { name: "しまう・削除" }));
     fireEvent.click(inPage.getByRole("button", { name: "しまう" }));
@@ -354,9 +357,12 @@ describe("settings page", () => {
     const nameInput = inPage.getByLabelText("表の名前") as HTMLInputElement;
     expect(nameInput.value).toBe("職員用月表のコピー");
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    // The saved copy stays open in its editor; the list has it.
     await waitFor(() =>
-      expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument(),
+      expect(inPage.getByRole("heading", { name: "職員用月表のコピーの設定" })).toBeInTheDocument(),
     );
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
+    expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument();
   }, 20000);
 
   it("the view form's save stands quiet until the form carries a change (Issue #239)", async () => {
@@ -365,8 +371,9 @@ describe("settings page", () => {
     const inPage = await openSettings();
     goTo(inPage, "表");
 
-    // The first view stands open, unchanged: the save bar at
-    // the form's foot is present, but its button is quiet.
+    // A view opened unchanged: the save bar at the form's foot
+    // is present, but its button is quiet.
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
     const saveBar = document.querySelector(".settings-save-bar");
     expect(saveBar).not.toBeNull();
     expect(inPage.getByRole("button", { name: "表を保存" })).not.toHaveClass("btn-primary");
@@ -619,6 +626,26 @@ describe("settings page", () => {
     expect(savedStepKinds).toEqual(["location", "time", "person"]);
   }, 20000);
 
+  it("a template opens in an editing screen of its own, and back returns to its 編集 (Issue #249)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "入力のひな形");
+    const templateRow = [...document.querySelectorAll(".settings-table tbody tr")].find(
+      (tr) => tr.querySelector("td")?.textContent === "行事",
+    ) as HTMLElement;
+    const edit = within(templateRow).getByRole("button", { name: "編集" });
+    fireEvent.click(edit);
+    // The editor stands in place of the list.
+    expect(inPage.getByRole("heading", { name: "行事を直す" })).toBeInTheDocument();
+    expect(document.querySelector(".settings-table")).toBeNull();
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
+    const editAgain = [...document.querySelectorAll(".settings-table tbody tr")]
+      .find((tr) => tr.querySelector("td")?.textContent === "行事")
+      ?.querySelector("button") as HTMLElement;
+    await waitFor(() => expect(editAgain).toHaveFocus());
+  }, 20000);
+
   it("a duplicated view's columns carry ids of their own, not the original's", async () => {
     const base = createDevApi();
     const savedInputs: Record<string, unknown>[] = [];
@@ -645,7 +672,7 @@ describe("settings page", () => {
     fireEvent.click(inPage.getByRole("button", { name: "この表を複製して追加" }));
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
     await waitFor(() =>
-      expect(inPage.getByRole("button", { name: "職員用月表のコピー" })).toBeInTheDocument(),
+      expect(inPage.getByRole("heading", { name: "職員用月表のコピーの設定" })).toBeInTheDocument(),
     );
 
     // A column's id is unique across the school's views on

@@ -4151,8 +4151,8 @@ button.transposed-event.entry-bold {
 /* The settings screens' shared parts (Issue #249, point 1):
    the parts in settings/ui.tsx and the home screen built from
    them. Sizes follow the mockups except where a decision
-   stands over them: headings 20px, no word under 13px
-   (Issue #239). */
+   stands over them: no word under 13px (Issue #239), and
+   headings at the mockups' larger size, 28px (point 5). */
 
 /* The buttons: the mockups' white, framed button, 9px
    corners; the primary one navy. */
@@ -5545,4 +5545,176 @@ ul.sx-rows:not(.sx-panel) {
   .sx-option-row {
     grid-template-columns: 1fr;
   }
+}
+
+/* The table screen (Issue #249, point 8): the list of tables
+   is a table like the items' one — the older card list's flex
+   rules give way to the table's own — and the editor is its
+   own screen: the tabs over panels 基本・表示のオプション・
+   表示する列・仕上がりの見本, the save bar at the foot. */
+.settings-page table.settings-view-list {
+  display: table;
+  width: 100%;
+  margin: 0;
+}
+
+.settings-page tr.settings-view-row {
+  display: table-row;
+  border: 0;
+  padding: 0;
+  background: none;
+}
+
+.settings-page .sx-view-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.sx-view-form .sx-fields > label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.sx-view-form .sx-fields > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-page .sx-view-form .sx-columns {
+  border: 0;
+  margin: 0;
+  padding: 16px;
+}
+
+.sx-view-form .sx-columns > legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 10px;
+  color: var(--settings-dim, #44566b);
+  font-size: 14px;
+}
+
+.sx-preview {
+  padding: 16px;
+  overflow-x: auto;
+}
+
+.sx-view-editor .settings-tabs {
+  margin: 0;
+}
+
+/* The 基本 panel's fields stand side by side, up to three. */
+.sx-panelbody.sx-fields {
+  display: grid;
+}
+
+/* A column's row: the name, its width and its switches on one
+   line, the moving buttons at its right end; each row framed
+   like the mockups' list rows. */
+.settings-page .sx-columns .settings-column-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--settings-border, #dce4ed);
+  border-radius: 10px;
+  background: #fff;
+  margin-bottom: 8px;
+}
+
+.settings-page .sx-columns .settings-column-row label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+
+.settings-page .sx-columns .settings-column-name {
+  min-width: 8em;
+  font-weight: 700;
+}
+
+.settings-page .sx-columns .settings-column-width {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-page .sx-columns .settings-column-width input {
+  width: 6em;
+}
+
+.settings-page .sx-columns .settings-column-row > button:first-of-type {
+  margin-left: auto;
+}
+
+.settings-page .sx-columns .settings-column-row .settings-column-name {
+  flex: 0 0 9em;
+}
+
+.sx-view-form .sx-fields .detail-label {
+  font-weight: 700;
+  font-size: 14px;
+  color: inherit;
+}
+
+.sx-preview td:first-child,
+.sx-preview th {
+  white-space: nowrap;
+}
+
+/* The template editor's asking order (Issue #249, point 8):
+   one framed row per step, its number, its choices and, at
+   the right end, its moving buttons. */
+.sx-step-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--settings-border, #dce4ed);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.sx-step-no {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #eaf1f8;
+  font-weight: 700;
+}
+
+.sx-step-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.settings-page fieldset.sx-checkgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12em, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+  border: 0;
+}
+
+.sx-checkgrid > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }

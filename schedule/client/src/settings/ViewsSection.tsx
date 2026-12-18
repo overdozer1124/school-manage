@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent as ReactDragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
 import {
   COLUMN_WIDTH_MAX,
   DATE_COLUMN_WIDTH,
@@ -6,7 +6,8 @@ import {
   headingStandsVertical,
   minColumnWidth,
 } from "../columnWidth";
-import { Panel, Switch } from "./ui";
+import { NavIcon } from "../NavIcon";
+import { EmptyState, Panel, ScreenHead, Switch } from "./ui";
 import { VerticalParts } from "../cellText";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
@@ -98,15 +99,24 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     setAddRef("");
   };
 
-  // The first listed view is selected until the reader picks
-  // one; a view archived elsewhere gives its place up.
+  // Back to the list (Issue #249, point 8): the editor is a
+  // screen of its own, and leaving it hands the keyboard to the
+  // button that opened it — the view's name, or 表を追加.
+  const returnFocusKey = useRef<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const closeForm = () => {
+    returnFocusKey.current = selectedId ? `view:${selectedId}` : "add";
+    setSelectedId(null);
+    setForm(null);
+  };
   useEffect(() => {
-    if (form === null && listed.length > 0) {
-      const first = listed[0] as ViewDefinitionData;
-      setSelectedId(first.id);
-      setForm(formOf(first));
-    }
-  }, [listed.length]);
+    if (form !== null || !returnFocusKey.current) return;
+    const target = listRef.current?.querySelector<HTMLElement>(
+      `[data-focus-key="${CSS.escape(returnFocusKey.current)}"]`,
+    );
+    returnFocusKey.current = null;
+    target?.focus();
+  }, [form]);
 
   const startNew = () => {
     setSelectedId(null);
@@ -139,9 +149,12 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
       const saved = await api.setViewArchived({ id: view.id, archived });
       setViews((list) => list.map((v) => (v.id === saved.id ? saved : v)));
       if (archived) {
+        // Put away from its editor: back to the list, where
+        // the view has left the rows (Issue #249).
+        returnFocusKey.current = "add";
         setSelectedId(null);
         setForm(null);
-      } else {
+      } else if (form) {
         select(saved);
       }
     });
@@ -292,167 +305,113 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     }, undefined);
   };
 
-  return (
-    <div>
-      <h2>表</h2>
-      {ctx.openPublish && (
-        <p className="settings-print-link">
-          <span className="dim">紙の大きさ・向きなどの印刷の設定は、こちらから開けます。</span>
-          <button type="button" className="btn btn-small" onClick={ctx.openPublish}>
-            印刷の設定を開く
-          </button>
-        </p>
-      )}
-      <ul className="settings-view-list">
-        {listed.map((view) => (
-          <li
-            key={view.id}
-            className={
-              selectedId === view.id ? "settings-view-row is-selected" : "settings-view-row"
-            }
-          >
-            <button
-              type="button"
-              className="settings-view-name"
-              aria-current={selectedId === view.id || undefined}
-              disabled={busy}
-              onClick={() => select(view)}
-            >
-              {view.name}
-            </button>
-            <span className="dim">{LAYOUT_LABELS[view.layout] ?? view.layout}</span>
-            <span className="dim">{VIEW_AUDIENCE_LABELS[view.audience] ?? view.audience}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="settings-row">
-        <button type="button" className="btn btn-small" disabled={busy} onClick={startNew}>
-          表を追加
+  // The editor (Issue #249, point 8): a full-width screen in
+  // place of the list, its tabs as before.
+  if (form) {
+    return (
+      <section className="settings-editor sx-editor sx-view-editor" aria-label="表の編集">
+        <button type="button" className="btn btn-quiet sx-backlink" onClick={closeForm}>
+          <NavIcon name="back" />
+          一覧へ戻る
         </button>
-        {selected && (
-          <button type="button" className="btn btn-small" disabled={busy} onClick={startDuplicate}>
-            この表を複製して追加
-          </button>
-        )}
-      </div>
-      {archivedViews.length > 0 && (
-        <div>
+        <ScreenHead
+          eyebrow="設定 / 表"
+          title={selected ? `${selected.name}の設定` : "表を追加"}
+          lead="表の名前と形、列の順番と幅、時刻などの見せ方を決めます。"
+          actions={
+            selected && (
+              <button
+                type="button"
+                className="btn btn-small"
+                disabled={busy}
+                onClick={startDuplicate}
+              >
+                この表を複製して追加
+              </button>
+            )
+          }
+        />
+
+        <div className="settings-tabs" role="tablist" aria-label="表の編集">
           <button
             type="button"
-            className="btn btn-small btn-quiet"
-            disabled={busy}
-            onClick={() => setShowArchived((s) => !s)}
+            role="tab"
+            className="settings-tab"
+            aria-selected={tab === "columns"}
+            onClick={() => setTab("columns")}
           >
-            {showArchived ? "しまった表を隠す" : `しまった表を表示（${archivedViews.length}件）`}
+            列と見た目
           </button>
-          {showArchived && (
-            <ul className="settings-list">
-              {archivedViews.map((view) => (
-                <li key={view.id}>
-                  <span>
-                    {view.name}
-                    <span className="dim">（しまっています）</span>
-                  </span>{" "}
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    disabled={busy}
-                    onClick={() => select(view)}
-                  >
-                    編集
-                  </button>{" "}
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    disabled={busy}
-                    onClick={() => setArchived(view, false)}
-                  >
-                    戻す
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <button
+            type="button"
+            role="tab"
+            className="settings-tab"
+            aria-selected={tab === "public"}
+            onClick={() => setTab("public")}
+          >
+            公開URL
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="settings-tab"
+            aria-selected={tab === "archive"}
+            onClick={() => setTab("archive")}
+          >
+            しまう・削除
+          </button>
         </div>
-      )}
-      {form && (
-        <>
-          <div className="settings-tabs" role="tablist" aria-label="表の編集">
-            <button
-              type="button"
-              role="tab"
-              className="settings-tab"
-              aria-selected={tab === "columns"}
-              onClick={() => setTab("columns")}
-            >
-              列と見た目
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="settings-tab"
-              aria-selected={tab === "public"}
-              onClick={() => setTab("public")}
-            >
-              公開URL
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="settings-tab"
-              aria-selected={tab === "archive"}
-              onClick={() => setTab("archive")}
-            >
-              しまう・削除
-            </button>
-          </div>
-          {tab === "columns" && (
-            <div className="settings-form">
-              <label>
-                表の名前{" "}
-                <input
-                  aria-label="表の名前"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                />
-              </label>
-              <div>
-                <span className="detail-label">見せる相手</span>
-                <ViewAudienceButtons
-                  value={form.audience}
-                  onChange={(audience) => setForm({ ...form, audience })}
-                  disabled={busy}
-                />
+        {tab === "columns" && (
+          <div className="settings-form sx-view-form">
+            <Panel title="基本">
+              <div className="sx-panelbody sx-fields">
+                <label>
+                  表の名前{" "}
+                  <input
+                    aria-label="表の名前"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  />
+                </label>
+                <div>
+                  <span className="detail-label">見せる相手</span>
+                  <ViewAudienceButtons
+                    value={form.audience}
+                    onChange={(audience) => setForm({ ...form, audience })}
+                    disabled={busy}
+                  />
+                </div>
+                <label>
+                  形{" "}
+                  <select
+                    aria-label="形"
+                    value={form.layout}
+                    onChange={(e) => setForm({ ...form, layout: e.target.value })}
+                  >
+                    {Object.entries(LAYOUT_LABELS).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  期間{" "}
+                  <select
+                    aria-label="期間"
+                    value={form.periodScope}
+                    onChange={(e) => setForm({ ...form, periodScope: e.target.value })}
+                  >
+                    {Object.entries(PERIOD_SCOPE_LABELS).map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
-              <label>
-                形{" "}
-                <select
-                  aria-label="形"
-                  value={form.layout}
-                  onChange={(e) => setForm({ ...form, layout: e.target.value })}
-                >
-                  {Object.entries(LAYOUT_LABELS).map(([code, label]) => (
-                    <option key={code} value={code}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                期間{" "}
-                <select
-                  aria-label="期間"
-                  value={form.periodScope}
-                  onChange={(e) => setForm({ ...form, periodScope: e.target.value })}
-                >
-                  {Object.entries(PERIOD_SCOPE_LABELS).map(([code, label]) => (
-                    <option key={code} value={code}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {/* 表示のオプション (Issue #249): the view's display
+            </Panel>
+            {/* 表示のオプション (Issue #249): the view's display
                   choices, each a switch kept in the layout
                   params — a view that never said shows each.
                   - 時刻を表示する (Issue #191): the entry lines'
@@ -464,33 +423,34 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                     its columns' names, so it names none.
                   - 土日を色で区別する (point 6): Saturdays and
                     Sundays coloured; a holiday keeps its own. */}
-              <Panel title="表示のオプション">
-                <div className="sx-switchlist">
-                  {form.layout !== "week_timeline" && (
-                    <Switch
-                      label="時刻を表示する"
-                      hint="行事などの開始時刻を表に出します。"
-                      checked={form.layoutParams?.["showEventTime"] !== false}
-                      onChange={(next) => setLayoutParam("showEventTime", next)}
-                    />
-                  )}
-                  {form.layout !== "calendar_grid" && (
-                    <Switch
-                      label="曜日を表示する"
-                      hint="日付の横に曜日を出します。"
-                      checked={form.layoutParams?.["showWeekday"] !== false}
-                      onChange={(next) => setLayoutParam("showWeekday", next)}
-                    />
-                  )}
+            <Panel title="表示のオプション">
+              <div className="sx-switchlist">
+                {form.layout !== "week_timeline" && (
                   <Switch
-                    label="土日を色で区別する"
-                    hint="土曜日と日曜日に色を付けます。祝日の色は、切っても残ります。"
-                    checked={form.layoutParams?.["weekendColor"] !== false}
-                    onChange={(next) => setLayoutParam("weekendColor", next)}
+                    label="時刻を表示する"
+                    hint="行事などの開始時刻を表に出します。"
+                    checked={form.layoutParams?.["showEventTime"] !== false}
+                    onChange={(next) => setLayoutParam("showEventTime", next)}
                   />
-                </div>
-              </Panel>
-              <fieldset className="settings-checks">
+                )}
+                {form.layout !== "calendar_grid" && (
+                  <Switch
+                    label="曜日を表示する"
+                    hint="日付の横に曜日を出します。"
+                    checked={form.layoutParams?.["showWeekday"] !== false}
+                    onChange={(next) => setLayoutParam("showWeekday", next)}
+                  />
+                )}
+                <Switch
+                  label="土日を色で区別する"
+                  hint="土曜日と日曜日に色を付けます。祝日の色は、切っても残ります。"
+                  checked={form.layoutParams?.["weekendColor"] !== false}
+                  onChange={(next) => setLayoutParam("weekendColor", next)}
+                />
+              </div>
+            </Panel>
+            <Panel title="表示する列">
+              <fieldset className="settings-checks sx-columns">
                 <legend>列（上から順に左から並びます。ドラッグでも並び替えられます）</legend>
                 {form.columns.map((column, i) => {
                   const columnItem =
@@ -729,8 +689,9 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   </button>
                 </div>
               </fieldset>
-              <div>
-                <p className="dim">仕上がりの見本</p>
+            </Panel>
+            <Panel title="仕上がりの見本">
+              <div className="sx-preview">
                 <table
                   className={`rows-table settings-preview${
                     form.columns.some((c) => c.widthHint != null) ? " cols-fixed" : ""
@@ -816,89 +777,205 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   </tbody>
                 </table>
               </div>
-              {/* The save bar (Issue #239, point 4): held at
+            </Panel>
+            {/* The save bar (Issue #239, point 4): held at
                   the screen's foot, so a long column list never
                   has to be scrolled past to save; the save
                   button takes the primary colour only while
                   the form carries a change. */}
-              <div className="settings-save-bar">
+            <div className="settings-save-bar">
+              <button
+                type="button"
+                className={dirty ? "btn btn-primary" : "btn"}
+                disabled={busy}
+                onClick={save}
+              >
+                表を保存
+              </button>
+              {selected && (
                 <button
                   type="button"
-                  className={dirty ? "btn btn-primary" : "btn"}
+                  className="btn"
                   disabled={busy}
-                  onClick={save}
+                  onClick={() => setForm(formOf(selected))}
                 >
-                  表を保存
+                  変更をやめる
                 </button>
-                {selected && (
+              )}
+            </div>
+          </div>
+        )}
+        {tab === "public" &&
+          (selected ? (
+            <PublicUrlBlock ctx={ctx} view={selected} />
+          ) : (
+            <p className="dim">公開URLは、表を保存してから発行できます。</p>
+          ))}
+        {tab === "archive" &&
+          (selected ? (
+            <div className="settings-danger-zone">
+              {selected.isArchived ? (
+                <p>
+                  この表はしまっています。{" "}
                   <button
                     type="button"
                     className="btn"
                     disabled={busy}
-                    onClick={() => setForm(formOf(selected))}
+                    onClick={() => setArchived(selected, false)}
                   >
-                    変更をやめる
+                    戻す
                   </button>
-                )}
-              </div>
-            </div>
-          )}
-          {tab === "public" &&
-            (selected ? (
-              <PublicUrlBlock ctx={ctx} view={selected} />
-            ) : (
-              <p className="dim">公開URLは、表を保存してから発行できます。</p>
-            ))}
-          {tab === "archive" &&
-            (selected ? (
-              <div className="settings-danger-zone">
-                {selected.isArchived ? (
-                  <p>
-                    この表はしまっています。{" "}
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy}
-                      onClick={() => setArchived(selected, false)}
-                    >
-                      戻す
-                    </button>
-                  </p>
-                ) : (
-                  <p>
-                    使うのをやめた表は、しまうと一覧と切り替えから外れます（中身は残ります）。{" "}
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy}
-                      onClick={() => setArchived(selected, true)}
-                    >
-                      しまう
-                    </button>
-                  </p>
-                )}
-                <p>
-                  削除すると元に戻せません。{" "}
-                  {deleteButton(
-                    `view:${selected.id}`,
-                    "削除",
-                    async () => {
-                      await api.deleteViewDefinition({ id: selected.id });
-                      setViews((list) => list.filter((v) => v.id !== selected.id));
-                      setSelectedId(null);
-                      setForm(null);
-                    },
-                    "削除すると、この表の列の定義と公開URLの記録もすべて消えます。発行した版がある表は削除できません。使うのをやめるだけなら、削除ではなく「しまう」を使ってください。",
-                  )}
                 </p>
-              </div>
-            ) : (
-              <p className="dim">まだ保存していない表には、この操作はありません。</p>
-            ))}
-        </>
+              ) : (
+                <p>
+                  使うのをやめた表は、しまうと一覧と切り替えから外れます（中身は残ります）。{" "}
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => setArchived(selected, true)}
+                  >
+                    しまう
+                  </button>
+                </p>
+              )}
+              <p>
+                削除すると元に戻せません。{" "}
+                {deleteButton(
+                  `view:${selected.id}`,
+                  "削除",
+                  async () => {
+                    await api.deleteViewDefinition({ id: selected.id });
+                    setViews((list) => list.filter((v) => v.id !== selected.id));
+                    setSelectedId(null);
+                    setForm(null);
+                  },
+                  "削除すると、この表の列の定義と公開URLの記録もすべて消えます。発行した版がある表は削除できません。使うのをやめるだけなら、削除ではなく「しまう」を使ってください。",
+                )}
+              </p>
+            </div>
+          ) : (
+            <p className="dim">まだ保存していない表には、この操作はありません。</p>
+          ))}
+      </section>
+    );
+  }
+
+  return (
+    <div ref={listRef}>
+      <ScreenHead
+        eyebrow="設定 / 表と印刷"
+        title="表"
+        lead="行事予定の表の名前、形、見せる相手を決めます。表を選ぶと、列や見せ方を直せます。"
+      />
+      {ctx.openPublish && (
+        <p className="settings-print-link">
+          <span className="dim">紙の大きさ・向きなどの印刷の設定は、こちらから開けます。</span>
+          <button type="button" className="btn btn-small" onClick={ctx.openPublish}>
+            印刷の設定を開く
+          </button>
+        </p>
       )}
-      {form === null && listed.length === 0 && archivedViews.length === 0 && (
-        <p className="dim">まだ表がありません。「表を追加」から作れます。</p>
+      <Panel title="登録済みの表" count={`${listed.length}件`}>
+        {listed.length === 0 ? (
+          <div className="sx-panelbody">
+            <EmptyState>まだ表がありません。「表を追加」から作れます。</EmptyState>
+          </div>
+        ) : (
+          <div className="sx-tablewrap">
+            <table className="settings-table sx-table settings-view-list">
+              <thead>
+                <tr>
+                  <th scope="col">名前</th>
+                  <th scope="col">形</th>
+                  <th scope="col">見せる相手</th>
+                  <th scope="col">列</th>
+                </tr>
+              </thead>
+              <tbody>
+                {listed.map((view) => (
+                  <tr key={view.id} className="settings-view-row" onClick={() => select(view)}>
+                    <td className="sx-cell-name">
+                      <button
+                        type="button"
+                        className="settings-view-name"
+                        data-focus-key={`view:${view.id}`}
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          select(view);
+                        }}
+                      >
+                        {view.name}
+                      </button>
+                    </td>
+                    <td className="settings-nowrap" data-label="形">
+                      {LAYOUT_LABELS[view.layout] ?? view.layout}
+                    </td>
+                    <td className="settings-nowrap" data-label="見せる相手">
+                      {VIEW_AUDIENCE_LABELS[view.audience] ?? view.audience}
+                    </td>
+                    <td className="settings-nowrap" data-label="列">
+                      {view.columns.length}列
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      <div className="sx-under">
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-focus-key="add"
+          disabled={busy}
+          onClick={startNew}
+        >
+          <NavIcon name="plus" />
+          表を追加
+        </button>
+      </div>
+      {archivedViews.length > 0 && (
+        <div>
+          <button
+            type="button"
+            className="btn btn-small btn-quiet"
+            disabled={busy}
+            onClick={() => setShowArchived((s) => !s)}
+          >
+            {showArchived ? "しまった表を隠す" : `しまった表を表示（${archivedViews.length}件）`}
+          </button>
+          {showArchived && (
+            <ul className="settings-list">
+              {archivedViews.map((view) => (
+                <li key={view.id}>
+                  <span>
+                    {view.name}
+                    <span className="dim">（しまっています）</span>
+                  </span>{" "}
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={busy}
+                    onClick={() => select(view)}
+                  >
+                    編集
+                  </button>{" "}
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={busy}
+                    onClick={() => setArchived(view, false)}
+                  >
+                    戻す
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );
