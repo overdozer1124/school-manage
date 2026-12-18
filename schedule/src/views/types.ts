@@ -16,6 +16,22 @@ import {
  */
 const nonEmptyString = z.string().min(1);
 
+/** A stored column width (Issue #223): a whole number of
+ *  pixels between the floor every column shares and the cap —
+ *  the bounds the screens hold (the client's clampColumnWidth,
+ *  schedule/client/src/columnWidth.ts). The server holds the
+ *  same range, so a width the screens would never write — 0,
+ *  a negative, a stray huge value — is not stored through the
+ *  API either. (A stored 0 also read two ways on the client:
+ *  present for the fixed layout's switch, absent for the
+ *  column's own width.) Null clears a width, back to the
+ *  automatic layout. The floor is the one floor every column
+ *  shares — 24px since Issue #241 let the short-value and
+ *  vertical columns stand that narrow; the wider per-column
+ *  floors (an event column's 150px) are the screens' to hold,
+ *  as they already were for the event column over the old 80. */
+const columnWidthHintSchema = z.number().int().min(24).max(1200);
+
 export const viewColumnInputSchema = z
   .object({
     id: nonEmptyString,
@@ -24,7 +40,11 @@ export const viewColumnInputSchema = z
     dutyDefinitionId: nonEmptyString.nullable().optional(),
     targetGroupId: nonEmptyString.nullable().optional(),
     groupSameValues: z.boolean().optional(),
-    widthHint: z.number().int().nullable().optional(),
+    /** Vertical writing for this column's heading and values
+     *  (Issue #241); absent reads as the horizontal default. */
+    verticalWriting: z.boolean().optional(),
+    lineBreakParts: z.boolean().optional(),
+    widthHint: columnWidthHintSchema.nullable().optional(),
     sort: z.number().int().optional(),
   })
   .refine(
@@ -58,7 +78,7 @@ export type ViewDefinitionInput = z.infer<typeof viewDefinitionInputSchema>;
 export const updateColumnWidthInputSchema = z.object({
   viewId: nonEmptyString,
   columnId: nonEmptyString,
-  widthHint: z.number().int().nullable(),
+  widthHint: columnWidthHintSchema.nullable(),
 });
 export type UpdateColumnWidthInput = z.infer<typeof updateColumnWidthInputSchema>;
 

@@ -161,7 +161,8 @@ School（学校テナント）
 
 | テーブル | 主要カラム | 説明 |
 |---|---|---|
-| `duty_definitions` | id PK, school_id FK, name（日番/日直/週番/清掃当番/給食当番…学校の呼称をそのまま）, **granularity**（`day`/`am_pm`/`week`/`period`）, **applicable_period**（`all_year`/`term`/`long_vacation_only`/`custom_range` ＋ 開始・終了日）, target_group_id nullable（児童生徒の当番か、教職員の当番か等）, sort | 当番の「種類」の定義。夏休みだけ日直がある学校は applicable_period=long_vacation_only で1定義作る。午前／午後分割は granularity=am_pm |
+| `duty_definitions` | id PK, school_id FK, name（日番/日直/週番/清掃当番/給食当番…学校の呼称をそのまま）, **granularity**（`day`/`am_pm`/`week`/`period`）, **applicable_period**（`all_year`/`term`/`long_vacation_only`/`custom_range`/`school_days` ＋ 開始・終了日）, target_group_id nullable（児童生徒の当番か、教職員の当番か等）, sort | 当番の「種類」の定義。夏休みだけ日直がある学校は applicable_period=long_vacation_only で1定義作る。午前／午後分割は granularity=am_pm。`school_days`（授業のある日：授業日・行事日・登校日）は Issue #215 で追加。標準構成の日番はこれで作る |
+| `duty_periods` | id PK, school_id FK, duty_definition_id FK, name（夏休み等）, starts_on / ends_on, person_ids（その期間の順番リスト）, granularity nullable（`day`/`am_pm`。null は定義の granularity に従う）, sort | 当番定義にぶら下がる「期間ごとの順番」（Issue #215 §4.7.3）。期間同士は重ならない。教職員の当番だけが持てる |
 | `rotation_rules` | id PK, duty_definition_id FK, rule_json（順番リストへの参照、交代曜日、週番の金曜交代 等）, member_target_ids / person_ids | 輪番の自動割当規則。本校「日番リスト（番号・氏名）」に対応。自動生成は下書き作りであり、手動上書き・交代（§4.7.1）を常に優先する |
 | `duty_assignments` | id PK, duty_definition_id FK, date（週単位の場合は週開始日）, slot（all_day/am/pm/week）, person_id / target_id nullable, note, is_manual_override, origin（`auto` 自動生成 / `manual` 手入力 / `swap` 交代による） | 実際の割当。日単位・午前午後・週単位を slot と granularity の組合せで同テーブルに載せる |
 | `duty_changes` | id PK, school_id FK, duty_definition_id FK, **kind**（`swap` 交換：2つの割当の担当を入れ替える / `substitute` 代行：その回だけ別の人が担い、元担当はその回を免れる / `reassign` 指名し直し）, assignment_a_id FK, assignment_b_id FK nullable（swap の相手。substitute では null で to_person を持つ）, from_person_id, to_person_id, reason（出張・休暇・行事対応 等、自由記述＋種別）, requested_by, status（`proposed` 提案中 / `applied` 適用済 / `declined` 見送り）, created_at, applied_at | **交代の履歴**。交代は割当の上書きではなく、このテーブルに記録される正式な操作として扱う。元の割当がどう変わったかを後から追えること、交代回数の偏りを後で見られることが目的。適用時に duty_assignments 側が更新され、origin=swap になる |
@@ -187,6 +188,13 @@ School（学校テナント）
   - 本人と当番管理者に通知し、「交代を手配する」導線を出す。導線の先では候補（その日に不在予定が無く、輪番順が近い人）を提示し、交換／代行をその場で適用できる
   - 競合は**警告であって禁止ではない**：短時間の出張で日番と両立できる場合などもあるため、理由を付けて「このままにする（解消済みとして扱う）」ことも選べる。その判断も記録に残す
 - **データの置き場**：競合は保存する実体ではなく、割当と予定から**導出する判定結果**として扱う（解消状態・見送り理由だけを `duty_conflict_waivers`（assignment_id × event_id × waived_by × reason）に記録する）。予定側が消えれば競合も自然に消える。
+
+### 4.7.3 日の種別との連動と期間ごとの順番（Issue #215、2026-12-16）
+
+- **日の種別の判定は表の画面と同じ規則**：その日の記録（day_records）→ 祝日・休業日の一覧（holidays）→ 曜日の順で決める。当番側の判定も一覧を見る（従来は記録と曜日だけだったため、一覧にある閉庁日にも当番が立った）。`school_days` は授業日・行事日・登校日にだけ当番を置く。
+- **期間ごとの順番**：1つの当番定義に、名前と日付範囲を持つ期間（夏休み等）を複数持たせ、それぞれに順番リストを持たせる。期間の初日はそのリストの1番から始まり、期間が終わると通常リストは期間前の続きから再開する（期間は通常リストの番を消費しない）。期間の中でも土日・祝日・閉庁日には置かない。期間は粒度（1日1人／午前・午後）も持てる。期間の選択は日付で行い、その日が当番日かどうかは日の記録で判定する。期間内なのに授業日として記録されている日は、当番画面に警告する（記録の整備は学校の手作業に委ね、専用の仕組みは作らない）。
+- **日の種別が変わったら自動の行を作り直す**：種別は共通基盤に保存され、行事予定側への通知の仕組みは無いため、作り直しは当番パネルを開いたときの照合として行う（`rebuildDutyAssignments`）。範囲は明日以降、すでに割当が立っている最初から最後まで。対象でなくなった日の自動の行（origin=auto）は消し、それ以外はリスト順に並べ直す。手入力・交代の行は書き換えも削除もしない（その日の番は消費する）。何件動いたかをパネルに知らせる。冪等で、種別が変わっていなければ何も動かない。
+- **警告（競合と同じ場所に出し、保存は止めない）**：手入力の行がある日が当番の対象でなくなった／作り直し後に手入力の人と同じ人が前後1日以内に自動で入った／期間の日が長期休業として記録されていない。警告は競合と同じく導出であり、範囲取得（getRange）の `dutyWarnings` として職員向けの表だけに載る。
 
 ### 4.8 ビューと公開
 

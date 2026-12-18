@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import {
   defaultDayType,
@@ -20,6 +20,7 @@ import {
   updateRevisioned,
   type RevisionedTable,
 } from "./changes.js";
+import { softDeleteAttachmentsForOwner } from "./attachments.js";
 import type { Db } from "./client.js";
 import {
   absenceSubdivisions,
@@ -218,6 +219,9 @@ function absenceToRecord(row: AbsenceRow): Absence {
     location: row.location,
     roleId: row.roleId,
     groupId: row.groupId,
+    textColor: row.textColor as Absence["textColor"],
+    bold: row.bold,
+    badgeId: row.badgeId,
     createdBy: row.createdBy,
     confirmedBy: row.confirmedBy,
     confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
@@ -248,6 +252,18 @@ export interface AbsenceStore {
   listPending(schoolId: string): Promise<Absence[]>;
   /** One absence, or undefined when the school has none by that id. */
   get(schoolId: string, id: string): Promise<Absence | undefined>;
+  /** The earliest absence's first day in this school, or null
+   *  when the school has none. The schedule's year list takes
+   *  its lower bound from the oldest record anywhere (Issue
+   *  #252 review), as the events store's earliestDate. */
+  earliestDate(schoolId: string): Promise<string | null>;
+  /** How many of the school's absences carry this badge (Issue
+   *  #251), as the events store's countBadgeUsage. */
+  countBadgeUsage(schoolId: string, badgeId: string): Promise<number>;
+  /** Takes this badge off every absence of the school that
+   *  carries it, returning how many were cleared (Issue #251),
+   *  as the events store's clearBadge. */
+  clearBadge(schoolId: string, badgeId: string): Promise<number>;
   create(input: AbsenceInput, actor: Actor, certainty: Certainty): Promise<Absence>;
   update(
     input: AbsenceInput & { revision: number },
@@ -459,6 +475,31 @@ export function createAbsenceStore(db: Db): AbsenceStore {
       return loadRecord(db, schoolId, id);
     },
 
+    async earliestDate(schoolId) {
+      const rows = await db
+        .select({ earliest: sql<string | null>`min(${absences.fromDate})` })
+        .from(absences)
+        .where(eq(absences.schoolId, schoolId));
+      return rows[0]?.earliest ?? null;
+    },
+
+    async countBadgeUsage(schoolId, badgeId) {
+      const rows = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(absences)
+        .where(and(eq(absences.schoolId, schoolId), eq(absences.badgeId, badgeId)));
+      return rows[0]?.count ?? 0;
+    },
+
+    async clearBadge(schoolId, badgeId) {
+      const rows = await db
+        .update(absences)
+        .set({ badgeId: null })
+        .where(and(eq(absences.schoolId, schoolId), eq(absences.badgeId, badgeId)))
+        .returning({ id: absences.id });
+      return rows.length;
+    },
+
     async create(input, actor, certainty) {
       try {
         return await saveWithChange(
@@ -494,6 +535,13 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                 location: input.location,
                 roleId: input.roleId ?? null,
                 groupId: input.groupId ?? null,
+                // A create that does not send the style reads as
+                // plain (Issue #250, the purpose arrangement).
+                textColor: input.textColor ?? null,
+                bold: input.bold ?? false,
+                // A create that does not send a badge reads as
+                // no badge (Issue #251, the same arrangement).
+                badgeId: input.badgeId ?? null,
                 certainty,
                 createdBy: actor.userId,
                 confirmedBy: confirmed ? actor.userId : null,
@@ -567,6 +615,16 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                   // Issue #200); an explicit null clears it.
                   roleId: input.roleId === undefined ? existing.roleId : input.roleId,
                   groupId: input.groupId === undefined ? existing.groupId : input.groupId,
+                  // The style takes the same arrangement (Issue
+                  // #250): an omitted colour / bold flag keeps
+                  // the stored one; an explicit null / false
+                  // still clears it.
+                  textColor: input.textColor === undefined ? existing.textColor : input.textColor,
+                  bold: input.bold === undefined ? existing.bold : input.bold,
+                  // The badge takes the same arrangement (Issue
+                  // #251): an omitted badge keeps the stored one;
+                  // an explicit null clears it.
+                  badgeId: input.badgeId === undefined ? existing.badgeId : input.badgeId,
                   certainty,
                   ...stamps,
                 } as never,
@@ -673,6 +731,10 @@ export function createAbsenceStore(db: Db): AbsenceStore {
               }
               throw error;
             }
+            // The absence's attachments go with it (Issue #253
+            // 論点2): soft-deleted in this transaction, so the undo
+            // that re-creates the absence can restore them by id.
+            await softDeleteAttachmentsForOwner(tx, schoolId, "absence", id);
           },
         );
       } catch (error) {

@@ -148,6 +148,27 @@
       "when": 1797302683104,
       "tag": "0020_nice_jamie_braddock",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797514715382,
+      "tag": "0021_safe_toad_men",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797546417460,
+      "tag": "0022_famous_paibok",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797566609965,
+      "tag": "0023_tiny_tigra",
+      "breakpoints": true
     }
   ]
 }

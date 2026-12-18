@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { buildAbsenceRecord, buildFreeTextEntry, buildTitleOnlyEntry, newEntryId } from "./cells";
@@ -21,6 +21,7 @@ import {
 } from "./lib";
 import type { BootstrapData, EventValueData, TargetRefData } from "./types";
 import { AbsenceForm } from "./detail/AbsenceForm";
+import { AttachmentsSection } from "./detail/AttachmentsSection";
 import { EventForm } from "./detail/EventForm";
 import {
   ItemFields,
@@ -103,6 +104,19 @@ export function DetailModal({
   onClose(): void;
 }) {
   const { subjectKind, template } = target;
+  // The modal's whole session is one operation for the undo
+  // history (Issue #224, 論点7): its fields save one by one,
+  // with the reader's own pauses between them, and still
+  // gather into a single entry.
+  const beginOperation = api.beginOperation;
+  const endOperation = api.endOperation;
+  useEffect(() => {
+    if (!beginOperation || !endOperation) return;
+    beginOperation();
+    return () => {
+      endOperation();
+    };
+  }, [beginOperation, endOperation]);
   // The shared dialog discipline (Issue #89): initial focus,
   // the Tab trap, Esc to close (never on an IME conversion's
   // Esc) and focus restoration on close live in useDialogFocus.
@@ -110,6 +124,21 @@ export function DetailModal({
   const headingId = useId();
   const isViewer = bootstrap.role === "Viewer";
   const [record, setRecord] = useState(target.record);
+  // The text style is an Editor's or an Admin's to set (Issue
+  // #250, ODN's decision 2026-12-18): a Viewer never sees the
+  // fields. An absence whose style this reader may not see — a
+  // hidden leave's — carries no style keys in the shape the
+  // platform answered with, and the fields stay away then too:
+  // the form would open on a plain stand-in, and the platform
+  // keeps the stored style over a save regardless, so offering
+  // the fields would only mislead.
+  const canEditStyle = !isViewer && (subjectKind !== "absence" || "textColor" in record);
+  // The badge stands under the same gate as the style (Issue
+  // #251): an absence whose badge this reader may not see — a
+  // hidden leave's — carries no badgeId in the shape the
+  // platform answered with, and the field stays away then too,
+  // for the same reason the style fields do.
+  const canEditBadge = !isViewer && (subjectKind !== "absence" || "badgeId" in record);
   const recordId = stringField(record, "id") ?? "";
   const provisional =
     subjectKind === "event" &&
@@ -170,6 +199,20 @@ export function DetailModal({
   );
   const [description, setDescription] = useState(
     () => stringField(target.record, "description") ?? "",
+  );
+  // The entry's text style (Issue #250): one state for every
+  // form of this modal — the record's own colour and bold, as
+  // opened. A record shaped before the fields existed reads as
+  // plain.
+  const [textColor, setTextColor] = useState<string | null>(() =>
+    stringField(target.record, "textColor"),
+  );
+  const [bold, setBold] = useState(() => target.record["bold"] === true);
+  // The entry's badge (Issue #251): the record's own badge id,
+  // as opened — one state for every form of this modal, as the
+  // style is. A record shaped without the field wears none.
+  const [badgeId, setBadgeId] = useState<string | null>(() =>
+    stringField(target.record, "badgeId"),
   );
 
   // The targets the form offers: the app's own target groups and
@@ -262,6 +305,14 @@ export function DetailModal({
   // removing the provisional event has not: another 保存 then
   // retries only the removal, never a second registration.
   const [absenceRegistered, setAbsenceRegistered] = useState(false);
+  // The registered absence's id and whether the provisional
+  // event's files have been handed over to it (Issue #253
+  // 必須4): a retry after the removal failed must not register
+  // twice, and must not lose the handover either.
+  const conversionRef = useRef<{ absenceId: string | null; attachmentsMoved: boolean }>({
+    absenceId: null,
+    attachmentsMoved: false,
+  });
 
   // ---- additional items ----------------------------------------
   const itemDefs = itemDefsOf(template, bootstrap);
@@ -434,6 +485,13 @@ export function DetailModal({
           location: isLeaveAbsence ? (record["location"] ?? null) : absenceLocation.trim() || null,
           note: note || null,
           subdivisionKey: subdivisionKey || null,
+          // The style is the form's own for every absence, a
+          // leave included: it is not one of the texts the
+          // privacy rules keep with the person (Issue #250).
+          // The badge stands with the style (Issue #251).
+          textColor,
+          bold,
+          badgeId,
         },
       });
       setRecord(result.record);
@@ -474,6 +532,26 @@ export function DetailModal({
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Hands this event's attachments to the absence it is being
+   *  converted into (Issue #253 必須4, ODN's decision (a) of
+   *  2026-12-17): the files move before the event goes away, as
+   *  a step of the same save, so the undo walks them back with
+   *  the rest and no file is left on the event's side. An
+   *  adapter without the calls (a test fake) has nothing to
+   *  hand over. */
+  const handOverAttachments = async (absenceId: string): Promise<void> => {
+    if (!api.moveAttachments || !api.listAttachments) return;
+    const items = await api.listAttachments({ subjectKind: "event", subjectId: recordId });
+    if (items.length === 0) return;
+    await api.moveAttachments({
+      fromKind: "event",
+      fromId: recordId,
+      toKind: "absence",
+      toId: absenceId,
+      ids: items.map((item) => item.id),
+    });
   };
 
   const save = async (certaintyOverride?: string) => {
@@ -539,6 +617,8 @@ export function DetailModal({
               locationText: roleMatchedLocation ? null : roleLocation || null,
               time: calendarTimeOf(time, record["time"] == null, bootstrap),
               description: description || null,
+              textColor,
+              bold,
               visibility,
               certainty: finalCertainty,
             },
@@ -591,7 +671,7 @@ export function DetailModal({
                 ? eventTitle(record)
                 : null,
             );
-            await api.createAbsence({
+            const created = await api.createAbsence({
               absence:
                 namedEntry && provisionalAsksPurpose
                   ? {
@@ -601,10 +681,27 @@ export function DetailModal({
                       time: calendarTimeOf(time, record["time"] == null, bootstrap) ?? {
                         kind: "all_day",
                       },
+                      // The converted absence takes the entry's
+                      // text style with it (Issue #250): the
+                      // style was the entry's own, chosen on
+                      // this form.
+                      textColor,
+                      bold,
+                      badgeId,
                     }
-                  : built,
+                  : { ...built, textColor, bold, badgeId },
             });
+            conversionRef.current.absenceId =
+              stringField(created.record, "id") ?? stringField(built, "id");
             setAbsenceRegistered(true);
+          }
+          // The files follow the entry into its absence form
+          // (Issue #253 必須4) — before the event goes away,
+          // and only once: a retry after a failed removal
+          // finds them already handed over.
+          if (!conversionRef.current.attachmentsMoved && conversionRef.current.absenceId) {
+            await handOverAttachments(conversionRef.current.absenceId);
+            conversionRef.current.attachmentsMoved = true;
           }
         } catch (cause) {
           fail(cause);
@@ -670,6 +767,9 @@ export function DetailModal({
                 }),
             time: calendarTimeOf(time, record["time"] == null, bootstrap),
             description: description || null,
+            textColor,
+            bold,
+            badgeId,
             visibility,
             certainty: finalCertainty,
           },
@@ -755,6 +855,9 @@ export function DetailModal({
           locationId: matchedLocation?.id ?? null,
           locationText: matchedLocation ? null : location || null,
           description: description || null,
+          textColor,
+          bold,
+          badgeId,
           certainty: finalCertainty,
           visibility,
           targets: [...keptTargets, ...chosenTargets],
@@ -806,6 +909,7 @@ export function DetailModal({
     setNotice(null);
     try {
       const groupId = newEntryId();
+      let firstAbsenceId: string | null = null;
       for (const participantId of convertPicks) {
         const built = buildAbsenceRecord(
           participantId,
@@ -814,7 +918,7 @@ export function DetailModal({
           bootstrap.role,
           null,
         );
-        await api.createAbsence({
+        const created = await api.createAbsence({
           absence: {
             ...built,
             purpose: provisionalText.trim() || null,
@@ -822,11 +926,22 @@ export function DetailModal({
             time: calendarTimeOf(time, record["time"] == null, bootstrap) ?? {
               kind: "all_day",
             },
+            // The settled absences take the entry's text style
+            // with them (Issue #250), as the direct conversion
+            // above does.
+            textColor,
+            bold,
+            badgeId,
             roleId: eventRoleId,
             groupId,
           },
         });
+        firstAbsenceId ??= stringField(created.record, "id") ?? stringField(built, "id");
       }
+      // The entry's files go to the first of the absences it
+      // settles into (Issue #253 必須4): one owner per file,
+      // and the group keeps the rest a click away.
+      if (firstAbsenceId) await handOverAttachments(firstAbsenceId);
       await api.deleteEvent({ id: recordId, revision: revisionOf(record) ?? 0 });
       onSaved();
       onClose();
@@ -966,6 +1081,14 @@ export function DetailModal({
               itemFields={itemFields}
               note={note}
               onNoteChange={setNote}
+              textColor={textColor}
+              onTextColorChange={setTextColor}
+              bold={bold}
+              onBoldChange={setBold}
+              canEditStyle={canEditStyle}
+              badgeId={badgeId}
+              onBadgeChange={setBadgeId}
+              canEditBadge={canEditBadge}
               certaintyField={certaintyField}
             />
           ) : provisional ? (
@@ -997,6 +1120,15 @@ export function DetailModal({
               itemFields={itemFields}
               description={description}
               onDescriptionChange={setDescription}
+              textColor={textColor}
+              onTextColorChange={setTextColor}
+              bold={bold}
+              onBoldChange={setBold}
+              canEditStyle={canEditStyle}
+              badgeId={badgeId}
+              onBadgeChange={setBadgeId}
+              canEditBadge={canEditBadge}
+              badges={bootstrap.badges ?? []}
               visibility={visibility}
               onVisibilityChange={setVisibility}
               certaintyField={certaintyField}
@@ -1028,6 +1160,14 @@ export function DetailModal({
               onTimeChange={setTime}
               locationText={locationText}
               onLocationTextChange={setLocationText}
+              textColor={textColor}
+              onTextColorChange={setTextColor}
+              bold={bold}
+              onBoldChange={setBold}
+              canEditStyle={canEditStyle}
+              badgeId={badgeId}
+              onBadgeChange={setBadgeId}
+              canEditBadge={canEditBadge}
               personLabel={personLabel}
               assignees={assignees}
               setAssignees={setAssignees}
@@ -1042,6 +1182,15 @@ export function DetailModal({
               certaintyField={certaintyField}
             />
           )}
+          <AttachmentsSection
+            api={api}
+            subjectKind={subjectKind}
+            subjectId={recordId}
+            canWrite={!isViewer}
+            onError={fail}
+            onNotice={setNotice}
+            onChanged={onSaved}
+          />
           {provisional && eventRoleId && (
             <div>
               <span className="detail-label">参加する人</span>

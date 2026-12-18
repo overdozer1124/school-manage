@@ -1,3 +1,4 @@
+import { createBadgeActions } from "./badges/actions.js";
 import { createDailyValueActions } from "./dailyValues/actions.js";
 import { createDefinitionActions } from "./definitions/actions.js";
 import { createDutyActions } from "./duties/actions.js";
@@ -73,6 +74,10 @@ export function createScheduleActions(db: Db, platformClient: PlatformApiClient,
     // the definitions live in the platform, the settings screen
     // maintains them through here.
     ...createSubdivisionRelayActions(platformClient),
+    // Issue #251: the badge definitions (school.admin) — this
+    // product's own settings, with the usage count and the
+    // delete reaching into the platform for its half.
+    ...createBadgeActions(db, platformClient),
     // Issue #204: the role re-assignment confirmation — the
     // candidates a holder change leaves behind, and the chosen
     // re-pointings, each an ordinary absence update.

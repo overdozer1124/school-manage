@@ -51,6 +51,7 @@ function column(
     dutyDefinitionId: null,
     targetGroupId: null,
     groupSameValues: true,
+    lineBreakParts: false,
     widthHint: null,
     sort,
     ...extra,
@@ -227,6 +228,8 @@ function makeRange(view: ViewDefinitionData, fixture: RangeFixture = {}): RangeD
             valueBoolean: null,
             valueOptionId: "opt-lunch-yes",
             valuePersonId: null,
+            textColor: null,
+            bold: false,
           } satisfies DailyValueData,
         ]
       : [],
@@ -573,7 +576,9 @@ describe("the schedule screen with a calendar view", () => {
       },
     };
     render(<App api={api} initialAnchor="2026-11-15" />);
-    expect(await screen.findByText("2026年11月")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("11月"),
+    );
     await waitFor(() =>
       expect(rangeCalls[0]).toEqual({
         from: "2026-10-26",
@@ -587,8 +592,10 @@ describe("the schedule screen with a calendar view", () => {
     // uncapped).
     expect(screen.getByRole("button", { name: "発行・印刷" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
-    expect(await screen.findByText("2026年12月")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "次の月" })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("12月"),
+    );
     await waitFor(() =>
       expect(rangeCalls[rangeCalls.length - 1]).toEqual({
         from: "2026-11-30",

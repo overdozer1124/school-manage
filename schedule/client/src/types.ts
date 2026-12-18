@@ -16,6 +16,14 @@ export interface ViewColumnData {
   dutyDefinitionId: string | null;
   targetGroupId: string | null;
   groupSameValues: boolean;
+  /** Vertical writing for this column's heading and values
+   *  (Issue #241): the rows tables and the publications stand
+   *  them upright in vertical strips. Absent on older payloads,
+   *  where it reads as the horizontal default. */
+  verticalWriting?: boolean;
+  /** A daily_item column's parts stand one per line instead
+   *  of the one-line "／" join (Issue #240). */
+  lineBreakParts: boolean;
   widthHint: number | null;
   sort: number;
 }
@@ -116,6 +124,20 @@ export type TargetRefData =
  * returns it (Issue #38): the name labels the table's duty columns,
  * and the rotation's roster is what the panel's preview offers.
  */
+/** One named season of a duty definition (Issue #215): a date
+ *  range with its own roster (the season's lottery order) and an
+ *  optional granularity of its own (null follows the
+ *  definition's). */
+export interface DutyPeriodData {
+  id: string;
+  name: string;
+  startsOn: string;
+  endsOn: string;
+  personIds: string[];
+  granularity: string | null;
+  sort: number;
+}
+
 export interface DutyDefinitionData {
   id: string;
   name: string;
@@ -129,6 +151,9 @@ export interface DutyDefinitionData {
    *  assignments and history but takes no new ones. */
   isActive: boolean;
   rotation: { personIds: string[]; changeWeekdays: string[] | null } | null;
+  /** The definition's seasons (Issue #215). Optional because
+   *  older fixtures omit them; the server always sends them. */
+  periods?: DutyPeriodData[];
 }
 
 /** A registered place (DESIGN schedule 4.5.1), as getBootstrap
@@ -141,6 +166,18 @@ export interface LocationData {
   kind: string | null;
   sort: number;
   isActive: boolean;
+}
+
+/** One of the school's badge definitions (Issue #251): a
+ *  registered word and the colour it draws in — a symbol of
+ *  the fixed palette of Issue #250. Entries name a badge by
+ *  its id; the tables resolve the id against these, and the
+ *  input screens offer them. */
+export interface BadgeDefinitionData {
+  id: string;
+  label: string;
+  color: string;
+  sort: number;
 }
 
 /** One of the school's absence subdivision definitions, as the
@@ -205,6 +242,21 @@ export interface EventValueData {
   valuePersonId: string | null;
 }
 
+/** One file attached to an event or an absence (Issue #253), as
+ *  the platform's attachments API reports it. The bytes themselves
+ *  are never in this shape: they are served from the content URL
+ *  (ScheduleApi.attachmentContentUrl), behind the session. */
+export interface AttachmentData {
+  id: string;
+  ownerKind: "event" | "absence";
+  ownerId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface BootstrapData {
   school: { id: string; name: string | null };
   /** The signed-in person, for the header's session area (Issue
@@ -218,6 +270,14 @@ export interface BootstrapData {
   userId: string;
   teacherId: string | null;
   role: string;
+  /**
+   * The oldest school year this product holds a dated record
+   * in (Issue #252 論点3): the period move's year list starts
+   * there. Null when the school has no dated record yet.
+   * Optional because older fixtures omit it; the server
+   * always sends it.
+   */
+  firstSchoolYear?: number | null;
   /**
    * Whether the person administers the school on the platform
    * (Admin in either product, Issue #130). The header offers the
@@ -233,6 +293,11 @@ export interface BootstrapData {
   dutyDefinitions: DutyDefinitionData[];
   /** The quick-entry popover's raw materials (Issue #36). */
   locations: LocationData[];
+  /** The school's badge definitions (Issue #251): the tables
+   *  resolve an entry's badge id against these, and the input
+   *  and detail screens offer them. Optional because older
+   *  fixtures omit them; the server always sends them. */
+  badges?: BadgeDefinitionData[];
   absenceSubdivisions: AbsenceSubdivisionData[];
   /** The school's leave slots (Issue #202): the choices of the
    *  leave input's 区分 step and the marks of its display. */
@@ -283,6 +348,15 @@ export interface DailyValueData {
   valueBoolean: boolean | null;
   valueOptionId: string | null;
   valuePersonId: string | null;
+  /** The value's text style (Issue #250): a palette colour
+   *  symbol or null, and bold or not — the same per-entry style
+   *  the events and absences carry. */
+  textColor: string | null;
+  bold: boolean;
+  /** The badge on the value (Issue #251): the id of one of the
+   *  school's badge definitions, or null. Optional because
+   *  older fixtures omit it; the server always sends it. */
+  badgeId?: string | null;
 }
 
 export interface DutyAssignmentData {
@@ -389,6 +463,10 @@ export interface DefinitionSetData {
   targetGroups: TargetGroupData[];
   itemDefinitions: ItemDefinitionData[];
   locations: LocationData[];
+  /** The school's badge definitions (Issue #251), which the
+   *  settings screen maintains. Optional because older
+   *  fixtures omit them; the server always sends them. */
+  badges?: BadgeDefinitionData[];
 }
 
 /** The shared masters, as the master relay returns them
@@ -541,6 +619,37 @@ export interface ViewMonthNoteData {
   healthGoal: string | null;
 }
 
+/**
+ * One duty warning (Issue #215), in the server shape of
+ * schedule's DutyWarning: a manual row left on a day off, an
+ * automatic row beside the same person's manual row, or a duty
+ * period whose days are not recorded as a long vacation.
+ */
+export interface DutyWarningData {
+  kind: "manual_on_day_off" | "manual_near_duplicate" | "period_not_recorded";
+  dutyDefinitionId: string;
+  dutyName: string;
+  date: string;
+  personId: string | null;
+  periodName: string | null;
+  dayCount: number;
+}
+
+/** The day-type rebuild's answer (Issue #215): what moved, per
+ *  duty and in total. */
+export interface RebuildDutyResultData {
+  from: string;
+  results: {
+    dutyDefinitionId: string;
+    dutyName: string;
+    created: number;
+    updated: number;
+    removed: number;
+    skipped: number;
+  }[];
+  totals: { created: number; updated: number; removed: number };
+}
+
 export interface RangeData {
   view: ViewDefinitionData;
   from: string;
@@ -549,6 +658,10 @@ export interface RangeData {
   undecided: { month: string | null; events: Record<string, unknown>[] }[];
   eventValues: unknown[];
   conflicts: DutyConflictData[];
+  /** The duty warnings for this range (Issue #215). Optional
+   *  because older fixtures omit them; the server always sends
+   *  them. */
+  dutyWarnings?: DutyWarningData[];
   /** The view's month notes for the months this range covers
    *  (Issue #46): a month nobody wrote notes for is absent. */
   monthNotes: ViewMonthNoteData[];
@@ -643,4 +756,9 @@ export interface PublicBootstrapData {
   targetGroups: TargetGroupData[];
   grades: MasterEntry[];
   holidays: Record<string, unknown>[];
+  /** The school's badge definitions (Issue #251), so a public
+   *  table resolves an entry's badge id as the staff table
+   *  does. Optional because older fixtures omit them; the
+   *  server always sends them. */
+  badges?: BadgeDefinitionData[];
 }

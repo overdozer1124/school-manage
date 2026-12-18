@@ -10,9 +10,11 @@ import {
 } from "@school-manage/calendar-types";
 import type { AuthConfig } from "../auth/config.js";
 import { AuthError } from "../auth/errors.js";
-import { requireMember, requireWriter } from "../auth/guards.js";
+import { requireMember, requireSchoolAdmin, requireWriter } from "../auth/guards.js";
+import type { AbsenceStore } from "../db/absences.js";
 import type { AuthStore } from "../db/authStore.js";
 import { RevisionConflictError } from "../db/changes.js";
+import type { EventStore } from "../db/events.js";
 import {
   CalendarEntryConflictError,
   CalendarEntryNotFoundError,
@@ -40,6 +42,8 @@ export interface CalendarRouterDeps {
   authStore: AuthStore;
   dayStore: DayStore;
   holidayStore: HolidayStore;
+  eventStore: EventStore;
+  absenceStore: AbsenceStore;
 }
 
 function bodyObject(req: Request): Record<string, unknown> {
@@ -215,6 +219,69 @@ function mountEntries<RecordT, InputT>(
 
 export function createCalendarRouter(deps: CalendarRouterDeps): Router {
   const router = Router();
+  // The oldest dated record this school has on the platform
+  // side — an event's start or an absence's first day, whichever
+  // is earlier. The schedule's year list takes its lower bound
+  // from the oldest record anywhere (Issue #252 review), and
+  // its own tables are only half of that; a member of the
+  // session's school reads its own school's bound and no one
+  // else's. Null when the school has neither.
+  router.get("/calendar/earliest", async (req, res) => {
+    try {
+      const { claims } = await requireMember(deps, req);
+      const [eventEarliest, absenceEarliest] = await Promise.all([
+        deps.eventStore.earliestDate(claims.schoolId),
+        deps.absenceStore.earliestDate(claims.schoolId),
+      ]);
+      const dated = [eventEarliest, absenceEarliest].filter(
+        (date): date is string => date !== null,
+      );
+      res.json({ earliest: dated.length > 0 ? dated.sort()[0] : null });
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+  // The badge bookkeeping of Issue #251. The badge definitions
+  // live in the schedule product (the school's settings there);
+  // the records wearing a badge live here, so the settings
+  // screen's delete asks this side how many entries wear the
+  // badge and, once the school's Admin confirms, has this side
+  // take it off them. Both calls are an Admin's alone, in either
+  // product — the same standing the definition writes themselves
+  // require — and each answers for the session's school only.
+  router.get("/calendar/badge-usage", async (req, res) => {
+    try {
+      const { claims } = await requireSchoolAdmin(deps, req);
+      const badgeId = req.query["badgeId"];
+      if (typeof badgeId !== "string" || badgeId === "") {
+        throw new AuthError(400, "入力が正しくありません");
+      }
+      const [events, absences] = await Promise.all([
+        deps.eventStore.countBadgeUsage(claims.schoolId, badgeId),
+        deps.absenceStore.countBadgeUsage(claims.schoolId, badgeId),
+      ]);
+      res.json({ events, absences });
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+  router.post("/calendar/badges/clear", async (req, res) => {
+    try {
+      const { claims } = await requireSchoolAdmin(deps, req);
+      const body = bodyObject(req);
+      const badgeId = body["badgeId"];
+      if (typeof badgeId !== "string" || badgeId === "") {
+        throw new AuthError(400, "入力が正しくありません");
+      }
+      const [events, absences] = await Promise.all([
+        deps.eventStore.clearBadge(claims.schoolId, badgeId),
+        deps.absenceStore.clearBadge(claims.schoolId, badgeId),
+      ]);
+      res.json({ events, absences });
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
   mountEntries(router, deps, "/calendar/days", "day", deps.dayStore, parseDayInput, (item) =>
     calendarDaySchema.parse(item),
   );

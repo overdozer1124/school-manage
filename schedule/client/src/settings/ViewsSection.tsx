@@ -1,4 +1,12 @@
 import { useEffect, useState, type DragEvent as ReactDragEvent } from "react";
+import {
+  COLUMN_WIDTH_MAX,
+  DATE_COLUMN_WIDTH,
+  clampColumnWidth,
+  headingStandsVertical,
+  minColumnWidth,
+} from "../columnWidth";
+import { VerticalParts } from "../cellText";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
   BootstrapData,
@@ -25,8 +33,22 @@ import {
  *  rows, not only the headings, so the shape of the finished
  *  table is visible before saving. A staff-only item is dimmed
  *  in the column picker while the view is shown to families —
- *  it could never appear there. */
+ *  it could never appear there.
+ *
+ *  Issue #237: the views are chosen from a vertical list —
+ *  name, shape and who it is shown to on each row — with
+ *  表を足す and 複製 standing apart below it, and the print
+ *  settings (the paper and its kin, kept on the table screen's
+ *  発行・印刷） are one press away from here. */
 type ViewTab = "columns" | "public" | "archive";
+
+/** Who a view is shown to, in the audience buttons' own
+ *  words (shared.tsx's ViewAudienceButtons). */
+const VIEW_AUDIENCE_LABELS: Record<string, string> = {
+  staff: "職員だけ",
+  family: "保護者・生徒まで",
+  public: "公開",
+};
 
 interface ViewForm {
   id: string | null;
@@ -193,6 +215,43 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     return cls;
   };
 
+  // Whether this form's table shows the event times, as the
+  // table itself reads it (Issue #191): an event column's
+  // width floor is wider while the times stand in it (Issue
+  // #223).
+  const formShowEventTime = form?.layoutParams?.["showEventTime"] !== false;
+
+  // Whether the form in hand differs from the stored view
+  // (Issue #239, point 4): the save bar at the form's foot
+  // stands quiet until there is something to save. Both
+  // sides come out of formOf, so the comparison is between
+  // two shapes of the one maker's making.
+  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(formOf(selected));
+
+  const setColumnWidth = (index: number, widthHint: number | null) => {
+    if (!form) return;
+    setForm({
+      ...form,
+      columns: form.columns.map((c, j) => (j === index ? { ...c, widthHint } : c)),
+    });
+  };
+
+  const setColumnVertical = (index: number, verticalWriting: boolean) => {
+    if (!form) return;
+    setForm({
+      ...form,
+      columns: form.columns.map((c, j) => (j === index ? { ...c, verticalWriting } : c)),
+    });
+  };
+
+  const setColumnLineBreakParts = (index: number, lineBreakParts: boolean) => {
+    if (!form) return;
+    setForm({
+      ...form,
+      columns: form.columns.map((c, j) => (j === index ? { ...c, lineBreakParts } : c)),
+    });
+  };
+
   const save = () => {
     if (!form) return;
     void run(async () => {
@@ -211,7 +270,12 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
           dutyDefinitionId: c.dutyDefinitionId,
           targetGroupId: c.targetGroupId,
           groupSameValues: c.groupSameValues,
-          widthHint: c.widthHint,
+          verticalWriting: c.verticalWriting ?? false,
+          lineBreakParts: c.lineBreakParts,
+          // A width typed here is stored inside its column's
+          // bounds, as the table's drag keeps it (Issue #223).
+          widthHint:
+            c.widthHint == null ? null : clampColumnWidth(c, c.widthHint, formShowEventTime, items),
           sort: i + 1,
         })),
       });
@@ -224,25 +288,43 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   return (
     <div>
       <h2>表</h2>
-      <div className="settings-view-switcher" role="group" aria-label="表の切り替え">
-        {listed.map((view) => (
-          <button
-            key={view.id}
-            type="button"
-            className="btn btn-small"
-            aria-pressed={selectedId === view.id}
-            disabled={busy}
-            onClick={() => select(view)}
-          >
-            {view.name}
+      {ctx.openPublish && (
+        <p className="settings-print-link">
+          <span className="dim">紙の大きさ・向きなどの印刷の設定は、こちらから開けます。</span>
+          <button type="button" className="btn btn-small" onClick={ctx.openPublish}>
+            印刷の設定を開く
           </button>
+        </p>
+      )}
+      <ul className="settings-view-list">
+        {listed.map((view) => (
+          <li
+            key={view.id}
+            className={
+              selectedId === view.id ? "settings-view-row is-selected" : "settings-view-row"
+            }
+          >
+            <button
+              type="button"
+              className="settings-view-name"
+              aria-current={selectedId === view.id || undefined}
+              disabled={busy}
+              onClick={() => select(view)}
+            >
+              {view.name}
+            </button>
+            <span className="dim">{LAYOUT_LABELS[view.layout] ?? view.layout}</span>
+            <span className="dim">{VIEW_AUDIENCE_LABELS[view.audience] ?? view.audience}</span>
+          </li>
         ))}
+      </ul>
+      <div className="settings-row">
         <button type="button" className="btn btn-small" disabled={busy} onClick={startNew}>
-          表を足す
+          表を追加
         </button>
         {selected && (
           <button type="button" className="btn btn-small" disabled={busy} onClick={startDuplicate}>
-            この表を複製して足す
+            この表を複製して追加
           </button>
         )}
       </div>
@@ -363,6 +445,33 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   ))}
                 </select>
               </label>
+              {/* Whether the view's entry lines carry their
+                  times (Issue #191): a per-view choice kept in
+                  the layout params as showEventTime — a view
+                  that never said shows them. The setting speaks
+                  of entries, not events alone: it governs the
+                  absences' times too (Issue #225). The timeline
+                  names no toggle: its times are positions, not
+                  text. */}
+              {form.layout !== "week_timeline" && (
+                <label>
+                  <input
+                    type="checkbox"
+                    aria-label="時刻を表示する"
+                    checked={form.layoutParams?.["showEventTime"] !== false}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        layoutParams: {
+                          ...(form.layoutParams ?? {}),
+                          showEventTime: e.target.checked,
+                        },
+                      })
+                    }
+                  />{" "}
+                  時刻を表示する
+                </label>
+              )}
               <fieldset className="settings-checks">
                 <legend>列（上から順に左から並びます。ドラッグでも並び替えられます）</legend>
                 {form.columns.map((column, i) => {
@@ -385,10 +494,108 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       >
                         ⠿
                       </span>
-                      <span>{columnLabel(column, previewBootstrap)}</span>
+                      <span className="settings-column-name">
+                        {columnLabel(column, previewBootstrap)}
+                      </span>
                       {staffOnlyInFamilyView && (
                         <span className="dim">（職員だけの項目です。この表には出ません）</span>
                       )}
+                      {/* The column's width in px (Issue #223):
+                          empty is the automatic width, and
+                          自動に戻す clears a set one. The drag
+                          on the row itself is for reordering, so
+                          these controls keep it from starting. */}
+                      <span
+                        className="settings-column-width"
+                        onDragStart={(e) => e.stopPropagation()}
+                      >
+                        <label>
+                          幅{" "}
+                          <input
+                            type="number"
+                            aria-label={`${columnLabel(column, previewBootstrap)}の幅（px）`}
+                            placeholder="自動"
+                            min={minColumnWidth(column, formShowEventTime, items)}
+                            max={COLUMN_WIDTH_MAX}
+                            step={1}
+                            value={column.widthHint ?? ""}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const parsed = raw === "" ? null : Number.parseInt(raw, 10);
+                              setColumnWidth(
+                                i,
+                                parsed === null || Number.isNaN(parsed) ? null : parsed,
+                              );
+                            }}
+                            onBlur={() => {
+                              if (column.widthHint == null) return;
+                              const clamped = clampColumnWidth(
+                                column,
+                                column.widthHint,
+                                formShowEventTime,
+                                items,
+                              );
+                              if (clamped !== column.widthHint) setColumnWidth(i, clamped);
+                            }}
+                          />{" "}
+                          px
+                        </label>
+                        {column.widthHint != null && (
+                          <button
+                            type="button"
+                            className="btn btn-small btn-quiet"
+                            onClick={() => setColumnWidth(i, null)}
+                          >
+                            自動に戻す
+                          </button>
+                        )}
+                      </span>
+                      {/* Vertical writing for this column
+                          (Issue #241): the heading and the
+                          values stand upright in vertical
+                          strips on the rows tables and the
+                          publications. A duty or day column
+                          may then stand as narrow as 24px;
+                          the event column and a free text
+                          column keep their own width floors
+                          either way (Issue #241 review). The
+                          transposed table keeps its horizontal
+                          text either way. */}
+                      <label
+                        className="settings-column-vertical"
+                        onDragStart={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`${columnLabel(column, previewBootstrap)}を縦書きで表示する`}
+                          checked={column.verticalWriting ?? false}
+                          onChange={(e) => setColumnVertical(i, e.target.checked)}
+                        />{" "}
+                        縦書きで表示する
+                      </label>
+                      {/* A daily item's parts — one per target
+                          group, "1年 14:40／6年 15:35" — stand
+                          one per line instead of the one-line
+                          join (Issue #240). Only a daily item's
+                          column has parts to break; a duty
+                          column keeps its joined form, as the
+                          Issue decided. An event_list item's
+                          column draws entry lines, not parts,
+                          so the switch would change nothing
+                          there and is not offered (Issue #240,
+                          review). */}
+                      {column.sourceKind === "daily_item" &&
+                        columnItem?.valueType !== "event_list" && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              aria-label={`${columnLabel(column, previewBootstrap)}をパートごとに改行する`}
+                              checked={column.lineBreakParts}
+                              onChange={(e) => setColumnLineBreakParts(i, e.target.checked)}
+                            />{" "}
+                            パートごとに改行する
+                          </label>
+                        )}
                       <button
                         type="button"
                         className="btn btn-small"
@@ -490,6 +697,8 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                             dutyDefinitionId: addKind === "duty" ? addRef : null,
                             targetGroupId: null,
                             groupSameValues: true,
+                            verticalWriting: false,
+                            lineBreakParts: false,
                             widthHint: null,
                             sort: form.columns.length + 1,
                           },
@@ -498,24 +707,75 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       setAddRef("");
                     }}
                   >
-                    列を足す
+                    列を追加
                   </button>
                 </div>
               </fieldset>
               <div>
                 <p className="dim">仕上がりの見本</p>
-                <table className="rows-table settings-preview">
+                <table
+                  className={`rows-table settings-preview${
+                    form.columns.some((c) => c.widthHint != null) ? " cols-fixed" : ""
+                  }`}
+                >
+                  {form.columns.some((c) => c.widthHint != null) && (
+                    <colgroup>
+                      <col style={{ width: DATE_COLUMN_WIDTH }} />
+                      {form.columns.map((column) => (
+                        <col
+                          key={column.id}
+                          style={
+                            column.widthHint != null
+                              ? {
+                                  width: clampColumnWidth(
+                                    column,
+                                    column.widthHint,
+                                    formShowEventTime,
+                                    items,
+                                  ),
+                                }
+                              : undefined
+                          }
+                        />
+                      ))}
+                    </colgroup>
+                  )}
                   <thead>
                     <tr>
                       <th>日付</th>
                       {form.columns.map((column, i) => (
                         <th
                           key={column.id}
-                          className={`settings-preview-head${dragClass(i)}`}
+                          className={`settings-preview-head${dragClass(i)}${
+                            column.verticalWriting ? " col-vertical" : ""
+                          }`}
                           title="ドラッグで並び替え"
                           {...columnDragProps(i)}
                         >
-                          {columnLabel(column, previewBootstrap)}
+                          {headingStandsVertical(
+                            column,
+                            // The preview judges the heading by
+                            // the width the column stands at in
+                            // it, as the real tables do (Issue
+                            // #241 re-review): a width it was
+                            // given, inside its bounds — a column
+                            // with none stands at the automatic
+                            // width the preview cannot measure,
+                            // so it is judged by no width.
+                            column.widthHint == null
+                              ? null
+                              : clampColumnWidth(
+                                  column,
+                                  column.widthHint,
+                                  formShowEventTime,
+                                  items,
+                                ),
+                            items,
+                          ) ? (
+                            <span className="v-head">{columnLabel(column, previewBootstrap)}</span>
+                          ) : (
+                            columnLabel(column, previewBootstrap)
+                          )}
                         </th>
                       ))}
                     </tr>
@@ -525,15 +785,31 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       <tr key={day}>
                         <td>{day}</td>
                         {form.columns.map((column) => (
-                          <td key={column.id}>{sampleValue(column)}</td>
+                          <td key={column.id}>
+                            {column.verticalWriting ? (
+                              <VerticalParts parts={[sampleValue(column)]} />
+                            ) : (
+                              sampleValue(column)
+                            )}
+                          </td>
                         ))}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <div className="settings-row">
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
+              {/* The save bar (Issue #239, point 4): held at
+                  the screen's foot, so a long column list never
+                  has to be scrolled past to save; the save
+                  button takes the primary colour only while
+                  the form carries a change. */}
+              <div className="settings-save-bar">
+                <button
+                  type="button"
+                  className={dirty ? "btn btn-primary" : "btn"}
+                  disabled={busy}
+                  onClick={save}
+                >
                   表を保存
                 </button>
                 {selected && (
@@ -604,7 +880,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
         </>
       )}
       {form === null && listed.length === 0 && archivedViews.length === 0 && (
-        <p className="dim">まだ表がありません。「表を足す」から作れます。</p>
+        <p className="dim">まだ表がありません。「表を追加」から作れます。</p>
       )}
     </div>
   );

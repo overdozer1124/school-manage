@@ -7,12 +7,14 @@ import {
   normalizeVisibility,
   type Audience,
   type CalendarEventInput,
+  type CalendarEventRecord,
 } from "@school-manage/calendar-types";
 import type { AuthConfig } from "../auth/config.js";
 import { AuthError } from "../auth/errors.js";
 import { requireMember, requireWriter } from "../auth/guards.js";
 import type { AuthStore } from "../db/authStore.js";
 import { RevisionConflictError } from "../db/changes.js";
+import type { AttachmentStore } from "../db/attachments.js";
 import {
   EventConflictError,
   EventNotFoundError,
@@ -48,6 +50,11 @@ export interface EventsRouterDeps {
   config: AuthConfig;
   authStore: AuthStore;
   eventStore: EventStore;
+  /** When wired, staff reads carry each event's live attachment
+   *  count (Issue #253): the tables draw the clip mark from it.
+   *  Non-staff audiences never see the field — the public side
+   *  shows neither attachments nor marks (論点4). */
+  attachmentStore?: AttachmentStore;
 }
 
 function bodyObject(req: Request): Record<string, unknown> {
@@ -168,13 +175,36 @@ export function createEventsRouter(deps: EventsRouterDeps): Router {
   const router = Router();
   const base = "/calendar/events";
 
+  /** Staff read bodies with the attachment counts filled in
+   *  (Issue #253). The count rides as an extra field the shared
+   *  record schema does not know; the schedule passes records
+   *  through untouched, so the tables can draw their marks. */
+  async function withCounts(
+    schoolId: string,
+    items: CalendarEventRecord[],
+    bodies: Record<string, unknown>[],
+    audience: Audience,
+  ): Promise<Record<string, unknown>[]> {
+    if (audience !== "staff" || !deps.attachmentStore || items.length === 0) return bodies;
+    const counts = await deps.attachmentStore.countsForOwners(
+      schoolId,
+      "event",
+      items.map((item) => item.id),
+    );
+    return bodies.map((body, index) => {
+      const count = counts.get(items[index]!.id);
+      return count ? { ...body, attachmentCount: count } : body;
+    });
+  }
+
   router.get(base, async (req, res) => {
     try {
       const { claims } = await requireMember(deps, req);
       const range = parseRange(req);
       const audience = parseAudience(req);
       const items = await deps.eventStore.listRange(claims.schoolId, range, audience);
-      res.json({ items: items.map((item) => readResponse(item, audience)) });
+      const bodies = items.map((item) => readResponse(item, audience));
+      res.json({ items: await withCounts(claims.schoolId, items, bodies, audience) });
     } catch (error) {
       handleError(res, error);
     }
@@ -186,7 +216,13 @@ export function createEventsRouter(deps: EventsRouterDeps): Router {
       const audience = parseAudience(req);
       const item = await deps.eventStore.get(claims.schoolId, req.params.id as string, audience);
       if (!item) throw new EventNotFoundError(req.params.id as string);
-      res.json(readResponse(item, audience));
+      const [body] = await withCounts(
+        claims.schoolId,
+        [item],
+        [readResponse(item, audience)],
+        audience,
+      );
+      res.json(body);
     } catch (error) {
       handleError(res, error);
     }

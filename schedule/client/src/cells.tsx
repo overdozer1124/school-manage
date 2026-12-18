@@ -8,24 +8,36 @@ import {
 import { createPortal } from "react-dom";
 import {
   applyEntryOrder,
+  clockStartMinutes,
   isValidTimeString,
   timeToMinutes,
   type EntryRef,
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
-import { EntryText, SegmentedText } from "./cellText";
+import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
+import { BadgeMark, EntryText, StyledPartsText, StyledVerticalParts } from "./cellText";
 import { ClockDial } from "./ClockPicker";
+import { entryNarrowRef } from "./entryNarrow";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
-import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
+import { BadgeSelect, EntryStyleSwatches } from "./detail/EntryStyleFields";
+import { eventValueInputOf, QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
   absenceDisplayEntries,
   absenceLineText,
   axisEntries,
+  badgeDefinitionOf,
   columnLabel,
-  dailyCellText,
+  dailyCellStyledParts,
+  dailyValueBadgeIdOf,
   dailyValueForTarget,
+  dailyValueStyleOf,
   dailyValueText,
+  entryBadgeIdOf,
+  entryStyleClassName,
+  entryStyleOf,
+  PLAIN_ENTRY_STYLE,
+  type EntryStyle,
   eventTimeText,
   eventTitle,
   matchRoleByName,
@@ -40,6 +52,7 @@ import {
 import type {
   BootstrapData,
   DailyValueData,
+  EventValueData,
   ItemDefinitionData,
   KindTemplateData,
   RangeDayData,
@@ -47,6 +60,29 @@ import type {
   TargetRefData,
   ViewColumnData,
 } from "./types";
+
+/** A daily value's display in the column's own writing
+ *  (Issue #241): a column in vertical writing stands its
+ *  parts as upright strips; any other column joins them the
+ *  long-standing way, or stands them one per line in a
+ *  line-break column (Issue #240). The parts arrive styled
+ *  (Issue #250): each part is one value's — or one style
+ *  run's — text, drawn in that value's colour and weight.
+ *  In vertical writing a part splits at its own "／" into
+ *  strips, as the joined text always did — except a free
+ *  text's, whose "／" belong to the prose and stand inside
+ *  its strip (Issue #241 review). The editors themselves
+ *  never stand vertical — this is the display the cell rests
+ *  at. */
+function dailyDisplayText(column: ViewColumnData, day: RangeDayData, bootstrap: BootstrapData) {
+  const parts = dailyCellStyledParts(day, column, bootstrap);
+  const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  return column.verticalWriting ? (
+    <StyledVerticalParts parts={parts} split={item?.valueType !== "text"} />
+  ) : (
+    <StyledPartsText parts={parts} lineBreak={column.lineBreakParts} />
+  );
+}
 
 /**
  * The editable cells of the rows table (Issue #35): select a cell
@@ -64,19 +100,20 @@ import type {
  * has: view columns carry no per-column kind binding in this
  * implementation. The event_category column takes events only
  * (Issue #174) — trips, deadlines and leave are entered from
- * their own columns — while the day's events and absences both
- * still show as its entries. An event_list item column is bound
- * to the kind template of the item's own key (the 〆切 column to
- * the deadline template, the 職員動静 column to the absence
- * kinds), which is how the presets already name them.
+ * their own columns — and shows events only (Issue #217): the
+ * day's absences never stand here, in any view. An event_list
+ * item column is bound to the kind template of the item's own
+ * key (the 〆切 column to the deadline template, the 休暇 column
+ * to the leave template), which is how the presets already name
+ * them; the 職員動静 column is the one bundle — the absence
+ * kinds except leave (Issue #217).
  *
  * A trip or leave whose person is not settled yet — a placeholder
  * name, or a trip known only by its title — is a provisional
  * entry: an event carrying the absence template's name as its
  * kindLabel (lib's provisionalTemplateOf). It lives in its kind's
- * column, read exactly as typed, and the event column leaves it
- * there when the view has that column; in a view without one it
- * keeps showing in the event column, as it did before. Rewriting
+ * column, read exactly as typed; the event column never shows
+ * it, as it shows no absence (Issue #217, 論点1 (b)). Rewriting
  * a provisional entry with a roster name turns it into a real
  * absence (PR #75 review, 推奨 3; Araki's cases, 2026-11-16).
  * If the absence is registered but the provisional event cannot
@@ -113,6 +150,12 @@ interface CellProps {
    *  the value with no target. Undefined keeps the whole cell,
    *  every target at once, as the rows tables draw it. */
   targetId?: string | null;
+  /** The view's showEventTime (Issue #191): false drops the
+   *  time prefixes from the cell's lines — the events' and,
+   *  since Issue #225, the absences' alike — titles only.
+   *  Undefined — a caller that does not speak for a view — keeps
+   *  the times, as every view that never said does. */
+  showEventTime?: boolean;
 }
 
 /**
@@ -271,13 +314,20 @@ interface EntryPlan {
   absenceFamily: boolean;
 }
 
-/** The absence templates whose provisional entries a sibling
- *  column of the same view claims as its own: a 職員動静 column
- *  claims every absence kind, a column bound to one absence
- *  template claims that kind. The event column leaves a claimed
- *  provisional to its own column — no double display — and keeps
- *  showing it when no column of the view claims it. */
-function claimedProvisionalLabels(column: ViewColumnData, bootstrap: BootstrapData): Set<string> {
+/** The school's leave template, if it has one: the absence kind
+ *  Issue #217 took out of the 職員動静 bundle into a column of
+ *  its own. */
+function leaveTemplateOf(bootstrap: BootstrapData): KindTemplateData | null {
+  return templateForKind(bootstrap, "absence", "leave");
+}
+
+/** The event kinds a sibling column of the same view claims as
+ *  its own: a column bound to one event template (the 〆切 column
+ *  to the deadline template) takes that kind's events, and the
+ *  event column leaves them to it — no double display (Issue
+ *  #217, 論点5). The plain event kind is never claimed: it is
+ *  the event column's own. */
+function claimedEventKinds(column: ViewColumnData, bootstrap: BootstrapData): Set<string> {
   const claimed = new Set<string>();
   const view = bootstrap.views.find((v) => v.id === column.viewDefinitionId);
   if (!view) return claimed;
@@ -285,17 +335,35 @@ function claimedProvisionalLabels(column: ViewColumnData, bootstrap: BootstrapDa
     if (sibling.id === column.id || sibling.sourceKind !== "daily_item") continue;
     const item = bootstrap.itemDefinitions.find((i) => i.id === sibling.itemDefinitionId);
     if (!item || item.valueType !== "event_list") continue;
-    if (item.key === "staff_movement") {
-      for (const t of bootstrap.kindTemplates) {
-        if (t.subjectKind === "absence") claimed.add(t.name);
-      }
-      continue;
-    }
     const bound =
       bootstrap.kindTemplates.find((t) => t.key === item.key || t.kindCode === item.key) ?? null;
-    if (bound?.subjectKind === "absence") claimed.add(bound.name);
+    if (bound?.subjectKind === "event" && bound.kindCode !== "event") claimed.add(bound.kindCode);
   }
   return claimed;
+}
+
+/** The events the event column shows: the day's events narrowed
+ *  the way Issue #217 settled. No provisional entries — they are
+ *  absences not yet settled, and stand in their absence column —
+ *  and no event whose kind a sibling column of the same view
+ *  claims as its own (a deadline, where the view carries a 〆切
+ *  column; 論点5). Absences are not events and are never among
+ *  them. Shared by the entry cells' plan below and the read-only
+ *  tables' text lines (RowsTable's TableBodyCell), so the two
+ *  renderings of the one column cannot drift apart: a read-only
+ *  table — the public screen, the calendar's day detail — follows
+ *  the same rule as the editable one (Issue #217 review). */
+export function eventColumnEvents(
+  day: RangeDayData,
+  column: ViewColumnData,
+  bootstrap: BootstrapData,
+): Record<string, unknown>[] {
+  const claimedKinds = claimedEventKinds(column, bootstrap);
+  return day.events.filter((e) => {
+    if (provisionalTemplateOf(e, bootstrap)) return false;
+    const kind = stringField(e, "kind");
+    return kind === null || !claimedKinds.has(kind);
+  });
 }
 
 /** Which entries a column shows and which kinds can be added, per
@@ -308,37 +376,45 @@ function entryPlan(
 ): EntryPlan | null {
   const templates = bootstrap.kindTemplates;
   if (column.sourceKind === "event_category") {
-    const claimed = claimedProvisionalLabels(column, bootstrap);
     // The event column takes events only (Issue #174): trips,
     // deadlines and leave are entered from their own columns, so
     // the kind chips — every template of the school — no longer
-    // stand here. What the column SHOWS is unchanged: absences
-    // still appear in it.
+    // stand here. And it shows events only (Issue #217, 論点1
+    // (b)): the events it shows are eventColumnEvents' narrowing,
+    // the same one the read-only tables draw.
     const eventTemplate = templateForKind(bootstrap, "event", "event");
     return {
       templates: eventTemplate ? [eventTemplate] : [],
       primary: eventTemplate ?? templates[0] ?? null,
-      events: day.events.filter((e) => {
-        const provisional = provisionalTemplateOf(e, bootstrap);
-        return !provisional || !claimed.has(provisional.name);
-      }),
-      absences: day.absences,
+      events: eventColumnEvents(day, column, bootstrap),
+      absences: [],
       absenceFamily: false,
     };
   }
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   if (!item || item.valueType !== "event_list") return null;
   if (item.key === "staff_movement") {
-    // 職員動静 is the staff-only bundle of trips, training and leave
-    // (DESIGN schedule 5.2 scenario 8): its entries are absences,
-    // together with the provisional entries of every absence kind.
-    const absenceTemplates = templates.filter((t) => t.subjectKind === "absence");
+    // 職員動静 is the staff-only bundle of the absence kinds
+    // except leave (DESIGN schedule 5.2 scenario 8, as Issue
+    // #217 narrowed it): its entries are absences, together with
+    // the provisional entries of those kinds. Leave — the day's
+    // leave absences, the leave provisionals and the leave kind
+    // offered for input alike — stands in the leave column, in
+    // every view, whether the view carries that column or not
+    // (論点2).
+    const leave = leaveTemplateOf(bootstrap);
+    const absenceTemplates = templates.filter(
+      (t) => t.subjectKind === "absence" && t.key !== leave?.key,
+    );
     return {
       templates: absenceTemplates,
       primary:
         templateForKind(bootstrap, "absence", "business_trip") ?? absenceTemplates[0] ?? null,
-      events: day.events.filter((e) => provisionalTemplateOf(e, bootstrap) !== null),
-      absences: day.absences,
+      events: day.events.filter((e) => {
+        const provisional = provisionalTemplateOf(e, bootstrap);
+        return provisional !== null && provisional.key !== leave?.key;
+      }),
+      absences: leave ? day.absences.filter((a) => a["kind"] !== leave.kindCode) : day.absences,
       absenceFamily: true,
     };
   }
@@ -390,6 +466,12 @@ export function buildEventRecord(
     locationText: null,
     purpose: null,
     description: null,
+    // A new entry stands plain (Issue #250): the style fields
+    // ride on every record, as the platform's own shape has
+    // them. It wears no badge either (Issue #251).
+    textColor: null,
+    bold: false,
+    badgeId: null,
     certainty: "confirmed",
     visibility: "staff_only",
     targets: [],
@@ -419,6 +501,11 @@ export function buildAbsenceRecord(
     note: null,
     location: null,
     subdivisionKey: null,
+    // A new absence stands plain (Issue #250), as a new event
+    // does, and wears no badge (Issue #251).
+    textColor: null,
+    bold: false,
+    badgeId: null,
   };
 }
 
@@ -501,12 +588,15 @@ export function EntryCell({
   active,
   seedText,
   onDeactivate,
+  showEventTime,
 }: CellProps) {
   const plan = entryPlan(day, column, bootstrap);
-  // The cell's lines in their reading order (Issue #178): the
-  // plan's events and absences together, arranged by the day's
-  // saved entry order — the shared rule every table, the
-  // public view and the printed publications apply alike.
+  // The cell's lines in their reading order (Issues #178 and
+  // #228): the plan's events and absences together, arranged by
+  // the shared rule every table, the public view and the
+  // printed publications apply alike — clock-timed lines first
+  // in start-time order, the rest by the day's saved entry
+  // order.
   type CellEntry = {
     kind: "event" | "absence";
     record: Record<string, unknown>;
@@ -525,26 +615,30 @@ export function EntryCell({
             ...plan.events.map((event): CellEntry => ({
               kind: "event",
               record: event,
-              text: `${eventTimeText(event)}${
+              text: `${eventTimeText(event, showEventTime !== false)}${
                 plan.absenceFamily && provisionalTemplateOf(event, bootstrap)
                   ? provisionalLineText(event, bootstrap)
                   : eventTitle(event)
               }`,
             })),
-            ...absenceDisplayEntries(plan.absences, bootstrap, day.date).map(
-              (entry): CellEntry => ({
-                kind: "absence",
-                record: entry.record,
-                text: entry.text,
-                members: entry.members,
-              }),
-            ),
+            ...absenceDisplayEntries(
+              plan.absences,
+              bootstrap,
+              day.date,
+              showEventTime !== false,
+            ).map((entry): CellEntry => ({
+              kind: "absence",
+              record: entry.record,
+              text: entry.text,
+              members: entry.members,
+            })),
           ],
           (entry) => ({
             kind: entry.kind,
             id: stringField(entry.record, "id") ?? "",
           }),
           day.entryOrder,
+          (entry) => clockStartMinutes(entry.record["time"]),
         );
   // The day's whole entry sequence, in its current reading
   // order: a reorder in this cell replaces this cell's entries
@@ -555,18 +649,19 @@ export function EntryCell({
   const daySequence = (): EntryRef[] =>
     applyEntryOrder(
       [
-        ...day.events.map((event): EntryRef => ({
-          kind: "event",
-          id: stringField(event, "id") ?? "",
+        ...day.events.map((event) => ({
+          ref: { kind: "event", id: stringField(event, "id") ?? "" } as EntryRef,
+          time: event["time"],
         })),
-        ...day.absences.map((absence): EntryRef => ({
-          kind: "absence",
-          id: stringField(absence, "id") ?? "",
+        ...day.absences.map((absence) => ({
+          ref: { kind: "absence", id: stringField(absence, "id") ?? "" } as EntryRef,
+          time: absence["time"],
         })),
       ],
-      (ref) => ref,
+      (entry) => entry.ref,
       day.entryOrder,
-    );
+      (entry) => clockStartMinutes(entry.time),
+    ).map((entry) => entry.ref);
   /** Saves this cell's entries in the given order: they take
    *  their own slots in the day's sequence, every other entry
    *  of the day keeps its place. */
@@ -693,7 +788,7 @@ export function EntryCell({
     }
   }, [active, template?.key, inputMode]);
 
-  if (!plan) return <SegmentedText text={dailyCellText(day, column, bootstrap)} />;
+  if (!plan) return dailyDisplayText(column, day, bootstrap);
 
   const fail = (cause: unknown) => {
     if (cause instanceof UnauthorizedError) {
@@ -942,8 +1037,28 @@ export function EntryCell({
     // that trails a real drag is suppressed, so a drop never
     // also opens the modal.
     const grabbable = subjectKind === "event" && changeable && drag !== undefined;
+    // The entry's own text style (Issue #250): the line draws
+    // in the record's colour and weight — a gathered absence
+    // line's members all share the first member's style, the
+    // style standing in their group key.
+    const styleClass = entryStyleClassName(entryStyleOf(record));
+    // The clip mark (Issue #253): a gathered line marks when any
+    // of its members carries files; the count itself is read off
+    // the member records, which carry it only when this reader
+    // may open the files (論点4).
+    const markRecord =
+      entry && (entry.members?.length ?? 0) > 1
+        ? { attachmentCount: attachmentCountOf(entry.members ?? []) }
+        : record;
+    // The entry's badge (Issue #251): the record names it by id
+    // — a gathered line's members all share the first member's,
+    // the badge standing in their group key — and the bootstrap's
+    // definitions give it its word and colour. A record shaped
+    // without the field (a hidden leave's restricted shape)
+    // names none, so no badge stands.
+    const badge = badgeDefinitionOf(bootstrap, entryBadgeIdOf(record));
     return (
-      <li key={id} className="entry-line">
+      <li key={id} className="entry-line" ref={entryNarrowRef}>
         {editable ? (
           // Clicking an existing entry opens the detail modal
           // (6.2-5); the click does not also activate the cell
@@ -952,7 +1067,7 @@ export function EntryCell({
             type="button"
             className={`entry-text entry-open${grabbable ? " drag-grabbable" : ""}${
               drag?.draggingId === id ? " dragging-source" : ""
-            }${drag?.justMovedId === id ? " just-moved" : ""}`}
+            }${drag?.justMovedId === id ? " just-moved" : ""}${styleClass ? ` ${styleClass}` : ""}`}
             onPointerDown={grabbable ? (e) => drag.startDrag(record, day.date, text, e) : undefined}
             onClick={(e) => {
               e.stopPropagation();
@@ -964,11 +1079,13 @@ export function EntryCell({
               openDetail(subjectKind, record);
             }}
           >
-            <EntryText text={text} />
+            <EntryText text={text} badge={badge} />
+            <AttachmentMark record={markRecord} />
           </button>
         ) : (
-          <span className="entry-text">
-            <EntryText text={text} />
+          <span className={`entry-text${styleClass ? ` ${styleClass}` : ""}`}>
+            <EntryText text={text} badge={badge} />
+            <AttachmentMark record={markRecord} />
           </span>
         )}
       </li>
@@ -977,7 +1094,10 @@ export function EntryCell({
 
   return (
     <div className="entry-cell">
-      <ul className="entry-list">
+      {/* A column in vertical writing (Issue #241) stands its
+          lines as upright strips side by side; the lines stay
+          the same buttons, only their text turns. */}
+      <ul className={`entry-list${column.verticalWriting ? " entry-list-vertical" : ""}`}>
         {cellEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text, entry))}
       </ul>
       {active && template && (
@@ -1157,13 +1277,16 @@ export function EntryCell({
                 <li key={stringField(member, "id") ?? ""} className="entry-line">
                   <button
                     type="button"
-                    className="entry-text entry-open"
+                    className={`entry-text entry-open ${entryStyleClassName(entryStyleOf(member))}`}
                     onClick={() => {
                       setGroupPick(null);
                       openDetail("absence", member);
                     }}
                   >
-                    {absenceLineText(member, bootstrap)}
+                    <EntryText
+                      text={absenceLineText(member, bootstrap, showEventTime !== false)}
+                      badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(member))}
+                    />
                   </button>
                 </li>
               ))}
@@ -1186,10 +1309,19 @@ export function EntryCell({
               </button>
             </div>
             <p className="sidebar-order-note">
-              ドラッグか「上へ」「下へ」で入れ替えます。並びはこの日のすべての表で共通です。
+              ドラッグか「上へ」「下へ」で入れ替えます。並びはこの日のすべての表で共通です。時刻つきの予定は、時刻の順に並びます。
             </p>
             <ul className="sidebar-order-list">
               {reorderList.map((entry, i) => {
+                // A clock-timed line stands in start-time order
+                // and cannot be moved by hand (Issue #228): the
+                // timed lines form the list's head, dimmed, with
+                // no drag and no working move buttons, and an
+                // untimed line cannot be moved up into them.
+                const timed = clockStartMinutes(entry.record["time"]) !== null;
+                const timedCount = reorderList.filter(
+                  (e) => clockStartMinutes(e.record["time"]) !== null,
+                ).length;
                 const move = (delta: number) => {
                   const next = [...reorderList];
                   const [taken] = next.splice(i, 1);
@@ -1200,13 +1332,17 @@ export function EntryCell({
                 return (
                   <li
                     key={`${entry.kind}:${stringField(entry.record, "id") ?? entry.text}`}
-                    className={`sidebar-order-row${reorderDragIndex === i ? " dragging" : ""}`}
-                    draggable
-                    onDragStart={(e) => {
-                      setReorderDragIndex(i);
-                      e.dataTransfer?.setData("text/plain", entry.text);
-                      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-                    }}
+                    className={`sidebar-order-row${reorderDragIndex === i ? " dragging" : ""}${timed ? " timed" : ""}`}
+                    draggable={!timed}
+                    onDragStart={
+                      timed
+                        ? undefined
+                        : (e) => {
+                            setReorderDragIndex(i);
+                            e.dataTransfer?.setData("text/plain", entry.text);
+                            if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                          }
+                    }
                     onDragEnd={() => setReorderDragIndex(null)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
@@ -1216,7 +1352,9 @@ export function EntryCell({
                       if (
                         reorderDragIndex !== null &&
                         reorderDragIndex !== i &&
-                        moved !== undefined
+                        moved !== undefined &&
+                        !timed &&
+                        reorderDragIndex >= timedCount
                       ) {
                         const next = [...reorderList];
                         next.splice(reorderDragIndex, 1);
@@ -1229,7 +1367,7 @@ export function EntryCell({
                     <span
                       className="settings-drag-handle"
                       aria-hidden="true"
-                      title="ドラッグで並び替え"
+                      title={timed ? undefined : "ドラッグで並び替え"}
                     >
                       ⠿
                     </span>
@@ -1238,7 +1376,7 @@ export function EntryCell({
                       type="button"
                       className="btn btn-small"
                       aria-label={`${entry.text}を上へ`}
-                      disabled={i === 0}
+                      disabled={timed || i <= timedCount}
                       onClick={() => move(-1)}
                     >
                       ↑ 上へ
@@ -1247,7 +1385,7 @@ export function EntryCell({
                       type="button"
                       className="btn btn-small"
                       aria-label={`${entry.text}を下へ`}
-                      disabled={i === reorderList.length - 1}
+                      disabled={timed || i === reorderList.length - 1}
                       onClick={() => move(1)}
                     >
                       ↓ 下へ
@@ -1312,6 +1450,55 @@ export function DailyCell({
 }: CellProps) {
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   const [notice, setNotice] = useState<string | null>(null);
+  // Style choices waiting for a value's first save (Issue
+  // #250), keyed by target; see the style editor below. The
+  // ref mirrors the drafts as they are applied, so a change
+  // made before the re-render lands still composes on the
+  // choice before it.
+  const [styleDrafts, setStyleDrafts] = useState<Record<string, EntryStyle>>({});
+  const styleDraftsRef = useRef<Record<string, EntryStyle>>({});
+  // The chain the style saves for standing values go out on,
+  // in the order they were chosen (see applyStyle below).
+  const styleSaveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const applyStyleDraft = (key: string, next: EntryStyle) => {
+    styleDraftsRef.current = { ...styleDraftsRef.current, [key]: next };
+    setStyleDrafts(styleDraftsRef.current);
+  };
+  // A draft is spent once the style it holds has been saved:
+  // the row itself carries the style from then on, and a draft
+  // left standing would be picked up again by the next save of
+  // the value's text alone — putting a colour back over an
+  // undo, or over a newer choice someone else saved meanwhile
+  // (Issue #250 review). Only the draft that is still the very
+  // style a save carried is dropped; a newer choice made while
+  // that write was out replaces it and stands.
+  const dropStyleDraftIfCurrent = (key: string, style: EntryStyle) => {
+    if (styleDraftsRef.current[key] !== style) return;
+    const next = { ...styleDraftsRef.current };
+    delete next[key];
+    styleDraftsRef.current = next;
+    setStyleDrafts(next);
+  };
+  // Badge choices waiting for a value's first save (Issue
+  // #251), under the same draft discipline as the styles: a
+  // draft is the badge id (or null, for バッジなし) chosen for a
+  // target, it rides with the value's first save, and it is
+  // spent once a save has carried it — a draft left standing
+  // would put a badge back over an undo or a newer choice.
+  const [badgeDrafts, setBadgeDrafts] = useState<Record<string, string | null>>({});
+  const badgeDraftsRef = useRef<Record<string, string | null>>({});
+  const badgeSaveChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  const applyBadgeDraft = (key: string, next: string | null) => {
+    badgeDraftsRef.current = { ...badgeDraftsRef.current, [key]: next };
+    setBadgeDrafts(badgeDraftsRef.current);
+  };
+  const dropBadgeDraftIfCurrent = (key: string, badgeId: string | null) => {
+    if (badgeDraftsRef.current[key] !== badgeId) return;
+    const next = { ...badgeDraftsRef.current };
+    delete next[key];
+    badgeDraftsRef.current = next;
+    setBadgeDrafts(next);
+  };
   // The leave guards of this cell's time editors (Issue #194):
   // each time control adds its own to the set, and while the
   // cell is active the set, combined, is the guard the tables
@@ -1331,7 +1518,7 @@ export function DailyCell({
       if (activeLeaveGuard === combined) activeLeaveGuard = null;
     };
   }, [editorShown]);
-  if (!item) return <SegmentedText text={dailyCellText(day, column, bootstrap)} />;
+  if (!item) return dailyDisplayText(column, day, bootstrap);
   // The transposed table's slice (Issue #45): this cell is one
   // row — one target — of the item, so it reads and writes only
   // that target's value; the data underneath is the same
@@ -1348,9 +1535,34 @@ export function DailyCell({
   if (!bootstrap.permissions.includes("daily.write") || !active) {
     if (single) {
       const value = singleValue();
-      return <>{value ? dailyValueText(value, item) : ""}</>;
+      // The one-target slice draws the value's text style
+      // (Issue #250) exactly as the transposed table's own
+      // read-only branch does: this early return is also the
+      // display an editor sees between edits, so leaving the
+      // style off here would hide the colour from the very
+      // people who set it.
+      return (
+        <>
+          {value ? (
+            <span className={entryStyleClassName(dailyValueStyleOf(value))}>
+              {/* The value's badge stands before its text here
+                  too (Issue #251). */}
+              {badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(value)) ? (
+                <>
+                  <BadgeMark
+                    badge={badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(value))}
+                  />{" "}
+                </>
+              ) : null}
+              {dailyValueText(value, item)}
+            </span>
+          ) : (
+            ""
+          )}
+        </>
+      );
     }
-    return <SegmentedText text={dailyCellText(day, column, bootstrap)} />;
+    return dailyDisplayText(column, day, bootstrap);
   }
 
   /** Runs one write; true when it landed. A failure leaves the
@@ -1371,14 +1583,119 @@ export function DailyCell({
     }
   };
 
-  const save = (target: TargetRefData | null, value: unknown) =>
+  const styleKeyOf = (target: TargetRefData | null): string =>
+    target === null ? "" : `${target.axis}:${target.id}`;
+  // A save carries a style and a badge independently (Issues
+  // #250 and #251): a field the save does not carry keeps its
+  // stored value — the server's rule — so the value editors
+  // pass only what their own control changed, and the draft a
+  // save carried is spent by that save.
+  const save = (
+    target: TargetRefData | null,
+    value: unknown,
+    style?: EntryStyle,
+    badge?: { badgeId: string | null },
+  ) =>
     runWrite(() =>
-      editor.api.setDailyValue({ date: day.date, itemDefinitionId: item.id, target, value }),
-    );
+      editor.api.setDailyValue({
+        date: day.date,
+        itemDefinitionId: item.id,
+        target,
+        value,
+        ...(style ? { textColor: style.textColor, bold: style.bold } : {}),
+        ...(badge ? { badgeId: badge.badgeId } : {}),
+      }),
+    ).then((landed) => {
+      if (landed && style) dropStyleDraftIfCurrent(styleKeyOf(target), style);
+      if (landed && badge) dropBadgeDraftIfCurrent(styleKeyOf(target), badge.badgeId);
+      return landed;
+    });
   const clear = (target: TargetRefData | null) =>
     runWrite(() =>
       editor.api.deleteDailyValue({ date: day.date, itemDefinitionId: item.id, target }),
     );
+
+  // The values' text styles (Issue #250): a style chosen in
+  // this editor for a target whose cell holds no value yet
+  // waits in styleDrafts (declared with the hooks above) and
+  // rides along with the value's first save; a style chosen
+  // for a value that already stands is saved at once, by
+  // writing the value back as it stands under the new style
+  // (the row-to-input conversion the undo uses). A save that
+  // carries no style leaves the stored style standing — the
+  // server's rule — so the value editors below need no style
+  // of their own. A save that does carry a style spends the
+  // draft it carried (see dropStyleDraftIfCurrent above).
+  // Style saves for standing values go out in the order they
+  // were chosen, chained on styleSaveChainRef: two changes in
+  // quick succession are two writes to one cell, and the
+  // later choice must land last, not race the earlier one.
+  const applyStyle = (target: TargetRefData | null, row: DailyValueData | undefined) => {
+    return (next: EntryStyle) => {
+      applyStyleDraft(styleKeyOf(target), next);
+      if (!row) return;
+      const converted = eventValueInputOf(row as unknown as EventValueData, bootstrap);
+      if (!converted) return;
+      styleSaveChainRef.current = styleSaveChainRef.current.then(() =>
+        save(target, converted.value, next),
+      );
+    };
+  };
+  const styleEditorFor = (target: TargetRefData | null, row: DailyValueData | undefined) => {
+    const current =
+      styleDrafts[styleKeyOf(target)] ?? (row ? dailyValueStyleOf(row) : PLAIN_ENTRY_STYLE);
+    const apply = applyStyle(target, row);
+    // Each change is composed on the latest style this editor
+    // holds — the draft once one stands, the row's own before
+    // that — never on the style this render happened to draw:
+    // a colour and a bold chosen in quick succession are two
+    // changes to one style, and the second must not lose the
+    // first.
+    const latest = (): EntryStyle =>
+      styleDraftsRef.current[styleKeyOf(target)] ??
+      (row ? dailyValueStyleOf(row) : PLAIN_ENTRY_STYLE);
+    return (
+      <EntryStyleSwatches
+        textColor={current.textColor}
+        bold={current.bold}
+        onTextColorChange={(textColor) => apply({ ...latest(), textColor })}
+        onBoldChange={(bold) => apply({ ...latest(), bold })}
+      />
+    );
+  };
+
+  // The values' badges (Issue #251): the badge twin of the
+  // style editor above. A badge chosen for a target whose cell
+  // holds no value yet waits in badgeDrafts and rides with the
+  // value's first save; a badge chosen for a standing value is
+  // saved at once by writing the value back as it stands, and
+  // the saves go out in choice order on their own chain.
+  const applyBadge = (target: TargetRefData | null, row: DailyValueData | undefined) => {
+    return (next: string | null) => {
+      applyBadgeDraft(styleKeyOf(target), next);
+      if (!row) return;
+      const converted = eventValueInputOf(row as unknown as EventValueData, bootstrap);
+      if (!converted) return;
+      badgeSaveChainRef.current = badgeSaveChainRef.current.then(() =>
+        save(target, converted.value, undefined, { badgeId: next }),
+      );
+    };
+  };
+  const badgeEditorFor = (target: TargetRefData | null, row: DailyValueData | undefined) => {
+    const badges = bootstrap.badges ?? [];
+    if (badges.length === 0) return null;
+    const current = badgeDrafts[styleKeyOf(target)] ?? (row ? dailyValueBadgeIdOf(row) : null);
+    return (
+      <div className="badge-fields">
+        <BadgeSelect badges={badges} value={current} onChange={applyBadge(target, row)} />
+      </div>
+    );
+  };
+  /** The badge draft a value save carries, if one stands. */
+  const badgeDraftOf = (target: TargetRefData | null): { badgeId: string | null } | undefined =>
+    badgeDrafts[styleKeyOf(target)] !== undefined
+      ? { badgeId: badgeDrafts[styleKeyOf(target)] as string | null }
+      : undefined;
 
   if (single) {
     const target = targetId === null ? null : targetRefForTarget(item, bootstrap, targetId);
@@ -1395,11 +1712,15 @@ export function DailyCell({
           seedText={seedText}
           autoFocus
           people={bootstrap.masters.staff}
-          save={(value) => save(target, value)}
+          save={(value) =>
+            save(target, value, styleDrafts[styleKeyOf(target)], badgeDraftOf(target))
+          }
           clear={() => clear(target)}
           onNotice={setNotice}
           leaveGuards={leaveGuardsRef.current}
         />
+        {styleEditorFor(target, singleValue())}
+        {badgeEditorFor(target, singleValue())}
         {notice && (
           <p className="cell-notice" role="alert">
             {notice}
@@ -1416,35 +1737,47 @@ export function DailyCell({
   return (
     <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
       {hasAxis ? (
-        entries.map((entry, index) => (
-          <div key={entry.id} className="daily-editor-row">
-            <span className="daily-target-name">{entry.name}</span>
-            <DailyValueControl
-              item={item}
-              value={dailyValueForTarget(day, item, entry.id)}
-              label={`${item.name}（${entry.name}）`}
-              autoFocus={index === 0}
-              people={bootstrap.masters.staff}
-              save={(value) => save(targetRefForTarget(item, bootstrap, entry.id), value)}
-              clear={() => clear(targetRefForTarget(item, bootstrap, entry.id))}
-              onNotice={setNotice}
-              leaveGuards={leaveGuardsRef.current}
-            />
-          </div>
-        ))
+        entries.map((entry, index) => {
+          const target = targetRefForTarget(item, bootstrap, entry.id);
+          const row = dailyValueForTarget(day, item, entry.id);
+          return (
+            <div key={entry.id} className="daily-editor-row">
+              <span className="daily-target-name">{entry.name}</span>
+              <DailyValueControl
+                item={item}
+                value={row}
+                label={`${item.name}（${entry.name}）`}
+                autoFocus={index === 0}
+                people={bootstrap.masters.staff}
+                save={(value) =>
+                  save(target, value, styleDrafts[styleKeyOf(target)], badgeDraftOf(target))
+                }
+                clear={() => clear(target)}
+                onNotice={setNotice}
+                leaveGuards={leaveGuardsRef.current}
+              />
+              {styleEditorFor(target, row)}
+              {badgeEditorFor(target, row)}
+            </div>
+          );
+        })
       ) : (
-        <DailyValueControl
-          item={item}
-          value={plainDailyValue(day, item)}
-          label={item.name}
-          seedText={seedText}
-          autoFocus
-          people={bootstrap.masters.staff}
-          save={(value) => save(null, value)}
-          clear={() => clear(null)}
-          onNotice={setNotice}
-          leaveGuards={leaveGuardsRef.current}
-        />
+        <>
+          <DailyValueControl
+            item={item}
+            value={plainDailyValue(day, item)}
+            label={item.name}
+            seedText={seedText}
+            autoFocus
+            people={bootstrap.masters.staff}
+            save={(value) => save(null, value, styleDrafts[styleKeyOf(null)], badgeDraftOf(null))}
+            clear={() => clear(null)}
+            onNotice={setNotice}
+            leaveGuards={leaveGuardsRef.current}
+          />
+          {styleEditorFor(null, plainDailyValue(day, item))}
+          {badgeEditorFor(null, plainDailyValue(day, item))}
+        </>
       )}
       {notice && (
         <p className="cell-notice" role="alert">

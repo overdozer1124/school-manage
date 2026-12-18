@@ -1,6 +1,7 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import {
+  badgeDefinitions,
   dailyValues,
   itemDefinitions,
   itemOptions,
@@ -10,6 +11,7 @@ import {
   targets,
   viewColumns,
   viewDefinitions,
+  type BadgeDefinitionRow,
   type ItemDefinitionRow,
   type ItemOptionRow,
   type LocationRow,
@@ -20,6 +22,7 @@ import {
 import { PlatformRelayError } from "../platformClient.js";
 import { PRESETS, type Preset } from "../definitions/presets.js";
 import type {
+  BadgeDefinitionInput,
   ItemDefinitionInput,
   LocationInput,
   PresetKey,
@@ -76,10 +79,11 @@ export interface DefinitionSet {
   targetGroups: TargetGroupWithTargets[];
   itemDefinitions: ItemDefinitionWithOptions[];
   locations: LocationRow[];
+  badges: BadgeDefinitionRow[];
 }
 
 export async function getDefinitionSet(db: Db, schoolId: string): Promise<DefinitionSet> {
-  const [settingsRows, groupRows, targetRows, itemRows, optionRows, locationRows] =
+  const [settingsRows, groupRows, targetRows, itemRows, optionRows, locationRows, badgeRows] =
     await Promise.all([
       db.select().from(schoolSettings).where(eq(schoolSettings.schoolId, schoolId)),
       db
@@ -107,6 +111,11 @@ export async function getDefinitionSet(db: Db, schoolId: string): Promise<Defini
         .from(locations)
         .where(eq(locations.schoolId, schoolId))
         .orderBy(asc(locations.sort), asc(locations.name)),
+      db
+        .select()
+        .from(badgeDefinitions)
+        .where(eq(badgeDefinitions.schoolId, schoolId))
+        .orderBy(asc(badgeDefinitions.sort), asc(badgeDefinitions.label)),
     ]);
   return {
     settings: settingsRows[0] ?? null,
@@ -119,6 +128,7 @@ export async function getDefinitionSet(db: Db, schoolId: string): Promise<Defini
       options: optionRows.filter((o) => o.itemDefinitionId === item.id),
     })),
     locations: locationRows,
+    badges: badgeRows,
   };
 }
 
@@ -444,6 +454,116 @@ export async function deleteLocation(db: Db, schoolId: string, id: string): Prom
     .where(and(eq(locations.schoolId, schoolId), eq(locations.id, id)))
     .returning();
   return rows.length > 0;
+}
+
+/** The badge words a school starts with (Issue #251, 論点1):
+ *  「確認」 in blue and 「重要！」 in red, the Issue's own example
+ *  colours. Their ids are fixed words, so a re-run of the
+ *  seeding names the same rows. */
+export const DEFAULT_BADGE_DEFINITIONS: {
+  id: string;
+  label: string;
+  color: string;
+  sort: number;
+}[] = [
+  { id: "badge-confirm", label: "確認", color: "blue", sort: 1 },
+  { id: "badge-important", label: "重要！", color: "red", sort: 2 },
+];
+
+/**
+ * Seeds the school's badge definitions with the first words,
+ * once (Issue #251): a school that has never been seeded gets
+ * 確認 and 重要！; the seeded marker on the school settings is
+ * what keeps the words from coming back under an admin who
+ * deleted them on purpose. Runs in one transaction, and the
+ * marker's upsert creates the settings row for a school that
+ * has none yet.
+ */
+export async function ensureBadgeSeeds(db: Db, schoolId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const settingsRows = await tx
+      .select()
+      .from(schoolSettings)
+      .where(eq(schoolSettings.schoolId, schoolId));
+    if (settingsRows[0]?.badgesSeededAt) return;
+    for (const badge of DEFAULT_BADGE_DEFINITIONS) {
+      await tx
+        .insert(badgeDefinitions)
+        .values({ schoolId, ...badge })
+        .onConflictDoNothing();
+    }
+    await tx
+      .insert(schoolSettings)
+      .values({ schoolId, badgesSeededAt: new Date() })
+      .onConflictDoUpdate({
+        target: schoolSettings.schoolId,
+        set: { badgesSeededAt: new Date() },
+      });
+  });
+}
+
+export async function upsertBadgeDefinition(
+  db: Db,
+  schoolId: string,
+  input: BadgeDefinitionInput,
+): Promise<BadgeDefinitionRow> {
+  const rows = await db
+    .insert(badgeDefinitions)
+    .values({
+      schoolId,
+      id: input.id,
+      label: input.label,
+      color: input.color,
+      sort: input.sort ?? 0,
+    })
+    .onConflictDoUpdate({
+      target: [badgeDefinitions.schoolId, badgeDefinitions.id],
+      set: { label: input.label, color: input.color, sort: input.sort ?? 0 },
+    })
+    .returning();
+  return rows[0] as BadgeDefinitionRow;
+}
+
+/** How many of the school's daily values wear this badge. */
+export async function countDailyValueBadgeUsage(
+  db: Db,
+  schoolId: string,
+  badgeId: string,
+): Promise<number> {
+  const rows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(dailyValues)
+    .where(and(eq(dailyValues.schoolId, schoolId), eq(dailyValues.badgeId, badgeId)));
+  return rows[0]?.count ?? 0;
+}
+
+/**
+ * Deletes a badge definition and takes the badge off this
+ * product's own entries in the same transaction (Issue #251):
+ * the daily values wearing it lose the badge, so no value is
+ * left naming a definition that is gone (the composite foreign
+ * key would refuse the delete otherwise). The platform's
+ * events and absences are cleared by the caller through the
+ * platform API before this runs. Returns how many daily values
+ * were cleared, and whether the definition was there.
+ */
+export async function deleteBadgeDefinition(
+  db: Db,
+  schoolId: string,
+  id: string,
+): Promise<{ deleted: boolean; dailyValuesCleared: number }> {
+  return db.transaction(async (tx) => {
+    const cleared = await tx
+      .update(dailyValues)
+      .set({ badgeId: null })
+      .where(and(eq(dailyValues.schoolId, schoolId), eq(dailyValues.badgeId, id)))
+      .returning({ id: dailyValues.id });
+    const rows = await tx
+      .delete(badgeDefinitions)
+      .where(and(eq(badgeDefinitions.schoolId, schoolId), eq(badgeDefinitions.id, id)))
+      .returning();
+    return { deleted: rows.length > 0, dailyValuesCleared: cleared.length };
+  });
 }
 
 export async function saveSettings(

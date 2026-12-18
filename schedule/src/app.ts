@@ -135,17 +135,30 @@ const ACTION_NAMES = [
   "deleteAbsence",
   "setDailyValue",
   "deleteDailyValue",
+  // The daily-value reads and the per-target bulk write the
+  // transposed tables ride on (Issue #28's actions, assembled
+  // with the cell editors' writes in composition).
+  "getDailyValues",
+  "setDailyValuesForTargets",
   // Issue #36: the quick-entry popover's item step reads and
   // rewrites a record's additional items (Issue #29's actions,
   // assembled with the event relay in composition).
   "getEventValues",
   "setEventValues",
+  // Issue #178: a day's cell entry order (events and absences
+  // together), saved on the schedule side from the cell's
+  // reorder panel (daily.write, in the range actions).
+  "setDayEntryOrder",
   // The duty panel's actions (Issue #38): the rotation preview and
   // apply, and the change / conflict operations of Issue #31. The
   // actions themselves carry the permission checks (duty.write,
   // with the Viewer's own-assignment rule enforced per row).
   "previewRotation",
   "applyRotation",
+  // Issue #215: the day-type rebuild the duty panel runs when
+  // it opens (論点2), reconciling the automatic assignments
+  // with the day types as they now stand.
+  "rebuildDutyAssignments",
   "proposeDutyChange",
   "applyDutyChange",
   "declineDutyChange",
@@ -168,6 +181,12 @@ const ACTION_NAMES = [
   "deleteItemDefinition",
   "upsertLocation",
   "deleteLocation",
+  // Issue #251: the badge definitions (school.admin) — the
+  // registration itself, the usage count its delete confirms
+  // by, and the delete that clears the badge everywhere.
+  "upsertBadgeDefinition",
+  "getBadgeUsage",
+  "deleteBadgeDefinition",
   "saveSettings",
   "applyPreset",
   "getViews",
@@ -175,6 +194,10 @@ const ACTION_NAMES = [
   "deleteViewDefinition",
   "setViewArchived",
   "updateViewColumnWidth",
+  // Issue #46: a view's monthly accompanying notes (the student
+  // table's 生活目標・健康目標), written through the view
+  // actions with daily.write.
+  "setViewMonthNote",
   "getDutyDefinitions",
   "upsertDutyDefinition",
   "deleteDutyDefinition",
@@ -217,6 +240,11 @@ const ACTION_NAMES = [
   "updateSubdivision",
   "deleteSubdivision",
   "applyDefaultSubdivisions",
+  // Issue #204: the role re-assignment confirmation — the
+  // candidates a holder change leaves behind, and the chosen
+  // re-pointings (school.admin, the roles relay).
+  "getRoleReassignments",
+  "applyRoleReassignments",
 ] as const;
 
 /** The public viewing reads (Issue #41): the whole allowlist of

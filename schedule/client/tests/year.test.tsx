@@ -49,6 +49,7 @@ function column(
     dutyDefinitionId: null,
     targetGroupId: null,
     groupSameValues: true,
+    lineBreakParts: false,
     widthHint: null,
     sort,
     ...extra,
@@ -419,7 +420,9 @@ describe("the schedule screen with a year view", () => {
       },
     };
     render(<App api={api} initialAnchor="2026-11-15" />);
-    expect(await screen.findByText("2026年度")).toBeInTheDocument();
+    // The year word stands in the sidebar and, since Issue
+    // #242, in the year table's own bar as well.
+    expect((await screen.findAllByText("2026年度")).length).toBeGreaterThan(0);
     await waitFor(() =>
       expect(rangeCalls[0]).toEqual({
         from: "2026-04-01",
@@ -432,8 +435,8 @@ describe("the schedule screen with a year view", () => {
     // stands on it.
     expect(screen.getByRole("button", { name: "発行・印刷" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
-    expect(await screen.findByText("2027年度")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "次の年度" })[0] as HTMLElement);
+    expect((await screen.findAllByText("2027年度")).length).toBeGreaterThan(0);
     await waitFor(() =>
       expect(rangeCalls[rangeCalls.length - 1]).toEqual({
         from: "2027-04-01",

@@ -13,6 +13,7 @@ import { loadAlertMailer } from "./alerts/mail.js";
 import {
   createAbsenceStoreFromEnv,
   createAbsenceSubdivisionStoreFromEnv,
+  createAttachmentStoreFromEnv,
   createAuthStoreFromEnv,
   createChangeStoreFromEnv,
   createDatabaseHealthCheckFromEnv,
@@ -50,6 +51,7 @@ const dayStore = createDayStoreFromEnv();
 const holidayStore = createHolidayStoreFromEnv();
 const absenceStore = createAbsenceStoreFromEnv();
 const subdivisionStore = createAbsenceSubdivisionStoreFromEnv();
+const attachmentStore = createAttachmentStoreFromEnv();
 const membershipStore = createMembershipAdminStoreFromEnv();
 
 const { port, host } = loadServerConfig();
@@ -62,9 +64,23 @@ const app = createApp({
   auth: { store, config: authConfig },
   changes: { config: authConfig, authStore: store, changeStore, ...loadChangesServiceConfig() },
   masters: { config: authConfig, authStore: store, masterStore },
-  events: { config: authConfig, authStore: store, eventStore },
-  calendar: { config: authConfig, authStore: store, dayStore, holidayStore },
-  absences: { config: authConfig, authStore: store, absenceStore, subdivisionStore },
+  events: { config: authConfig, authStore: store, eventStore, attachmentStore },
+  calendar: {
+    config: authConfig,
+    authStore: store,
+    dayStore,
+    holidayStore,
+    eventStore,
+    absenceStore,
+  },
+  absences: {
+    config: authConfig,
+    authStore: store,
+    absenceStore,
+    subdivisionStore,
+    attachmentStore,
+  },
+  attachments: { config: authConfig, authStore: store, eventStore, absenceStore, attachmentStore },
   members: { config: authConfig, authStore: store, membershipStore },
   publicRead: {
     authStore: store,

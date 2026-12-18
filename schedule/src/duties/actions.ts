@@ -14,6 +14,7 @@ import { deriveDutyConflictsForRange, factsFor, toAssignmentFact } from "./confl
 import { expandLeaveSlotsAbsences } from "./leaveSlotsExpansion.js";
 import { assertOwned, tenantDb } from "../db/tenant.js";
 import { scheduleAction } from "../permissions.js";
+import { todayInJapan } from "../roles/types.js";
 import type { DutyPlatformSource } from "./platformSource.js";
 import {
   deleteDutyInputSchema,
@@ -24,6 +25,7 @@ import {
   getDutyChangesInputSchema,
   getDutyConflictsInputSchema,
   proposeDutyChangeInputSchema,
+  rebuildDutyAssignmentsInputSchema,
   rotationRangeInputSchema,
   setDutyAssignmentInputSchema,
   waiveConflictInputSchema,
@@ -93,7 +95,14 @@ export function createDutyActions(db: Db, platform?: DutyPlatformSource) {
     if (!definition.isActive) {
       throw new Error(`duty definition is not active: ${definition.id}`);
     }
-    if (!definition.rotation || definition.rotation.personIds.length === 0) {
+    // Generation needs a list to turn on: the normal roster, or
+    // a season's roster for a duty that only runs in its seasons
+    // (Issue #215). A definition with neither has nothing to
+    // generate from.
+    const hasRoster =
+      (definition.rotation !== null && definition.rotation.personIds.length > 0) ||
+      definition.periods.some((p) => p.personIds.length > 0);
+    if (!hasRoster) {
       throw new Error(`duty definition has no rotation rule: ${definition.id}`);
     }
     const granularity = definition.granularity as DutyGranularity;
@@ -127,16 +136,33 @@ export function createDutyActions(db: Db, platform?: DutyPlatformSource) {
         const tdb = tenantDb(db, auth.schoolId);
         await assertOwned(tdb, targetGroups, [input.targetGroupId]);
       }
-      if (input.rotation) {
-        // The roster names the platform's staff masters; a teacher
+      if (input.rotation || input.periods) {
+        // The rosters name the platform's staff masters; a teacher
         // of another school (or no school) is refused here, before
         // anything is written.
         const ids = await requireStaffIds(auth.schoolId);
-        const unknown = input.rotation.personIds.filter((id) => !ids.has(id));
+        const named = [
+          ...(input.rotation?.personIds ?? []),
+          ...(input.periods ?? []).flatMap((p) => p.personIds),
+        ];
+        const unknown = named.filter((id) => !ids.has(id));
         if (unknown.length > 0) {
           throw new Error(
             `rotation names people who are not staff of this school: ${unknown.join(", ")}`,
           );
+        }
+      }
+      if (input.periods) {
+        // Seasons of one definition never overlap (Issue #215):
+        // a date belongs to at most one season, so its list is
+        // never ambiguous.
+        const sorted = [...input.periods].sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+        for (let i = 1; i < sorted.length; i += 1) {
+          const prev = sorted[i - 1] as (typeof sorted)[number];
+          const next = sorted[i] as (typeof sorted)[number];
+          if (next.startsOn <= prev.endsOn) {
+            throw new Error(`duty periods overlap: "${prev.name}" and "${next.name}"`);
+          }
         }
       }
       return store.upsertDutyDefinition(db, auth.schoolId, input);
@@ -167,9 +193,14 @@ export function createDutyActions(db: Db, platform?: DutyPlatformSource) {
       if (!definition.isActive) {
         throw new Error(`duty definition is not active: ${definition.id}`);
       }
-      if (!isDutySlot(definition.granularity as DutyGranularity, input.slot)) {
+      // The slot must fit the granularity in force on that
+      // date (Issue #215, 論点8): a season may split a day the
+      // rest of the year takes whole, or take whole a day the
+      // rest of the year splits.
+      const granularityOn = store.dutyGranularityOn(definition, input.date);
+      if (!isDutySlot(granularityOn, input.slot)) {
         throw new Error(
-          `slot "${input.slot}" does not fit granularity "${definition.granularity}"`,
+          `slot "${input.slot}" does not fit granularity "${granularityOn}" on ${input.date}`,
         );
       }
       const personId = input.personId ?? null;
@@ -213,6 +244,85 @@ export function createDutyActions(db: Db, platform?: DutyPlatformSource) {
       const input = rotationRangeInputSchema.parse(request);
       const plan = await buildPlan(auth.schoolId, input);
       return store.applyRotationPlan(db, auth.schoolId, input.dutyDefinitionId, plan, auth.userId);
+    }),
+
+    /**
+     * The day-type rebuild (Issue #215, 論点2): when a day's
+     * type changes, the automatic assignments from that day
+     * onward are re-laid in list order — the days that stopped
+     * being duty days lose their automatic rows, and the rest
+     * shift up or down. Day types live in the platform and this
+     * server is never told when one changes (there is no push
+     * channel between the products), so the rebuild is a
+     * reconciliation: the duty panel runs it when it opens, and
+     * it re-lays every day-type-sensitive definition from
+     * tomorrow (論点6: today and earlier are history) to its
+     * last standing assignment. It is idempotent — with no
+     * day-type change it moves nothing — and a definition whose
+     * applicability the day types cannot move (all_year /
+     * custom_range without seasons) is left out, as is a
+     * period-granularity duty, whose slots belong to the day
+     * pattern this layer does not read.
+     */
+    rebuildDutyAssignments: scheduleAction("duty.write", async ({ auth, request }) => {
+      requireWriterRole(auth.role);
+      const input = rebuildDutyAssignmentsInputSchema.parse(request);
+      const from = addDays(todayInJapan(), 1);
+      const definitions = await store.getDutyDefinitions(db, auth.schoolId);
+      const results: {
+        dutyDefinitionId: string;
+        dutyName: string;
+        created: number;
+        updated: number;
+        removed: number;
+        skipped: number;
+      }[] = [];
+      for (const definition of definitions) {
+        if (input.dutyDefinitionId && definition.id !== input.dutyDefinitionId) continue;
+        if (!definition.isActive) continue;
+        if (definition.granularity === "period") continue;
+        const dayTypeSensitive =
+          definition.applicablePeriod === "school_days" ||
+          definition.applicablePeriod === "long_vacation_only" ||
+          definition.applicablePeriod === "term" ||
+          definition.periods.length > 0;
+        if (!dayTypeSensitive) continue;
+        const hasRoster =
+          (definition.rotation !== null && definition.rotation.personIds.length > 0) ||
+          definition.periods.some((p) => p.personIds.length > 0);
+        if (!hasRoster) continue;
+        const standing = await store.getAssignments(db, auth.schoolId, {
+          from,
+          to: "9999-12-31",
+          dutyDefinitionId: definition.id,
+        });
+        const lastDate = standing.at(-1)?.date;
+        if (!lastDate) continue;
+        const factsOf = await factsFor(platform, auth.schoolId, definition, {
+          from,
+          to: lastDate,
+        });
+        const result = await store.rebuildDutyAssignments(
+          db,
+          auth.schoolId,
+          definition,
+          factsOf,
+          from,
+          auth.userId,
+        );
+        if (result.created + result.updated + result.removed > 0) {
+          results.push({ dutyDefinitionId: definition.id, dutyName: definition.name, ...result });
+        }
+      }
+      const totals = results.reduce(
+        (acc, r) => ({
+          created: acc.created + r.created,
+          updated: acc.updated + r.updated,
+          removed: acc.removed + r.removed,
+        }),
+        { created: 0, updated: 0, removed: 0 },
+      );
+      return { from, results, totals };
     }),
 
     // ---- Duty changes and conflicts (Issue #31) ------------------

@@ -4,6 +4,9 @@ import {
   absenceRestrictedSchema,
   absenceSchema,
   absenceSubdivisionSchema,
+  canViewAbsenceBadge,
+  canViewAbsenceStyle,
+  calendarEventInputSchema,
   canViewAbsenceSubdivision,
   canViewAbsenceTexts,
   defaultLeaveSubdivisions,
@@ -265,6 +268,9 @@ describe("absence privacy shape", () => {
     purpose: null,
     note: null,
     location: "市民病院",
+    textColor: null,
+    bold: false,
+    badgeId: null,
     createdBy: "person-1",
     confirmedBy: "person-2",
     confirmedAt: "2026-11-01T09:00:00.000Z",
@@ -303,6 +309,57 @@ describe("absence privacy shape", () => {
     expect("location" in parsed).toBe(false);
     expect(parsed.kind).toBe("leave");
     expect(parsed.staffId).toBe("staff-1");
+  });
+
+  it("drops a hidden leave's text style in the restricted shape too (Issue #250 follow-up)", () => {
+    // A colour chosen for a classification can name it as
+    // plainly as a purpose can, so the style is private under
+    // the subdivision's judgment (ODN's decision, 2026-12-18).
+    const styled = { ...absence, textColor: "red" as const, bold: true };
+    const parsed = absenceRestrictedSchema.parse(styled);
+    expect("textColor" in parsed).toBe(false);
+    expect("bold" in parsed).toBe(false);
+    // The shapes a reader of the style may see keep it.
+    expect(absencePublicSchema.parse(styled).textColor).toBe("red");
+    expect(absenceSchema.parse(styled).textColor).toBe("red");
+  });
+
+  it("shows a leave's text style under the subdivision's judgment, other kinds' to everyone", () => {
+    const other = { teacherId: "staff-2", isAdmin: false };
+    // A hidden leave's style stays with the Admin and the person.
+    expect(canViewAbsenceStyle(absence, { teacherId: "staff-2", isAdmin: true })).toBe(true);
+    expect(canViewAbsenceStyle(absence, { teacherId: "staff-1", isAdmin: false })).toBe(true);
+    expect(canViewAbsenceStyle(absence, other)).toBe(false);
+    expect(canViewAbsenceStyle(absence, { teacherId: null, isAdmin: false })).toBe(false);
+    // A classification the school set visible to staff carries
+    // its style to staff too — the colour tells them nothing
+    // the classification's name does not.
+    expect(canViewAbsenceStyle(absence, other, true)).toBe(true);
+    // A trip's style is ordinary presentation for every member.
+    const trip = { ...absence, kind: "business_trip" as const };
+    expect(canViewAbsenceStyle(trip, other)).toBe(true);
+    expect(canViewAbsenceStyle(trip, { teacherId: null, isAdmin: false })).toBe(true);
+  });
+
+  it("drops a hidden leave's badge in the restricted shape, and judges it as the style is judged (Issue #251)", () => {
+    // A badge word a school keeps for one classification would
+    // name it as plainly as a colour would, so the badge is
+    // private under the subdivision's judgment, exactly as the
+    // style is (ODN's decisions, 2026-12-17 / 2026-12-18).
+    const badged = { ...absence, badgeId: "badge-confirm" };
+    const parsed = absenceRestrictedSchema.parse(badged);
+    expect("badgeId" in parsed).toBe(false);
+    expect(absencePublicSchema.parse(badged).badgeId).toBe("badge-confirm");
+    expect(absenceSchema.parse(badged).badgeId).toBe("badge-confirm");
+
+    const other = { teacherId: "staff-2", isAdmin: false };
+    expect(canViewAbsenceBadge(absence, { teacherId: "staff-2", isAdmin: true })).toBe(true);
+    expect(canViewAbsenceBadge(absence, { teacherId: "staff-1", isAdmin: false })).toBe(true);
+    expect(canViewAbsenceBadge(absence, other)).toBe(false);
+    expect(canViewAbsenceBadge(absence, other, true)).toBe(true);
+    // A trip's badge is everyone's to see, as its style is.
+    const trip = { ...absence, kind: "business_trip" as const };
+    expect(canViewAbsenceBadge(trip, other)).toBe(true);
   });
 
   it("shows the subdivision to other staff too when the school set it visible (Issue #203)", () => {
@@ -527,6 +584,9 @@ describe("roles (Issue #204)", () => {
     const record = absenceSchema.parse({
       ...meta,
       ...input,
+      textColor: null,
+      bold: false,
+      badgeId: null,
       roleId: "role-1",
       groupId: "grp-1",
       createdBy: "person-1",
@@ -535,6 +595,83 @@ describe("roles (Issue #204)", () => {
     });
     expect(record.roleId).toBe("role-1");
     expect(record.groupId).toBe("grp-1");
+  });
+});
+
+describe("entry text styles (Issue #250)", () => {
+  const absenceInput = {
+    schoolId: "school-1",
+    id: "absence-1",
+    staffId: "staff-1",
+    fromDate: "2026-11-10",
+    toDate: "2026-11-10",
+    time: { kind: "all_day" },
+    kind: "training",
+    certainty: "confirmed",
+    purpose: null,
+    note: null,
+    location: null,
+    subdivisionKey: null,
+  } as const;
+
+  it("lets an absence input omit the style, and carries it when sent", () => {
+    const omitted = absenceInputSchema.parse(absenceInput);
+    expect(omitted.textColor).toBeUndefined();
+    expect(omitted.bold).toBeUndefined();
+    const styled = absenceInputSchema.parse({ ...absenceInput, textColor: "pink", bold: true });
+    expect(styled.textColor).toBe("pink");
+    expect(styled.bold).toBe(true);
+    const cleared = absenceInputSchema.parse({ ...absenceInput, textColor: null, bold: false });
+    expect(cleared.textColor).toBeNull();
+    expect(cleared.bold).toBe(false);
+  });
+
+  it("refuses a colour outside the fixed palette", () => {
+    expect(absenceInputSchema.safeParse({ ...absenceInput, textColor: "magenta" }).success).toBe(
+      false,
+    );
+    expect(absenceInputSchema.safeParse({ ...absenceInput, textColor: "#ff0000" }).success).toBe(
+      false,
+    );
+  });
+
+  it("lets an absence input omit the badge, and carries it when sent (Issue #251)", () => {
+    const omitted = absenceInputSchema.parse(absenceInput);
+    expect(omitted.badgeId).toBeUndefined();
+    const badged = absenceInputSchema.parse({ ...absenceInput, badgeId: "badge-confirm" });
+    expect(badged.badgeId).toBe("badge-confirm");
+    const cleared = absenceInputSchema.parse({ ...absenceInput, badgeId: null });
+    expect(cleared.badgeId).toBeNull();
+    // An empty word is no badge id at all.
+    expect(absenceInputSchema.safeParse({ ...absenceInput, badgeId: "" }).success).toBe(false);
+  });
+
+  it("lets an event input omit the badge, and carries it when sent (Issue #251)", () => {
+    const eventInput = {
+      schoolId: "school-1",
+      id: "ev-1",
+      title: "運動会",
+      kind: "event",
+      kindLabel: null,
+      datePrecision: "day",
+      startsOn: "2026-11-10",
+      endsOn: null,
+      time: { kind: "all_day" },
+      locationId: null,
+      locationText: null,
+      purpose: null,
+      description: null,
+      certainty: "confirmed",
+      visibility: "staff_only",
+      targets: [],
+      impacts: [],
+      assignees: [],
+    } as const;
+    expect(calendarEventInputSchema.parse(eventInput).badgeId).toBeUndefined();
+    expect(
+      calendarEventInputSchema.parse({ ...eventInput, badgeId: "badge-important" }).badgeId,
+    ).toBe("badge-important");
+    expect(calendarEventInputSchema.parse({ ...eventInput, badgeId: null }).badgeId).toBeNull();
   });
 });
 

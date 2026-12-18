@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ClockPicker } from "../ClockPicker";
 import type { MasterKindData } from "../types";
-import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+import { OrderButtons, ReorderToggle, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
 
 const MASTER_KIND_LABELS: Record<MasterKindData, string> = {
   staff: "教職員",
@@ -221,35 +221,25 @@ function useMasterForm(ctx: SectionCtx) {
     );
   };
 
-  /** Move a row one step among the rows the screen is
-   *  showing (visibleRows; the kind's whole list when the
-   *  screen shows it all): classes move within their grade,
-   *  and staff move among the people on screen, since those
-   *  who have left are hidden until asked for. The rows not
-   *  showing keep the places they hold in the whole list and
-   *  the showing rows take the remaining places in their new
-   *  order; the whole list is then renumbered from 1 and
-   *  every changed row is saved through the relay with its
-   *  revision (no number to type, Issue #166). Moving on the
-   *  whole list instead would spend a press swapping with a
-   *  row the reader cannot see, so the screen would stand
-   *  still (Issue #168 review). Day patterns carry no order
-   *  of their own and are not moved. */
-  const moveRecord = (
+  /** Put the showing rows in a new order (visibleRows; the
+   *  kind's whole list when the screen shows it all): the
+   *  rows not showing keep the places they hold in the
+   *  whole list and the showing rows take the remaining
+   *  places in their new order; the whole list is then
+   *  renumbered from 1 and every changed row is saved
+   *  through the relay with its revision (no number to
+   *  type, Issue #166). Working on the showing rows instead
+   *  of the whole list keeps a move from being spent
+   *  swapping with a row the reader cannot see, so the
+   *  screen would stand still (Issue #168 review). Day
+   *  patterns carry no order of their own and are not
+   *  moved. */
+  const saveVisibleOrder = (
     kind: MasterKindData,
-    record: MasterRecord,
-    dir: -1 | 1,
-    visibleRows?: MasterRecord[],
+    visible: MasterRecord[],
+    newVisible: MasterRecord[],
   ) => {
     const rows = listOf(kind);
-    const visible = visibleRows ?? rows;
-    const vIndex = visible.findIndex((r) => r["id"] === record["id"]);
-    const vNeighbour = visible[vIndex + dir];
-    if (vIndex < 0 || !vNeighbour) return;
-    const newVisible = [...visible];
-    const [moved] = newVisible.splice(vIndex, 1);
-    if (!moved) return;
-    newVisible.splice(vIndex + dir, 0, moved);
     const visibleIds = new Set(visible.map((r) => String(r["id"])));
     let nextVisible = 0;
     const reordered = rows.map((row) =>
@@ -279,6 +269,49 @@ function useMasterForm(ctx: SectionCtx) {
       "save",
       { reloadOnFailure: true },
     );
+  };
+
+  /** Move a row one step among the rows the screen is
+   *  showing: classes move within their grade, and staff
+   *  move among the people on screen, since those who have
+   *  left are hidden until asked for. */
+  const moveRecord = (
+    kind: MasterKindData,
+    record: MasterRecord,
+    dir: -1 | 1,
+    visibleRows?: MasterRecord[],
+  ) => {
+    const visible = visibleRows ?? listOf(kind);
+    const vIndex = visible.findIndex((r) => r["id"] === record["id"]);
+    const vNeighbour = visible[vIndex + dir];
+    if (vIndex < 0 || !vNeighbour) return;
+    moveRecordTo(kind, record, vNeighbour, visible);
+  };
+
+  /** Move a row to another row's place — across the rows
+   *  between, for a drag, where the buttons step one place:
+   *  the moved row takes the place and the rows in between
+   *  shift along, in the items screen's shape (Issue #239,
+   *  point 2: the reorder shape carries the drag beside the
+   *  buttons). A drop outside the rows the row may move
+   *  among does not move it: a class dropped on another
+   *  grade's rows is not among the visible rows the drop
+   *  offers, so the classes stay within their grade. */
+  const moveRecordTo = (
+    kind: MasterKindData,
+    record: MasterRecord,
+    target: MasterRecord,
+    visibleRows?: MasterRecord[],
+  ) => {
+    const visible = visibleRows ?? listOf(kind);
+    const vFrom = visible.findIndex((r) => r["id"] === record["id"]);
+    const vTo = visible.findIndex((r) => r["id"] === target["id"]);
+    if (vFrom < 0 || vTo < 0 || vFrom === vTo) return;
+    const newVisible = [...visible];
+    const [moved] = newVisible.splice(vFrom, 1);
+    if (!moved) return;
+    newVisible.splice(vTo, 0, moved);
+    saveVisibleOrder(kind, visible, newVisible);
   };
 
   const fieldsOf = (
@@ -319,7 +352,7 @@ function useMasterForm(ctx: SectionCtx) {
     setForm((current) => (current && current.id === String(record["id"]) ? null : current));
   };
 
-  return { form, setForm, openForm, saveForm, moveRecord, deleteFor, listOf };
+  return { form, setForm, openForm, saveForm, moveRecord, moveRecordTo, deleteFor, listOf };
 }
 
 type MasterFormApi = ReturnType<typeof useMasterForm>;
@@ -345,13 +378,13 @@ function MasterEditor({ ctx, masters }: { ctx: SectionCtx; masters: MasterFormAp
       <h3>
         {editing
           ? `${masterText(editing, "name") || MASTER_KIND_LABELS[kind]}を直す`
-          : `${MASTER_KIND_LABELS[kind]}を足す`}
+          : `${MASTER_KIND_LABELS[kind]}を追加`}
       </h3>
       {kind === "day_pattern" && (
         <label>
-          コード{" "}
+          記号（コード）{" "}
           <input
-            aria-label="日課のコード"
+            aria-label="日課の記号（コード）"
             value={String(form.fields.code ?? "")}
             onChange={(e) => setField("code", e.target.value)}
           />
@@ -395,7 +428,7 @@ function MasterEditor({ ctx, masters }: { ctx: SectionCtx; masters: MasterFormAp
       )}
       {kind === "grade" && (
         <label>
-          課程（任意）{" "}
+          課程（全日制・定時制など、任意）{" "}
           <input
             aria-label="課程"
             value={String(form.fields.stage ?? "")}
@@ -502,7 +535,7 @@ function MasterEditor({ ctx, masters }: { ctx: SectionCtx; masters: MasterFormAp
                 setForm({ ...form, periods: [...form.periods, nextPeriodDraft(form.periods)] })
               }
             >
-              時限を足す
+              時限を追加
             </button>
           </fieldset>
         </>
@@ -535,6 +568,8 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
   const masters = useMasterForm(ctx);
   const { busy } = ctx;
   const [showInactive, setShowInactive] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
   const all = masters.listOf("staff");
   const rows = all.filter((r) => showInactive || r["active"] !== false);
 
@@ -552,6 +587,13 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
       </label>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
@@ -559,7 +601,7 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
                 <th>表での略称</th>
                 <th>ログイン</th>
                 <th>状態</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -569,21 +611,35 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
                   <tr
                     key={String(record["id"])}
                     aria-selected={masters.form?.id === String(record["id"])}
+                    draggable={reordering}
+                    onDragStart={() => setDragId(String(record["id"]))}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      const dragged = rows.find((r) => String(r["id"]) === dragId);
+                      if (dragged) masters.moveRecordTo("staff", dragged, record, rows);
+                      setDragId(null);
+                    }}
                     onClick={() => masters.openForm("staff", record)}
                   >
                     <td>{masterText(record, "name")}</td>
-                    <td>{masterText(record, "shortName")}</td>
-                    <td>{masterText(record, "personId") ? "結び付け済み" : "未設定"}</td>
-                    <td>{record["active"] === false ? "在籍していない" : "在籍中"}</td>
-                    <td>
-                      <OrderButtons
-                        name={masterText(record, "name")}
-                        index={index}
-                        count={rows.length}
-                        disabled={busy}
-                        onStep={(dir) => masters.moveRecord("staff", record, dir, rows)}
-                      />
+                    <td className="settings-nowrap">{masterText(record, "shortName")}</td>
+                    <td className="settings-nowrap">
+                      {masterText(record, "personId") ? "結び付け済み" : "未設定"}
                     </td>
+                    <td className="settings-nowrap">
+                      {record["active"] === false ? "在籍していない" : "在籍中"}
+                    </td>
+                    {reordering && (
+                      <td>
+                        <OrderButtons
+                          name={masterText(record, "name")}
+                          index={index}
+                          count={rows.length}
+                          disabled={busy}
+                          onStep={(dir) => masters.moveRecord("staff", record, dir, rows)}
+                        />
+                      </td>
+                    )}
                     <td>
                       <button
                         type="button"
@@ -628,9 +684,23 @@ export function StaffSection({ ctx }: { ctx: SectionCtx }) {
 export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
   const masters = useMasterForm(ctx);
   const { busy } = ctx;
+  const [reordering, setReordering] = useState(false);
+  const [dragRow, setDragRow] = useState<{ kind: MasterKindData; id: string } | null>(null);
   const grades = masters.listOf("grade");
   const classes = masters.listOf("class");
   const specialNeeds = masters.listOf("special_needs_class");
+
+  /** A drop on a row of the dragged row's own kind moves
+   *  the dragged row among the rows the drop stands in —
+   *  for a class, its own grade's classes, so a class never
+   *  leaves its grade by a drag (Issue #239, point 2). */
+  const dropOn = (kind: MasterKindData, target: MasterRecord, visible: MasterRecord[]) => {
+    if (dragRow && dragRow.kind === kind) {
+      const dragged = visible.find((r) => String(r["id"]) === dragRow.id);
+      if (dragged) masters.moveRecordTo(kind, dragged, target, visible);
+    }
+    setDragRow(null);
+  };
 
   return (
     <div>
@@ -638,12 +708,19 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
       <SharedMasterNote />
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
                 <th>学年・クラス</th>
                 <th>課程</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -654,21 +731,27 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                   <tr
                     key={String(grade["id"])}
                     aria-selected={masters.form?.id === String(grade["id"])}
+                    draggable={reordering}
+                    onDragStart={() => setDragRow({ kind: "grade", id: String(grade["id"]) })}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => dropOn("grade", grade, grades)}
                     onClick={() => masters.openForm("grade", grade)}
                   >
                     <td>
                       <strong>{masterText(grade, "name")}</strong>
                     </td>
-                    <td>{masterText(grade, "stage")}</td>
-                    <td>
-                      <OrderButtons
-                        name={masterText(grade, "name")}
-                        index={gradeIndex}
-                        count={grades.length}
-                        disabled={busy}
-                        onStep={(dir) => masters.moveRecord("grade", grade, dir)}
-                      />
-                    </td>
+                    <td className="settings-nowrap">{masterText(grade, "stage")}</td>
+                    {reordering && (
+                      <td>
+                        <OrderButtons
+                          name={masterText(grade, "name")}
+                          index={gradeIndex}
+                          count={grades.length}
+                          disabled={busy}
+                          onStep={(dir) => masters.moveRecord("grade", grade, dir)}
+                        />
+                      </td>
+                    )}
                     <td>
                       <button
                         type="button"
@@ -687,24 +770,30 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                     <tr
                       key={String(record["id"])}
                       aria-selected={masters.form?.id === String(record["id"])}
+                      draggable={reordering}
+                      onDragStart={() => setDragRow({ kind: "class", id: String(record["id"]) })}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => dropOn("class", record, gradeClasses)}
                       onClick={() => masters.openForm("class", record)}
                     >
                       <td>└ {masterText(record, "name")}</td>
                       <td />
-                      <td>
-                        <OrderButtons
-                          name={masterText(record, "name")}
-                          index={classIndex}
-                          count={gradeClasses.length}
-                          disabled={busy}
-                          onStep={(dir) =>
-                            // Classes move within their grade:
-                            // the mover is given the grade's own
-                            // classes as the rows on screen.
-                            masters.moveRecord("class", record, dir, gradeClasses)
-                          }
-                        />
-                      </td>
+                      {reordering && (
+                        <td>
+                          <OrderButtons
+                            name={masterText(record, "name")}
+                            index={classIndex}
+                            count={gradeClasses.length}
+                            disabled={busy}
+                            onStep={(dir) =>
+                              // Classes move within their grade:
+                              // the mover is given the grade's own
+                              // classes as the rows on screen.
+                              masters.moveRecord("class", record, dir, gradeClasses)
+                            }
+                          />
+                        </td>
+                      )}
                       <td>
                         <button
                           type="button"
@@ -729,7 +818,7 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
             <thead>
               <tr>
                 <th>名前</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -738,18 +827,26 @@ export function GradesClassesSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={String(record["id"])}
                   aria-selected={masters.form?.id === String(record["id"])}
+                  draggable={reordering}
+                  onDragStart={() =>
+                    setDragRow({ kind: "special_needs_class", id: String(record["id"]) })
+                  }
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => dropOn("special_needs_class", record, specialNeeds)}
                   onClick={() => masters.openForm("special_needs_class", record)}
                 >
                   <td>{masterText(record, "name")}</td>
-                  <td>
-                    <OrderButtons
-                      name={masterText(record, "name")}
-                      index={index}
-                      count={specialNeeds.length}
-                      disabled={busy}
-                      onStep={(dir) => masters.moveRecord("special_needs_class", record, dir)}
-                    />
-                  </td>
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={masterText(record, "name")}
+                        index={index}
+                        count={specialNeeds.length}
+                        disabled={busy}
+                        onStep={(dir) => masters.moveRecord("special_needs_class", record, dir)}
+                      />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"

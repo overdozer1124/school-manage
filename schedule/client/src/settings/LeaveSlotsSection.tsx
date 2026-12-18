@@ -1,13 +1,21 @@
 import { useState } from "react";
 import { ClockPicker } from "../ClockPicker";
 import type { MasterEntry } from "../types";
-import { OrderButtons, SharedMasterNote, newRowId, type SectionCtx } from "./shared";
+import {
+  DetailsNote,
+  OrderButtons,
+  ReorderToggle,
+  SharedMasterNote,
+  newRowId,
+  type SectionCtx,
+} from "./shared";
 
 /**
  * The leave slots screen (Issue #202): the school's divisions
  * of a leave day — 年休① 8:10〜12:55 and its kin — kept as a
  * platform master beside the leave classifications, in the
- * 学校の情報 group right after them. A slot carries its name,
+ * 休暇と不在 group right after them (Issue #237). A slot
+ * carries its name,
  * the short mark the table display appends to the
  * classification's name, the clock span it covers, the day
  * types and the classifications it may be taken under, its
@@ -62,6 +70,7 @@ interface SlotForm {
 export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
   const { masters, setMasters, subdivisions, api, run, busy, deleteButton } = ctx;
   const [dragId, setDragId] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
   const [form, setForm] = useState<SlotForm | null>(null);
 
   const rows: SlotRecord[] = [...((masters?.leave_slot ?? []) as SlotRecord[])].sort(
@@ -156,12 +165,18 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
     <div>
       <h2>年休の区分</h2>
       <SharedMasterNote />
-      <p className="dim">
-        休暇を時間帯で分ける区分です（例：年休①
-        8:10〜12:55）。休暇の入力で分類と一緒に選べるようになり、表には「年休②③」のように分類の名前と印で出ます。並び順は、印の並ぶ順と入力で出る順を決めます。区分の初期値は入っていません。お住まいの自治体の区分をここで登録してください。
-      </p>
+      <DetailsNote summary="区分は、休暇を時間帯で分けるものです（例：年休① 8:10〜12:55）。">
+        休暇の入力で分類と一緒に選べるようになり、表には「年休②③」のように分類の名前と印で出ます。並び順は、印の並ぶ順と入力で出る順を決めます。区分の初期値は入っていません。お住まいの自治体の区分をここで登録してください。
+      </DetailsNote>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
@@ -170,7 +185,7 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
                 <th>時間帯</th>
                 <th>日の種別</th>
                 <th>使える分類</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th>使用中</th>
                 <th aria-label="操作" />
               </tr>
@@ -180,7 +195,7 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={record["id"] as string}
                   aria-selected={form?.id === record["id"]}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(record["id"] as string)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -190,8 +205,8 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
                   onClick={() => openForm(record)}
                 >
                   <td>{text(record, "name")}</td>
-                  <td>{text(record, "mark")}</td>
-                  <td>
+                  <td className="settings-nowrap">{text(record, "mark")}</td>
+                  <td className="settings-nowrap">
                     {text(record, "startsAt")}〜{text(record, "endsAt")}
                   </td>
                   <td>
@@ -204,16 +219,20 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
                       .map((key) => leaveSubdivisions.find((s) => s.key === key)?.label ?? key)
                       .join("・")}
                   </td>
-                  <td>
-                    <OrderButtons
-                      name={text(record, "name")}
-                      index={index}
-                      count={rows.length}
-                      disabled={busy}
-                      onStep={(dir) => move(record, dir)}
-                    />
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={text(record, "name")}
+                        index={index}
+                        count={rows.length}
+                        disabled={busy}
+                        onStep={(dir) => move(record, dir)}
+                      />
+                    </td>
+                  )}
+                  <td className="settings-nowrap">
+                    {record["active"] === false ? "停止中" : "使用中"}
                   </td>
-                  <td>{record["active"] === false ? "停止中" : "使用中"}</td>
                   <td>
                     <button
                       type="button"
@@ -239,7 +258,7 @@ export function LeaveSlotsSection({ ctx }: { ctx: SectionCtx }) {
         </div>
         {form && (
           <aside className="settings-editor settings-form" aria-label="区分の編集">
-            <h3>{editing ? `${text(editing, "name")}を直す` : "区分を足す"}</h3>
+            <h3>{editing ? `${text(editing, "name")}を直す` : "区分を追加"}</h3>
             <label>
               名前{" "}
               <input

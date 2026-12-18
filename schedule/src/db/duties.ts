@@ -1,23 +1,30 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, between, eq, lt } from "drizzle-orm";
+import { and, asc, between, eq, inArray, lt } from "drizzle-orm";
 import {
   addDays,
   datesInRange,
   dutyAppliesOn,
+  isDutyDayInPeriod,
   nextRotationIndex,
-  planRotation,
+  periodForDate,
+  planSegmentedRotation,
+  slotsForGranularity,
   weekStartOf,
   type DutyApplicablePeriod,
   type DutyDayFacts,
+  type DutyGranularity,
+  type SegmentedRotationSegment,
   type Weekday,
 } from "@school-manage/calendar-types";
 import type { Db } from "./client.js";
 import {
   dutyAssignments,
   dutyDefinitions,
+  dutyPeriods,
   rotationRules,
   type DutyAssignmentRow,
   type DutyDefinitionRow,
+  type DutyPeriodRow,
   type RotationRuleRow,
 } from "./schema.js";
 import type { DutyDefinitionInput } from "../duties/types.js";
@@ -44,23 +51,31 @@ function pgErrorCode(error: unknown): string | undefined {
 
 export interface DutyDefinitionWithRule extends DutyDefinitionRow {
   rotation: RotationRuleRow | null;
+  /** The definition's seasons (Issue #215), in display order. */
+  periods: DutyPeriodRow[];
 }
 
 export async function getDutyDefinitions(
   db: Db,
   schoolId: string,
 ): Promise<DutyDefinitionWithRule[]> {
-  const [definitionRows, ruleRows] = await Promise.all([
+  const [definitionRows, ruleRows, periodRows] = await Promise.all([
     db
       .select()
       .from(dutyDefinitions)
       .where(eq(dutyDefinitions.schoolId, schoolId))
       .orderBy(asc(dutyDefinitions.sort), asc(dutyDefinitions.id)),
     db.select().from(rotationRules).where(eq(rotationRules.schoolId, schoolId)),
+    db
+      .select()
+      .from(dutyPeriods)
+      .where(eq(dutyPeriods.schoolId, schoolId))
+      .orderBy(asc(dutyPeriods.sort), asc(dutyPeriods.id)),
   ]);
   return definitionRows.map((definition) => ({
     ...definition,
     rotation: ruleRows.find((r) => r.dutyDefinitionId === definition.id) ?? null,
+    periods: periodRows.filter((p) => p.dutyDefinitionId === definition.id),
   }));
 }
 
@@ -125,22 +140,56 @@ export async function upsertDutyDefinition(
           });
         }
       }
+      if (input.periods !== undefined) {
+        await tx
+          .delete(dutyPeriods)
+          .where(
+            and(eq(dutyPeriods.schoolId, schoolId), eq(dutyPeriods.dutyDefinitionId, input.id)),
+          );
+        for (const [i, period] of input.periods.entries()) {
+          await tx.insert(dutyPeriods).values({
+            schoolId,
+            id: period.id,
+            dutyDefinitionId: input.id,
+            name: period.name,
+            startsOn: period.startsOn,
+            endsOn: period.endsOn,
+            personIds: period.personIds,
+            granularity: period.granularity ?? null,
+            sort: period.sort ?? i,
+          });
+        }
+      }
       const rules = await tx
         .select()
         .from(rotationRules)
         .where(
           and(eq(rotationRules.schoolId, schoolId), eq(rotationRules.dutyDefinitionId, input.id)),
         );
+      const periodRows = await tx
+        .select()
+        .from(dutyPeriods)
+        .where(and(eq(dutyPeriods.schoolId, schoolId), eq(dutyPeriods.dutyDefinitionId, input.id)))
+        .orderBy(asc(dutyPeriods.sort), asc(dutyPeriods.id));
       // A rotation generates assignments for people, but a duty
       // on a target group takes targets, never people (the manual
       // path refuses the same combination per cell). Reject the
       // pair here, on the definition as it would stand after this
       // save — including a rule kept from before when only the
       // target group is being set. Throwing rolls the save back.
+      // A season's roster names people the same way, so seasons
+      // are refused on a target-group duty too (Issue #215).
       if (definition.targetGroupId && rules.length > 0) {
         throw new Error("a duty on a target group cannot have a rotation rule");
       }
-      return { ...definition, rotation: (rules[0] as RotationRuleRow | undefined) ?? null };
+      if (definition.targetGroupId && periodRows.length > 0) {
+        throw new Error("a duty on a target group cannot have duty periods");
+      }
+      return {
+        ...definition,
+        rotation: (rules[0] as RotationRuleRow | undefined) ?? null,
+        periods: periodRows as DutyPeriodRow[],
+      };
     });
   } catch (error) {
     if (pgErrorCode(error) === "23503") {
@@ -284,10 +333,104 @@ export interface RotationPlanCell {
 export interface BuildRotationPlanInput {
   definition: DutyDefinitionWithRule;
   range: { from: string; to: string };
-  /** The slots each unit date gets, in display order. */
+  /** The period numbers to fill for a period-granularity duty
+   *  (its fixed slot list is empty: the periods belong to the
+   *  day pattern). The other granularities derive their slots
+   *  per date and ignore this. */
   slots: readonly string[];
   /** What the platform calendar says about a date. */
   factsOf: (date: string) => DutyDayFacts;
+}
+
+/** The display order of the slots a day can carry, across
+ *  granularities: a whole day first, then morning / afternoon,
+ *  the week, then lesson periods by number. */
+const SLOT_RANK = new Map([
+  ["all_day", 0],
+  ["am", 1],
+  ["pm", 2],
+  ["week", 3],
+]);
+
+function slotRank(slot: string): number {
+  const rank = SLOT_RANK.get(slot);
+  if (rank !== undefined) return rank;
+  const n = Number(slot);
+  return Number.isNaN(n) ? 90 : 10 + n;
+}
+
+/** A definition's period rows as the shared logic reads them
+ *  (the stored granularity text is the shared enum by check
+ *  constraint). */
+export function dutyPeriodsLike(definition: DutyDefinitionWithRule): {
+  id: string;
+  name: string;
+  startsOn: string;
+  endsOn: string;
+  personIds: string[];
+  granularity: DutyGranularity | null;
+}[] {
+  return definition.periods.map((p) => ({
+    ...p,
+    granularity: p.granularity as DutyGranularity | null,
+  }));
+}
+
+/**
+ * The granularity in force on one date (Issue #215, 論点8): a
+ * duty period's own when it names one — a season may split the
+ * day while the rest of the year turns by whole days — and the
+ * definition's otherwise. Only the per-day granularities (day /
+ * am_pm) vary by season; a week or period duty keeps its
+ * granularity all year.
+ */
+export function dutyGranularityOn(
+  definition: DutyDefinitionWithRule,
+  date: string,
+): DutyGranularity {
+  const granularity = definition.granularity as DutyGranularity;
+  if (granularity !== "day" && granularity !== "am_pm") return granularity;
+  const period = periodForDate(dutyPeriodsLike(definition), date);
+  return period?.granularity ?? granularity;
+}
+
+/**
+ * The slots a definition fills on one date, or an empty list
+ * when the duty is not in force that day. A date inside one of
+ * the definition's periods answers by the period's rule (every
+ * day but a closed day, Issue #215 論点4); any other date
+ * answers by the applicable period. The slots follow the
+ * granularity in force on the date (論点8). A period-granularity
+ * duty names its slots through the day pattern, which this
+ * layer does not read, so it answers no slots here — the same
+ * reason its rotation takes the slots as input (Issue #30).
+ * For a week duty the caller passes week-start dates; every
+ * in-force one answers the single "week" slot.
+ */
+export function dutyCellsForDate(
+  definition: DutyDefinitionWithRule,
+  date: string,
+  facts: DutyDayFacts,
+): string[] {
+  const period = periodForDate(dutyPeriodsLike(definition), date);
+  if (period) {
+    if (!isDutyDayInPeriod(facts, date)) return [];
+  } else if (
+    !dutyAppliesOn(
+      {
+        applicablePeriod: definition.applicablePeriod as DutyApplicablePeriod,
+        startsOn: definition.applicableStartsOn,
+        endsOn: definition.applicableEndsOn,
+      },
+      date,
+      facts,
+    )
+  ) {
+    return [];
+  }
+  const granularity = dutyGranularityOn(definition, date);
+  if (granularity === "period") return [];
+  return slotsForGranularity(granularity);
 }
 
 /**
@@ -298,21 +441,25 @@ export interface BuildRotationPlanInput {
  * first change weekday when one is named (金曜交代), else Monday.
  * The cycle resumes after the most recent holder before the range,
  * so generating month by month continues the rotation.
+ *
+ * A definition's periods (Issue #215) lay their own lists over
+ * their dates: inside a period the period's roster turns,
+ * starting from its own standing rows, and the normal cycle
+ * pauses — it resumes after the last normal holder before the
+ * range, never after a period's holder. The slots of a date
+ * follow the granularity in force on it (論点8), so one plan
+ * can hold whole-day cells and morning / afternoon cells side
+ * by side.
  */
 export async function buildRotationPlan(
   db: Db,
   schoolId: string,
   input: BuildRotationPlanInput,
 ): Promise<RotationPlanCell[]> {
-  const { definition, range, slots, factsOf } = input;
+  const { definition, range, factsOf } = input;
   const rule = definition.rotation;
-  if (!rule || rule.personIds.length === 0) return [];
+  const periodSlots = [...input.slots].sort((a, b) => Number(a) - Number(b));
 
-  const periodLike = {
-    applicablePeriod: definition.applicablePeriod as DutyApplicablePeriod,
-    startsOn: definition.applicableStartsOn,
-    endsOn: definition.applicableEndsOn,
-  };
   // The first unit date: for a week duty the range can start
   // mid-week, and the first unit is that week's start, which is
   // BEFORE range.from. Every read below is aligned to this date —
@@ -321,22 +468,36 @@ export async function buildRotationPlan(
   // again and hit the cell unique constraint), and the "earlier"
   // boundary must sit here too, or that opening row counts as
   // the previous holder and the rotation shifts by one.
-  const weekStart = (rule.changeWeekdays?.[0] as Weekday | undefined) ?? "mon";
+  const weekStart = (rule?.changeWeekdays?.[0] as Weekday | undefined) ?? "mon";
   const firstUnitDate =
     definition.granularity === "week" ? weekStartOf(range.from, weekStart) : range.from;
-  const unitDates: string[] = [];
-  if (definition.granularity === "week") {
-    for (let date = firstUnitDate; date <= range.to; date = addDays(date, 7)) {
-      if (dutyAppliesOn(periodLike, date, factsOf(date))) unitDates.push(date);
-    }
-  } else {
-    for (const date of datesInRange(range.from, range.to)) {
-      if (dutyAppliesOn(periodLike, date, factsOf(date))) unitDates.push(date);
-    }
-  }
-  if (unitDates.length === 0 || slots.length === 0) return [];
 
-  const cells = unitDates.flatMap((date) => slots.map((slot) => ({ date, slot })));
+  const periodsLike = dutyPeriodsLike(definition);
+  const cells: { date: string; slot: string; segment: string }[] = [];
+  const pushDate = (date: string) => {
+    const facts = factsOf(date);
+    const period = periodForDate(periodsLike, date);
+    let slots: string[];
+    if (definition.granularity === "period") {
+      // A period-granularity duty fills the named period
+      // numbers on its in-force dates; seasons do not vary its
+      // granularity (dutyGranularityOn), only its list.
+      if (period ? !isDutyDayInPeriod(facts, date) : !dutyCellsApplies(definition, date, facts))
+        return;
+      slots = periodSlots;
+    } else {
+      slots = dutyCellsForDate(definition, date, facts);
+    }
+    for (const slot of slots) {
+      cells.push({ date, slot, segment: period ? period.id : "normal" });
+    }
+  };
+  if (definition.granularity === "week") {
+    for (let date = firstUnitDate; date <= range.to; date = addDays(date, 7)) pushDate(date);
+  } else {
+    for (const date of datesInRange(range.from, range.to)) pushDate(date);
+  }
+  if (cells.length === 0) return [];
 
   const earlier = await db
     .select()
@@ -349,23 +510,35 @@ export async function buildRotationPlan(
       ),
     )
     .orderBy(asc(dutyAssignments.date));
-  const slotOrder = new Map(slots.map((slot, i) => [slot, i]));
-  const lastHolder = [...earlier]
-    .filter((a) => a.personId !== null)
-    .sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) ||
-        (slotOrder.get(a.slot) ?? 99) - (slotOrder.get(b.slot) ?? 99),
-    )
-    .at(-1);
-  const startIndex = nextRotationIndex(rule.personIds, lastHolder?.personId ?? null);
-
-  const planned = planRotation(
-    rule.personIds,
-    startIndex,
-    cells,
-    (rule.changeWeekdays as Weekday[] | null) ?? undefined,
-  );
+  // Where each segment's cycle resumes: after the most recent
+  // holder of THAT segment before the range. A season's rows
+  // never move the normal cycle, and the normal rows never move
+  // a season's (Issue #215, 論点4).
+  const anchorOf = (inSegment: (date: string) => boolean): string | null =>
+    [...earlier]
+      .filter((a) => a.personId !== null && inSegment(a.date))
+      .sort((a, b) => a.date.localeCompare(b.date) || slotRank(a.slot) - slotRank(b.slot))
+      .at(-1)?.personId ?? null;
+  const segments: Record<string, SegmentedRotationSegment> = {
+    normal: {
+      memberIds: rule?.personIds ?? [],
+      startIndex: nextRotationIndex(
+        rule?.personIds ?? [],
+        anchorOf((date) => !periodForDate(periodsLike, date)),
+      ),
+      ...(rule?.changeWeekdays ? { changeWeekdays: rule.changeWeekdays as Weekday[] } : {}),
+    },
+  };
+  for (const period of definition.periods) {
+    segments[period.id] = {
+      memberIds: period.personIds,
+      startIndex: nextRotationIndex(
+        period.personIds,
+        anchorOf((date) => periodForDate(periodsLike, date)?.id === period.id),
+      ),
+    };
+  }
+  const planned = planSegmentedRotation(segments, cells);
 
   const existingRows = await getAssignments(db, schoolId, {
     from: firstUnitDate,
@@ -383,6 +556,24 @@ export async function buildRotationPlan(
   });
 }
 
+/** Whether the definition is in force on a date outside its
+ *  periods — the applicable period's own answer. */
+function dutyCellsApplies(
+  definition: DutyDefinitionWithRule,
+  date: string,
+  facts: DutyDayFacts,
+): boolean {
+  return dutyAppliesOn(
+    {
+      applicablePeriod: definition.applicablePeriod as DutyApplicablePeriod,
+      startsOn: definition.applicableStartsOn,
+      endsOn: definition.applicableEndsOn,
+    },
+    date,
+    facts,
+  );
+}
+
 export interface ApplyRotationResult {
   created: number;
   updated: number;
@@ -396,18 +587,21 @@ export interface ApplyRotationResult {
 }
 
 /**
- * Writes a plan (see buildRotationPlan) in one transaction. Only
- * "create" and "replace" cells are written; a manual or swap row
- * is never overwritten (DESIGN schedule 4.7).
+ * Writes a plan (see buildRotationPlan) inside the caller's
+ * transaction. Only "create" and "replace" cells are written; a
+ * manual or swap row is never overwritten (DESIGN schedule 4.7).
  */
-export async function applyRotationPlan(
-  db: Db,
+/** The transaction handle of this store's Db. */
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+async function writeRotationPlan(
+  tx: Tx,
   schoolId: string,
   definitionId: string,
   plan: readonly RotationPlanCell[],
   actor: string,
 ): Promise<ApplyRotationResult> {
-  return db.transaction(async (tx) => {
+  {
     let created = 0;
     let updated = 0;
     let skipped = 0;
@@ -419,6 +613,13 @@ export async function applyRotationPlan(
         continue;
       }
       if (cell.action === "create") {
+        // The plan was computed outside this transaction: a row
+        // may have landed on the cell in between (two panels
+        // opened at once both rebuild, PR #219 review). The
+        // insert steps aside on the cell's unique constraint —
+        // if it writes nothing, the cell is counted as skipped
+        // and the standing row is left exactly as it is, as the
+        // update below already does.
         const rows = await tx
           .insert(dutyAssignments)
           .values({
@@ -435,7 +636,19 @@ export async function applyRotationPlan(
             createdBy: actor,
             updatedBy: actor,
           })
+          .onConflictDoNothing({
+            target: [
+              dutyAssignments.schoolId,
+              dutyAssignments.dutyDefinitionId,
+              dutyAssignments.date,
+              dutyAssignments.slot,
+            ],
+          })
           .returning();
+        if (rows.length === 0) {
+          skipped += 1;
+          continue;
+        }
         created += 1;
         assignments.push(rows[0] as DutyAssignmentRow);
         continue;
@@ -466,5 +679,101 @@ export async function applyRotationPlan(
       assignments.push(rows[0] as DutyAssignmentRow);
     }
     return { created, updated, skipped, assignments };
+  }
+}
+
+/**
+ * Writes a plan (see buildRotationPlan) in one transaction. Only
+ * "create" and "replace" cells are written; a manual or swap row
+ * is never overwritten (DESIGN schedule 4.7).
+ */
+export async function applyRotationPlan(
+  db: Db,
+  schoolId: string,
+  definitionId: string,
+  plan: readonly RotationPlanCell[],
+  actor: string,
+): Promise<ApplyRotationResult> {
+  return db.transaction(async (tx) => writeRotationPlan(tx, schoolId, definitionId, plan, actor));
+}
+
+export interface RebuildDutyResult {
+  created: number;
+  updated: number;
+  /** Automatic rows deleted because their day is no longer a
+   *  duty day (Issue #215, 論点2). */
+  removed: number;
+  skipped: number;
+}
+
+/**
+ * Re-lays one definition's automatic assignments from `from` to
+ * its last standing assignment (Issue #215, 論点2・論点6): the
+ * plan is recomputed over that range with the calendar as it
+ * now stands, automatic rows the plan no longer produces are
+ * deleted, and the rest is written by the usual plan rules —
+ * manual and swap rows are kept exactly as they are, and their
+ * days still consume their turn of the cycle (論点3). Rows
+ * before `from` are never read for writing and never touched.
+ * Nothing is created beyond the last standing assignment: days
+ * nobody has generated yet stay ungenerated.
+ */
+export async function rebuildDutyAssignments(
+  db: Db,
+  schoolId: string,
+  definition: DutyDefinitionWithRule,
+  factsOf: (date: string) => DutyDayFacts,
+  from: string,
+  actor: string,
+): Promise<RebuildDutyResult> {
+  const standing = await getAssignments(db, schoolId, {
+    from,
+    to: "9999-12-31",
+    dutyDefinitionId: definition.id,
+  });
+  const lastDate = standing.at(-1)?.date;
+  const firstDate = standing.at(0)?.date;
+  if (!lastDate || !firstDate) return { created: 0, updated: 0, removed: 0, skipped: 0 };
+  // The re-lay covers the span the assignments already stand
+  // on — its first standing day to its last. Days before the
+  // first standing row were never generated, so there is
+  // nothing to re-lay there (the rebuild follows a generation,
+  // it does not start one).
+  const plan = await buildRotationPlan(db, schoolId, {
+    definition,
+    range: { from: firstDate, to: lastDate },
+    slots: [],
+    factsOf,
+  });
+  const plannedCells = new Set(plan.map((c) => `${c.date}|${c.slot}`));
+  const stale = standing.filter(
+    (row) => row.origin === "auto" && !plannedCells.has(`${row.date}|${row.slot}`),
+  );
+  return db.transaction(async (tx) => {
+    let removed = 0;
+    if (stale.length > 0) {
+      const deleted = await tx
+        .delete(dutyAssignments)
+        .where(
+          and(
+            eq(dutyAssignments.schoolId, schoolId),
+            eq(dutyAssignments.dutyDefinitionId, definition.id),
+            eq(dutyAssignments.origin, "auto"),
+            inArray(
+              dutyAssignments.id,
+              stale.map((row) => row.id),
+            ),
+          ),
+        )
+        .returning();
+      removed = deleted.length;
+    }
+    const applied = await writeRotationPlan(tx, schoolId, definition.id, plan, actor);
+    return {
+      created: applied.created,
+      updated: applied.updated,
+      removed,
+      skipped: applied.skipped,
+    };
   });
 }

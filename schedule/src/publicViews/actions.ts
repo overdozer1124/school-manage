@@ -418,6 +418,13 @@ export function createPublicActions(db: Db, publicClient: PublicPlatformClient) 
         // never people. The staff master is not read at all.
         grades,
         holidays,
+        // The school's badge definitions (Issue #251): a badge
+        // is a mark, not content — the school's own registered
+        // words and colours — so the public table resolves an
+        // entry's badge id against them exactly as the staff
+        // table does, and a badge prints for this audience as it
+        // does in the issued documents （論点5).
+        badges: definitionSet.badges,
       };
     }),
 

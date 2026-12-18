@@ -1,6 +1,7 @@
 import type {
   AbsenceSubdivisionData,
   ApplyRotationResultData,
+  AttachmentData,
   BootstrapData,
   DefinitionSetData,
   DutyChangeData,
@@ -9,6 +10,7 @@ import type {
   EventValueData,
   ItemDefinitionData,
   KindTemplateData,
+  BadgeDefinitionData,
   LocationData,
   MasterKindData,
   MastersData,
@@ -23,11 +25,13 @@ import type {
   PublicViewTokenData,
   RangeData,
   RoleReassignmentCandidateData,
+  RebuildDutyResultData,
   RotationPlanCellData,
   StandardSetupSummaryData,
   SummaryData,
   TargetGroupData,
   TargetRefData,
+  ViewColumnData,
   ViewDefinitionData,
   ViewMonthNoteData,
 } from "./types";
@@ -119,6 +123,14 @@ export interface ScheduleApi {
     itemDefinitionId: string;
     target?: TargetRefData | null;
     value: unknown;
+    /** The value's text style (Issue #250): a field the call
+     *  leaves out keeps the value it stands in. */
+    textColor?: string | null;
+    bold?: boolean;
+    /** The value's badge (Issue #251): the id of one of the
+     *  school's badge definitions, or null for none — a field
+     *  the call leaves out keeps the badge it stands in. */
+    badgeId?: string | null;
   }): Promise<unknown>;
   deleteDailyValue(input: {
     date: string;
@@ -138,6 +150,40 @@ export interface ScheduleApi {
     subjectId: string;
     values: { itemDefinitionId: string; target?: TargetRefData | null; value: unknown }[];
   }): Promise<unknown>;
+  // Issue #253: file attachments on events and absences. These
+  // are the platform's own endpoints, called directly like the
+  // logout above — the files live in the platform's database and
+  // the platform judges who may attach, open and remove them.
+  // Optional in the interface: screens that cannot offer them
+  // (a test fake, an older adapter) simply hide the section.
+  listAttachments?(input: {
+    subjectKind: "event" | "absence";
+    subjectId: string;
+  }): Promise<AttachmentData[]>;
+  uploadAttachment?(input: {
+    subjectKind: "event" | "absence";
+    subjectId: string;
+    file: File;
+  }): Promise<AttachmentData>;
+  removeAttachment?(input: { id: string }): Promise<{ deleted: true }>;
+  /** Brings back an attachment removed by a delete (its own, or
+   *  its entry's): the other half of the undo (Issue #253 論点2). */
+  restoreAttachment?(input: { id: string }): Promise<AttachmentData>;
+  /** Hands the named live attachments from one entry to
+   *  another: a provisional or undecided entry converted into
+   *  an absence takes its files with it (Issue #253 必須4,
+   *  ODN's decision (a) of 2026-12-17). The conversion's undo
+   *  calls it back the other way with the same ids. */
+  moveAttachments?(input: {
+    fromKind: "event" | "absence";
+    fromId: string;
+    toKind: "event" | "absence";
+    toId: string;
+    ids: string[];
+  }): Promise<AttachmentData[]>;
+  /** The URL the file's bytes are served from. PDF and images
+   *  open inline in a new tab; the office kinds download. */
+  attachmentContentUrl?(id: string): string;
   // The duty panel's actions (Issue #38), served by the same
   // endpoints: the rotation preview / apply of Issue #30 and the
   // change / conflict operations of Issue #31.
@@ -153,6 +199,10 @@ export interface ScheduleApi {
     to: string;
     slots?: string[];
   }): Promise<ApplyRotationResultData>;
+  /** The day-type rebuild (Issue #215): re-lays the automatic
+   *  assignments the day types can move, from tomorrow onward,
+   *  and reports what moved. */
+  rebuildDutyAssignments(input: { dutyDefinitionId?: string }): Promise<RebuildDutyResultData>;
   proposeDutyChange(input: DutyChangeProposal): Promise<DutyChangeData>;
   applyDutyChange(input: { id: string }): Promise<DutyChangeData>;
   declineDutyChange(input: { id: string }): Promise<DutyChangeData>;
@@ -181,6 +231,14 @@ export interface ScheduleApi {
   deleteTarget(input: { id: string }): Promise<{ deleted: true }>;
   upsertLocation(input: Record<string, unknown>): Promise<LocationData>;
   deleteLocation(input: { id: string }): Promise<{ deleted: true }>;
+  // Issue #251: the school's badge words — their registration
+  // is an Admin's work (school.admin), and deleting one in use
+  // first asks how many entries wear it.
+  upsertBadgeDefinition(input: Record<string, unknown>): Promise<BadgeDefinitionData>;
+  getBadgeUsage(input: {
+    id: string;
+  }): Promise<{ events: number; absences: number; dailyValues: number }>;
+  deleteBadgeDefinition(input: { id: string }): Promise<{ deleted: true }>;
   saveSettings(input: {
     inputOpener: "popover" | "modal";
     dutyConflictAbsenceKinds?: string[] | null;
@@ -195,6 +253,15 @@ export interface ScheduleApi {
   // server checks school.admin.
   applyStandardSetup(): Promise<StandardSetupSummaryData>;
   upsertViewDefinition(input: Record<string, unknown>): Promise<ViewDefinitionData>;
+  // Issue #223: one column's width, from the rows table's
+  // heading drag and read back with the view; the server
+  // judges it view.layout (Admin and Editor), as it does the
+  // definition's other layout.
+  updateViewColumnWidth(input: {
+    viewId: string;
+    columnId: string;
+    widthHint: number | null;
+  }): Promise<ViewColumnData>;
   deleteViewDefinition(input: { id: string }): Promise<{ deleted: true }>;
   setViewArchived(input: { id: string; archived: boolean }): Promise<ViewDefinitionData>;
   // Issue #46: a view's monthly accompanying notes （生活目標・
@@ -208,11 +275,33 @@ export interface ScheduleApi {
   }): Promise<ViewMonthNoteData>;
   // Issue #178: replace one day's entry order (the sequence
   // of its cell entries). The write is daily.write's on the
-  // server (Admin and Editor).
+  // server (Admin and Editor). A plain save merges into the
+  // stored sequence; `replace` (Issue #224, sent only by the
+  // undo) stores exactly the sent sequence instead, so a day
+  // can be stood exactly as it stood before — an empty
+  // sequence clears the day's order. A replacement names
+  // a `scope` (Issue #224 re-review): the entries the undo's
+  // own view of the day covered, whose slots alone the
+  // replacement rewrites, so the positions of entries the
+  // view never held (a staff-only entry in a family table)
+  // survive the undo — and the server refuses a replacement
+  // that names no scope, or one whose entries stray outside
+  // it.
   setDayEntryOrder(input: {
     date: string;
     entries: { kind: "event" | "absence"; id: string }[];
+    replace?: boolean;
+    scope?: { kind: "event" | "absence"; id: string }[];
   }): Promise<{ saved: true }>;
+  // Issue #224: the undo history's operation boundaries. The
+  // undo wrapper (undo.ts) provides these on the API口 the
+  // screen is given; the relay and the dev adapter do not,
+  // and callers treat them as optional. A screen operation
+  // that takes several saves (a popover's session, a modal's)
+  // opens a boundary at its start and closes it at its end,
+  // so its saves gather into one history entry.
+  beginOperation?: () => void;
+  endOperation?: () => void;
   upsertDutyDefinition(input: Record<string, unknown>): Promise<DutyDefinitionData>;
   deleteDutyDefinition(input: { id: string }): Promise<{ deleted: true }>;
   upsertKindTemplate(input: Record<string, unknown>): Promise<KindTemplateData>;
@@ -330,11 +419,15 @@ export interface ScheduleApiOptions {
    *  the platform lives on the same domain (8-3-1), so the default
    *  is its absolute path. */
   authBaseUrl?: string;
+  /** Base of the platform's API, for the attachment calls
+   *  (Issue #253): same domain, absolute path, like authBaseUrl. */
+  platformBaseUrl?: string;
 }
 
 export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi {
   const baseUrl = (options.baseUrl ?? "./api").replace(/\/+$/, "");
   const authBaseUrl = (options.authBaseUrl ?? "/platform/api/v1/auth").replace(/\/+$/, "");
+  const platformBaseUrl = (options.platformBaseUrl ?? "/platform/api/v1").replace(/\/+$/, "");
   const fetchImpl = options.fetchImpl ?? fetch;
 
   async function call<T>(action: string, request: unknown): Promise<T> {
@@ -374,6 +467,41 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     return body as T;
   }
 
+  /** One call to the platform's own API (the attachment calls,
+   *  Issue #253): same session cookie, same 401 / 403 split as
+   *  `call`, but the platform's absolute path and — for uploads —
+   *  a raw body rather than JSON. */
+  async function platformFetch(path: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetchImpl(`${platformBaseUrl}${path}`, {
+        credentials: "same-origin",
+        ...init,
+      });
+    } catch {
+      throw new ApiError(0, "サーバーに接続できませんでした");
+    }
+  }
+
+  async function platformJson(res: Response): Promise<unknown> {
+    const body: unknown = await res.json().catch(() => null);
+    const message =
+      body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
+        ? ((body as { error: string }).error as string)
+        : undefined;
+    if (res.status === 401) throw new UnauthorizedError(message);
+    if (res.status === 403) throw new ForbiddenError(message);
+    if (res.status < 200 || res.status >= 300) {
+      // A 413 here comes from the proxy in front of the
+      // platform, which answers in HTML and carries no message
+      // of ours: name the limit the file broke, in the decided
+      // words (Issue #253 review, 必須3).
+      const fallback =
+        res.status === 413 ? "ファイルは1つ10MBまでです" : `サーバーが ${res.status} を返しました`;
+      throw new ApiError(res.status, message ?? fallback);
+    }
+    return body;
+  }
+
   return {
     getBootstrap: () => call<BootstrapData>("getBootstrap", {}),
     logout: async () => {
@@ -408,8 +536,59 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     deleteDailyValue: (input) => call<{ deleted: true }>("deleteDailyValue", input),
     getEventValues: (input) => call<EventValueData[]>("getEventValues", input),
     setEventValues: (input) => call<unknown>("setEventValues", input),
+    // Attachments (Issue #253): the platform's endpoints, called
+    // directly. Errors keep the platform's own wording — the
+    // limit messages are the ones the person must read.
+    listAttachments: async (input) => {
+      const res = await platformFetch(
+        `/calendar/${input.subjectKind === "event" ? "events" : "absences"}/${encodeURIComponent(input.subjectId)}/attachments`,
+        { method: "GET" },
+      );
+      const body = (await platformJson(res)) as { items: AttachmentData[] };
+      return body.items;
+    },
+    uploadAttachment: async (input) => {
+      const res = await platformFetch(
+        `/calendar/${input.subjectKind === "event" ? "events" : "absences"}/${encodeURIComponent(input.subjectId)}/attachments`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/octet-stream",
+            "x-file-name": encodeURIComponent(input.file.name),
+          },
+          body: input.file,
+        },
+      );
+      return (await platformJson(res)) as AttachmentData;
+    },
+    removeAttachment: async (input) => {
+      const res = await platformFetch(`/calendar/attachments/${encodeURIComponent(input.id)}`, {
+        method: "DELETE",
+      });
+      await platformJson(res);
+      return { deleted: true as const };
+    },
+    restoreAttachment: async (input) => {
+      const res = await platformFetch(
+        `/calendar/attachments/${encodeURIComponent(input.id)}/restore`,
+        { method: "POST" },
+      );
+      return (await platformJson(res)) as AttachmentData;
+    },
+    moveAttachments: async (input) => {
+      const res = await platformFetch(`/calendar/attachments/move`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const body = (await platformJson(res)) as { items: AttachmentData[] };
+      return body.items;
+    },
+    attachmentContentUrl: (id) =>
+      `${platformBaseUrl}/calendar/attachments/${encodeURIComponent(id)}/content`,
     previewRotation: (input) => call<RotationPlanCellData[]>("previewRotation", input),
     applyRotation: (input) => call<ApplyRotationResultData>("applyRotation", input),
+    rebuildDutyAssignments: (input) => call<RebuildDutyResultData>("rebuildDutyAssignments", input),
     proposeDutyChange: (input) => call<DutyChangeData>("proposeDutyChange", input),
     applyDutyChange: (input) => call<DutyChangeData>("applyDutyChange", input),
     declineDutyChange: (input) => call<DutyChangeData>("declineDutyChange", input),
@@ -426,10 +605,15 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     deleteTarget: (input) => call<{ deleted: true }>("deleteTarget", input),
     upsertLocation: (input) => call<LocationData>("upsertLocation", input),
     deleteLocation: (input) => call<{ deleted: true }>("deleteLocation", input),
+    upsertBadgeDefinition: (input) => call<BadgeDefinitionData>("upsertBadgeDefinition", input),
+    getBadgeUsage: (input) =>
+      call<{ events: number; absences: number; dailyValues: number }>("getBadgeUsage", input),
+    deleteBadgeDefinition: (input) => call<{ deleted: true }>("deleteBadgeDefinition", input),
     saveSettings: (input) => call<unknown>("saveSettings", input),
     applyPreset: (input) => call<unknown>("applyPreset", input),
     applyStandardSetup: () => call<StandardSetupSummaryData>("applyStandardSetup", {}),
     upsertViewDefinition: (input) => call<ViewDefinitionData>("upsertViewDefinition", input),
+    updateViewColumnWidth: (input) => call<ViewColumnData>("updateViewColumnWidth", input),
     deleteViewDefinition: (input) => call<{ deleted: true }>("deleteViewDefinition", input),
     setViewArchived: (input) => call<ViewDefinitionData>("setViewArchived", input),
     setViewMonthNote: (input) => call<ViewMonthNoteData>("setViewMonthNote", input),

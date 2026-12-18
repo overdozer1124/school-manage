@@ -563,6 +563,191 @@ describe.skipIf(!url)("staff absences", () => {
     expect(afterAsSelf.json.note).toBe("家族の付き添い");
   });
 
+  it("stores an absence's text style and keeps it when an update sends none (Issue #250)", async () => {
+    const created = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceInput("abs-style", {
+        kind: "business_trip",
+        purpose: "会議",
+        textColor: "purple",
+        bold: true,
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.textColor).toBe("purple");
+    expect(created.json.bold).toBe(true);
+
+    // An update that sends no style keeps the stored one —
+    // the rule every added field follows (Issue #250, 論点6).
+    const body = absenceInput("abs-style", {
+      kind: "business_trip",
+      purpose: "会議（変更）",
+      revision: 1,
+    }) as Record<string, unknown>;
+    expect("textColor" in body).toBe(false);
+    const updated = await api("PUT", `${ABSENCES}/abs-style`, {
+      cookie: editorA(),
+      body,
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.json.textColor).toBe("purple");
+    expect(updated.json.bold).toBe(true);
+  });
+
+  it("keeps a hidden leave's text style with the person and the Admins (Issue #250 follow-up)", async () => {
+    const leave = await api("POST", ABSENCES, {
+      cookie: editorA(),
+      body: absenceInput("abs-style-leave", {
+        staffId: "staff-1",
+        fromDate: "2026-11-18",
+        toDate: "2026-11-18",
+        subdivisionKey: "sick",
+        purpose: "通院",
+        textColor: "red",
+        bold: true,
+        certainty: "confirmed",
+      }),
+    });
+    expect(leave.status).toBe(201);
+    // Even the create's answer to the Editor who registered it
+    // is the restricted shape — they are neither the person nor
+    // an Admin, so the style they just set is not handed back.
+    expect("textColor" in leave.json).toBe(false);
+
+    // A colleague — a Viewer or an Editor alike — gets the
+    // restricted shape: no purpose, and no style either. A
+    // colour chosen for a classification can name it as plainly
+    // as a purpose can, so the style follows the subdivision's
+    // judgment (ODN's decision, 2026-12-18).
+    const asViewer = await api("GET", `${ABSENCES}/abs-style-leave`, { cookie: teacher2A() });
+    expect(asViewer.status).toBe(200);
+    expect("purpose" in asViewer.json).toBe(false);
+    expect("textColor" in asViewer.json).toBe(false);
+    expect("bold" in asViewer.json).toBe(false);
+    const asEditor = await api("GET", `${ABSENCES}/abs-style-leave`, { cookie: editorA() });
+    expect("textColor" in asEditor.json).toBe(false);
+    expect("bold" in asEditor.json).toBe(false);
+
+    // The range the tables are drawn from shapes the same way.
+    const range = await api("GET", `${ABSENCES}?from=2026-11-18&to=2026-11-18`, {
+      cookie: teacher2A(),
+    });
+    const listed = range.json.items?.find((item) => item.id === "abs-style-leave");
+    expect(listed).toBeDefined();
+    expect(listed && "textColor" in listed).toBe(false);
+    expect(listed && "bold" in listed).toBe(false);
+
+    // The person and an Admin still see the style.
+    const asSelf = await api("GET", `${ABSENCES}/abs-style-leave`, { cookie: teacher1A() });
+    expect(asSelf.json.textColor).toBe("red");
+    expect(asSelf.json.bold).toBe(true);
+    const asAdmin = await api("GET", `${ABSENCES}/abs-style-leave`, { cookie: adminA() });
+    expect(asAdmin.json.textColor).toBe("red");
+    expect(asAdmin.json.bold).toBe(true);
+  });
+
+  it("never takes a text style from a Viewer, on a create or on an update (Issue #250 follow-up)", async () => {
+    // Setting the style is an Editor's or an Admin's work (the
+    // 論点4 decision, confirmed 2026-12-18): a Viewer registering
+    // their own absence with a colour and the bold in the body
+    // gets a plain style all the same.
+    const created = await api("POST", ABSENCES, {
+      cookie: teacher1A(),
+      body: absenceInput("abs-viewer-style", {
+        staffId: "staff-1",
+        kind: "business_trip",
+        purpose: "出張",
+        textColor: "red",
+        bold: true,
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.textColor).toBeNull();
+    expect(created.json.bold).toBe(false);
+
+    // An Editor styles it. The owner's own later save — even one
+    // naming another style — leaves the stored style standing,
+    // while the fields that are the owner's to edit still move.
+    const styled = await api("PUT", `${ABSENCES}/abs-viewer-style`, {
+      cookie: editorA(),
+      body: absenceInput("abs-viewer-style", {
+        staffId: "staff-1",
+        kind: "business_trip",
+        purpose: "出張",
+        textColor: "blue",
+        bold: true,
+        certainty: "confirmed",
+        revision: 1,
+      }),
+    });
+    expect(styled.status).toBe(200);
+    expect(styled.json.textColor).toBe("blue");
+    expect(styled.json.bold).toBe(true);
+
+    const ownSave = await api("PUT", `${ABSENCES}/abs-viewer-style`, {
+      cookie: teacher1A(),
+      body: absenceInput("abs-viewer-style", {
+        staffId: "staff-1",
+        kind: "business_trip",
+        purpose: "出張（変更）",
+        textColor: "green",
+        bold: false,
+        revision: 2,
+      }),
+    });
+    expect(ownSave.status).toBe(200);
+    expect(ownSave.json.purpose).toBe("出張（変更）");
+    expect(ownSave.json.textColor).toBe("blue");
+    expect(ownSave.json.bold).toBe(true);
+  });
+
+  it("keeps a hidden leave's text style when an Editor edits what they can see (Issue #250 follow-up)", async () => {
+    const created = await api("POST", ABSENCES, {
+      cookie: adminA(),
+      body: absenceInput("abs-leave-style-carry", {
+        staffId: "staff-1",
+        fromDate: "2026-11-25",
+        toDate: "2026-11-25",
+        subdivisionKey: "sick",
+        purpose: "通院",
+        textColor: "red",
+        bold: true,
+        certainty: "confirmed",
+      }),
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.revision).toBe(1);
+
+    // The Editor's screen opened on the restricted shape, whose
+    // form state for the style is the plain stand-in; the save
+    // names that plain style along with the moved dates. The
+    // stored style is not theirs to name, so it stands — the
+    // same carry as the subdivision and the texts.
+    const moved = await api("PUT", `${ABSENCES}/abs-leave-style-carry`, {
+      cookie: editorA(),
+      body: absenceInput("abs-leave-style-carry", {
+        staffId: "staff-1",
+        fromDate: "2026-11-26",
+        toDate: "2026-11-26",
+        subdivisionKey: null,
+        purpose: null,
+        note: null,
+        textColor: null,
+        bold: false,
+        certainty: "confirmed",
+        revision: 1,
+      }),
+    });
+    expect(moved.status).toBe(200);
+    expect(moved.json.fromDate).toBe("2026-11-26");
+    expect(moved.json.revision).toBe(2);
+    expect("textColor" in moved.json).toBe(false);
+
+    const asAdmin = await api("GET", `${ABSENCES}/abs-leave-style-carry`, { cookie: adminA() });
+    expect(asAdmin.json.textColor).toBe("red");
+    expect(asAdmin.json.bold).toBe(true);
+  });
+
   it("keeps the fields an Editor cannot see when they edit another's leave", async () => {
     const created = await api("POST", ABSENCES, {
       cookie: adminA(),

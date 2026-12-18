@@ -308,6 +308,10 @@ button.transposed-event:focus-visible,
 .app-sidebar {
   flex: none;
   width: 208px;
+  /* Folding and unfolding (Issue #227) animates the width
+     briefly; the overlay form's own transform transition
+     below replaces this one there. */
+  transition: width 0.15s ease-out;
   position: sticky;
   top: 16px;
   display: flex;
@@ -465,6 +469,23 @@ button.transposed-event:focus-visible,
   text-align: left;
 }
 
+/* The undo pair (Issue #243): one sidebar item whose two
+   buttons share the row between them. */
+.sidebar-undo-pair {
+  display: flex;
+  gap: 8px;
+}
+
+.sidebar-undo-pair .sidebar-tool {
+  flex: 1;
+  width: auto;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 /* The session area (Issue #131): who is signed in, the school
    switch for people at several schools, and the logout. */
 .sidebar-session {
@@ -486,6 +507,230 @@ button.transposed-event:focus-visible,
 
 .period-label {
   font-weight: 600;
+}
+
+/* The period move in the tables' heads (Issue #242) with the
+   school-year move folded in (Issue #252): 「◀ 年度 期間 ▶」
+   at the head's left end, in place of the dated column's
+   plain 「日」 — and, for the tables whose head has no dated
+   cell (the calendar grid, the year table, the timeline, the
+   two-column table), in a bar above the table in the head's
+   own navy. In the dated cell the year word stands on its
+   own line over the step line, so the column stays narrow;
+   the bar and the sidebar's period (period-side-nav, below)
+   lay the whole move out in one line. The buttons are quiet
+   on the navy: no boxes, a lighter wash under the pointer. */
+.period-head-nav {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.period-nav-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.period-head-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background: var(--head-bg);
+  color: var(--head-text);
+  padding: 3px 8px;
+}
+
+.period-head-nav .period-year-word {
+  font-weight: 400;
+}
+
+.period-head-bar .period-year-word,
+.period-side-nav .period-year-word {
+  font-weight: 700;
+}
+
+.period-head-nav .period-step,
+.period-head-nav .period-word,
+.period-head-nav .period-year-word,
+.period-head-nav .period-today {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  min-height: 28px;
+  padding: 0 4px;
+}
+
+.period-head-nav .period-step {
+  min-width: 28px;
+  font-size: 11px;
+}
+
+.period-head-nav .period-word {
+  font-weight: 700;
+}
+
+/* An out-of-year word in the dated head cell stacks its
+   year over the month (PeriodNav), so the step line fits
+   the pinned date column (Issue #252 review). */
+.period-word-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+
+.period-word-year {
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.period-head-nav .period-step:hover,
+.period-head-nav .period-word:hover,
+.period-head-nav .period-year-word:hover,
+.period-head-nav .period-today:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* The sidebar's period and the rail's period fly-out (Issue
+   #252 論点2): the same move on the sidebar's light ground.
+   Its buttons wear the common classes (Issue #169); the
+   words wear them quietly, quieted back to a word's own
+   look, and the navy head's wash gives way to the sidebar's
+   own hover. */
+.period-side-nav {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  row-gap: 6px;
+}
+
+.period-side-nav .period-word.btn.btn-quiet,
+.period-side-nav .period-year-word.btn.btn-quiet {
+  min-height: 0;
+  justify-content: flex-start;
+}
+
+.period-side-nav .period-step:hover,
+.period-side-nav .period-word:hover,
+.period-side-nav .period-year-word:hover,
+.period-side-nav .period-today:hover {
+  background: var(--surface-hover);
+}
+
+/* 論点5: on a narrow screen the steps stay pressable — at
+   least 32px square. A coarse pointer asks the same. */
+@media (max-width: 820px) {
+  .period-head-nav .period-step {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .period-head-nav .period-word,
+  .period-head-nav .period-year-word {
+    min-height: 32px;
+  }
+}
+
+@media (pointer: coarse) {
+  .period-head-nav .period-step {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .period-head-nav .period-word,
+  .period-head-nav .period-year-word {
+    min-height: 32px;
+  }
+}
+
+/* The transposed table's axis name under its period move
+   (Issue #242): small, so the move keeps the head's room and
+   the column still names itself. */
+.transposed-table .target-axis-label {
+  display: block;
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--head-dim);
+}
+
+/* The period lists (Issues #242 / #252): a fixed panel under
+   its button, in the fly-outs' dress — a school year's twelve
+   months in four columns under the year's name, or the run
+   of school years the year word offers. The period the table
+   stands in is filled, the way the fly-out marks its current
+   view. PeriodNav draws the panel at the document root (a
+   portal), so this z-index answers to the page itself: above
+   the overlay sidebar (40) and level with the rail fly-outs
+   (60), which it follows in the document and so paints over. */
+.period-picker {
+  position: fixed;
+  z-index: 60;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+  padding: 10px;
+  box-sizing: border-box;
+  /* The panel's place is pulled back inside the screen
+     (PeriodNav's usePicker); a list longer than the screen —
+     many recorded years, a short window — scrolls inside
+     itself instead of running off the bottom. */
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+
+.period-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.period-picker-year {
+  font-weight: 700;
+}
+
+.period-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(52px, 1fr));
+  gap: 4px;
+}
+
+.period-picker-years {
+  grid-template-columns: repeat(3, minmax(76px, 1fr));
+}
+
+.period-pick {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 0;
+}
+
+.period-pick:hover {
+  background: var(--surface-hover);
+}
+
+.period-pick.current {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--head-text);
+  font-weight: 700;
 }
 
 /* The reorder panel's rows (Issue #176). */
@@ -519,6 +764,192 @@ button.transposed-event:focus-visible,
 
 .sidebar-order-label {
   flex: 1;
+}
+
+/* The sidebar's head (Issue #227): the school name and the
+   fold button stand together at the top, in both forms, so
+   the button is always in the same place. */
+.sidebar-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.sidebar-head .sidebar-school {
+  flex: 1;
+  min-width: 0;
+}
+
+.rail-toggle {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+/* The folded rail (Issue #227): the sidebar as a 56px strip
+   of icons. The items, their order and their work are the
+   wide sidebar's own; only the dress changes. A narrow
+   screen never takes this form (the app keeps it the
+   overlay there), whatever the device saved. */
+.app-sidebar.is-rail {
+  width: 56px;
+  padding: 12px 6px;
+  align-items: center;
+}
+
+.app-sidebar.is-rail .sidebar-head {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-sidebar.is-rail .sidebar-items {
+  align-items: center;
+  width: 100%;
+}
+
+.app-sidebar.is-rail .sidebar-foot {
+  align-items: center;
+  width: 100%;
+}
+
+.rail-item {
+  align-items: center;
+}
+
+/* A letter in a navy disc: the school's mark at the rail's
+   top and the reader's own mark at its foot (Issue #227
+   論点5・6). The full names ride the tooltip. */
+.rail-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: 15px;
+  flex: none;
+}
+
+.rail-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  text-decoration: none;
+}
+
+.rail-btn .nav-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.rail-btn .rail-mark {
+  width: 26px;
+  height: 26px;
+  font-size: 13px;
+}
+
+.rail-step {
+  width: 40px;
+  min-height: 22px;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.rail-period-text {
+  font-size: 11px;
+  color: var(--dim);
+  text-align: center;
+  line-height: 1.35;
+}
+
+/* The duty count rides on the icon's corner in the rail
+   (Issue #227 論点4): the wide button's end has no room,
+   and the button's name carries the count in words. */
+.rail-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  margin: 0;
+  min-width: 1.3em;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+/* The rail's tooltip and fly-outs stand fixed at the icon's
+   side (Issue #227 論点4〜6): the sidebar scrolls its own
+   overflow, so anything placed inside it would be clipped
+   by its edge. */
+.sidebar-tooltip {
+  position: fixed;
+  transform: translateY(-50%);
+  z-index: 60;
+  background: var(--text);
+  color: var(--surface);
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-md);
+}
+
+.sidebar-flyout {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 184px;
+  max-width: 260px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25);
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.flyout-title {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.flyout-item {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+  text-decoration: none;
+  gap: 6px;
+}
+
+.flyout-item[aria-current="true"] {
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.flyout-user {
+  font-weight: 600;
+  padding: 0 2px;
+}
+
+/* No folding animation for a reader who asks the device for
+   stillness (Issue #227 論点8). */
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar,
+  .app-sidebar.is-overlay {
+    transition: none;
+  }
 }
 
 /* The tables stand on the page as white cards (the rows table,
@@ -580,6 +1011,15 @@ button.transposed-event:focus-visible,
   letter-spacing: 0.04em;
   padding-top: 8px;
   padding-bottom: 8px;
+}
+
+/* The dated head cell carries the period move (Issue #242):
+   its side padding narrows so the step line and the stacked
+   out-of-year word fit the pinned date column's content
+   (columnWidth's DATE_COLUMN_WIDTH; Issue #252 review). */
+.rows-table thead th.date-col {
+  padding-left: 6px;
+  padding-right: 6px;
 }
 
 .rows-table thead .date-weekday,
@@ -657,6 +1097,236 @@ button.transposed-event:focus-visible,
 /* Their heading stands centred too, right over the marks. */
 .rows-table thead th.col-mark {
   text-align: center;
+}
+
+/* Narrow columns (Issue #241): a column whose values are
+   short marks, or that stands in vertical writing, keeps
+   only a few pixels of side padding in its heading and its
+   cells, so the width a person sets is the width the value
+   gets — at the narrow floor of 24px the long-standing 10px
+   a side would leave the mark itself 4px. A cell being
+   edited keeps the narrow padding too: at 24px the usual
+   padding would leave the editor itself 4px, so the editor
+   stands out of the cell instead (the rule below). */
+.rows-table th.col-narrow,
+.rows-table td.col-narrow {
+  padding-left: 3px;
+  padding-right: 3px;
+}
+
+.rows-table td.col-narrow.cell-active {
+  padding-left: 3px;
+  padding-right: 3px;
+}
+
+/* A narrow column's editor (Issue #241 re-review): the daily
+   editor floats as a small card over the cells beside it —
+   the quick-entry popover's dress — wide enough for its
+   value and its controls to read: a choice's select shows
+   the value it holds, and a target's name stands beside its
+   control instead of spilling unwrapped over the next cell.
+   The editor stays in flow, so the row grows to its height
+   as in a wide column, and closing the edit puts the plain
+   cell back. */
+.rows-table td.col-narrow.cell-active .daily-cell {
+  position: relative;
+  z-index: 30;
+  width: max-content;
+  min-width: 140px;
+  max-width: 90vw;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+/* Vertical writing (Issue #241): a vertical column's heading
+   stands upright over its values, and a cell's parts stand
+   as upright strips side by side — a duty's two holders, a
+   value's parts — so a column a character or two wide still
+   reads, the way the spreadsheet this replaces drew it. */
+.rows-table thead th .v-head {
+  writing-mode: vertical-rl;
+}
+
+.cell-vertical {
+  display: inline-flex;
+  /* Strips that do not fit the column wrap to a row of their
+     own instead of painting over the next cell (Issue #241
+     review): at the 24px floor, a duty's two strips together
+     are wider than the cell, and a fixed layout never looks
+     at a cell's own minimum. In an automatic table the column
+     grows to fit the strips side by side, so the wrap never
+     engages there; the strips' order is kept either way. A
+     duty's holders are the one exception — they stand tight
+     instead (the rule below). */
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.v-strip {
+  writing-mode: vertical-rl;
+}
+
+/* A duty's holders standing tight (Issue #241 re-review): in
+   a column too narrow for the pair's full-size stand, the
+   two holders never wrap — wrapped, the afternoon holder
+   would stand over the morning one, and their places, which
+   are all that says which is which (no 午前 / 午後 labels
+   are written), would stop saying it. The pair draws smaller
+   instead: an 11px letter on a line of its own height makes
+   an 11px strip, so the two strips and the gap between them
+   take 24px — the floor itself — and stand centred across
+   the cell, the pair's slight overflow going into the cell's
+   own narrowed padding, never over the next cell. */
+.cell-vertical-tight {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+}
+
+.cell-vertical-tight .v-strip {
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* An entry column in vertical writing: its lines stand side
+   by side as strips instead of stacking down the cell. */
+.entry-list-vertical {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.entry-list-vertical .entry-line {
+  writing-mode: vertical-rl;
+}
+
+/* Column widths (Issue #223): once any column of a view has
+   a width, the table lays out fixed — the colgroup names the
+   dated column's width and each sized column's own, and the
+   unsized columns share what is left. A view with no width
+   anywhere keeps the automatic layout it has always had, so
+   an unsized table's look does not move. The fixed tables
+   carry a min-width inline (the dated column, the sized
+   widths and the unsized columns' floors added up), because
+   a fixed layout never looks at a cell's own minimum: without
+   it a wide sized column would crush the unsized ones to
+   nothing on a narrow screen, and the wrapper's sideways
+   scroll is what gives way instead. The year table names its
+   whole width inline for the same reason — its width here is
+   auto, under which a fixed layout never takes hold. */
+.rows-table.cols-fixed {
+  table-layout: fixed;
+}
+
+/* A fixed table's cells wrap their text instead of spilling
+   it (Issue #223, re-review): the fixed layout never looks at
+   a cell's own minimum, so a value wider than its column — a
+   dismissal hour's parts ("1～3年 14:30／4～6年 15:20"), a
+   bus's runs — stood in one line and painted over the next
+   cell's text, at every screen width. Inside a fixed table
+   the cell's text wraps within the cell (overflow-wrap:
+   anywhere, the entry title's own rule). The dated column's
+   own nowrap is untouched: its width is named to fit its
+   content. */
+.rows-table.cols-fixed td {
+  overflow-wrap: anywhere;
+}
+
+/* The parts of a "／" value inside a fixed table (Issue #240,
+   on the #223 rule above): a part stands as its own box,
+   capped at the column's width. A part that fits the column
+   keeps itself whole — the line breaks before it, never
+   inside it, so "2～6年" no longer splits after "2～" — and
+   a part wider than the column wraps inside its own box
+   instead of painting over the next cell. Long parts
+   (.seg-long, over the one-line stand's limit) take the same
+   treatment, and in an automatic table too (Issue #240,
+   re-review): a short part there keeps the plain one-line
+   stand (.seg), because the column itself grows to fit it,
+   but a long part is a plain run of text, so it began at the
+   first line's leftover width and broke inside itself; as
+   its own box it moves whole to the next line while it fits
+   the column, and wraps inside only when wider. A part
+   standing on its own line (a column with lineBreakParts)
+   gives up its one-line stand here too: it stays a block,
+   and the cell's rule above lets it wrap inside its line
+   when the line is wider than the column — whole while it
+   fits, as the parts beside it. */
+.rows-table.cols-fixed .seg,
+.rows-table.cols-fixed .seg-long,
+.rows-table .seg-long {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.rows-table.cols-fixed .seg-line {
+  white-space: normal;
+}
+
+/* The duty warning badge likewise gives up its one-line
+   stand inside a fixed table (Issue #223, re-review): the
+   badge's nowrap words are wider than a narrow column, and
+   the fixed layout never looks at them, so the badge painted
+   over the next cell's text. Here it wraps inside its own
+   column, as the rest of the cell's text does; an automatic
+   table keeps the badge whole, because there the column
+   itself grows to fit it. */
+.rows-table.cols-fixed .duty-warning {
+  white-space: normal;
+}
+
+/* The drag edge on a resizable heading: a grip standing on
+   the heading's right border, lit while the heading is
+   hovered. The press is the resize's alone, and the drag is
+   mouse-only — the settings screen's number is the touch
+   way in, as the Issue decided. */
+.rows-table thead th.col-resizable {
+  position: relative;
+}
+
+/* The strip stands inside its own heading's right edge:
+   reaching over the border would put its outer half under
+   the next heading (the headings are sticky, so the later
+   one paints over the earlier one's overhang), and the
+   press would land on the neighbour instead. */
+.col-resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 10px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 3;
+}
+
+.col-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+}
+
+.rows-table thead th:hover .col-resize-handle::after {
+  background: var(--head-text);
+  opacity: 0.75;
+}
+
+/* While a heading is being dragged, the whole table keeps
+   the resize cursor and nothing is selected by the sweep. */
+.rows-table-wrap.col-resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .date-cell {
@@ -1479,14 +2149,169 @@ span.timeline-block {
   gap: 6px;
 }
 
+/* An entry's own text style (Issue #250): the colour and the
+   bold a person chose for that one entry or value, drawn
+   wherever its text stands — the rows tables, the calendar,
+   the timeline, the detail form's swatches. The palette is
+   fixed (calendar-types' ENTRY_TEXT_COLOR_HEX) and every
+   colour clears 4.5:1 on the tables' grounds, the weekend
+   and holiday tints included. The time prefix of a styled
+   line takes the colour too, so the line reads as one entry;
+   its smaller size still sets it apart. Bold is weight alone,
+   never a colour change. */
+.entry-color-red {
+  color: #b91c1c;
+}
+.entry-color-blue {
+  color: #1d4ed8;
+}
+.entry-color-green {
+  color: #166534;
+}
+.entry-color-orange {
+  color: #c2410c;
+}
+.entry-color-purple {
+  color: #7e22ce;
+}
+.entry-color-pink {
+  color: #be185d;
+}
+.entry-bold {
+  font-weight: 700;
+}
+
+/* An entry's badge (Issue #251): the school's registered word
+   in a rounded frame of its own colour, standing before the
+   title it marks — in every table, the calendar, the timeline
+   and the day detail alike, as the word stands in the printed
+   documents. The word is one size smaller than the entry text
+   around it and never under 13px (the Issue #239 floor the
+   論点2 decision carries); the frame is what reads in
+   black-and-white. The tints are the print stylesheet's own,
+   so screen and paper agree. */
+.entry-badge {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: max(13px, 0.85em);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+.entry-badge-red {
+  color: #b91c1c;
+  border-color: #b91c1c;
+  background: #fdecec;
+}
+.entry-badge-blue {
+  color: #1d4ed8;
+  border-color: #1d4ed8;
+  background: #e3ecfd;
+}
+.entry-badge-green {
+  color: #166534;
+  border-color: #166534;
+  background: #e2f2e5;
+}
+.entry-badge-orange {
+  color: #c2410c;
+  border-color: #c2410c;
+  background: #fdeee2;
+}
+.entry-badge-purple {
+  color: #7e22ce;
+  border-color: #7e22ce;
+  background: #f3e8fd;
+}
+.entry-badge-pink {
+  color: #be185d;
+  border-color: #be185d;
+  background: #fde7f1;
+}
+
+/* The buttons an entry can stand as — the rows tables'
+   detail-opening line and the transposed table's event —
+   take "font: inherit; color: inherit" so they read as the
+   text they replace; a styled entry's own colour and bold
+   outrank that inherit, or the style would never reach the
+   button's text. */
+.entry-text.entry-open.entry-color-red,
+button.transposed-event.entry-color-red {
+  color: #b91c1c;
+}
+.entry-text.entry-open.entry-color-blue,
+button.transposed-event.entry-color-blue {
+  color: #1d4ed8;
+}
+.entry-text.entry-open.entry-color-green,
+button.transposed-event.entry-color-green {
+  color: #166534;
+}
+.entry-text.entry-open.entry-color-orange,
+button.transposed-event.entry-color-orange {
+  color: #c2410c;
+}
+.entry-text.entry-open.entry-color-purple,
+button.transposed-event.entry-color-purple {
+  color: #7e22ce;
+}
+.entry-text.entry-open.entry-color-pink,
+button.transposed-event.entry-color-pink {
+  color: #be185d;
+}
+.entry-text.entry-open.entry-bold,
+button.transposed-event.entry-bold {
+  font-weight: 700;
+}
+
+/* The style chooser (detail form and the daily value editor):
+   swatches whose letters stand in their own colour, the
+   chosen one ringed, and the bold checkbox beside them. */
+.style-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 4px;
+}
+.style-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.style-swatch {
+  padding: 2px 8px;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.style-swatch[aria-pressed="true"] {
+  border-color: currentColor;
+  box-shadow: 0 0 0 1px currentColor;
+  font-weight: 700;
+}
+.style-bold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
 /* An entry's leading time (cellText.tsx): quieter and smaller
    than the title, in even-width figures, so the titles lead and
-   the times line up. A wrapping title keeps to its own side of
-   the time; in a cell too narrow for both, the title moves under
-   the time instead of being squeezed to a few letters. */
+   the times line up. The title never drops under the time
+   (Issue #212): it wraps inside its own column, however narrow
+   the cell, so the titles read down the column. */
 .entry-timed {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: baseline;
   column-gap: 6px;
   max-width: 100%;
@@ -1495,15 +2320,63 @@ span.timeline-block {
 
 .entry-time {
   flex: none;
+  /* One fixed width for every timed line (Issue #191): wide
+     enough for a full "00:00〜00:00", so a start-only time and
+     a half day stand in the same column and every title starts
+     at the same place. The width makes the column — the text
+     itself carries no padding characters. */
+  width: 11ch;
   font-size: 12px;
   color: var(--dim);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
+/* A styled line's time prefix takes the entry's colour too
+   (Issue #250): the line reads as one entry, its smaller size
+   still setting the time apart. */
+.entry-color-red .entry-time,
+.entry-color-blue .entry-time,
+.entry-color-green .entry-time,
+.entry-color-orange .entry-time,
+.entry-color-purple .entry-time,
+.entry-color-pink .entry-time {
+  color: inherit;
+}
+
 .entry-title {
   flex: 1 1 0;
-  min-width: 3em;
+  /* A floor of four characters (Issue #214): with no floor
+     the title's column shrank to one character on phone
+     widths and PC windows of 1024–1279px, and titles stood
+     one character per line. The table's minimum width grows
+     by this much and scrolls sideways a little further; the
+     title still wraps inside its own column and never drops
+     under its time. */
+  min-width: 4em;
+  overflow-wrap: anywhere;
+}
+
+/* A narrow cell (Issue #212): under the switch point — the
+   measured width at which the one-line column still leaves a
+   title four characters (153px of cell content) — the time
+   column narrows to the start's own width and a range's end
+   stacks under its start. A start-only time and a half day
+   have no end box, so they stand in one line in the same
+   narrowed column, and every title in the cell starts at the
+   same place. The start ("09:00〜") measured about 62px; the
+   column keeps 64px so the start never spills out of it.
+   The entry-narrow class is put on the line's box by the
+   entryNarrow observer, which measures the box itself: a
+   container query on the box was tried first and removed in
+   review, because its size containment crushed the column
+   the box stands in. */
+.entry-narrow .entry-time {
+  width: 64px;
+}
+
+.entry-narrow .entry-time-end {
+  display: block;
 }
 
 /* The time and title are their own boxes, so the hover underline
@@ -1522,6 +2395,26 @@ span.timeline-block {
 
 .seg-sep {
   color: var(--dim);
+}
+
+/* A value whose parts stand one per line (cellText.tsx, a
+   column with lineBreakParts — Issue #240): each part is a
+   line of its own, and no "／" stands between them. A short
+   line keeps the one-line stand of a joined part (.seg):
+   an automatic column grows to the line's width instead of
+   shrinking until the line breaks inside itself — at the
+   space between a grade and its time. A long line
+   (.seg-line-long) gives the stand up, so a long free text
+   never forces its column wide; a fixed table takes the
+   stand from a short line too (the .cols-fixed rule for
+   .seg-line above), as it does from the parts. */
+.seg-line {
+  display: block;
+  white-space: nowrap;
+}
+
+.seg-line-long {
+  display: block;
 }
 
 .kind-chips .chip {
@@ -2468,7 +3361,17 @@ span.timeline-block {
      and the session area (the logout among them) stay off the
      printed sheet. */
   .app-sidebar,
-  .sidebar-edge {
+  .sidebar-edge,
+  .sidebar-flyout,
+  .sidebar-tooltip {
+    display: none;
+  }
+  /* The head's period move (Issue #242): its steps, its list
+     and the bars above the headless tables stay off the paper;
+     the period word itself prints as the head's text. */
+  .period-picker,
+  .period-head-bar,
+  .period-head-nav .period-step {
     display: none;
   }
   .schedule-app {
@@ -2511,6 +3414,41 @@ span.timeline-block {
   padding: 8px 0 16px;
 }
 
+/* The shared mark and the folded explanations (Issue #236):
+   a small pill names what is shared with the school's other
+   apps, and くわしく keeps a screen's longer explanation one
+   press away instead of a grey paragraph at its head. */
+.shared-badge {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--dim);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.settings-shared-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.settings-more {
+  color: var(--dim);
+  font-size: 13px;
+}
+
+.settings-more summary {
+  cursor: pointer;
+}
+
+.settings-more p {
+  margin: 4px 0;
+}
+
 .settings-list {
   list-style: none;
   margin: 0 0 8px;
@@ -2535,11 +3473,14 @@ span.timeline-block {
   border-radius: 8px;
 }
 
+/* A form's label stands over its field (Issue #239, point
+   3); a checkbox's label keeps its word beside the box (the
+   exception stands with the fields' rules below). */
 .settings-form label {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
 
 .settings-row {
@@ -2548,6 +3489,12 @@ span.timeline-block {
   gap: 8px;
   flex-wrap: wrap;
   margin: 4px 0;
+}
+
+/* A view column's width field (Issue #223): a short number
+   box, wide enough for the cap's four digits. */
+.settings-column-width input {
+  width: 5.5em;
 }
 
 .settings-checks {
@@ -2560,7 +3507,7 @@ span.timeline-block {
 }
 
 .settings-checks legend {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--dim);
   padding: 0 4px;
 }
@@ -2617,7 +3564,7 @@ span.timeline-block {
 .settings-delete-note {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--danger, #b3261e);
 }
 
@@ -2628,10 +3575,16 @@ span.timeline-block {
    editing happens in a panel on the right of the list, which
    stays in view, with the save / cancel row held at the
    panel's foot. */
+/* The page's text stands at 15px and its quiet grey one
+   step darker than the table screens' (Issue #239, point
+   1): the settings are read closely and changed rarely, so
+   they take the larger, darker reading size. */
 .settings-page {
   max-width: 1200px;
   margin: 0 auto;
   padding: 16px;
+  font-size: 15px;
+  --dim: #475061;
 }
 
 .settings-topbar {
@@ -2663,7 +3616,7 @@ span.timeline-block {
 
 .settings-index-group {
   margin: 12px 0 4px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--dim);
 }
@@ -2701,8 +3654,38 @@ span.timeline-block {
   font-weight: 600;
 }
 
+/* The search over the index (Issue #237): found by a screen's
+   name, or by the name of a setting the screen holds — the
+   note under a result says which of the two found it. */
+.settings-search {
+  margin-bottom: 8px;
+}
+
+.settings-search input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.settings-search input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.settings-search-note {
+  display: block;
+  font-size: 13px;
+  color: var(--dim);
+}
+
 .settings-screen h2 {
-  font-size: 17px;
+  font-size: 20px;
   margin: 0 0 12px;
 }
 
@@ -2765,13 +3748,13 @@ span.timeline-block {
 .settings-table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .settings-table th,
 .settings-table td {
   border: 1px solid var(--border);
-  padding: 5px 8px;
+  padding: 7px 10px;
   text-align: left;
   vertical-align: top;
 }
@@ -2812,15 +3795,19 @@ span.timeline-block {
 
 .settings-editor label {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
 
+/* The editor's foot is held at the panel's foot while the
+   panel scrolls, in the view form's save bar shape (Issue
+   #239, point 4): bottom 0 and no negative bottom margin,
+   so the buttons are never cut at the scroll area's foot. */
 .settings-editor-foot {
   position: sticky;
-  bottom: -12px;
-  margin: auto -12px -12px;
+  bottom: 0;
+  margin: auto -12px 0;
   padding: 10px 12px;
   background: var(--surface);
   border-top: 1px solid var(--border);
@@ -2846,6 +3833,54 @@ span.timeline-block {
   flex-direction: column;
   gap: 8px;
   margin-top: 8px;
+}
+
+/* The full-width editing screen (Issue #238): the duties
+   and roles editors take the whole width in place of the
+   list, instead of standing in the 340px side panel, and
+   carry no height of their own to scroll in. */
+.settings-editor-wide {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  position: static;
+  max-height: none;
+  overflow-y: visible;
+}
+
+/* The headed parts of a full-width editor (Issue #238):
+   a rule and a heading part the parts from one another,
+   and a part's head carries its fold button. */
+.settings-editor-part {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-editor-part h4 {
+  font-size: 14px;
+  margin: 0;
+}
+
+.settings-editor-part-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* One period's editor inside the duty form (Issue #215)
+   stands in its own frame, so one period does not run
+   into the next (Issue #238). */
+.settings-subeditor {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 /* The shared two-step delete button (the panel context's)
@@ -2892,13 +3927,59 @@ span.timeline-block {
   }
 }
 
-/* The view screen's tabs and switcher (Issue #166). */
-.settings-view-switcher {
+/* The view screen's tabs and list (Issue #166; the list in
+   Issue #237). */
+.settings-print-link {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
-  margin-bottom: 12px;
+  margin: 0 0 12px;
+}
+
+.settings-view-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-view-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: baseline;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 6px 10px;
+}
+
+.settings-view-row.is-selected {
+  border-color: var(--accent);
+}
+
+.settings-view-name {
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.settings-view-name:hover {
+  background: #f3efe6;
+}
+
+.settings-view-name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .settings-tabs {
@@ -2952,7 +4033,7 @@ span.timeline-block {
 
 .settings-home-counts dt {
   color: var(--dim);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .settings-home-counts dd {
@@ -2985,6 +4066,44 @@ span.timeline-block {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* The first setup's steps on the home screen (Issue #237):
+   each step's state, its name, and the way to its screen;
+   the next step stands out. */
+.settings-setup-list {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-setup-list li {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  padding: 8px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.settings-setup-list li.is-next {
+  border-color: var(--accent);
+}
+
+.settings-setup-state {
+  min-width: 76px;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.settings-setup-list li.is-next .settings-setup-state {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* A quiet note's text, wherever it stands (the duty panel's
@@ -3035,6 +4154,60 @@ span.timeline-block {
 .detail-static {
   margin: 0;
   font-size: 14px;
+}
+
+/* Attachments on the detail screen (Issue #253): the file list,
+   one row per file with its size and — for editors and admins —
+   its remove button, and the add control under it. */
+.attachment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.attachment-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.attachment-name {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.attachment-size {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.attachment-remove {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.attachment-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.attachment-note {
+  font-size: 12px;
+}
+
+/* The clip mark on a table entry that carries files (Issue #253
+   論点6): a small glyph after the entry's text, drawn only where
+   the record carries a count for this reader. */
+.entry-attachment-mark {
+  font-size: 0.85em;
+  margin-left: 3px;
+  white-space: nowrap;
 }
 
 .detail-note {
@@ -3127,14 +4300,15 @@ span.timeline-block {
 }
 
 /* Drag & drop moving (Issue #50; DESIGN schedule 6.2-4.1): a
-   grabbable entry takes the grab cursor and gives up touch
-   scrolling, so a touch drag moves the entry instead of the
-   page. The day under the drag highlights as one day — the
-   inset accent frame — and the landed entry flashes once, so
-   the move is noticed where it landed. */
+   grabbable entry takes the grab cursor. Touch scrolling is
+   NOT given up (Issue #222, decision 1): only the mouse
+   drags, so a swipe that starts on an entry scrolls the page
+   as it does anywhere else. The day under the drag
+   highlights as one day — the inset accent frame — and the
+   landed entry flashes once, so the move is noticed where
+   it landed. */
 .drag-grabbable {
   cursor: grab;
-  touch-action: none;
 }
 
 .drag-grabbable:active {
@@ -3184,6 +4358,30 @@ span.timeline-block {
   margin: 8px 0;
   font-size: 13px;
   color: var(--sun);
+}
+
+/* The landed move's notice (Issue #222, decision 3) stands
+   where the failure notice stands, in the reading colour:
+   it reports a thing done, not a thing gone wrong. */
+.move-notice-done {
+  color: var(--text);
+}
+
+/* The move confirmation (Issue #222, decision 2): the duty
+   panel's shell, narrowed to its sentence and two answers. */
+.move-confirm {
+  max-width: 480px;
+}
+
+.move-confirm-message {
+  margin: 0 0 16px;
+  line-height: 1.6;
+}
+
+.move-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* The publishing panel (Issue #40): the duty panel's shell, a
@@ -3349,6 +4547,15 @@ span.timeline-block {
 .entry-order-panel .sidebar-order-row.dragging {
   opacity: 0.55;
 }
+/* A clock-timed row in the order panel stands in start-time
+   order and cannot be moved by hand (Issue #228): it reads
+   dimmed, and its drag handle offers no grab. */
+.entry-order-panel .sidebar-order-row.timed {
+  opacity: 0.55;
+}
+.entry-order-panel .sidebar-order-row.timed .settings-drag-handle {
+  cursor: default;
+}
 .entry-order-panel .sidebar-order-label {
   flex: 1;
   min-width: 0;
@@ -3424,4 +4631,127 @@ span.timeline-block {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* The settings screens' readability (Issue #239): what
+   stands above is sized there; what follows is the rest of
+   the issue's shape — the lists' tool bar, the short
+   columns that never fold, the fields' one look, and the
+   view form's save bar. */
+
+/* The bar over a settings list (point 2): the reorder
+   switch stands here, inside the table's card, so a list
+   at rest carries only its ［編集］ buttons. */
+.settings-table-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+}
+
+/* A short value never folds (point 5): the headings and
+   the rows' buttons keep one line, and a cell marked
+   .settings-nowrap holds its column at the value's width —
+   the table's card scrolls sideways instead, as it already
+   does. */
+.settings-table th {
+  white-space: nowrap;
+}
+
+.settings-table .btn {
+  white-space: nowrap;
+}
+
+.settings-table td.settings-nowrap {
+  white-space: nowrap;
+}
+/* A row's name is its identity: it never folds mid-word
+   either — the wrapping columns (a description, the views
+   an item is used in) take the squeeze instead. */
+.settings-table td:first-child {
+  white-space: nowrap;
+}
+
+/* The fields' one look (point 3): every text field, select
+   and text area on the settings page stands at the same
+   height with the same border and corners, and takes the
+   common focus ring. A checkbox keeps its own small shape. */
+.settings-page input:not([type="checkbox"]):not([type="radio"]),
+.settings-page select,
+.settings-page textarea {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.settings-page input:focus-visible,
+.settings-page select:focus-visible,
+.settings-page textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The label exceptions (point 3): a checkbox's or radio's
+   word stands beside its box, not over it, and the view
+   column's width field keeps its "px" beside the number. */
+.settings-form label:has(> input[type="checkbox"]),
+.settings-form label:has(> input[type="radio"]),
+.settings-editor label:has(> input[type="checkbox"]),
+.settings-editor label:has(> input[type="radio"]),
+.settings-column-width label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A field's small heading inside the settings page (the
+   views and items screens borrow the detail modal's class)
+   takes the settings' label size, not the modal's 12px. */
+.settings-page .detail-label {
+  font-size: 13px;
+}
+
+/* The clock picker's small words (its 開始 / 終了 labels and
+   the 時計盤 / クリア buttons) and the cell notice keep
+   their 12px in the table's cells, but on the settings page
+   they take the settings' label size too (Issue #239,
+   review fix). */
+.settings-page .clock-picker-label,
+.settings-page .clock-picker-row button,
+.settings-page .clock-dial-foot button,
+.settings-page .cell-notice {
+  font-size: 13px;
+}
+
+/* A view column's name takes the row's slack, so the width
+   field and the move buttons stand at the same place on
+   every row, whatever the name's length. */
+.settings-column-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The view form's save bar (point 4): held at the form's
+   foot in the editor foot's shape while the page scrolls,
+   so a long column list never has to be scrolled past to
+   save. The button itself takes the primary colour only
+   while the form carries a change (ViewsSection). */
+.settings-save-bar {
+  position: sticky;
+  bottom: 0;
+  margin: auto -12px -12px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }

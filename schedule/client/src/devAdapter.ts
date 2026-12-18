@@ -30,6 +30,7 @@ import {
   eventTimeText,
   eventTitle,
   monthEndOf,
+  showEventTimeOf,
   provisionalLineText,
   provisionalTemplateOf,
   publicationPeriodOf,
@@ -38,14 +39,18 @@ import {
   weekdayLabel,
   weekStartOf,
 } from "./lib";
+import { splitEntryTime } from "./cellText";
 import type {
   AbsenceSubdivisionData,
+  AttachmentData,
+  BadgeDefinitionData,
   BootstrapData,
   DailyValueData,
   DefinitionSetData,
   DutyAssignmentData,
   DutyChangeData,
   DutyConflictData,
+  DutyPeriodData,
   EventValueData,
   ItemDefinitionData,
   LocationData,
@@ -153,6 +158,12 @@ const CLUB_TARGETS = [
 
 export const DEV_BOOTSTRAP: BootstrapData = {
   school: { id: "dev-school", name: "開発用小学校" },
+  // The school's badge words (Issue #251): the two shipped
+  // defaults, as a fresh school's first read seeds them.
+  badges: [
+    { id: "badge-confirm", label: "確認", color: "blue", sort: 1 },
+    { id: "badge-important", label: "重要！", color: "red", sort: 2 },
+  ],
   // The header's session area (Issue #131): one fixture person,
   // signed in at the one fixture school — a single school, so the
   // header offers no school switch here.
@@ -201,6 +212,11 @@ export const DEV_BOOTSTRAP: BootstrapData = {
       defaultVisibility: "staff_only",
     }),
     item("item-deadline", "deadline", "〆切", "event_list", 8, {
+      defaultVisibility: "staff_only",
+    }),
+    // The leave column (Issue #217): the standard views place it
+    // right of 職員動静, as the shipped standard setup does.
+    item("item-leave", "leave", "休暇", "event_list", 9, {
       defaultVisibility: "staff_only",
     }),
     // The junior-high preset's per-club item (Issue #45): the
@@ -298,6 +314,7 @@ export const DEV_BOOTSTRAP: BootstrapData = {
       sort: 1,
       isActive: true,
       rotation: { personIds: STAFF.map((s) => s.id), changeWeekdays: null },
+      periods: [],
     },
   ],
   // The quick-entry popover's raw materials (Issue #36): a few
@@ -435,6 +452,9 @@ export const DEV_BOOTSTRAP: BootstrapData = {
     },
   ],
   inputOpener: "popover",
+  // The dev school's dated records begin in the 2026 school
+  // year (Issue #252 論点3).
+  firstSchoolYear: 2026,
   masters: {
     staff: STAFF,
     grades: GRADES,
@@ -473,6 +493,8 @@ const col = (
   dutyDefinitionId: null,
   targetGroupId: null,
   groupSameValues: true,
+  verticalWriting: false,
+  lineBreakParts: false,
   widthHint: null,
   sort,
   ...extra,
@@ -622,6 +644,7 @@ const TIMED_EVENTS: { date: string; title: string; time: unknown }[] = [
     title: "学年会議",
     time: { kind: "clock", startsAt: "10:00", endsAt: "11:00" },
   },
+
   {
     date: "2026-11-11",
     title: "クラブ活動",
@@ -707,6 +730,9 @@ function value(
     valueBoolean: null,
     valueOptionId: null,
     valuePersonId: null,
+    textColor: null,
+    bold: false,
+    badgeId: null,
     ...partial,
   };
 }
@@ -721,7 +747,10 @@ function fixtureEvent(
   visibility: string = "family",
 ): Record<string, unknown> {
   return {
+    schoolId: "dev-school",
     id: `ev-${date}-${i}`,
+    updatedBy: "dev-user",
+    updatedVia: "schedule",
     kind: "event",
     kindLabel: null,
     title,
@@ -731,7 +760,15 @@ function fixtureEvent(
     time,
     locationId: null,
     locationText: null,
+    purpose: null,
     description: null,
+    // The entry's text style (Issue #250): the platform's shapes
+    // always carry the two keys, so the fixtures do too — a
+    // record without them reads as one whose style its reader
+    // may not see (a hidden leave's restricted shape).
+    textColor: null,
+    bold: false,
+    badgeId: null,
     certainty: "confirmed",
     // The seeded events are whole-school events, written with
     // family reach: the family month tables' 行事 column is
@@ -755,10 +792,21 @@ function fixtureEvent(
  *  one business trip with its purpose. */
 function fixtureAbsences(): Record<string, unknown>[] {
   const base = {
+    schoolId: "dev-school",
+    updatedBy: "dev-user",
+    updatedVia: "schedule",
     time: { kind: "all_day" },
     certainty: "confirmed",
+    roleId: null,
+    groupId: null,
     note: null,
     location: null,
+    // The text style (Issue #250), carried as the platform's
+    // shapes carry it — see fixtureEvent. The badge rides with
+    // it (Issue #251).
+    textColor: null,
+    bold: false,
+    badgeId: null,
     revision: 1,
     createdBy: "dev-user",
     confirmedBy: "dev-user",
@@ -849,6 +897,10 @@ function fixtureProvisionals(): Record<string, unknown>[] {
     locationId: null,
     locationText: null,
     description: null,
+    // The text style (Issue #250), carried as the platform's
+    // shapes carry it — see fixtureEvent.
+    textColor: null,
+    bold: false,
     certainty: "tentative",
     visibility: "staff_only",
     targets: [],
@@ -875,6 +927,21 @@ function fixtureProvisionals(): Record<string, unknown>[] {
   ];
 }
 
+/** One entry line as dev-document HTML: the server renderer's
+ *  entryLineHtml (publications/render.ts) mirrored — a leading
+ *  time stands in the fixed time column, so the dev document's
+ *  titles line up the way the issued document's do (Issue
+ *  #191). The line's text is unchanged. */
+function devEntryLineHtml(line: string): string {
+  const split = splitEntryTime(line);
+  if (!split) return escHtml(line);
+  const timeHtml =
+    split.timeEnd !== null
+      ? `<span class="entry-time-start">${escHtml(split.timeStart)}</span><span class="entry-time-end">${escHtml(split.timeEnd)}</span>`
+      : `<span class="entry-time-start">${escHtml(split.timeStart)}</span>`;
+  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> <span class="entry-title">${escHtml(split.title)}</span></span>`;
+}
+
 function escHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -889,17 +956,25 @@ const PRINT_FONT_SIZES: Record<PrintSettingsData["fontScale"], string> = {
   large: "12px",
 };
 
-/** Whether one of the view's columns is the 職員動静 column:
- *  the event column then leaves the absence kinds' provisional
- *  entries to it, as the server's renderer does. */
-function viewHasMovement(
+/** The event kinds the view's own columns claim (the server
+ *  renderer's claimedEventKinds, mirrored): a column bound to
+ *  one event template (the 〆切 column to the deadline template)
+ *  takes that kind's events, and the event column leaves them
+ *  to it (Issue #217, 論点5). */
+function claimedEventKindsOf(
   bootstrap: BootstrapData,
   columns: ViewDefinitionData["columns"],
-): boolean {
-  return columns.some((c) => {
+): Set<string> {
+  const claimed = new Set<string>();
+  for (const c of columns) {
+    if (c.sourceKind !== "daily_item") continue;
     const item = bootstrap.itemDefinitions.find((i) => i.id === c.itemDefinitionId);
-    return c.sourceKind === "daily_item" && item?.key === "staff_movement";
-  });
+    if (!item || item.valueType !== "event_list") continue;
+    const bound =
+      bootstrap.kindTemplates.find((t) => t.key === item.key || t.kindCode === item.key) ?? null;
+    if (bound?.subjectKind === "event" && bound.kindCode !== "event") claimed.add(bound.kindCode);
+  }
+  return claimed;
 }
 
 /**
@@ -914,33 +989,50 @@ function viewHasMovement(
 function devCellLines(input: {
   bootstrap: BootstrapData;
   staffView: boolean;
-  hasMovement: boolean;
+  claimedEventKinds: Set<string>;
+  showEventTime: boolean;
   conflicts: RangeData["conflicts"];
   day: RangeDayData;
   column: ViewDefinitionData["columns"][number];
 }): string[] {
-  const { bootstrap, staffView, hasMovement, day, column } = input;
+  const { bootstrap, staffView, claimedEventKinds, showEventTime, day, column } = input;
   if (column.sourceKind === "event_category") {
-    return [
-      ...day.events
-        .filter((e) => staffView || e["visibility"] !== "staff_only")
-        .filter((e) => !(hasMovement && provisionalTemplateOf(e, bootstrap)))
-        .map((e) => `${eventTimeText(e)}${eventTitle(e)}`),
-      ...(staffView
-        ? absenceDisplayEntries(day.absences, bootstrap, day.date).map((e) => e.text)
-        : []),
-    ];
+    // Events only (Issue #217, 論点1 (b)): no absences and no
+    // provisional entries print here, and an event whose kind
+    // one of the view's columns claims (a deadline) prints in
+    // that column instead.
+    return day.events
+      .filter((e) => staffView || e["visibility"] !== "staff_only")
+      .filter((e) => !provisionalTemplateOf(e, bootstrap))
+      .filter((e) => {
+        const kind = typeof e["kind"] === "string" ? (e["kind"] as string) : null;
+        return kind === null || !claimedEventKinds.has(kind);
+      })
+      .map((e) => `${eventTimeText(e, showEventTime)}${eventTitle(e)}`);
   }
   if (column.sourceKind === "daily_item") {
     const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
       if (item.key === "staff_movement") {
+        // The absence bundle except leave (Issue #217, 論点2),
+        // as the server's renderer composes it.
+        const leave = bootstrap.kindTemplates.find(
+          (t) => t.subjectKind === "absence" && t.kindCode === "leave",
+        );
         return [
           ...day.events
-            .filter((e) => provisionalTemplateOf(e, bootstrap) !== null)
+            .filter((e) => {
+              const provisional = provisionalTemplateOf(e, bootstrap);
+              return provisional !== null && provisional.key !== leave?.key;
+            })
             .map((e) => provisionalLineText(e, bootstrap)),
           ...(staffView
-            ? absenceDisplayEntries(day.absences, bootstrap, day.date).map((e) => e.text)
+            ? absenceDisplayEntries(
+                leave ? day.absences.filter((a) => a["kind"] !== leave.kindCode) : day.absences,
+                bootstrap,
+                day.date,
+                showEventTime,
+              ).map((e) => e.text)
             : []),
         ];
       }
@@ -956,6 +1048,7 @@ function devCellLines(input: {
                 day.absences.filter((a) => a["kind"] === bound.kindCode),
                 bootstrap,
                 day.date,
+                showEventTime,
               ).map((e) => e.text)
             : []),
         ];
@@ -963,10 +1056,13 @@ function devCellLines(input: {
       const kindCode = bound?.kindCode ?? "event";
       return day.events
         .filter((e) => e["kind"] === kindCode)
-        .map((e) => `${eventTimeText(e)}${eventTitle(e)}`);
+        .map((e) => `${eventTimeText(e, showEventTime)}${eventTitle(e)}`);
     }
     const text = dailyCellText(day, column, bootstrap);
-    return text === "" ? [] : [text];
+    // A column whose parts stand one per line (Issue #240)
+    // hands the document one line per part, as the server's
+    // renderer wraps each part in its own block.
+    return text === "" ? [] : text.split("\n");
   }
   if (column.sourceKind === "duty") {
     if (!staffView) return [];
@@ -1000,17 +1096,18 @@ function devCalendarLines(input: {
   bootstrap: BootstrapData;
   day: RangeDayData;
   columns: ViewDefinitionData["columns"];
+  showEventTime: boolean;
 }): string[] {
-  const { bootstrap, day, columns } = input;
+  const { bootstrap, day, columns, showEventTime } = input;
   const lines: string[] = [];
   for (const event of day.events) {
     lines.push(
       provisionalTemplateOf(event, bootstrap)
         ? provisionalLineText(event, bootstrap)
-        : `${eventTimeText(event)}${eventTitle(event)}`,
+        : `${eventTimeText(event, showEventTime)}${eventTitle(event)}`,
     );
   }
-  for (const entry of absenceDisplayEntries(day.absences, bootstrap, day.date)) {
+  for (const entry of absenceDisplayEntries(day.absences, bootstrap, day.date, showEventTime)) {
     lines.push(entry.text);
   }
   for (const column of columns) {
@@ -1032,6 +1129,36 @@ function devSpanText(from: string, to: string): string {
     return `${fromText}〜${Number(to.slice(5, 7))}月${Number(to.slice(8, 10))}日`;
   }
   return `${fromText}〜${to.slice(0, 4)}年${Number(to.slice(5, 7))}月${Number(to.slice(8, 10))}日`;
+}
+
+/**
+ * The columns whose entry lines take the narrow (stacked
+ * time) form in the dev document (Issue #212): the server
+ * renderer's narrowEntryColumnIds (publications/render.ts)
+ * mirrored — the printable width from the print settings,
+ * halved for the two-column layout, divided by the year
+ * table's twelve month blocks, the date column's 101px box,
+ * each column's widthHint, and an equal share for the rest.
+ */
+function devNarrowEntryColumnIds(
+  columns: readonly { id: string; widthHint: number | null }[],
+  settings: PrintSettingsData,
+  layout: string,
+): Set<string> {
+  const paper = settings.paper === "A3" ? { short: 297, long: 420 } : { short: 210, long: 297 };
+  const printableMm =
+    (settings.orientation === "landscape" ? paper.long : paper.short) - 2 * settings.marginMm;
+  let tablePx = printableMm * (96 / 25.4);
+  if (layout === "two_column") tablePx = (tablePx - 12) / 2;
+  if (layout === "year_columns") tablePx = tablePx / 12;
+  const hintedTotal = columns.reduce((sum, column) => sum + (column.widthHint ?? 0), 0);
+  const unhinted = columns.filter((column) => !column.widthHint);
+  const share = unhinted.length > 0 ? (tablePx - 101 - hintedTotal) / unhinted.length : 0;
+  const narrow = new Set<string>();
+  for (const column of columns) {
+    if ((column.widthHint ?? share) - 9 < 153) narrow.add(column.id);
+  }
+  return narrow;
 }
 
 /**
@@ -1063,16 +1190,91 @@ function buildDevDocument(input: {
   const { bootstrap, view, range, settings } = input;
   const staffView = view.audience === "staff";
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
-  const hasMovement = viewHasMovement(bootstrap, columns);
+  const claimedEventKinds = claimedEventKindsOf(bootstrap, columns);
   const cellLines = (day: RangeDayData, column: (typeof columns)[number]): string[] =>
     devCellLines({
       bootstrap,
       staffView,
-      hasMovement,
+      claimedEventKinds,
+      showEventTime: showEventTimeOf(view),
       conflicts: range.conflicts,
       day,
       column,
     });
+  // Entry columns print their lines with the time column, as
+  // the server's cellHtml does; every other line prints plain.
+  const isEntryColumn = (column: (typeof columns)[number]): boolean =>
+    column.sourceKind === "event_category" ||
+    (column.sourceKind === "daily_item" &&
+      bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId)?.valueType ===
+        "event_list");
+  // The narrow (stacked time) columns, decided the way the
+  // server's narrowEntryColumnIds decides (Issue #212): from
+  // the printable width and each column's widthHint.
+  const narrowColumns = devNarrowEntryColumnIds(columns, settings, view.layout);
+  // Vertical writing (Issue #241), the server renderer's form
+  // mirrored: a vertical column's parts stand as upright
+  // strips side by side — a duty's holders without their slot
+  // labels, the afternoon holder left of the morning one, a
+  // daily value by its "／" parts, an entry column by its
+  // lines.
+  const verticalCellHtml = (day: RangeDayData, column: (typeof columns)[number]): string => {
+    if (column.sourceKind === "duty") {
+      if (!staffView) return "";
+      const lines = dutyCellLines(day, column, bootstrap, range.conflicts);
+      const parts = lines.map((line) => ({
+        slot: line.slot,
+        text:
+          (line.slot === "am" || line.slot === "pm"
+            ? line.text.replace(/^(午前|午後) /, "")
+            : line.text) + (line.swapped ? "（交代）" : ""),
+      }));
+      const amIndex = parts.findIndex((p) => p.slot === "am");
+      const pmIndex = parts.findIndex((p) => p.slot === "pm");
+      if (amIndex >= 0 && pmIndex === amIndex + 1) {
+        const am = parts[amIndex] as (typeof parts)[number];
+        parts[amIndex] = parts[pmIndex] as (typeof parts)[number];
+        parts[pmIndex] = am;
+      }
+      return `<span class="cell-vertical cell-vertical-duty">${parts
+        .map((p) => `<span class="v-strip">${escHtml(p.text)}</span>`)
+        .join("")}</span>`;
+    }
+    if (isEntryColumn(column)) {
+      return `<span class="cell-vertical">${cellLines(day, column)
+        .map((line) => `<span class="v-strip">${devEntryLineHtml(line)}</span>`)
+        .join("")}</span>`;
+    }
+    // The cell's text, composed the way the server's
+    // dailyCellText composes it — its parts joined by "／" —
+    // and split back into parts. Free text is the exception
+    // (Issue #241 re-review): its own "／" belong to the
+    // prose, and the server keeps it whole, as one strip —
+    // as it keeps a day attribute's text.
+    const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+    const text = cellLines(day, column).join("／");
+    const parts =
+      column.sourceKind === "daily_item" && item?.valueType !== "text"
+        ? text.split("／").filter((part) => part !== "")
+        : text === ""
+          ? []
+          : [text];
+    return parts.length > 0
+      ? `<span class="cell-vertical">${parts
+          .map((part) => `<span class="v-strip">${escHtml(part)}</span>`)
+          .join("")}</span>`
+      : "";
+  };
+  const cellHtml = (day: RangeDayData, column: (typeof columns)[number]): string =>
+    column.verticalWriting
+      ? verticalCellHtml(day, column)
+      : cellLines(day, column)
+          .map((line) =>
+            isEntryColumn(column)
+              ? `<div class="entry-line${narrowColumns.has(column.id) ? " entry-narrow" : ""}">${devEntryLineHtml(line)}</div>`
+              : `<div>${escHtml(line)}</div>`,
+          )
+          .join("");
   const monthText = `${input.targetMonth.slice(0, 4)}年${Number(input.targetMonth.slice(5, 7))}月`;
   // The period the header names (Issue #49): a week table its
   // span, a year table its school year, the month-shaped
@@ -1084,19 +1286,34 @@ function buildDevDocument(input: {
         ? `${schoolYearOf(range.from)}年度`
         : monthText;
   const publishedText = input.publishedAt.toLocaleString("ja-JP");
+  // Whether a heading stands upright, the server renderer's
+  // rule in its own terms (Issue #241 re-review): a column in
+  // vertical writing, or a short-value column narrowed under
+  // the shared floor — not the vertical flag alone.
+  const headingVertical = (column: (typeof columns)[number]): boolean => {
+    if (column.verticalWriting) return true;
+    if (column.widthHint == null || column.widthHint >= 80) return false;
+    const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+    return (
+      item !== undefined &&
+      (item.valueType === "symbol" || item.valueType === "code" || item.valueType === "boolean") &&
+      item.targetGroupId == null &&
+      item.targetPlatformAxis == null
+    );
+  };
   const head = columns
-    .map((column) => `<th scope="col">${escHtml(columnLabel(column, bootstrap))}</th>`)
+    .map((column) => {
+      const verticalHead = headingVertical(column);
+      return `<th scope="col"${verticalHead ? ' class="col-vertical"' : ""}>${
+        verticalHead
+          ? `<span class="v-head">${escHtml(columnLabel(column, bootstrap))}</span>`
+          : escHtml(columnLabel(column, bootstrap))
+      }</th>`;
+    })
     .join("");
   const rowFor = (day: RangeDayData): string => {
     const mark = dayMark(day, bootstrap.masters.dayPatterns);
-    const cells = columns
-      .map(
-        (column) =>
-          `<td>${cellLines(day, column)
-            .map((line) => `<div>${escHtml(line)}</div>`)
-            .join("")}</td>`,
-      )
-      .join("");
+    const cells = columns.map((column) => `<td>${cellHtml(day, column)}</td>`).join("");
     return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
   };
   const tableFor = (days: RangeDayData[]): string => `<table>
@@ -1138,17 +1355,7 @@ ${days.map(rowFor).join("\n")}
           }
           const mark = dayMark(day, bootstrap.masters.dayPatterns);
           const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>`;
-          return (
-            dateCell +
-            columns
-              .map(
-                (column) =>
-                  `<td>${cellLines(day, column)
-                    .map((line) => `<div>${escHtml(line)}</div>`)
-                    .join("")}</td>`,
-              )
-              .join("")
-          );
+          return dateCell + columns.map((column) => `<td>${cellHtml(day, column)}</td>`).join("");
         })
         .join("");
       return `<tr>${cells}</tr>`;
@@ -1178,7 +1385,12 @@ ${days.map(rowFor).join("\n")}
               return `<td class="cal-cell outside"><div class="cal-date">${Number(date.slice(8, 10))}</div></td>`;
             }
             const mark = dayMark(day, bootstrap.masters.dayPatterns);
-            const lines = devCalendarLines({ bootstrap, day, columns });
+            const lines = devCalendarLines({
+              bootstrap,
+              day,
+              columns,
+              showEventTime: showEventTimeOf(view),
+            });
             return `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${escHtml(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${escHtml(line)}</div>`).join("")}</td>`;
           })
           .join("");
@@ -1235,6 +1447,15 @@ tr.closed { background: #f3f4f6; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
+.entry-timed { display: inline-flex; flex-wrap: nowrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
+.entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
+.entry-narrow .entry-time { width: 64px; }
+.entry-narrow .entry-time-end { display: block; }
+.cell-vertical { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.cell-vertical-duty { flex-wrap: nowrap; }
+.v-strip { writing-mode: vertical-rl; }
+th.col-vertical .v-head { writing-mode: vertical-rl; }
 section.undecided { margin-top: 10px; }
 section.undecided h2 { font-size: 1.1em; margin: 0 0 4px; }
 section.undecided ul { margin: 0; padding-left: 18px; }
@@ -1297,9 +1518,17 @@ function buildDevSnapshot(input: {
   const { bootstrap, view, range } = input;
   const staffView = view.audience === "staff";
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
-  const hasMovement = viewHasMovement(bootstrap, columns);
+  const claimedEventKinds = claimedEventKindsOf(bootstrap, columns);
   const linesFor = (day: RangeDayData, column: (typeof columns)[number]): string[] =>
-    devCellLines({ bootstrap, staffView, hasMovement, conflicts: range.conflicts, day, column });
+    devCellLines({
+      bootstrap,
+      staffView,
+      claimedEventKinds,
+      showEventTime: showEventTimeOf(view),
+      conflicts: range.conflicts,
+      day,
+      column,
+    });
   return {
     version: 1,
     days: range.days.map((day) => ({
@@ -1315,7 +1544,12 @@ function buildDevSnapshot(input: {
               {
                 columnId: "calendar",
                 label: "予定",
-                text: devCalendarLines({ bootstrap, day, columns }).join("\n"),
+                text: devCalendarLines({
+                  bootstrap,
+                  day,
+                  columns,
+                  showEventTime: showEventTimeOf(view),
+                }).join("\n"),
               },
             ]
           : columns.map((column) => ({
@@ -1397,6 +1631,12 @@ export function createDevApi(): ScheduleApi {
     { id: "loc-ground", name: "運動場", kind: "屋外", sort: 2, isActive: true },
     { id: "loc-music", name: "音楽室", kind: "特別教室", sort: 3, isActive: true },
   ];
+  // The school's badge words (Issue #251): the two shipped
+  // defaults, as a fresh school's settings screen opens with.
+  const badgesState: BadgeDefinitionData[] = [
+    { id: "badge-confirm", label: "確認", color: "blue", sort: 1 },
+    { id: "badge-important", label: "重要！", color: "red", sort: 2 },
+  ];
   let settingsState: SchoolSettingsData = {
     inputOpener: "popover",
     dutyConflictAbsenceKinds: null,
@@ -1457,6 +1697,7 @@ export function createDevApi(): ScheduleApi {
   const bootstrapNow = (): BootstrapData =>
     structuredClone({
       ...boot,
+      badges: badgesState,
       leaveSlots: mastersState.leave_slot.map((slot) => ({
         id: String(slot["id"]),
         name: String(slot["name"] ?? ""),
@@ -1506,6 +1747,7 @@ export function createDevApi(): ScheduleApi {
     targetGroups: structuredClone(boot.targetGroups),
     itemDefinitions: structuredClone(boot.itemDefinitions),
     locations: structuredClone(locationsState),
+    badges: structuredClone(badgesState),
   });
 
   // The duty state of this adapter instance (Issue #38): the
@@ -1650,6 +1892,42 @@ export function createDevApi(): ScheduleApi {
       if (entry) merged[slot] = entry;
     });
     return merged;
+  };
+  // The scoped replacement (Issue #224 re-review), kept in
+  // step with the server's replaceScopedEntryOrder: only the
+  // scoped entries' slots are rewritten, in the sent order;
+  // a slot the sent sequence does not fill collapses, and
+  // every other entry keeps its exact place.
+  const replaceScopedEntryOrder = (
+    saved: { kind: "event" | "absence"; id: string }[],
+    sent: { kind: "event" | "absence"; id: string }[],
+    scope: { kind: "event" | "absence"; id: string }[],
+  ): { kind: "event" | "absence"; id: string }[] => {
+    const key = (entry: { kind: string; id: string }): string => `${entry.kind}:${entry.id}`;
+    const scopeKeys = new Set(scope.map(key));
+    const savedKeys = new Set(saved.map(key));
+    const extended = [...saved, ...sent.filter((entry) => !savedKeys.has(key(entry)))];
+    const result: { kind: "event" | "absence"; id: string }[] = [];
+    let j = 0;
+    let lastFilled = -1;
+    for (const entry of extended) {
+      if (!scopeKeys.has(key(entry))) {
+        result.push(entry);
+        continue;
+      }
+      const next = sent[j];
+      if (next) {
+        result.push(next);
+        j++;
+        lastFilled = result.length - 1;
+      }
+    }
+    if (j < sent.length) {
+      const rest = sent.slice(j);
+      if (lastFilled >= 0) result.splice(lastFilled + 1, 0, ...rest);
+      else result.push(...rest);
+    }
+    return result;
   };
   monthNotes.set("view-month-student|2026-11", {
     month: "2026-11",
@@ -1874,7 +2152,60 @@ export function createDevApi(): ScheduleApi {
     // A record's additional items (Issue #36), keyed by subject.
     eventValues: new Map<string, EventValueData[]>(),
   };
+  // One entry opens wearing a badge (Issue #251), so the word
+  // and its frame are on the screen before anyone attaches
+  // one: the excursion wears 重要！.
+  for (const event of state.events) {
+    if (event["title"] === "遠足") event["badgeId"] = "badge-important";
+  }
   let eventValueSeq = 0;
+
+  // Attachments (Issue #253), the fixture's mirror of the
+  // platform store: the metadata plus the object URL the bytes
+  // are served from here, keyed by owner. A record's delete
+  // soft-deletes its files with it, as the platform does, so
+  // the undo's restore has something to bring back.
+  interface DevAttachment extends AttachmentData {
+    deleted: boolean;
+    url: string;
+  }
+  const attachmentsState = new Map<string, DevAttachment[]>();
+  let attachmentSeq = 0;
+  const attachmentKey = (kind: "event" | "absence", id: string): string => `${kind}:${id}`;
+  const liveAttachments = (kind: "event" | "absence", id: string): DevAttachment[] =>
+    (attachmentsState.get(attachmentKey(kind, id)) ?? []).filter((a) => !a.deleted);
+  /** An attachment as the API reports it: the metadata only,
+   *  never the fixture's own bookkeeping or object URL. */
+  const attachmentMeta = (a: DevAttachment): AttachmentData => ({
+    id: a.id,
+    ownerKind: a.ownerKind,
+    ownerId: a.ownerId,
+    fileName: a.fileName,
+    contentType: a.contentType,
+    sizeBytes: a.sizeBytes,
+    createdBy: a.createdBy,
+    createdAt: a.createdAt,
+  });
+  const blobUrl = (bytes: string, type: string): string =>
+    typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
+      ? URL.createObjectURL(new Blob([bytes], { type }))
+      : "about:blank";
+  /** A record as the range serves it: with its live attachment
+   *  count filled in, the way the platform's staff reads carry
+   *  it (Issue #253). */
+  const withAttachmentCount = (
+    record: Record<string, unknown>,
+    kind: "event" | "absence",
+  ): Record<string, unknown> => {
+    const count = liveAttachments(kind, String(record["id"])).length;
+    if (count === 0) return record;
+    return { ...record, attachmentCount: count };
+  };
+  const softDeleteOwnerAttachments = (kind: "event" | "absence", id: string): void => {
+    for (const attachment of attachmentsState.get(attachmentKey(kind, id)) ?? []) {
+      attachment.deleted = true;
+    }
+  };
 
   /** The day's stored daily values, seeded from the fixture on
    *  first write (reads alone never copy them into the state). */
@@ -1934,20 +2265,24 @@ export function createDevApi(): ScheduleApi {
       const base = devDay(date);
       return {
         ...base,
-        events: state.events.filter(
-          (e) =>
-            typeof e["startsOn"] === "string" &&
-            typeof e["endsOn"] === "string" &&
-            (e["startsOn"] as string) <= date &&
-            date <= (e["endsOn"] as string),
-        ),
-        absences: state.absences.filter(
-          (a) =>
-            typeof a["fromDate"] === "string" &&
-            typeof a["toDate"] === "string" &&
-            (a["fromDate"] as string) <= date &&
-            date <= (a["toDate"] as string),
-        ),
+        events: state.events
+          .filter(
+            (e) =>
+              typeof e["startsOn"] === "string" &&
+              typeof e["endsOn"] === "string" &&
+              (e["startsOn"] as string) <= date &&
+              date <= (e["endsOn"] as string),
+          )
+          .map((e) => withAttachmentCount(e, "event")),
+        absences: state.absences
+          .filter(
+            (a) =>
+              typeof a["fromDate"] === "string" &&
+              typeof a["toDate"] === "string" &&
+              (a["fromDate"] as string) <= date &&
+              date <= (a["toDate"] as string),
+          )
+          .map((a) => withAttachmentCount(a, "absence")),
         dailyValues: state.daily.get(date) ?? base.dailyValues,
       };
     });
@@ -2008,6 +2343,8 @@ export function createDevApi(): ScheduleApi {
       const shaped: Record<string, unknown> = { ...e, assignees: [] };
       delete shaped["createdBy"];
       delete shaped["updatedBy"];
+      // No attachment counts off the staff side (Issue #253 論点4).
+      delete shaped["attachmentCount"];
       return shaped;
     };
     const shapeEvents = (events: Record<string, unknown>[]): Record<string, unknown>[] =>
@@ -2033,6 +2370,7 @@ export function createDevApi(): ScheduleApi {
       undecided,
       eventValues: [],
       conflicts: staffView ? deriveConflicts(input.from, input.to) : [],
+      dutyWarnings: [],
       monthNotes: monthNotesFor(view.id, input.from, input.to),
     } satisfies RangeData;
   };
@@ -2127,7 +2465,18 @@ export function createDevApi(): ScheduleApi {
       return devSummary(input);
     },
     async createEvent(input): Promise<RelaySaveResult> {
-      const record: Record<string, unknown> = { ...input.event, revision: 1 };
+      // The platform stamps the record's own meta onto a
+      // create — the school, who wrote it and through what —
+      // and answers with the stored record whole; the dev
+      // adapter answers the same way.
+      const record: Record<string, unknown> = {
+        schoolId: "dev-school",
+        createdBy: "dev-user",
+        updatedBy: "dev-user",
+        updatedVia: "schedule",
+        ...input.event,
+        revision: 1,
+      };
       // The platform keeps the confirmation stamps consistent
       // with the certainty (Issue #85); the dev adapter answers
       // the same way instead of trusting what the form sent.
@@ -2149,6 +2498,18 @@ export function createDevApi(): ScheduleApi {
         ...input.event,
         id: input.id,
         revision: input.revision + 1,
+        // An omitted text style keeps the stored one, as on
+        // the platform (Issue #250).
+        textColor:
+          input.event["textColor"] === undefined
+            ? (existing["textColor"] ?? null)
+            : input.event["textColor"],
+        bold: input.event["bold"] === undefined ? (existing["bold"] ?? false) : input.event["bold"],
+        // An omitted badge keeps the stored one too (Issue #251).
+        badgeId:
+          input.event["badgeId"] === undefined
+            ? (existing["badgeId"] ?? null)
+            : input.event["badgeId"],
       };
       if (record["certainty"] === "confirmed") {
         if (existing["certainty"] === "confirmed" && existing["confirmedBy"]) {
@@ -2167,10 +2528,14 @@ export function createDevApi(): ScheduleApi {
     },
     async deleteEvent(input) {
       state.events = state.events.filter((e) => e["id"] !== input.id);
+      softDeleteOwnerAttachments("event", input.id);
       return { deleted: true as const };
     },
     async createAbsence(input): Promise<RelaySaveResult> {
       const record = {
+        schoolId: "dev-school",
+        updatedBy: "dev-user",
+        updatedVia: "schedule",
         ...input.absence,
         revision: 1,
         createdBy: "dev-user",
@@ -2198,12 +2563,25 @@ export function createDevApi(): ScheduleApi {
           input.absence["groupId"] === undefined
             ? (existing["groupId"] ?? null)
             : input.absence["groupId"],
+        // An omitted text style keeps the stored one, as on
+        // the platform (Issue #250).
+        textColor:
+          input.absence["textColor"] === undefined
+            ? (existing["textColor"] ?? null)
+            : input.absence["textColor"],
+        bold:
+          input.absence["bold"] === undefined ? (existing["bold"] ?? false) : input.absence["bold"],
+        badgeId:
+          input.absence["badgeId"] === undefined
+            ? (existing["badgeId"] ?? null)
+            : input.absence["badgeId"],
       };
       state.absences[index] = record;
       return { record, values: null };
     },
     async deleteAbsence(input) {
       state.absences = state.absences.filter((a) => a["id"] !== input.id);
+      softDeleteOwnerAttachments("absence", input.id);
       return { deleted: true as const };
     },
     async setDailyValue(input) {
@@ -2225,6 +2603,12 @@ export function createDevApi(): ScheduleApi {
           valueOptionId: null,
           valuePersonId: null,
           ...columns,
+          // A style field the call leaves out keeps the value
+          // it stands in, as the server's rule goes (Issue
+          // #250).
+          ...(input.textColor !== undefined ? { textColor: input.textColor } : {}),
+          ...(input.bold !== undefined ? { bold: input.bold } : {}),
+          ...(input.badgeId !== undefined ? { badgeId: input.badgeId } : {}),
         });
         return existing;
       }
@@ -2236,6 +2620,9 @@ export function createDevApi(): ScheduleApi {
           input.target && input.target.axis !== "app"
             ? { axis: input.target.axis, id: input.target.id }
             : null,
+        textColor: input.textColor ?? null,
+        bold: input.bold ?? false,
+        badgeId: input.badgeId ?? null,
         ...columns,
       });
       values.push(stored);
@@ -2281,6 +2668,127 @@ export function createDevApi(): ScheduleApi {
       });
       state.eventValues.set(input.subjectId, rows);
       return structuredClone(rows);
+    },
+
+    // Attachments (Issue #253): the fixture's loose mirror of
+    // the platform's rules — the same limits and the same
+    // messages, the type judged from the extension and the
+    // leading bytes, as the platform judges it.
+    async listAttachments(input) {
+      return liveAttachments(input.subjectKind, input.subjectId).map((a) =>
+        structuredClone(attachmentMeta(a)),
+      );
+    },
+    async uploadAttachment(input) {
+      const live = liveAttachments(input.subjectKind, input.subjectId);
+      if (live.length >= 5) throw new Error("添付は1件に5つまでです");
+      if (input.file.size > 10 * 1024 * 1024) {
+        throw new Error("ファイルは1つ10MBまでです");
+      }
+      const bytes = new Uint8Array(await input.file.arrayBuffer());
+      const name = input.file.name;
+      const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+      const prefix = (list: number[]): boolean => list.every((b, i) => bytes[i] === b);
+      const contains = (text: string): boolean =>
+        new TextDecoder("latin1").decode(bytes).includes(text);
+      let contentType: string | null = null;
+      if (prefix([0x25, 0x50, 0x44, 0x46, 0x2d]) && ext === "pdf") {
+        contentType = "application/pdf";
+      } else if (prefix([0xff, 0xd8, 0xff]) && (ext === "jpg" || ext === "jpeg")) {
+        contentType = "image/jpeg";
+      } else if (prefix([0x89, 0x50, 0x4e, 0x47]) && ext === "png") {
+        contentType = "image/png";
+      } else if (
+        prefix([0x50, 0x4b, 0x03, 0x04]) &&
+        ext === "docx" &&
+        contains("word/document.xml")
+      ) {
+        contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+      } else if (
+        prefix([0x50, 0x4b, 0x03, 0x04]) &&
+        ext === "xlsx" &&
+        contains("xl/workbook.xml")
+      ) {
+        contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      } else if (
+        prefix([0x50, 0x4b, 0x03, 0x04]) &&
+        ext === "pptx" &&
+        contains("ppt/presentation.xml")
+      ) {
+        contentType = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+      } else if (prefix([0xd0, 0xcf, 0x11, 0xe0]) && ext === "doc") {
+        contentType = "application/msword";
+      } else if (prefix([0xd0, 0xcf, 0x11, 0xe0]) && ext === "xls") {
+        contentType = "application/vnd.ms-excel";
+      } else if (prefix([0xd0, 0xcf, 0x11, 0xe0]) && ext === "ppt") {
+        contentType = "application/vnd.ms-powerpoint";
+      }
+      if (!contentType) {
+        throw new Error(
+          "添付できるのは PDF・画像（JPEG・PNG）・Word・Excel・PowerPoint のファイルだけです",
+        );
+      }
+      const meta: DevAttachment = {
+        id: `att-${++attachmentSeq}`,
+        ownerKind: input.subjectKind,
+        ownerId: input.subjectId,
+        fileName: name,
+        contentType,
+        sizeBytes: input.file.size,
+        createdBy: "dev-user",
+        createdAt: new Date().toISOString(),
+        deleted: false,
+        url: blobUrl(new TextDecoder("latin1").decode(bytes), contentType),
+      };
+      const key = attachmentKey(input.subjectKind, input.subjectId);
+      attachmentsState.set(key, [...(attachmentsState.get(key) ?? []), meta]);
+      return structuredClone(attachmentMeta(meta));
+    },
+    async removeAttachment(input) {
+      for (const list of attachmentsState.values()) {
+        const found = list.find((a) => a.id === input.id && !a.deleted);
+        if (found) {
+          found.deleted = true;
+          return { deleted: true as const };
+        }
+      }
+      throw new Error(`attachment not found: ${input.id}`);
+    },
+    async restoreAttachment(input) {
+      for (const list of attachmentsState.values()) {
+        const found = list.find((a) => a.id === input.id);
+        if (found) {
+          found.deleted = false;
+          return structuredClone(attachmentMeta(found));
+        }
+      }
+      throw new Error(`attachment not found: ${input.id}`);
+    },
+    async moveAttachments(input) {
+      const fromKey = attachmentKey(input.fromKind, input.fromId);
+      const standing = attachmentsState.get(fromKey) ?? [];
+      const moving = standing.filter((a) => !a.deleted && input.ids.includes(a.id));
+      if (moving.length !== input.ids.length) {
+        throw new Error("attachment not found");
+      }
+      attachmentsState.set(
+        fromKey,
+        standing.filter((a) => !moving.includes(a)),
+      );
+      for (const attachment of moving) {
+        attachment.ownerKind = input.toKind;
+        attachment.ownerId = input.toId;
+      }
+      const toKey = attachmentKey(input.toKind, input.toId);
+      attachmentsState.set(toKey, [...(attachmentsState.get(toKey) ?? []), ...moving]);
+      return moving.map((a) => structuredClone(attachmentMeta(a)));
+    },
+    attachmentContentUrl(id) {
+      for (const list of attachmentsState.values()) {
+        const found = list.find((a) => a.id === id);
+        if (found) return found.url;
+      }
+      return "about:blank";
     },
 
     async previewRotation(input) {
@@ -2338,6 +2846,17 @@ export function createDevApi(): ScheduleApi {
         result.push(structuredClone(existing));
       }
       return { created, updated, skipped, assignments: result };
+    },
+
+    async rebuildDutyAssignments() {
+      // The development fixture has no day-type changes to
+      // reconcile: the rebuild reports nothing moved, as the
+      // server does when nothing changed (Issue #215).
+      return {
+        from: "2026-11-02",
+        results: [],
+        totals: { created: 0, updated: 0, removed: 0 },
+      };
     },
 
     async proposeDutyChange(input) {
@@ -2532,6 +3051,46 @@ export function createDevApi(): ScheduleApi {
       return { deleted: true as const };
     },
 
+    async upsertBadgeDefinition(input) {
+      const saved: BadgeDefinitionData = {
+        id: String(input["id"]),
+        label: String(input["label"]),
+        color: String(input["color"]),
+        sort: typeof input["sort"] === "number" ? (input["sort"] as number) : 0,
+      };
+      const index = badgesState.findIndex((b) => b.id === saved.id);
+      if (index >= 0) badgesState[index] = saved;
+      else badgesState.push(saved);
+      badgesState.sort((a, b) => a.sort - b.sort);
+      return structuredClone(saved);
+    },
+
+    async getBadgeUsage(input) {
+      // The dev mirror of the server's count: the records and
+      // the stored daily values of this adapter instance.
+      let events = 0;
+      let absences = 0;
+      let dailyValues = 0;
+      for (const event of state.events) if (event["badgeId"] === input.id) events += 1;
+      for (const absence of state.absences) if (absence["badgeId"] === input.id) absences += 1;
+      for (const values of state.daily.values())
+        for (const v of values) if (v.badgeId === input.id) dailyValues += 1;
+      return { events, absences, dailyValues };
+    },
+
+    async deleteBadgeDefinition(input) {
+      const index = badgesState.findIndex((b) => b.id === input.id);
+      if (index >= 0) badgesState.splice(index, 1);
+      // The badge comes off every entry that wore it, as on
+      // the server (Issue #251).
+      for (const event of state.events) if (event["badgeId"] === input.id) event["badgeId"] = null;
+      for (const absence of state.absences)
+        if (absence["badgeId"] === input.id) absence["badgeId"] = null;
+      for (const values of state.daily.values())
+        for (const v of values) if (v.badgeId === input.id) v.badgeId = null;
+      return { deleted: true as const };
+    },
+
     async saveSettings(input) {
       settingsState = {
         inputOpener: input.inputOpener,
@@ -2646,6 +3205,19 @@ export function createDevApi(): ScheduleApi {
       return structuredClone(view);
     },
 
+    // One column's width (Issue #223): the write lands on the
+    // adapter's view, and the next getRange reads it back —
+    // the server's contract.
+    async updateViewColumnWidth(input) {
+      const view = boot.views.find((v) => v.id === input.viewId);
+      const column = view?.columns.find((c) => c.id === input.columnId);
+      if (!view || !column) {
+        throw new Error(`view column not found: ${input.viewId}/${input.columnId}`);
+      }
+      column.widthHint = input.widthHint;
+      return structuredClone(column);
+    },
+
     // A view's month notes (Issue #46): the write lands in the
     // adapter's note store, and the next getRange for that view
     // and month reads it back — the server's contract, with the
@@ -2653,11 +3225,37 @@ export function createDevApi(): ScheduleApi {
     // One day's entry order (Issue #178): the write merges
     // into the day's saved sequence in the adapter's store,
     // and the next getRange reads it back — the server's
-    // contract.
+    // contract. A save naming `replace` (Issue #224, the
+    // undo's) stores exactly the sent sequence instead, as
+    // the server's does; a replacement naming a `scope`
+    // rewrites only the scoped entries' slots. The server's
+    // refusals are kept here too: a replacement names its
+    // scope, and its entries stay within it.
     async setDayEntryOrder(input) {
+      if (input.replace && !input.scope) {
+        throw new Error("a replacement must name its scope");
+      }
+      if (input.scope) {
+        const key = (entry: { kind: string; id: string }): string => `${entry.kind}:${entry.id}`;
+        const scopeKeys = new Set(input.scope.map(key));
+        if (scopeKeys.size !== input.scope.length) {
+          throw new Error("scope must not repeat an entry");
+        }
+        if (!input.entries.every((entry) => scopeKeys.has(key(entry)))) {
+          throw new Error("entries must stay within the named scope");
+        }
+      }
       entryOrders.set(
         input.date,
-        mergeEntryOrder(entryOrders.get(input.date) ?? [], structuredClone(input.entries)),
+        input.replace
+          ? input.scope
+            ? replaceScopedEntryOrder(
+                entryOrders.get(input.date) ?? [],
+                structuredClone(input.entries),
+                structuredClone(input.scope),
+              )
+            : structuredClone(input.entries)
+          : mergeEntryOrder(entryOrders.get(input.date) ?? [], structuredClone(input.entries)),
       );
       return { saved: true as const };
     },
@@ -2692,6 +3290,7 @@ export function createDevApi(): ScheduleApi {
         rotation:
           (input["rotation"] as { personIds: string[]; changeWeekdays: string[] | null } | null) ??
           null,
+        periods: (input["periods"] as DutyPeriodData[] | undefined) ?? [],
       };
       boot.dutyDefinitions = [...boot.dutyDefinitions.filter((d) => d.id !== saved.id), saved].sort(
         (a, b) => a.sort - b.sort,
@@ -3309,6 +3908,12 @@ export function createDevPublicApi(tokenValue: string): PublicApi {
         view: structuredClone(view),
         itemDefinitions: structuredClone(itemDefinitions),
         targetGroups: structuredClone(boot.targetGroups.filter((g) => groupIds.has(g.id))),
+        // The badge definitions ride along, as the server's
+        // public bootstrap sends them (Issue #251): without
+        // them the public table cannot resolve an entry's
+        // badge id, and this fixture would hide the mark the
+        // real path draws.
+        badges: structuredClone(boot.badges ?? []),
         grades: structuredClone(boot.masters.grades),
         holidays: Object.entries(HOLIDAYS).map(([date, name]) => ({
           id: `hol-${date}`,

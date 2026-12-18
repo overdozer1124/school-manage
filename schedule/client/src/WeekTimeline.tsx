@@ -1,27 +1,36 @@
-import { useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { UnauthorizedError } from "./api";
+import { AttachmentMark } from "./AttachmentMark";
+import { BadgedText } from "./cellText";
 import { buildEventRecord, type CellEditorContext } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
 import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
   absenceDisplayEntries,
+  absenceTimeText,
+  badgeDefinitionOf,
   dayLabel,
   dayMark,
   dayPeriodBands,
+  entryBadgeIdOf,
   entryClockSpan,
   entryPeriod,
+  entryStyleClassName,
+  entryStyleOf,
   eventTimeText,
   eventTitle,
   minutesToTimeText,
   provisionalLineText,
   provisionalTemplateOf,
+  showEventTimeOf,
   templateForKind,
   timeLanes,
   timelineConfig,
   weekPeriodRows,
   type DayPeriodBand,
 } from "./lib";
+import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import type { BootstrapData, RangeData, RangeDayData } from "./types";
 
 /**
@@ -88,8 +97,11 @@ function revisionOf(record: Record<string, unknown>): number | null {
 }
 
 /** One day's entries, in the rows table's order — the day's
- *  events as the bundle lists them, then its absences. */
-function dayEntries(day: RangeDayData, bootstrap: BootstrapData): TlEntry[] {
+ *  events as the bundle lists them, then its absences. The
+ *  timeline's times are positions, so it grows no time column
+ *  (Issue #191); the view's showEventTime still governs the
+ *  band lines' prefixes, as on every layout that shows times. */
+function dayEntries(day: RangeDayData, bootstrap: BootstrapData, showTime = true): TlEntry[] {
   const entries: TlEntry[] = [];
   for (const event of day.events) {
     const plain = provisionalTemplateOf(event, bootstrap)
@@ -99,20 +111,28 @@ function dayEntries(day: RangeDayData, bootstrap: BootstrapData): TlEntry[] {
       subjectKind: "event",
       record: event,
       id: stringField(event, "id") ?? `event|${day.date}|${plain}`,
-      text: `${eventTimeText(event)}${plain}`,
+      text: `${eventTimeText(event, showTime)}${plain}`,
       plainText: plain,
     });
   }
   // A group entered together under one role gathers into one
   // line here too (Issue #204, decision F), as in the rows
   // table; the entry opens the first member's detail.
-  for (const display of absenceDisplayEntries(day.absences, bootstrap, day.date)) {
+  for (const display of absenceDisplayEntries(day.absences, bootstrap, day.date, showTime)) {
+    // The block label of a placed entry is built from its span
+    // and the plain text, as an event's is: the absence's own
+    // time prefix (Issue #225) comes off the plain text, so a
+    // clock block does not read its time twice.
+    const prefix = absenceTimeText(display.record, showTime);
     entries.push({
       subjectKind: "absence",
       record: display.record,
       id: stringField(display.record, "id") ?? `absence|${day.date}|${display.text}`,
       text: display.text,
-      plainText: display.text,
+      plainText:
+        prefix !== "" && display.text.startsWith(prefix)
+          ? display.text.slice(prefix.length)
+          : display.text,
     });
   }
   return entries;
@@ -132,6 +152,7 @@ export function WeekTimeline({
   range,
   editor,
   drag,
+  periodNav,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
@@ -140,6 +161,11 @@ export function WeekTimeline({
    *  targets, and changeable event entries are grabbable —
    *  the move changes the day and keeps the entry's time. */
   drag?: EventDragContext;
+  /** The period move (Issue #242): the head's left corner is
+   *  the 44px hour gutter, too narrow for 「◀ 12/14〜 ▶」, so
+   *  the move stands in a bar above the head, in the head's
+   *  own look — the calendar grid's shape. */
+  periodNav?: PeriodNavContext;
 }) {
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [popover, setPopover] = useState<QuickPopoverTarget | null>(null);
@@ -147,6 +173,30 @@ export function WeekTimeline({
   const [draftTitle, setDraftTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** A slot's create in flight: the session's boundary must
+   *  already stand while the create runs, so the create and
+   *  the popover or modal it opens gather into one operation
+   *  (Issue #224, 論点7; re-review 必須5). */
+  const [creating, setCreating] = useState(false);
+
+  // One editing session of the timeline — the slot's form,
+  // a create in flight, the follow-up popover or detail
+  // modal — is one operation for the undo history (Issue
+  // #224, 論点7), under the same outer boundary the cells
+  // hold: the boundary opens when the session does and
+  // closes when it settles. The popover and the modal open
+  // their own boundaries too; nested boundaries gather into
+  // the outermost one.
+  const sessionOpen = creating || slot !== null || popover !== null || detail !== null;
+  const beginOperation = editor?.api.beginOperation;
+  const endOperation = editor?.api.endOperation;
+  useEffect(() => {
+    if (!sessionOpen || !beginOperation || !endOperation) return;
+    beginOperation();
+    return () => {
+      endOperation();
+    };
+  }, [sessionOpen, beginOperation, endOperation]);
 
   const config = useMemo(() => timelineConfig(range.view), [range.view]);
   const periodRows = useMemo(() => weekPeriodRows(bootstrap, range.days), [bootstrap, range.days]);
@@ -221,12 +271,16 @@ export function WeekTimeline({
   ): Promise<boolean> => {
     if (!editor || !eventTemplate || busy) return false;
     setBusy(true);
+    setCreating(true);
     setNotice(null);
     try {
       const result = await editor.api.createEvent({
         event: { ...buildEventRecord(title, eventTemplate, date), time },
       });
       editor.onSaved();
+      // The follow-up opens in the same batch the create
+      // settles, so the session — and its boundary — never
+      // closes between the two.
       if (bootstrap.inputOpener === "popover") {
         setPopover({
           subjectKind: "event",
@@ -243,8 +297,10 @@ export function WeekTimeline({
           dayScheduleId: dayScheduleIdOf(date),
         });
       }
+      setCreating(false);
       return true;
     } catch (cause) {
+      setCreating(false);
       if (cause instanceof UnauthorizedError) {
         editor.onUnauthorizedError();
       } else {
@@ -279,7 +335,7 @@ export function WeekTimeline({
   /** The all-day band's entries of one day, under this axis:
    *  what has no placement on the axis stands in the band. */
   const bandEntriesOf = (day: RangeDayData, bands: DayPeriodBand[]): TlEntry[] =>
-    dayEntries(day, bootstrap).filter((entry) => {
+    dayEntries(day, bootstrap, showEventTimeOf(range.view)).filter((entry) => {
       if (axis === "period") return entryPeriod(entry.record, bands, bootstrap.leaveSlots) === null;
       const span = entryClockSpan(entry.record, bands, bootstrap.leaveSlots);
       // No clock placement, or a span lying wholly outside the
@@ -304,7 +360,7 @@ export function WeekTimeline({
         type="button"
         className={`${className}${grabbable(entry) ? " drag-grabbable" : ""}${
           drag?.draggingId === entry.id ? " dragging-source" : ""
-        }${drag?.justMovedId === entry.id ? " just-moved" : ""}`}
+        }${drag?.justMovedId === entry.id ? " just-moved" : ""} ${entryStyleClassName(entryStyleOf(entry.record))}`}
         onPointerDown={
           grabbable(entry)
             ? (e) => drag?.startDrag(entry.record, day.date, entry.text, e)
@@ -316,11 +372,22 @@ export function WeekTimeline({
           openDetail(entry, day);
         }}
       >
-        {entry.text}
+        <BadgedText
+          text={entry.text}
+          badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
+        />
+        <AttachmentMark record={entry.record} />
       </button>
     ) : (
-      <span key={entry.id} className={className}>
-        {entry.text}
+      <span
+        key={entry.id}
+        className={`${className} ${entryStyleClassName(entryStyleOf(entry.record))}`}
+      >
+        <BadgedText
+          text={entry.text}
+          badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
+        />
+        <AttachmentMark record={entry.record} />
       </span>
     );
 
@@ -339,346 +406,356 @@ export function WeekTimeline({
   }
 
   return (
-    <div className="timeline-wrap">
-      {slot && editor && (
-        <form
-          className="timeline-slot-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submitSlot();
-          }}
-        >
-          <label className="timeline-slot-label">
-            {slot.label} の予定を追加{" "}
-            <input
-              aria-label={`${slot.label}の予定の件名`}
-              value={draftTitle}
-              disabled={busy}
-              autoFocus
-              onChange={(e) => setDraftTitle(e.target.value)}
-            />
-          </label>
-          <button type="submit" disabled={busy || draftTitle.trim() === ""}>
-            追加
-          </button>
-          <button type="button" onClick={() => setSlot(null)}>
-            やめる
-          </button>
-          {notice && (
-            <p className="cell-notice" role="alert">
-              {notice}
-            </p>
-          )}
-        </form>
-      )}
-      {popover && editor && (
-        <div className="entry-cell timeline-popover-anchor">
-          <QuickPopover
-            target={popover}
-            bootstrap={bootstrap}
-            api={editor.api}
-            onSaved={editor.onSaved}
-            onUnauthorizedError={editor.onUnauthorizedError}
-            onClose={() => setPopover(null)}
-            onOpenDetail={(record) => {
-              const date = stringField(record, "startsOn") ?? "";
-              setDetail({
-                subjectKind: popover.subjectKind,
-                template: popover.template,
-                record,
-                date,
-                dayScheduleId: dayScheduleIdOf(date),
-                dayType: dayTypeOf(date),
-              });
-              setPopover(null);
+    <>
+      {periodNav && <PeriodNav nav={periodNav} bar />}
+      <div className="timeline-wrap">
+        {slot && editor && (
+          <form
+            className="timeline-slot-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitSlot();
             }}
-          />
-        </div>
-      )}
+          >
+            <label className="timeline-slot-label">
+              {slot.label} の予定を追加{" "}
+              <input
+                aria-label={`${slot.label}の予定の件名`}
+                value={draftTitle}
+                disabled={busy}
+                autoFocus
+                onChange={(e) => setDraftTitle(e.target.value)}
+              />
+            </label>
+            <button type="submit" disabled={busy || draftTitle.trim() === ""}>
+              追加
+            </button>
+            <button type="button" onClick={() => setSlot(null)}>
+              やめる
+            </button>
+            {notice && (
+              <p className="cell-notice" role="alert">
+                {notice}
+              </p>
+            )}
+          </form>
+        )}
+        {popover && editor && (
+          <div className="entry-cell timeline-popover-anchor">
+            <QuickPopover
+              target={popover}
+              bootstrap={bootstrap}
+              api={editor.api}
+              onSaved={editor.onSaved}
+              onUnauthorizedError={editor.onUnauthorizedError}
+              onClose={() => setPopover(null)}
+              onOpenDetail={(record) => {
+                const date = stringField(record, "startsOn") ?? "";
+                setDetail({
+                  subjectKind: popover.subjectKind,
+                  template: popover.template,
+                  record,
+                  date,
+                  dayScheduleId: dayScheduleIdOf(date),
+                  dayType: dayTypeOf(date),
+                });
+                setPopover(null);
+              }}
+            />
+          </div>
+        )}
 
-      <div
-        className="timeline-grid timeline-head"
-        style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
-      >
-        <div className="timeline-corner" />
-        {range.days.map((day) => {
-          const mark = dayMark(day, bootstrap.masters.dayPatterns);
-          const holidayNames = day.holidays
-            .map((h) => (typeof h["name"] === "string" ? (h["name"] as string) : null))
-            .filter((n): n is string => n !== null);
-          return (
-            <div
-              key={day.date}
-              className={`timeline-day-head kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
-            >
-              <span className="timeline-day-label">{dayLabel(day.date)}</span>
-              {holidayNames.map((name) => (
-                <span key={name} className="grid-holiday">
-                  {name}
-                </span>
-              ))}
-            </div>
-          );
-        })}
-      </div>
-
-      <div
-        className="timeline-grid timeline-band-row"
-        style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
-      >
-        <div className="timeline-corner timeline-band-corner">終日</div>
-        {range.days.map((day) => {
-          const bands = dayPeriodBands(bootstrap, day);
-          return (
-            <div
-              key={`band-${day.date}`}
-              className={`timeline-band-cell${drag?.dropDate === day.date ? " drop-target" : ""}`}
-              data-date={day.date}
-              {...(drag ? drag.dropTargetProps(day.date) : {})}
-            >
-              {bandEntriesOf(day, bands).map((entry) =>
-                renderEntryLine(entry, day, "timeline-band-entry"),
-              )}
-              {editor && eventTemplate && (
-                <BandInput
-                  label={dayLabel(day.date)}
-                  busy={busy}
-                  notice={notice}
-                  onCreate={(title) => createEntry(day.date, null, title)}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {axis === "time" ? (
         <div
-          className="timeline-grid timeline-body"
+          className="timeline-grid timeline-head"
           style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
         >
-          <div className="timeline-gutter" style={{ height: axisHeight }}>
-            {hourMarks.map((m) => (
-              <span
-                key={m}
-                className="timeline-hour"
-                style={{ top: (m - config.startMinutes) * PX_PER_MINUTE }}
-              >
-                {minutesToTimeText(m)}
-              </span>
-            ))}
-          </div>
+          <div className="timeline-corner" />
           {range.days.map((day) => {
-            const bands = dayPeriodBands(bootstrap, day);
-            const timed = dayEntries(day, bootstrap)
-              .map((entry) => ({
-                entry,
-                span: entryClockSpan(entry.record, bands, bootstrap.leaveSlots),
-              }))
-              .filter(
-                (
-                  x,
-                ): x is {
-                  entry: TlEntry;
-                  span: { start: number; end: number };
-                } =>
-                  x.span !== null &&
-                  x.span.end > config.startMinutes &&
-                  x.span.start < config.endMinutes,
-              );
-            const { laneOf, laneCount } = timeLanes(
-              timed.map(({ entry, span }) => ({ id: entry.id, start: span.start, end: span.end })),
-            );
             const mark = dayMark(day, bootstrap.masters.dayPatterns);
+            const holidayNames = day.holidays
+              .map((h) => (typeof h["name"] === "string" ? (h["name"] as string) : null))
+              .filter((n): n is string => n !== null);
             return (
               <div
                 key={day.date}
-                className={`timeline-day-column kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}${drag?.dropDate === day.date ? " drop-target" : ""}`}
-                data-date={day.date}
-                {...(drag ? drag.dropTargetProps(day.date) : {})}
-                style={{
-                  height: axisHeight,
-                  backgroundSize: `100% ${config.intervalMinutes * PX_PER_MINUTE}px`,
-                }}
+                className={`timeline-day-head kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
               >
-                {editor &&
-                  slots.map((start) => {
-                    const end = start + config.intervalMinutes;
-                    const label = `${dayLabel(day.date)} ${minutesToTimeText(start)}〜${minutesToTimeText(end)}`;
-                    return (
-                      <button
-                        key={start}
-                        type="button"
-                        className="timeline-slot"
-                        data-date={day.date}
-                        data-start={minutesToTimeText(start)}
-                        data-end={minutesToTimeText(end)}
-                        aria-label={`${label}に予定を追加`}
-                        style={{
-                          top: (start - config.startMinutes) * PX_PER_MINUTE,
-                          height: config.intervalMinutes * PX_PER_MINUTE,
-                        }}
-                        onClick={() => {
-                          // A drag dropped here is a move,
-                          // not a slot selection.
-                          if (drag?.shouldSuppressClick()) return;
-                          openSlot({
-                            date: day.date,
-                            label,
-                            time: {
-                              kind: "clock",
-                              startsAt: minutesToTimeText(start),
-                              endsAt: minutesToTimeText(end),
-                            },
-                          });
-                        }}
-                      />
-                    );
-                  })}
-                {timed.map(({ entry, span }) => {
-                  const lane = laneOf.get(entry.id) ?? 0;
-                  const clampedStart = Math.max(span.start, config.startMinutes);
-                  const clampedEnd = Math.min(span.end, config.endMinutes);
-                  const style = {
-                    top: (clampedStart - config.startMinutes) * PX_PER_MINUTE,
-                    height: Math.max(
-                      MIN_BLOCK_HEIGHT,
-                      (clampedEnd - clampedStart) * PX_PER_MINUTE - 2,
-                    ),
-                    left: `calc(${(lane * 100) / laneCount}% + 1px)`,
-                    width: `calc(${100 / laneCount}% - 2px)`,
-                  };
-                  const label = `${minutesToTimeText(span.start)}〜${minutesToTimeText(span.end)} ${entry.plainText}`;
-                  return canOpen(entry) ? (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      className={`timeline-block${grabbable(entry) ? " drag-grabbable" : ""}${
-                        drag?.draggingId === entry.id ? " dragging-source" : ""
-                      }${drag?.justMovedId === entry.id ? " just-moved" : ""}`}
-                      style={style}
-                      data-start={minutesToTimeText(span.start)}
-                      data-end={minutesToTimeText(span.end)}
-                      data-lane={lane}
-                      onPointerDown={
-                        grabbable(entry)
-                          ? (e) => drag?.startDrag(entry.record, day.date, label, e)
-                          : undefined
-                      }
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (drag?.shouldSuppressClick()) return;
-                        openDetail(entry, day);
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ) : (
-                    <span
-                      key={entry.id}
-                      className="timeline-block"
-                      style={style}
-                      data-start={minutesToTimeText(span.start)}
-                      data-end={minutesToTimeText(span.end)}
-                      data-lane={lane}
-                    >
-                      {label}
-                    </span>
-                  );
-                })}
+                <span className="timeline-day-label">{dayLabel(day.date)}</span>
+                {holidayNames.map((name) => (
+                  <span key={name} className="grid-holiday">
+                    {name}
+                  </span>
+                ))}
               </div>
             );
           })}
         </div>
-      ) : (
-        <div className="timeline-period-body">
-          {periodRows.map((row) => (
-            <div
-              key={row.period}
-              className="timeline-grid timeline-period-row"
-              style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
-            >
-              <div className="timeline-period-label">
-                <span className="timeline-period-name">{row.label}</span>
-                {row.startsAt && row.endsAt && (
-                  <span className="timeline-period-time">
-                    {row.startsAt}〜{row.endsAt}
-                  </span>
+
+        <div
+          className="timeline-grid timeline-band-row"
+          style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
+        >
+          <div className="timeline-corner timeline-band-corner">終日</div>
+          {range.days.map((day) => {
+            const bands = dayPeriodBands(bootstrap, day);
+            return (
+              <div
+                key={`band-${day.date}`}
+                className={`timeline-band-cell${drag?.dropDate === day.date ? " drop-target" : ""}`}
+                data-date={day.date}
+                {...(drag ? drag.dropTargetProps(day.date) : {})}
+              >
+                {bandEntriesOf(day, bands).map((entry) =>
+                  renderEntryLine(entry, day, "timeline-band-entry"),
+                )}
+                {editor && eventTemplate && (
+                  <BandInput
+                    label={dayLabel(day.date)}
+                    busy={busy}
+                    notice={notice}
+                    onCreate={(title) => createEntry(day.date, null, title)}
+                  />
                 )}
               </div>
-              {range.days.map((day) => {
-                const bands = dayPeriodBands(bootstrap, day);
-                const dayBand = bands.find((b) => b.period === row.period) ?? row;
-                const placed = dayEntries(day, bootstrap).filter(
-                  (entry) => entryPeriod(entry.record, bands, bootstrap.leaveSlots) === row.period,
+            );
+          })}
+        </div>
+
+        {axis === "time" ? (
+          <div
+            className="timeline-grid timeline-body"
+            style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
+          >
+            <div className="timeline-gutter" style={{ height: axisHeight }}>
+              {hourMarks.map((m) => (
+                <span
+                  key={m}
+                  className="timeline-hour"
+                  style={{ top: (m - config.startMinutes) * PX_PER_MINUTE }}
+                >
+                  {minutesToTimeText(m)}
+                </span>
+              ))}
+            </div>
+            {range.days.map((day) => {
+              const bands = dayPeriodBands(bootstrap, day);
+              const timed = dayEntries(day, bootstrap, showEventTimeOf(range.view))
+                .map((entry) => ({
+                  entry,
+                  span: entryClockSpan(entry.record, bands, bootstrap.leaveSlots),
+                }))
+                .filter(
+                  (
+                    x,
+                  ): x is {
+                    entry: TlEntry;
+                    span: { start: number; end: number };
+                  } =>
+                    x.span !== null &&
+                    x.span.end > config.startMinutes &&
+                    x.span.start < config.endMinutes,
                 );
-                const selection: SlotSelection = {
-                  date: day.date,
-                  label: `${dayLabel(day.date)} ${dayBand.label}${
-                    dayBand.startsAt && dayBand.endsAt
-                      ? `（${dayBand.startsAt}〜${dayBand.endsAt}）`
-                      : ""
-                  }`,
-                  time:
-                    row.period >= 1 && row.period <= 90
-                      ? { kind: "periods", from: row.period, to: row.period }
-                      : dayBand.startsAt && dayBand.endsAt
-                        ? { kind: "clock", startsAt: dayBand.startsAt, endsAt: dayBand.endsAt }
-                        : { kind: "all_day" },
-                };
-                return (
-                  <div
-                    key={day.date}
-                    className={`timeline-period-cell${drag?.dropDate === day.date ? " drop-target" : ""}`}
-                    data-date={day.date}
-                    data-period={row.period}
-                    {...(drag ? drag.dropTargetProps(day.date) : {})}
-                    {...(editor
-                      ? {
-                          role: "button" as const,
-                          tabIndex: 0,
-                          "aria-label": `${selection.label}に予定を追加`,
-                          onClick: () => {
+              const { laneOf, laneCount } = timeLanes(
+                timed.map(({ entry, span }) => ({
+                  id: entry.id,
+                  start: span.start,
+                  end: span.end,
+                })),
+              );
+              const mark = dayMark(day, bootstrap.masters.dayPatterns);
+              return (
+                <div
+                  key={day.date}
+                  className={`timeline-day-column kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}${drag?.dropDate === day.date ? " drop-target" : ""}`}
+                  data-date={day.date}
+                  {...(drag ? drag.dropTargetProps(day.date) : {})}
+                  style={{
+                    height: axisHeight,
+                    backgroundSize: `100% ${config.intervalMinutes * PX_PER_MINUTE}px`,
+                  }}
+                >
+                  {editor &&
+                    slots.map((start) => {
+                      const end = start + config.intervalMinutes;
+                      const label = `${dayLabel(day.date)} ${minutesToTimeText(start)}〜${minutesToTimeText(end)}`;
+                      return (
+                        <button
+                          key={start}
+                          type="button"
+                          className="timeline-slot"
+                          data-date={day.date}
+                          data-start={minutesToTimeText(start)}
+                          data-end={minutesToTimeText(end)}
+                          aria-label={`${label}に予定を追加`}
+                          style={{
+                            top: (start - config.startMinutes) * PX_PER_MINUTE,
+                            height: config.intervalMinutes * PX_PER_MINUTE,
+                          }}
+                          onClick={() => {
                             // A drag dropped here is a move,
                             // not a slot selection.
                             if (drag?.shouldSuppressClick()) return;
-                            openSlot(selection);
-                          },
-                          onKeyDown: (e: ReactKeyboardEvent) => {
-                            if (e.target !== e.currentTarget) return;
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              openSlot(selection);
-                            }
-                          },
+                            openSlot({
+                              date: day.date,
+                              label,
+                              time: {
+                                kind: "clock",
+                                startsAt: minutesToTimeText(start),
+                                endsAt: minutesToTimeText(end),
+                              },
+                            });
+                          }}
+                        />
+                      );
+                    })}
+                  {timed.map(({ entry, span }) => {
+                    const lane = laneOf.get(entry.id) ?? 0;
+                    const clampedStart = Math.max(span.start, config.startMinutes);
+                    const clampedEnd = Math.min(span.end, config.endMinutes);
+                    const style = {
+                      top: (clampedStart - config.startMinutes) * PX_PER_MINUTE,
+                      height: Math.max(
+                        MIN_BLOCK_HEIGHT,
+                        (clampedEnd - clampedStart) * PX_PER_MINUTE - 2,
+                      ),
+                      left: `calc(${(lane * 100) / laneCount}% + 1px)`,
+                      width: `calc(${100 / laneCount}% - 2px)`,
+                    };
+                    const label = `${minutesToTimeText(span.start)}〜${minutesToTimeText(span.end)} ${entry.plainText}`;
+                    return canOpen(entry) ? (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        className={`timeline-block${grabbable(entry) ? " drag-grabbable" : ""}${
+                          drag?.draggingId === entry.id ? " dragging-source" : ""
+                        }${drag?.justMovedId === entry.id ? " just-moved" : ""}`}
+                        style={style}
+                        data-start={minutesToTimeText(span.start)}
+                        data-end={minutesToTimeText(span.end)}
+                        data-lane={lane}
+                        onPointerDown={
+                          grabbable(entry)
+                            ? (e) => drag?.startDrag(entry.record, day.date, label, e)
+                            : undefined
                         }
-                      : {})}
-                  >
-                    {placed.map((entry) => renderEntryLine(entry, day, "timeline-chip"))}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      )}
-      <p className="timeline-hint">
-        {axis === "period"
-          ? "時限のマスを選ぶと、その時限が初期値になった状態で入力が始まります。"
-          : "空いている時間帯を選ぶと、その時間が初期値になった状態で入力が始まります。"}
-      </p>
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (drag?.shouldSuppressClick()) return;
+                          openDetail(entry, day);
+                        }}
+                      >
+                        {label}
+                        <AttachmentMark record={entry.record} />
+                      </button>
+                    ) : (
+                      <span
+                        key={entry.id}
+                        className="timeline-block"
+                        style={style}
+                        data-start={minutesToTimeText(span.start)}
+                        data-end={minutesToTimeText(span.end)}
+                        data-lane={lane}
+                      >
+                        {label}
+                        <AttachmentMark record={entry.record} />
+                      </span>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="timeline-period-body">
+            {periodRows.map((row) => (
+              <div
+                key={row.period}
+                className="timeline-grid timeline-period-row"
+                style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
+              >
+                <div className="timeline-period-label">
+                  <span className="timeline-period-name">{row.label}</span>
+                  {row.startsAt && row.endsAt && (
+                    <span className="timeline-period-time">
+                      {row.startsAt}〜{row.endsAt}
+                    </span>
+                  )}
+                </div>
+                {range.days.map((day) => {
+                  const bands = dayPeriodBands(bootstrap, day);
+                  const dayBand = bands.find((b) => b.period === row.period) ?? row;
+                  const placed = dayEntries(day, bootstrap, showEventTimeOf(range.view)).filter(
+                    (entry) =>
+                      entryPeriod(entry.record, bands, bootstrap.leaveSlots) === row.period,
+                  );
+                  const selection: SlotSelection = {
+                    date: day.date,
+                    label: `${dayLabel(day.date)} ${dayBand.label}${
+                      dayBand.startsAt && dayBand.endsAt
+                        ? `（${dayBand.startsAt}〜${dayBand.endsAt}）`
+                        : ""
+                    }`,
+                    time:
+                      row.period >= 1 && row.period <= 90
+                        ? { kind: "periods", from: row.period, to: row.period }
+                        : dayBand.startsAt && dayBand.endsAt
+                          ? { kind: "clock", startsAt: dayBand.startsAt, endsAt: dayBand.endsAt }
+                          : { kind: "all_day" },
+                  };
+                  return (
+                    <div
+                      key={day.date}
+                      className={`timeline-period-cell${drag?.dropDate === day.date ? " drop-target" : ""}`}
+                      data-date={day.date}
+                      data-period={row.period}
+                      {...(drag ? drag.dropTargetProps(day.date) : {})}
+                      {...(editor
+                        ? {
+                            role: "button" as const,
+                            tabIndex: 0,
+                            "aria-label": `${selection.label}に予定を追加`,
+                            onClick: () => {
+                              // A drag dropped here is a move,
+                              // not a slot selection.
+                              if (drag?.shouldSuppressClick()) return;
+                              openSlot(selection);
+                            },
+                            onKeyDown: (e: ReactKeyboardEvent) => {
+                              if (e.target !== e.currentTarget) return;
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                openSlot(selection);
+                              }
+                            },
+                          }
+                        : {})}
+                    >
+                      {placed.map((entry) => renderEntryLine(entry, day, "timeline-chip"))}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="timeline-hint">
+          {axis === "period"
+            ? "時限のマスを選ぶと、その時限が初期値になった状態で入力が始まります。"
+            : "空いている時間帯を選ぶと、その時間が初期値になった状態で入力が始まります。"}
+        </p>
 
-      {detail && editor && (
-        <DetailModal
-          target={detail}
-          bootstrap={bootstrap}
-          api={editor.api}
-          onSaved={editor.onSaved}
-          onUnauthorizedError={editor.onUnauthorizedError}
-          onClose={() => setDetail(null)}
-        />
-      )}
-    </div>
+        {detail && editor && (
+          <DetailModal
+            target={detail}
+            bootstrap={bootstrap}
+            api={editor.api}
+            onSaved={editor.onSaved}
+            onUnauthorizedError={editor.onUnauthorizedError}
+            onClose={() => setDetail(null)}
+          />
+        )}
+      </div>
+    </>
   );
 }
 

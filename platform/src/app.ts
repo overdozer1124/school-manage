@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { createAbsencesRouter, type AbsencesRouterDeps } from "./absences/routes.js";
+import { createAttachmentsRouter, type AttachmentsRouterDeps } from "./attachments/routes.js";
 import { createAuthRouter, type AuthRouterDeps } from "./auth/routes.js";
 import { createCalendarRouter, type CalendarRouterDeps } from "./calendar/routes.js";
 import { createChangesRouter, type ChangesRouterDeps } from "./changes/routes.js";
@@ -32,6 +33,7 @@ export interface AppDeps {
   events?: EventsRouterDeps;
   calendar?: CalendarRouterDeps;
   absences?: AbsencesRouterDeps;
+  attachments?: AttachmentsRouterDeps;
   publicRead?: PublicReadRouterDeps;
   members?: MembersRouterDeps;
   /** Directory of the built login screens (client/dist). When it
@@ -110,6 +112,13 @@ export function createApp(deps: AppDeps = {}) {
 
   if (deps.absences) {
     app.use("/platform/api/v1", createAbsencesRouter(deps.absences));
+  }
+
+  // File attachments on events and absences (Issue #253). The
+  // router carries its own raw-body parser for the uploads, so the
+  // JSON parser above never sees a file's bytes.
+  if (deps.attachments) {
+    app.use("/platform/api/v1", createAttachmentsRouter(deps.attachments));
   }
 
   // Membership administration (Issue #128): a school administrator

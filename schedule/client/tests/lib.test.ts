@@ -4,21 +4,39 @@ import { periodChoicesOf } from "../src/detail/TimeEditor";
 import {
   absenceDisplayEntries,
   absenceLineText,
+  absenceTimeText,
+  anchorForPickedMonth,
+  anchorForPickedYear,
+  anchorForYearSwitch,
+  dailyCellParts,
+  dailyCellStyledParts,
   dailyCellText,
   dayMark,
   dayPeriodBands,
   entryClockSpan,
   entryPeriod,
+  entryStyleClassName,
+  entryStyleOf,
+  eventCellLines,
+  eventTimeText,
   formatIssuedAt,
   localToday,
   matchRoleByName,
   monthEndOf,
+  monthNavLabel,
   participantCandidates,
+  periodFormOf,
   provisionalLineText,
   rangeFor,
   roleHoldersOn,
+  schoolYearListRange,
+  schoolYearOf,
+  showEventTimeOf,
   stepAnchor,
+  timelineNavLabel,
+  timelineRange,
   undecidedForMonth,
+  weekNavLabel,
   weekSpanOf,
 } from "../src/lib";
 import type { RangeDayData, ViewDefinitionData } from "../src/types";
@@ -47,6 +65,137 @@ describe("period ranges", () => {
     expect(stepAnchor(monthView, "2026-11-01", -1)).toBe("2026-10-01");
     expect(stepAnchor(weekView, "2026-11-09", 1)).toBe("2026-11-23");
     expect(stepAnchor(weekView, "2026-11-09", -1)).toBe("2026-10-26");
+  });
+});
+
+describe("the head's period move (Issue #242)", () => {
+  // The reader stands in December 2026 — school year 2026,
+  // which runs to March 2027.
+  const today = "2026-12-17";
+
+  it("names a month of the current school year by the month alone, January to March included", () => {
+    expect(monthNavLabel("2026-12-01", today)).toBe("12月");
+    expect(monthNavLabel("2027-01-01", today)).toBe("1月");
+    expect(monthNavLabel("2027-03-01", today)).toBe("3月");
+    expect(monthNavLabel("2026-04-01", today)).toBe("4月");
+  });
+
+  it("names a month of another school year with its calendar year", () => {
+    expect(monthNavLabel("2027-04-01", today)).toBe("2027年4月");
+    expect(monthNavLabel("2025-12-01", today)).toBe("2025年12月");
+    expect(monthNavLabel("2028-01-01", today)).toBe("2028年1月");
+  });
+
+  it("names the week forms by their spans' ends", () => {
+    expect(weekNavLabel("2026-12-14", "2026-12-20")).toBe("12/14〜12/20");
+    expect(weekNavLabel("2026-12-28", "2027-01-10")).toBe("12/28〜1/10");
+    expect(timelineNavLabel("2026-12-14")).toBe("12/14〜");
+  });
+
+  it("lands a picked month on its first day: the month table shows that month", () => {
+    const anchor = anchorForPickedMonth(2027, 1);
+    expect(anchor).toBe("2027-01-01");
+    expect(rangeFor(monthView, anchor)).toEqual({ from: "2027-01-01", to: "2027-01-31" });
+  });
+
+  it("lands a picked month on its first day: the week table shows the month's first week", () => {
+    // January 2027 starts on a Friday; its first week is the
+    // week holding the 1st, from Monday 2026-12-28.
+    const anchor = anchorForPickedMonth(2027, 1);
+    expect(rangeFor(weekView, anchor)).toEqual({ from: "2026-12-28", to: "2027-01-10" });
+  });
+
+  it("lands a picked school year on its April 1", () => {
+    expect(anchorForPickedYear(2027)).toBe("2027-04-01");
+  });
+});
+
+describe("the head's school-year move (Issue #252)", () => {
+  const yearView = DEV_BOOTSTRAP.views.find(
+    (v) => v.layout === "year_columns",
+  ) as ViewDefinitionData;
+
+  it("keeps the month and changes only the year, on the month tables (論点4)", () => {
+    expect(anchorForYearSwitch(monthView, "2026-12-15", 2025)).toBe("2025-12-01");
+    expect(anchorForYearSwitch(monthView, "2026-12-15", 2027)).toBe("2027-12-01");
+    // January stands in the next calendar year of its school
+    // year: 2026年度's January is January 2027, 2025年度's is
+    // January 2026.
+    expect(anchorForYearSwitch(monthView, "2027-01-15", 2025)).toBe("2026-01-01");
+    // A month-end anchor never rolls the month over: the
+    // month tables land on the picked month's 1st, from a
+    // January 31st and from a leap year's February 29th alike.
+    expect(anchorForYearSwitch(monthView, "2027-01-31", 2025)).toBe("2026-01-01");
+    expect(anchorForYearSwitch(monthView, "2028-02-29", 2026)).toBe("2027-02-01");
+  });
+
+  it("keeps the week's place in the month, on the week tables (論点4)", () => {
+    // The week from Monday 2026-12-14 is the third week counted
+    // from the week holding December's 1st (which starts Monday
+    // 11/30). December 2025's 1st is itself a Monday, so the
+    // third such week starts Monday 2025-12-15.
+    expect(anchorForYearSwitch(weekView, "2026-12-14", 2025)).toBe("2025-12-15");
+    expect(rangeFor(weekView, "2025-12-15")).toEqual({ from: "2025-12-15", to: "2025-12-28" });
+  });
+
+  it("keeps the anchor inside the picked month, at April's first week and March's end", () => {
+    // April 2027's first week starts on Monday 2027-03-29, in
+    // the previous month: the anchor lands on the 1st instead,
+    // so the shown school year and month are the picked ones,
+    // and the range still opens on that first week.
+    const april = anchorForYearSwitch(weekView, "2026-04-01", 2027);
+    expect(april).toBe("2027-04-01");
+    expect(schoolYearOf(april)).toBe(2027);
+    expect(rangeFor(weekView, april)).toEqual({ from: "2027-03-29", to: "2027-04-11" });
+    // March 2026's anchor week is its sixth; March 2027 has
+    // five, so the anchor lands on its last day — a day of its
+    // final week — instead of running on into April.
+    const march = anchorForYearSwitch(weekView, "2026-03-31", 2026);
+    expect(march).toBe("2027-03-31");
+    expect(schoolYearOf(march)).toBe(2026);
+    expect(rangeFor(weekView, march)).toEqual({ from: "2027-03-29", to: "2027-04-11" });
+  });
+
+  it("counts the timeline's weeks from its own week-start weekday", () => {
+    const timeline = DEV_BOOTSTRAP.views.find((v) => v.layout === "week_timeline");
+    if (!timeline) throw new Error("the fixture has no timeline view");
+    const sundayTimeline: ViewDefinitionData = {
+      ...timeline,
+      layoutParams: { weekStart: "sun" },
+    };
+    // Sunday-start weeks: the week of Sunday 2026-04-05 is
+    // April's second (its first starts Sunday 2026-03-29), so
+    // the switch lands on Sunday 2027-04-04 — where the Monday
+    // reckoning would have put the anchor in March.
+    const switched = anchorForYearSwitch(sundayTimeline, "2026-04-05", 2027);
+    expect(switched).toBe("2027-04-04");
+    expect(timelineRange(sundayTimeline, switched)).toEqual({
+      from: "2027-04-04",
+      to: "2027-04-10",
+    });
+    // And a December switch under the same start: the third
+    // Sunday-week of December 2026 lands on Sunday 2025-12-14
+    // a year back, not on the Monday the rows would name.
+    expect(anchorForYearSwitch(sundayTimeline, "2026-12-14", 2025)).toBe("2025-12-14");
+  });
+
+  it("opens the picked year from its April, on the year tables", () => {
+    expect(anchorForYearSwitch(yearView, "2026-12-15", 2027)).toBe("2027-04-01");
+  });
+
+  it("ranges the year list from the oldest recorded year to the year after the current one (論点3)", () => {
+    expect(schoolYearListRange(2024, "2026-12-17")).toEqual({ from: 2024, to: 2027 });
+    expect(schoolYearListRange(null, "2026-12-17")).toEqual({ from: 2026, to: 2027 });
+    expect(schoolYearListRange(2026, "2026-12-17")).toEqual({ from: 2026, to: 2027 });
+    // January 2027 stands in school year 2026, whose next year
+    // is 2027.
+    expect(schoolYearListRange(2025, "2027-01-10")).toEqual({ from: 2025, to: 2027 });
+  });
+
+  it("reads each view's period form from its layout", () => {
+    expect(periodFormOf(monthView)).toBe("month");
+    expect(periodFormOf(weekView)).toBe("week");
+    expect(periodFormOf(yearView)).toBe("year");
   });
 });
 
@@ -216,6 +365,50 @@ describe("same-value grouping in a cell (Issue #32's pure function)", () => {
       "1年 14:30／2年 14:30／3年 14:30／4年 15:20／5年 15:20／6年 15:20",
     );
   });
+
+  it("stands the parts one per line when the column asks for it (Issue #240)", async () => {
+    const api = createDevApi();
+    const range = await api.getRange({
+      from: "2026-11-02",
+      to: "2026-11-02",
+      viewId: "view-month-staff",
+    });
+    const monday = range.days[0] as RangeDayData;
+    const dismissal = DEV_BOOTSTRAP.views[0]?.columns.find(
+      (c) => c.itemDefinitionId === "item-dismissal",
+    );
+    const breaking = {
+      ...(dismissal as NonNullable<typeof dismissal>),
+      lineBreakParts: true,
+    };
+    // One grouped part per line, and no "／" anywhere.
+    expect(dailyCellText(monday, breaking, DEV_BOOTSTRAP)).toBe("1～3年 14:30\n4～6年 15:20");
+    expect(dailyCellParts(monday, breaking, DEV_BOOTSTRAP)).toEqual([
+      "1～3年 14:30",
+      "4～6年 15:20",
+    ]);
+  });
+
+  it("stands every target on its own line when grouping is off and lines break (Issue #240)", async () => {
+    const api = createDevApi();
+    const range = await api.getRange({
+      from: "2026-11-02",
+      to: "2026-11-02",
+      viewId: "view-month-staff",
+    });
+    const monday = range.days[0] as RangeDayData;
+    const dismissal = DEV_BOOTSTRAP.views[0]?.columns.find(
+      (c) => c.itemDefinitionId === "item-dismissal",
+    );
+    const both = {
+      ...(dismissal as NonNullable<typeof dismissal>),
+      groupSameValues: false,
+      lineBreakParts: true,
+    };
+    expect(dailyCellText(monday, both, DEV_BOOTSTRAP)).toBe(
+      "1年 14:30\n2年 14:30\n3年 14:30\n4年 15:20\n5年 15:20\n6年 15:20",
+    );
+  });
 });
 
 describe("issued-at formatting (Issue #41 review)", () => {
@@ -350,6 +543,124 @@ describe("leave slots lines (Issue #202)", () => {
   });
 });
 
+describe("absence line times (Issue #225)", () => {
+  const trip = (time: Record<string, unknown>) => ({
+    staffId: "teacher-1",
+    kind: "business_trip",
+    subdivisionKey: null,
+    purpose: "県教研大会",
+    location: "県庁",
+    time,
+  });
+  const leave = (time: Record<string, unknown>) => ({
+    staffId: "teacher-1",
+    kind: "leave",
+    subdivisionKey: "annual",
+    purpose: null,
+    time,
+  });
+  const clock = { kind: "clock", startsAt: "09:00", endsAt: "14:00" };
+
+  it("leads a trip's line with its clock range, as an event's line is led", () => {
+    expect(absenceLineText(trip(clock), DEV_BOOTSTRAP)).toBe(
+      "09:00〜14:00 田中先生 県教研大会（県庁）",
+    );
+  });
+
+  it("a start-only clock time ends in the wave dash alone", () => {
+    expect(
+      absenceLineText(trip({ kind: "clock", startsAt: "09:00", endsAt: null }), DEV_BOOTSTRAP),
+    ).toBe("09:00〜 田中先生 県教研大会（県庁）");
+  });
+
+  it("a half day reads 午前・午後, an all-day absence carries no time", () => {
+    expect(absenceLineText(trip({ kind: "half_day", half: "pm" }), DEV_BOOTSTRAP)).toBe(
+      "午後 田中先生 県教研大会（県庁）",
+    );
+    expect(absenceLineText(trip({ kind: "all_day" }), DEV_BOOTSTRAP)).toBe(
+      "田中先生 県教研大会（県庁）",
+    );
+  });
+
+  it("a span of periods reads in the time column's words, a single period too", () => {
+    expect(absenceLineText(trip({ kind: "periods", from: 2, to: 4 }), DEV_BOOTSTRAP)).toBe(
+      "2〜4限 田中先生 県教研大会（県庁）",
+    );
+    expect(absenceTimeText(trip({ kind: "periods", from: 3, to: 3 }))).toBe("3限 ");
+  });
+
+  it("leads a leave's line too, before the name and its classification", () => {
+    expect(
+      absenceLineText(leave({ kind: "clock", startsAt: "13:25", endsAt: "16:40" }), DEV_BOOTSTRAP),
+    ).toBe("13:25〜16:40 田中先生（年休）");
+  });
+
+  it("an absence kind without a template is led the same way", () => {
+    const other = {
+      staffId: "teacher-1",
+      kind: "training",
+      subdivisionKey: null,
+      purpose: "研修",
+      time: { kind: "clock", startsAt: "10:00", endsAt: "12:00" },
+    };
+    expect(absenceLineText(other, DEV_BOOTSTRAP)).toBe("10:00〜12:00 研修");
+  });
+
+  it("a leave taken by slots keeps its marks and gains no clock time", () => {
+    const bySlots = {
+      staffId: "teacher-1",
+      kind: "leave",
+      subdivisionKey: "annual",
+      purpose: null,
+      time: {
+        kind: "leave_slots",
+        slotIds: ["slot-3", "slot-2"],
+        hoursBefore: 1,
+        hoursAfter: null,
+        startsBefore: null,
+        startsAfter: null,
+      },
+    };
+    expect(absenceTimeText(bySlots)).toBe("");
+    expect(absenceLineText(bySlots, DEV_BOOTSTRAP)).toBe("田中先生 1h＋年休②③");
+  });
+
+  it("the view's 時刻を表示する off drops the absence's time with the event's", () => {
+    expect(absenceLineText(trip(clock), DEV_BOOTSTRAP, false)).toBe("田中先生 県教研大会（県庁）");
+    expect(absenceTimeText(trip(clock), false)).toBe("");
+    const entries = absenceDisplayEntries(
+      [{ id: "abs-t", fromDate: "2026-11-16", toDate: "2026-11-16", ...trip(clock) }],
+      DEV_BOOTSTRAP,
+      "2026-11-16",
+      false,
+    );
+    expect(entries[0]?.text).toBe("田中先生 県教研大会（県庁）");
+  });
+
+  it("a gathered line shows the time its members share", () => {
+    const grouped = (id: string, staffId: string) => ({
+      id,
+      staffId,
+      fromDate: "2026-11-16",
+      toDate: "2026-11-16",
+      kind: "business_trip",
+      subdivisionKey: null,
+      purpose: "県教研大会",
+      location: "県庁",
+      roleId: "role-1",
+      groupId: "grp-1",
+      time: clock,
+    });
+    const entries = absenceDisplayEntries(
+      [grouped("abs-1", "teacher-1"), grouped("abs-2", "teacher-2")],
+      DEV_BOOTSTRAP,
+      "2026-11-16",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.text).toBe("09:00〜14:00 田中先生・佐藤先生 県教研大会（県庁）");
+  });
+});
+
 describe("roles (Issue #204)", () => {
   const boot = DEV_BOOTSTRAP;
 
@@ -432,5 +743,288 @@ describe("roles (Issue #204)", () => {
     expect(provisionalLineText({ ...event, purpose: null, locationText: null }, boot)).toBe(
       "教務主任",
     );
+  });
+});
+
+describe("absence grouping by content (Issue #226)", () => {
+  const boot = DEV_BOOTSTRAP;
+
+  // The production shape that raised the Issue: three trips to
+  // one event, imported one by one, so no groupId anywhere.
+  const fes = (over: Record<string, unknown> = {}) => ({
+    id: "abs-1",
+    staffId: "teacher-1",
+    fromDate: "2026-12-06",
+    toDate: "2026-12-06",
+    time: { kind: "clock", startsAt: "10:00", endsAt: "12:00" },
+    kind: "business_trip",
+    subdivisionKey: null,
+    purpose: "KAGA STEAM FES",
+    location: "スポーツセンター",
+    note: null,
+    roleId: null,
+    groupId: null,
+    certainty: "confirmed",
+    ...over,
+  });
+
+  it("gathers groupId-less absences of one content into one line, names joined", () => {
+    const entries = absenceDisplayEntries(
+      [
+        fes({ id: "abs-3", staffId: "teacher-3" }),
+        fes(),
+        fes({ id: "abs-2", staffId: "teacher-2" }),
+      ],
+      boot,
+      "2026-12-06",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.members).toHaveLength(3);
+    expect(entries[0]?.text).toBe(
+      "10:00〜12:00 田中先生・佐藤先生・鈴木先生 KAGA STEAM FES（スポーツセンター）",
+    );
+  });
+
+  it("compares the text fields with the surrounding blanks trimmed", () => {
+    const entries = absenceDisplayEntries(
+      [fes(), fes({ id: "abs-2", staffId: "teacher-2", purpose: " KAGA STEAM FES " })],
+      boot,
+      "2026-12-06",
+    );
+    expect(entries).toHaveLength(1);
+  });
+
+  it("any one content field differing keeps the lines apart", () => {
+    const differing: Record<string, unknown>[] = [
+      { purpose: "別の用務" },
+      { location: "市民会館" },
+      { time: { kind: "clock", startsAt: "10:00", endsAt: "13:00" } },
+      { time: { kind: "all_day" } },
+      { kind: "training" },
+      { subdivisionKey: "official" },
+      { certainty: "tentative" },
+    ];
+    for (const over of differing) {
+      const entries = absenceDisplayEntries(
+        [fes(), fes({ id: "abs-2", staffId: "teacher-2", ...over })],
+        boot,
+        "2026-12-06",
+      );
+      expect(entries).toHaveLength(2);
+    }
+  });
+
+  it("never gathers absences without a purpose", () => {
+    for (const purpose of [null, "", "  "]) {
+      const entries = absenceDisplayEntries(
+        [fes({ purpose }), fes({ id: "abs-2", staffId: "teacher-2", purpose })],
+        boot,
+        "2026-12-06",
+      );
+      expect(entries).toHaveLength(2);
+      expect(entries.every((e) => e.members.length === 1)).toBe(true);
+    }
+  });
+
+  it("never gathers a leave, even when a purpose stands on it", () => {
+    const leave = (over: Record<string, unknown> = {}) =>
+      fes({
+        kind: "leave",
+        subdivisionKey: "annual",
+        purpose: "私用",
+        location: null,
+        time: { kind: "all_day" },
+        ...over,
+      });
+    const entries = absenceDisplayEntries(
+      [leave(), leave({ id: "abs-2", staffId: "teacher-2" })],
+      boot,
+      "2026-12-06",
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries.every((e) => e.members.length === 1)).toBe(true);
+  });
+
+  it("orders a content group's names holders-first, then by the roster", () => {
+    // On 2026-11-16 teacher-2 and teacher-3 hold role-2; the
+    // holder stands first even in a group nobody entered
+    // together, as with a group entered under the role.
+    const entries = absenceDisplayEntries(
+      [
+        fes({ fromDate: "2026-11-16", toDate: "2026-11-16" }),
+        fes({
+          id: "abs-3",
+          staffId: "teacher-3",
+          roleId: "role-2",
+          fromDate: "2026-11-16",
+          toDate: "2026-11-16",
+        }),
+      ],
+      boot,
+      "2026-11-16",
+    );
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.text).toBe(
+      "10:00〜12:00 鈴木先生・田中先生 KAGA STEAM FES（スポーツセンター）",
+    );
+  });
+
+  it("judges day by day: a multi-day absence joins only where a colleague shares the day", () => {
+    const multi = fes({ toDate: "2026-12-07" });
+    const single = fes({ id: "abs-2", staffId: "teacher-2" });
+    const dayOne = absenceDisplayEntries([multi, single], boot, "2026-12-06");
+    expect(dayOne).toHaveLength(1);
+    expect(dayOne[0]?.members).toHaveLength(2);
+    const dayTwo = absenceDisplayEntries([multi], boot, "2026-12-07");
+    expect(dayTwo).toHaveLength(1);
+    expect(dayTwo[0]?.members).toHaveLength(1);
+    expect(dayTwo[0]?.text).toBe("10:00〜12:00 田中先生 KAGA STEAM FES（スポーツセンター）");
+  });
+});
+
+describe("event time text (Issue #191)", () => {
+  const range = { time: { kind: "clock", startsAt: "09:00", endsAt: "10:00" } };
+  const startOnly = { time: { kind: "clock", startsAt: "16:00" } };
+  const am = { time: { kind: "half_day", half: "am" } };
+  const pm = { time: { kind: "half_day", half: "pm" } };
+  const allDay = { time: { kind: "all_day" } };
+  const noTime = { time: null };
+
+  it("writes a start-only clock time with the wave dash, like a range", () => {
+    expect(eventTimeText(startOnly)).toBe("16:00〜 ");
+    expect(eventTimeText(range)).toBe("09:00〜10:00 ");
+  });
+
+  it("writes a half day as its word, and an all-day or timeless event as nothing", () => {
+    expect(eventTimeText(am)).toBe("午前 ");
+    expect(eventTimeText(pm)).toBe("午後 ");
+    expect(eventTimeText(allDay)).toBe("");
+    expect(eventTimeText(noTime)).toBe("");
+    expect(eventTimeText({})).toBe("");
+  });
+
+  it("drops the prefix entirely when the view hides event times", () => {
+    for (const event of [range, startOnly, am, pm]) {
+      expect(eventTimeText(event, false)).toBe("");
+    }
+    const d = day({
+      date: "2026-11-18",
+      events: [
+        { title: "保護者来校", ...range },
+        { title: "職員会議", ...startOnly },
+      ] as RangeDayData["events"],
+    });
+    expect(eventCellLines(d)).toEqual(["09:00〜10:00 保護者来校", "16:00〜 職員会議"]);
+    expect(eventCellLines(d, false)).toEqual(["保護者来校", "職員会議"]);
+  });
+
+  it("reads showEventTime from the view's layout params, defaulting to shown", () => {
+    expect(showEventTimeOf(monthView)).toBe(true);
+    expect(showEventTimeOf({ ...monthView, layoutParams: null })).toBe(true);
+    expect(showEventTimeOf({ ...monthView, layoutParams: {} })).toBe(true);
+    expect(showEventTimeOf({ ...monthView, layoutParams: { showEventTime: true } })).toBe(true);
+    expect(showEventTimeOf({ ...monthView, layoutParams: { showEventTime: false } })).toBe(false);
+  });
+});
+
+describe("entry text styles (Issue #250)", () => {
+  it("reads a record's style, plain for a record without one", () => {
+    expect(entryStyleOf({ textColor: "blue", bold: true })).toEqual({
+      textColor: "blue",
+      bold: true,
+    });
+    expect(entryStyleOf({})).toEqual({ textColor: null, bold: false });
+    expect(entryStyleOf({ textColor: "magenta", bold: "yes" })).toEqual({
+      textColor: null,
+      bold: false,
+    });
+    expect(entryStyleClassName({ textColor: "blue", bold: true })).toBe(
+      "entry-color-blue entry-bold",
+    );
+    expect(entryStyleClassName({ textColor: null, bold: false })).toBe("");
+  });
+
+  it("keeps absences of one content apart when their styles differ, and gathers them when they match", () => {
+    const boot = DEV_BOOTSTRAP;
+    const trip = (over: Record<string, unknown> = {}) => ({
+      id: "abs-1",
+      staffId: "teacher-1",
+      fromDate: "2026-12-06",
+      toDate: "2026-12-06",
+      time: { kind: "clock", startsAt: "10:00", endsAt: "12:00" },
+      kind: "business_trip",
+      subdivisionKey: null,
+      purpose: "KAGA STEAM FES",
+      location: "スポーツセンター",
+      note: null,
+      roleId: null,
+      groupId: null,
+      certainty: "confirmed",
+      ...over,
+    });
+    const differing = absenceDisplayEntries(
+      [
+        trip({ textColor: "red", bold: true }),
+        trip({ id: "abs-2", staffId: "teacher-2", textColor: "blue" }),
+      ],
+      boot,
+      "2026-12-06",
+    );
+    expect(differing).toHaveLength(2);
+    expect(differing[0]?.style).toEqual({ textColor: "red", bold: true });
+    expect(differing[1]?.style).toEqual({ textColor: "blue", bold: false });
+
+    const matching = absenceDisplayEntries(
+      [
+        trip({ textColor: "red", bold: true }),
+        trip({ id: "abs-2", staffId: "teacher-2", textColor: "red", bold: true }),
+      ],
+      boot,
+      "2026-12-06",
+    );
+    expect(matching).toHaveLength(1);
+    expect(matching[0]?.members).toHaveLength(2);
+    expect(matching[0]?.style).toEqual({ textColor: "red", bold: true });
+  });
+
+  it("splits a cell's same-value grouping where the values' styles change", async () => {
+    const api = createDevApi();
+    const range = await api.getRange({
+      from: "2026-11-02",
+      to: "2026-11-02",
+      viewId: "view-month-staff",
+    });
+    const monday = range.days[0] as RangeDayData;
+    const dismissal = DEV_BOOTSTRAP.views[0]?.columns.find(
+      (c) => c.itemDefinitionId === "item-dismissal",
+    );
+    expect(dismissal).toBeDefined();
+    const column = dismissal as NonNullable<typeof dismissal>;
+    // Grade 3's dismissal stands in red bold; its neighbours
+    // keep the plain 14:30 the three grades share.
+    const styled: RangeDayData = {
+      ...monday,
+      dailyValues: monday.dailyValues.map((v) =>
+        v.itemDefinitionId === "item-dismissal" && v.targetRef?.id === "grade-3"
+          ? { ...v, textColor: "red", bold: true }
+          : v,
+      ),
+    };
+    expect(dailyCellStyledParts(styled, column, DEV_BOOTSTRAP)).toEqual([
+      { text: "1・2年 14:30", style: { textColor: null, bold: false }, badge: null },
+      { text: "3年 14:30", style: { textColor: "red", bold: true }, badge: null },
+      { text: "4～6年 15:20", style: { textColor: null, bold: false }, badge: null },
+    ]);
+    // The plain text follows the split parts, as it follows
+    // every grouping.
+    expect(dailyCellText(styled, column, DEV_BOOTSTRAP)).toBe(
+      "1・2年 14:30／3年 14:30／4～6年 15:20",
+    );
+    // And with no styles anywhere, the target axis is one
+    // plain run, whose grouped text is one part — the shape
+    // the parts have always had.
+    expect(dailyCellStyledParts(monday, column, DEV_BOOTSTRAP)).toEqual([
+      { text: "1～3年 14:30／4～6年 15:20", style: { textColor: null, bold: false }, badge: null },
+    ]);
   });
 });

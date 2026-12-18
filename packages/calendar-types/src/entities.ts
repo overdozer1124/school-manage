@@ -174,6 +174,45 @@ export const eventAssigneeSchema = z.discriminatedUnion("kind", [
 ]);
 export type EventAssignee = z.infer<typeof eventAssigneeSchema>;
 
+/**
+ * The fixed palette an entry's text colour is chosen from
+ * (Issue #250): a record carries the colour's symbol, never a
+ * raw colour value, so a screen — or the printed publications —
+ * may re-tune the shade later without touching stored records.
+ * Every shade is dark enough to read as text (contrast 4.5:1 or
+ * more) on white and on every day tint the tables use (the
+ * Saturday blue, the Sunday / holiday pink, the closed-day
+ * lavender, today's pale yellow); ENTRY_TEXT_COLOR_HEX is the
+ * canonical shade per symbol, which the publications' renderer
+ * uses — the screen's stylesheet names the same shades.
+ */
+export const entryTextColorSchema = z.enum(["red", "blue", "green", "orange", "purple", "pink"]);
+export type EntryTextColor = z.infer<typeof entryTextColorSchema>;
+
+export const ENTRY_TEXT_COLOR_HEX: Record<EntryTextColor, string> = {
+  red: "#b91c1c",
+  blue: "#1d4ed8",
+  green: "#166534",
+  orange: "#c2410c",
+  purple: "#7e22ce",
+  pink: "#be185d",
+};
+
+/** The per-entry text style (Issue #250): a colour from the
+ *  fixed palette (or null for the plain colour) and a bold flag.
+ *  The style is presentation, not content — but for a leave
+ *  whose subdivision is hidden it is private all the same: a
+ *  school that colours its classifications ("病休は赤") would
+ *  give the classification away to anyone who can see the
+ *  colour. So every absence shape but the restricted one
+ *  carries it, and a hidden leave's style stays with the Admin
+ *  and the person, under the subdivision's judgment
+ *  (canViewAbsenceStyle; ODN's decision, 2026-12-18). */
+const entryStyleFields = {
+  textColor: entryTextColorSchema.nullable(),
+  bold: z.boolean(),
+};
+
 /** The fields an event carries besides identity and meta. The time is
  *  a CalendarTime stored exactly as entered (DESIGN-INTEGRATION
  *  8-1-2). The location master lives in the schedule app, so the
@@ -197,6 +236,18 @@ const eventFields = {
    *  not provisional-only. Its visibility is the event's own. */
   purpose: nonEmptyString.nullable(),
   description: z.string().nullable(),
+  /** The entry's own text style (Issue #250): a palette colour
+   *  or null, and bold or not. Chosen per entry, in the input
+   *  and detail screens. */
+  ...entryStyleFields,
+  /** The badge on the entry (Issue #251): the id of one of the
+   *  school's badge definitions, or null for no badge. The
+   *  definitions live in the schedule product (the school's own
+   *  settings there), so the platform holds the id as a bare
+   *  string, exactly as it holds a location id; the word and
+   *  its colour are read off the definition where the entry is
+   *  drawn. Chosen per entry, in the input and detail screens. */
+  badgeId: nonEmptyString.nullable(),
   certainty: certaintySchema,
   visibility: visibilitySchema,
   targets: z.array(targetRefSchema),
@@ -282,18 +333,32 @@ export type CalendarEventRecord = z.infer<typeof calendarEventRecordSchema>;
  *  screen, another product — must not lose a stored purpose by
  *  saving over it, so on an update an omitted purpose keeps the
  *  stored value, and on a create it reads as null. Sending null
- *  explicitly still clears it. */
+ *  explicitly still clears it. The text style (Issue #250) takes
+ *  the same arrangement: textColor and bold may be left out
+ *  entirely, an omitted one keeps the stored value on an update
+ *  and reads as plain (null / false) on a create, and an explicit
+ *  null / false still clears it. The badge (Issue #251) takes
+ *  the same arrangement again: badgeId may be left out entirely,
+ *  an omitted one keeps the stored badge on an update and reads
+ *  as no badge on a create, and an explicit null still clears
+ *  it. */
 export const calendarEventInputSchema = z
   .object({
     schoolId: nonEmptyString,
     id: nonEmptyString,
     ...eventFields,
     purpose: nonEmptyString.nullable().optional(),
+    textColor: entryTextColorSchema.nullable().optional(),
+    bold: z.boolean().optional(),
+    badgeId: nonEmptyString.nullable().optional(),
   })
   .superRefine(checkEventDates);
 export type CalendarEventInput = z.infer<typeof calendarEventInputSchema>;
 
-const absenceBase = {
+/** The fields every absence shape shares, before the text
+ *  style: the restricted shape is built from this core alone,
+ *  so a hidden leave's style never rides in it. */
+const absenceBaseCore = {
   /** Shared-master staff id. */
   staffId: nonEmptyString,
   fromDate: dateStringSchema,
@@ -313,6 +378,23 @@ const absenceBase = {
    *  line, and a shared edit of 件名・場所・時間 asks before it
    *  spreads to the others. Null for a lone absence. */
   groupId: nonEmptyString.nullable(),
+};
+
+const absenceBase = {
+  ...absenceBaseCore,
+  /** The absence's own text style (Issue #250), in the base so
+   *  every shape but the restricted one carries it: a hidden
+   *  leave's style is private under the subdivision's judgment
+   *  (canViewAbsenceStyle). */
+  ...entryStyleFields,
+  /** The badge on the absence (Issue #251): the id of one of
+   *  the school's badge definitions, or null. In the base, with
+   *  the text style, for the same reason: a badge word a school
+   *  keeps for one classification ("病休は要確認") would name
+   *  the classification as plainly as a colour would, so a
+   *  hidden leave's badge is private under the same judgment
+   *  (canViewAbsenceBadge). */
+  badgeId: nonEmptyString.nullable(),
 };
 
 /** The absence's own texts. For a leave absence these are private in
@@ -360,7 +442,13 @@ export type Absence = z.infer<typeof absenceSchema>;
  *  an older screen, another product — must not strip them from a
  *  stored absence by saving over it, so on an update an omitted
  *  value keeps the stored one, and on a create it reads as null.
- *  Sending null explicitly still clears it. */
+ *  Sending null explicitly still clears it. The text style
+ *  (Issue #250) takes the same arrangement: textColor and bold
+ *  may be left out entirely, an omitted one keeps the stored
+ *  value on an update and reads as plain on a create. The badge
+ *  (Issue #251) takes the same arrangement again: badgeId may
+ *  be left out entirely, an omitted one keeps the stored badge
+ *  on an update and reads as no badge on a create. */
 export const absenceInputSchema = z
   .object({
     schoolId: nonEmptyString,
@@ -368,6 +456,9 @@ export const absenceInputSchema = z
     ...absenceBase,
     roleId: nonEmptyString.nullable().optional(),
     groupId: nonEmptyString.nullable().optional(),
+    textColor: entryTextColorSchema.nullable().optional(),
+    bold: z.boolean().optional(),
+    badgeId: nonEmptyString.nullable().optional(),
     ...absenceTexts,
     subdivisionKey: nonEmptyString.nullable(),
   })
@@ -410,12 +501,15 @@ export type AbsenceSubdivisionPublic = z.infer<typeof absenceSubdivisionPublicSc
  * and note can name the very circumstances the private subdivision
  * stands for (通院, say), so for kind "leave" they are private under
  * the same judgment as the subdivision (DESIGN-AUTH-TENANCY 4.5,
- * extended by the Issue #25 follow-up). Other kinds keep their texts
- * in the public shape — a trip's purpose is working information for
- * the colleagues who cover for the absentee.
+ * extended by the Issue #25 follow-up). The text style is out of
+ * this shape too (Issue #250 follow-up, ODN's decision 2026-12-18):
+ * a colour chosen for a classification can name it as plainly as a
+ * purpose can. Other kinds keep their texts in the public shape —
+ * a trip's purpose is working information for the colleagues who
+ * cover for the absentee.
  */
 export const absenceRestrictedSchema = entityMetaSchema
-  .extend({ ...absenceBase, ...absenceStamps })
+  .extend({ ...absenceBaseCore, ...absenceStamps })
   .refine((v) => v.toDate >= v.fromDate, { message: "toDate must not be before fromDate" });
 export type AbsenceRestricted = z.infer<typeof absenceRestrictedSchema>;
 
@@ -530,4 +624,49 @@ export function canViewAbsenceTexts(
   viewer: AbsenceViewer,
 ): boolean {
   return absence.kind !== "leave" || canViewAbsencePrivate(absence, viewer);
+}
+
+/**
+ * Who may see an absence's text style — its colour and bold
+ * (Issue #250). For any kind but leave the style is ordinary
+ * presentation, shown to every member like the time. For leave
+ * it follows the subdivision's judgment (ODN's decision,
+ * 2026-12-18): a school that colours its classifications —
+ * "病休は赤" — would give the classification away to anyone
+ * who can see the colour, so a hidden leave's style stays with
+ * the Admin and the person, exactly as its subdivision does.
+ * A classification the school set visible to staff carries its
+ * style to staff too: the colour can tell them nothing the
+ * classification's name does not.
+ */
+export function canViewAbsenceStyle(
+  absence: { staffId: string; kind: AbsenceKind },
+  viewer: AbsenceViewer,
+  subdivisionVisibleToStaff = false,
+): boolean {
+  return (
+    absence.kind !== "leave" ||
+    canViewAbsenceSubdivision(absence, viewer, subdivisionVisibleToStaff)
+  );
+}
+
+/**
+ * Who may see an absence's badge (Issue #251): the same
+ * judgment as the text style's. A badge is a word the school
+ * registered, and a word kept for one classification — a
+ * "要確認" the school only ever puts on 病休 — names the
+ * classification as plainly as a colour would, so a hidden
+ * leave's badge stays with the Admin and the person, exactly
+ * as its style and its subdivision do. A classification the
+ * school set visible to staff carries its badge to staff too.
+ */
+export function canViewAbsenceBadge(
+  absence: { staffId: string; kind: AbsenceKind },
+  viewer: AbsenceViewer,
+  subdivisionVisibleToStaff = false,
+): boolean {
+  return (
+    absence.kind !== "leave" ||
+    canViewAbsenceSubdivision(absence, viewer, subdivisionVisibleToStaff)
+  );
 }

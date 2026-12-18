@@ -28,9 +28,13 @@ type Db = Parameters<typeof tenantDb>[0];
  */
 export function createDefinitionActions(db: Db) {
   return defineActions({
-    getDefinitions: scheduleAction("view.read", async ({ auth }) =>
-      store.getDefinitionSet(db, auth.schoolId),
-    ),
+    getDefinitions: scheduleAction("view.read", async ({ auth }) => {
+      // The badge seeds ride on the definition read too (Issue
+      // #251), so the settings screen never meets a school whose
+      // first words were not seeded yet.
+      await store.ensureBadgeSeeds(db, auth.schoolId);
+      return store.getDefinitionSet(db, auth.schoolId);
+    }),
 
     upsertTargetGroup: scheduleAction("definition.write", async ({ auth, request }) => {
       const input = targetGroupInputSchema.parse(request);

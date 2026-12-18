@@ -2,8 +2,10 @@ import { useState } from "react";
 import type { ItemDefinitionData, ItemOptionData } from "../types";
 import {
   GRANULARITY_LABELS,
+  ReorderToggle,
   VALUE_TYPE_LABELS,
   VisibilityButtons,
+  autoKey,
   newRowId,
   type SectionCtx,
 } from "./shared";
@@ -12,14 +14,15 @@ import {
  *  table — name, how a value is written, who it is shown to,
  *  its target, the views that use it — with the editing in a
  *  panel on the right, so the list stays in view while a row is
- *  changed. The making-side details (the key, the unit a value
- *  is written in) fold away under 詳しい設定； the key is typed
- *  only when the item is made, as the absence classifications
- *  have always done. Order is by dragging a row or by the
- *  up / down buttons — no number to type. Deleting stands at
+ *  changed. The making-side details (the key, the options'
+ *  codes, the unit a value is written in) fold away under
+ *  詳しい設定； a key or code left blank there is made from
+ *  the name when the item is saved (Issue #236). Order is by dragging a row or by the
+ *  up / down buttons — no number to type — and those stand
+ *  only in the list's reorder shape (Issue #239). Deleting stands at
  *  the panel's foot, behind the panel's own second step. */
 export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
-  const { defs, api, run, busy, deleteButton, setDefs, views, reloadDefinitions, setNotice } = ctx;
+  const { defs, api, run, busy, deleteButton, setDefs, views, reloadDefinitions } = ctx;
   const items = defs?.itemDefinitions ?? [];
   const groups = defs?.targetGroups ?? [];
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -36,32 +39,61 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
   const [isActive, setIsActive] = useState(true);
   const [options, setOptions] = useState<Omit<ItemOptionData, "sort">[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
+  // The form's values as they stood when the panel was
+  // opened, as one string: the save button takes the
+  // primary colour only while the form carries a change
+  // (Issue #239, point 4), in the view form's shape.
+  const [openedSnapshot, setOpenedSnapshot] = useState("");
+
+  const formSnapshot = (values: {
+    name: string;
+    key: string;
+    valueType: string;
+    granularity: string;
+    visibility: string;
+    axis: string;
+    isActive: boolean;
+    options: Omit<ItemOptionData, "sort">[];
+  }): string => JSON.stringify(values);
 
   const openForm = (itemDef: ItemDefinitionData | null) => {
-    setEditingId(itemDef?.id ?? null);
-    setName(itemDef?.name ?? "");
-    setKey(itemDef?.key ?? "");
-    setValueType(itemDef?.valueType ?? "event_list");
-    setGranularity(itemDef?.granularity ?? "day");
-    setVisibility(itemDef?.defaultVisibility ?? "staff_only");
-    setAxis(
-      itemDef?.targetPlatformAxis
+    const values = {
+      name: itemDef?.name ?? "",
+      key: itemDef?.key ?? "",
+      valueType: itemDef?.valueType ?? "event_list",
+      granularity: itemDef?.granularity ?? "day",
+      visibility: itemDef?.defaultVisibility ?? "staff_only",
+      axis: itemDef?.targetPlatformAxis
         ? `platform:${itemDef.targetPlatformAxis}`
         : itemDef?.targetGroupId
           ? `group:${itemDef.targetGroupId}`
           : "",
-    );
-    setIsActive(itemDef?.isActive !== false);
-    setOptions(
-      (itemDef?.options ?? []).map((o) => ({
+      isActive: itemDef?.isActive !== false,
+      options: (itemDef?.options ?? []).map((o) => ({
         id: o.id,
         code: o.code,
         label: o.label,
         meaning: o.meaning ?? null,
       })),
-    );
+    };
+    setEditingId(itemDef?.id ?? null);
+    setName(values.name);
+    setKey(values.key);
+    setValueType(values.valueType);
+    setGranularity(values.granularity);
+    setVisibility(values.visibility);
+    setAxis(values.axis);
+    setIsActive(values.isActive);
+    setOptions(values.options);
+    setOpenedSnapshot(formSnapshot(values));
     setFormOpen(true);
   };
+
+  const dirty =
+    formOpen &&
+    formSnapshot({ name, key, valueType, granularity, visibility, axis, isActive, options }) !==
+      openedSnapshot;
 
   const targetLabel = (itemDef: ItemDefinitionData): string => {
     if (itemDef.targetPlatformAxis === "grade") return "学年";
@@ -170,20 +202,25 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
 
   const save = () => {
     const editing = items.find((i) => i.id === editingId);
-    // A new item's key cannot be empty — the server's schema
-    // refuses it, in zod's words. Say so here, before the
-    // save, in the screen's own words (PR #171 review). An
-    // existing item's key is settled and uneditable, so only
-    // the making of an item is checked.
-    if (!editing && key.trim() === "") {
-      setNotice("キーを入れてください");
-      return;
-    }
+    // A new item's key is no longer typed as a matter of
+    // course (Issue #236 論点1): 詳しい設定 may name one,
+    // and a blank there is made from the item's name. The
+    // same holds for an option's code, which lives in
+    // 詳しい設定 too. An existing item's key is settled and
+    // uneditable, so only the making of an item is filled in.
     return run(
       async () => {
+        const usedOptionCodes: string[] = [];
         const saved = await api.upsertItemDefinition({
           id: editingId ?? newRowId("item"),
-          key,
+          key: editing
+            ? editing.key
+            : key.trim() ||
+              autoKey(
+                name,
+                items.map((i) => i.key),
+                "item",
+              ),
           name,
           valueType,
           targetGroupId: axis.startsWith("group:") ? axis.slice("group:".length) : null,
@@ -196,13 +233,18 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
           // number when the numbers have gaps or a tie (PR
           // #171 review).
           sort: editing ? editing.sort : items.reduce((max, i) => Math.max(max, i.sort), 0) + 1,
-          options: options.map((o, i) => ({
-            id: o.id || newRowId("opt"),
-            code: o.code,
-            label: o.label,
-            meaning: o.meaning || null,
-            sort: i + 1,
-          })),
+          options: options.map((o, i) => {
+            const code =
+              o.code.trim() || autoKey(o.label || o.meaning || "", usedOptionCodes, "opt");
+            usedOptionCodes.push(code);
+            return {
+              id: o.id || newRowId("opt"),
+              code,
+              label: o.label,
+              meaning: o.meaning || null,
+              sort: i + 1,
+            };
+          }),
         });
         setDefs((current) =>
           current
@@ -227,6 +269,13 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
       <h2>項目</h2>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
@@ -235,7 +284,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                 <th>見せる相手</th>
                 <th>対象</th>
                 <th>使っている表</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -244,7 +293,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={itemDef.id}
                   aria-selected={formOpen && editingId === itemDef.id}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(itemDef.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -257,8 +306,10 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                     {itemDef.name}
                     {itemDef.isActive === false && <span className="dim">（停止中）</span>}
                   </td>
-                  <td>{VALUE_TYPE_LABELS[itemDef.valueType] ?? itemDef.valueType}</td>
-                  <td>
+                  <td className="settings-nowrap">
+                    {VALUE_TYPE_LABELS[itemDef.valueType] ?? itemDef.valueType}
+                  </td>
+                  <td className="settings-nowrap">
                     {itemDef.defaultVisibility === "staff_only"
                       ? "職員だけ"
                       : itemDef.defaultVisibility === "family"
@@ -267,34 +318,36 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                           ? "公開"
                           : itemDef.defaultVisibility}
                   </td>
-                  <td>{targetLabel(itemDef)}</td>
+                  <td className="settings-nowrap">{targetLabel(itemDef)}</td>
                   <td>{usedByLabel(itemDef)}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      aria-label={`${itemDef.name}を上へ`}
-                      disabled={busy || index === 0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        step(itemDef, -1);
-                      }}
-                    >
-                      上へ
-                    </button>{" "}
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      aria-label={`${itemDef.name}を下へ`}
-                      disabled={busy || index === items.length - 1}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        step(itemDef, 1);
-                      }}
-                    >
-                      下へ
-                    </button>
-                  </td>
+                  {reordering && (
+                    <td>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        aria-label={`${itemDef.name}を上へ`}
+                        disabled={busy || index === 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          step(itemDef, -1);
+                        }}
+                      >
+                        上へ
+                      </button>{" "}
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        aria-label={`${itemDef.name}を下へ`}
+                        disabled={busy || index === items.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          step(itemDef, 1);
+                        }}
+                      >
+                        下へ
+                      </button>
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"
@@ -315,7 +368,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
         </div>
         {formOpen && (
           <aside className="settings-editor" aria-label="項目の編集">
-            <h3>{editingItem ? `${editingItem.name}を直す` : "項目を足す"}</h3>
+            <h3>{editingItem ? `${editingItem.name}を直す` : "項目を追加"}</h3>
             <label>
               名前{" "}
               <input
@@ -346,16 +399,20 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
               対象{" "}
               <select aria-label="対象" value={axis} onChange={(e) => setAxis(e.target.value)}>
                 <option value="">なし（全体）</option>
-                <option value="platform:grade">学年（学校の情報）</option>
-                <option value="platform:class">クラス（学校の情報）</option>
-                <option value="platform:special_needs_class">特別支援学級（学校の情報）</option>
+                <option value="platform:grade">学年</option>
+                <option value="platform:class">クラス</option>
+                <option value="platform:special_needs_class">特別支援学級</option>
                 {groups.map((group) => (
                   <option key={group.id} value={`group:${group.id}`}>
-                    {group.name}（このアプリの対象のまとまり）
+                    {group.name}
                   </option>
                 ))}
               </select>
             </label>
+            <p className="dim">
+              <span className="shared-badge">共有</span>{" "}
+              学年・クラス・特別支援学級は学校の情報です。それ以外は、このアプリの対象のまとまりです。
+            </p>
             <label>
               <input
                 type="checkbox"
@@ -369,16 +426,6 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                 <legend>選べる値</legend>
                 {options.map((option, i) => (
                   <div key={option.id || i} className="settings-row">
-                    <input
-                      aria-label="選べる値のコード"
-                      placeholder="コード"
-                      value={option.code}
-                      onChange={(e) =>
-                        setOptions((list) =>
-                          list.map((o, j) => (j === i ? { ...o, code: e.target.value } : o)),
-                        )
-                      }
-                    />
                     <input
                       aria-label="選べる値の表示"
                       placeholder="表示（○ など）"
@@ -415,16 +462,17 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                     setOptions((list) => [...list, { id: "", code: "", label: "", meaning: null }])
                   }
                 >
-                  選べる値を足す
+                  選べる値を追加
                 </button>
               </fieldset>
             )}
-            {/* A new item stands with the 詳しい設定 open: the
-                key lives in there and a new item cannot be
-                saved without one, so it must not hide behind
-                the fold (PR #171 review). An existing item's
-                key is settled, and the fold starts closed. */}
-            <details open={editingItem === null}>
+            {/* The key and the options' codes live in the
+                詳しい設定 (Issue #236 論点1): the fold starts
+                closed for a new item too, because a blank key
+                or code is made from the name when the item is
+                saved. An existing item's key is settled and
+                uneditable. */}
+            <details>
               <summary>詳しい設定</summary>
               <div className="settings-detail-fields">
                 <label>
@@ -436,8 +484,30 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
                     onChange={(e) => setKey(e.target.value)}
                   />
                 </label>
-                {editingItem !== null && (
+                {editingItem !== null ? (
                   <p className="dim">キーは作るときだけ決められます。あとからは変えません。</p>
+                ) : (
+                  <p className="dim">空欄なら、名前から自動で付けます。</p>
+                )}
+                {options.length > 0 && (
+                  <fieldset className="settings-checks">
+                    <legend>選べる値の記号（コード）</legend>
+                    {options.map((option, i) => (
+                      <label key={option.id || i}>
+                        {option.label || option.meaning || `${i + 1}番目の値`}{" "}
+                        <input
+                          aria-label={`選べる値${i + 1}のコード`}
+                          value={option.code}
+                          onChange={(e) =>
+                            setOptions((list) =>
+                              list.map((o, j) => (j === i ? { ...o, code: e.target.value } : o)),
+                            )
+                          }
+                        />
+                      </label>
+                    ))}
+                    <p className="dim">空欄なら、表示から自動で付けます。</p>
+                  </fieldset>
                 )}
                 <label>
                   書く単位{" "}
@@ -458,7 +528,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
             <div className="settings-editor-foot">
               <button
                 type="button"
-                className="btn btn-primary"
+                className={dirty ? "btn btn-primary" : "btn"}
                 disabled={busy}
                 onClick={() => void save()}
               >
@@ -504,7 +574,7 @@ export function ItemsSection({ ctx }: { ctx: SectionCtx }) {
             disabled={busy}
             onClick={() => openForm(null)}
           >
-            項目を足す
+            項目を追加
           </button>
         </p>
       )}

@@ -19,8 +19,9 @@ import * as dutiesStore from "../db/duties.js";
 import * as eventValuesStore from "../db/eventValues.js";
 import * as templatesStore from "../db/kindTemplates.js";
 import * as viewsStore from "../db/views.js";
+import { getFirstSchoolYear } from "../db/firstSchoolYear.js";
 import { tenantDb } from "../db/tenant.js";
-import { deriveDutyConflictsForRange } from "../duties/conflicts.js";
+import { deriveDutyConflictsForRange, deriveDutyWarningsForRange } from "../duties/conflicts.js";
 import type { DutyPlatformSource } from "../duties/platformSource.js";
 import { scheduleAction, schedulePermissions } from "../permissions.js";
 import { maybeAutoApplyStandardSetup } from "../standardSetup.js";
@@ -47,6 +48,7 @@ const ABSENCES_PATH = "/platform/api/v1/calendar/absences";
 const ME_PATH = "/platform/api/v1/auth/me";
 const MASTERS_PATH = "/platform/api/v1/masters";
 const SUBDIVISIONS_PATH = "/platform/api/v1/calendar/absence-subdivisions";
+const EARLIEST_PATH = "/platform/api/v1/calendar/earliest";
 
 /** The `items` of a platform list answer, as opaque records: the
  *  platform validated them against the shared schemas at its own
@@ -71,6 +73,30 @@ export async function platformItems(
   cookie: string,
 ): Promise<Record<string, unknown>[]> {
   return itemsOf(unwrapPlatformResult(await platformClient.getJson(path, cookie)));
+}
+
+/** The platform's oldest dated record's date — its events'
+ *  and absences' — or null when it has none (the year list's
+ *  lower end counts them, Issue #252 review). The answer's
+ *  shape is the platform's own; a missing or mistyped date
+ *  reads as none rather than breaking the bootstrap. A
+ *  failed read reads as none too (Issue #242 review): the
+ *  lower end is a value the bootstrap can do without —
+ *  unlike the masters, whose failure the caller should hear
+ *  about — and while a release rolls out, this product can
+ *  be newer than the platform for a few seconds and meet a
+ *  404 here. */
+async function platformEarliestDate(
+  platformClient: PlatformApiClient,
+  cookie: string,
+): Promise<string | null> {
+  try {
+    const body = unwrapPlatformResult(await platformClient.getJson(EARLIEST_PATH, cookie));
+    const earliest = (body as { earliest?: unknown } | null)?.earliest;
+    return typeof earliest === "string" ? earliest : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -167,6 +193,7 @@ export async function computeRange(
     dailyValues,
     assignments,
     conflicts,
+    dutyWarnings,
     monthNotes,
     entryOrders,
   ] = await Promise.all([
@@ -195,6 +222,15 @@ export async function computeRange(
     // at all.
     staffView
       ? deriveDutyConflictsForRange(db, dutyPlatform, schoolId, {
+          from: input.from,
+          to: input.to,
+        })
+      : Promise.resolve([]),
+    // The duty warnings (Issue #215) ride the same bundle, for
+    // staff views only, beside the conflicts they are shown
+    // with.
+    staffView
+      ? deriveDutyWarningsForRange(db, dutyPlatform, schoolId, {
           from: input.from,
           to: input.to,
         })
@@ -371,6 +407,7 @@ export async function computeRange(
     undecided,
     eventValues,
     conflicts,
+    dutyWarnings,
     monthNotes,
   };
 }
@@ -420,10 +457,33 @@ export function createRangeActions(
     // order is display state of this product only. The save
     // merges into the stored sequence (mergeDayEntryOrder):
     // a family table's save cannot drop the positions of the
-    // staff-only entries it never saw.
+    // staff-only entries it never saw. The one exception is a
+    // save that names `replace` (Issue #224): the undo of a
+    // reorder, which must stand the day exactly as it stood
+    // before — the merge could never take an order away. A
+    // replacement names the `scope` of the view its step was
+    // taken in (Issue #224 re-review) and rewrites only the
+    // scoped entries' slots, so an undo in a family table
+    // restores its own view's order and still keeps the
+    // unseen entries' positions; the input schema refuses a
+    // replacement that names no scope, so the whole-day
+    // replacement below stands only as the store's own
+    // fallback, unreachable through this action.
     setDayEntryOrder: scheduleAction("daily.write", async ({ auth, request }) => {
       const input = setDayEntryOrderInputSchema.parse(request);
-      await entryOrderStore.mergeDayEntryOrder(db, auth.schoolId, input.date, input.entries);
+      if (input.replace && input.scope) {
+        await entryOrderStore.replaceScopedDayEntryOrder(
+          db,
+          auth.schoolId,
+          input.date,
+          input.entries,
+          input.scope,
+        );
+      } else if (input.replace) {
+        await entryOrderStore.replaceDayEntryOrder(db, auth.schoolId, input.date, input.entries);
+      } else {
+        await entryOrderStore.mergeDayEntryOrder(db, auth.schoolId, input.date, input.entries);
+      }
       return { saved: true };
     }),
 
@@ -434,6 +494,14 @@ export function createRangeActions(
       // the bootstrap answers (Issue #157 判断1: automatic, no
       // initialized marker). Best effort — see standardSetup.ts.
       await maybeAutoApplyStandardSetup(db, platformClient, auth, input.cookie);
+      // Issue #251: a school's badge definitions are seeded
+      // with the first words （確認・重要！) the first time the
+      // bootstrap reads them, so every school — set up before
+      // this Issue or after — starts with the two. The seeding
+      // runs once per school (the settings row carries the
+      // marker), and an admin who deleted every badge on
+      // purpose never has them put back.
+      await definitionsStore.ensureBadgeSeeds(db, auth.schoolId);
       const [
         me,
         staff,
@@ -447,6 +515,7 @@ export function createRangeActions(
         definitionSet,
         kindTemplates,
         dutyDefinitions,
+        earliestDate,
       ] = await Promise.all([
         unwrapPlatformResult(await platformClient.getJson(ME_PATH, input.cookie)),
         platformItems(platformClient, `${MASTERS_PATH}/staff`, input.cookie),
@@ -477,6 +546,11 @@ export function createRangeActions(
         // staff screens, and getBootstrap serves staff only
         // (view.read, DESIGN-AUTH-TENANCY 4.5).
         dutiesStore.getDutyDefinitions(db, auth.schoolId),
+        // The platform's oldest dated record, for the year
+        // list's lower end (see firstSchoolYear below): read
+        // alongside the rest — it never fails the bootstrap
+        // (platformEarliestDate reads a failed read as none).
+        platformEarliestDate(platformClient, input.cookie),
       ]);
       const school = (me as { school?: { name?: unknown } } | null)?.school;
       // The header's session area (Issue #131): the signed-in
@@ -547,12 +621,27 @@ export function createRangeActions(
         // Issue #27 — a school with no settings row yet takes the
         // schema's default, the popover).
         locations: definitionSet.locations,
+        // The school's badge definitions (Issue #251): the
+        // tables resolve an entry's badge id against these, and
+        // the input screens offer them.
+        badges: definitionSet.badges,
         absenceSubdivisions: subdivisions,
         leaveSlots,
         roles,
         roleAssignments,
         inputOpener: definitionSet.settings?.inputOpener ?? "popover",
         masters: { staff, grades, dayPatterns },
+        // The oldest school year with a dated record anywhere
+        // (Issue #252 論点3): the year list in the period move
+        // starts there. This product's own tables are half of
+        // it; the platform's events and absences count too
+        // (ODN's decision on the Issue #252 review, 2026-12-17:
+        // 「(a) 行事・不在も含めて最も古い年度から出す
+        // （決定どおりに直す）」), and the platform answers
+        // their oldest date through /calendar/earliest. Read
+        // after the standard setup's automatic application, so
+        // a fresh school's answer is its own (empty) one.
+        firstSchoolYear: await getFirstSchoolYear(db, auth.schoolId, earliestDate),
       };
     }),
   });

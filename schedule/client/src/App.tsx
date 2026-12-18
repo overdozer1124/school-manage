@@ -8,25 +8,35 @@ import {
 } from "./api";
 import { CalendarGrid } from "./CalendarGrid";
 import type { CellEditorContext } from "./cells";
-import { useEventDrag } from "./drag";
+import { MoveConfirmDialog, useEventDrag } from "./drag";
 import { DutyPanel } from "./DutyPanel";
 import {
-  monthLabel,
+  anchorForPickedMonth,
+  anchorForYearSwitch,
+  localToday,
+  monthNavLabel,
+  periodFormOf,
   publicationPeriodFor,
   publicationPeriodLabel,
   rangeFor,
+  schoolYearListRange,
+  schoolYearOf,
   stepAnchor,
+  timelineNavLabel,
   undecidedForMonth,
+  weekNavLabel,
   yearLabel,
 } from "./lib";
 import { MonthNotesHeader } from "./MonthNotes";
 import { PendingPanel } from "./PendingPanel";
+import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import { PublishPanel } from "./PublishPanel";
 import { RowsTable, UndecidedSection } from "./RowsTable";
 import { SettingsPage } from "./SettingsPage";
 import { SummaryFailure, SummarySection, SummaryTable } from "./Summary";
 import { TransposedTable } from "./TransposedTable";
 import { TwoColumnTable } from "./TwoColumnTable";
+import { createUndoableApi } from "./undo";
 import { WeekTimeline } from "./WeekTimeline";
 import { YearTable } from "./YearTable";
 import type { BootstrapData, RangeData, SummaryData } from "./types";
@@ -59,10 +69,14 @@ import type { BootstrapData, RangeData, SummaryData } from "./types";
  * moves to /platform/login. The sidebar also carries the view
  * switch and the other controls that used to stand above the
  * table; its order and whether it stays open are the reader's
- * own per-device preferences, kept in the browser.
+ * own per-device preferences, kept in the browser. It folds
+ * into an icon-only rail, too (Issue #227): a third display
+ * form next to pinned and auto-hide, with the same items in
+ * the same saved order, named by tooltips and fly-outs.
  */
 const SIDEBAR_ORDER_KEY = "schedule.sidebarOrder";
 const SIDEBAR_MODE_KEY = "schedule.sidebarMode";
+const SIDEBAR_RAIL_KEY = "schedule.sidebarRail";
 
 /** The sidebar's reorderable items (Issue #176), in the order
  * they stand until the reader rearranges them. The school name
@@ -70,6 +84,7 @@ const SIDEBAR_MODE_KEY = "schedule.sidebarMode";
 const SIDEBAR_ITEM_IDS = [
   "view",
   "period",
+  "undo",
   "duties",
   "pending",
   "publish",
@@ -81,6 +96,7 @@ type SidebarItemId = (typeof SIDEBAR_ITEM_IDS)[number];
 const SIDEBAR_ITEM_LABELS: Record<SidebarItemId, string> = {
   view: "表の切り替え",
   period: "期間の移動",
+  undo: "元に戻す・やり直す",
   duties: "当番・競合",
   pending: "確認待ち",
   publish: "発行・印刷",
@@ -105,7 +121,13 @@ function writeLocal(key: string, value: string): void {
 }
 
 /** The saved order, cleaned: unknown ids dropped, ids the save
- * predates appended, so a stored order can never hide a button. */
+ * predates appended, so a stored order can never hide a button.
+ * One exception (Issue #243): the undo pair joined the items
+ * after some devices had already saved an order without it.
+ * A save that lacks the pair gets it once, in its standard
+ * place — right after the period move — and the result is
+ * written back, so the insert happens only this once and a
+ * place the reader later chooses for the pair is kept. */
 function readSidebarOrder(): SidebarItemId[] {
   try {
     const raw = readLocal(SIDEBAR_ORDER_KEY);
@@ -118,7 +140,20 @@ function readSidebarOrder(): SidebarItemId[] {
     );
     const deduped = [...new Set(known)];
     const missing = SIDEBAR_ITEM_IDS.filter((id) => !deduped.includes(id));
-    return [...deduped, ...missing];
+    const order = [...deduped, ...missing];
+    if (!known.includes("undo")) {
+      const rest: SidebarItemId[] = order.filter((id) => id !== "undo");
+      // The period's place is read off the save itself, before
+      // the missing ids are appended: a save that lacks the
+      // period move has nothing for the pair to follow, so the
+      // pair takes its standard place, third from the top,
+      // instead of landing after the appended period move.
+      const periodAt = deduped.indexOf("period");
+      rest.splice(periodAt >= 0 ? periodAt + 1 : 2, 0, "undo");
+      writeLocal(SIDEBAR_ORDER_KEY, JSON.stringify(rest));
+      return rest;
+    }
+    return order;
   } catch {
     return [...SIDEBAR_ITEM_IDS];
   }
@@ -128,12 +163,32 @@ function readSidebarMode(): "pinned" | "auto" {
   return readLocal(SIDEBAR_MODE_KEY) === "auto" ? "auto" : "pinned";
 }
 
+/** Whether the sidebar stands folded into its icon rail
+ * (Issue #227): a third per-device preference, next to the
+ * order and the pinned / auto choice. */
+function readSidebarRail(): boolean {
+  return readLocal(SIDEBAR_RAIL_KEY) === "rail";
+}
+
 /** Small stroke icons for the sidebar's items (Issue #176 asks
  * for an icon next to the words; the words always stay). */
 function NavIcon({
   name,
 }: {
-  name: "grid" | "calendar" | "alert" | "check" | "printer" | "sliders" | "users" | "pin";
+  name:
+    | "grid"
+    | "calendar"
+    | "alert"
+    | "check"
+    | "printer"
+    | "sliders"
+    | "users"
+    | "pin"
+    | "undo"
+    | "redo"
+    | "swap"
+    | "logout"
+    | "user";
 }) {
   const shapes = {
     grid: (
@@ -199,6 +254,40 @@ function NavIcon({
         <line x1="12" y1="14" x2="12" y2="21" />
       </>
     ),
+    undo: (
+      <>
+        <path d="M9 14 4 9l5-5" />
+        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+      </>
+    ),
+    redo: (
+      <>
+        <path d="m15 14 5-5-5-5" />
+        <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+      </>
+    ),
+    // The rail's own icons (Issue #227): the reorder and the
+    // session area had no icons while the words stood next to
+    // them; folded, every item needs one.
+    swap: (
+      <>
+        <path d="m7 15 5 5 5-5" />
+        <path d="m7 9 5-5 5 5" />
+      </>
+    ),
+    logout: (
+      <>
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <polyline points="16 17 21 12 16 7" />
+        <line x1="21" y1="12" x2="9" y2="12" />
+      </>
+    ),
+    user: (
+      <>
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+        <circle cx="12" cy="7" r="4" />
+      </>
+    ),
   };
   return (
     <svg
@@ -231,6 +320,11 @@ export function App({
   onLogout?: () => void;
 }) {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
+  // The latest bootstrap, for the undo history's labels (Issue
+  // #224): the history is created once per API口, before the
+  // first bootstrap lands, so it reads the names through here.
+  const bootstrapRef = useRef<BootstrapData | null>(null);
+  bootstrapRef.current = bootstrap;
   const [range, setRange] = useState<RangeData | null>(null);
   // The period's derived summary (Issue #47) and its own error:
   // a failed summary read dims only the counts, never the table.
@@ -259,6 +353,10 @@ export function App({
   // open are the reader's own per-device preferences.
   const [sidebarOrder, setSidebarOrder] = useState<SidebarItemId[]>(readSidebarOrder);
   const [sidebarMode, setSidebarMode] = useState<"pinned" | "auto">(readSidebarMode);
+  // The folded rail (Issue #227): a display form of its own,
+  // next to pinned / auto, remembered on this device like the
+  // other two preferences.
+  const [sidebarRail, setSidebarRail] = useState<boolean>(readSidebarRail);
   // A narrow screen (a phone) cannot spare the sidebar's width:
   // whatever the saved preference says, there the sidebar
   // overlays the table and hides itself (Issue #176 review).
@@ -276,12 +374,27 @@ export function App({
     return () => query.removeEventListener("change", onChange);
   }, []);
   const effectiveSidebarMode = narrowScreen ? "auto" : sidebarMode;
+  // A narrow screen never takes the rail (Issue #227 論点7):
+  // the saved fold is kept, and the wide screen restores it.
+  const railActive = sidebarRail && !narrowScreen;
+  // The rail's name tooltip and its small fly-out panels (the
+  // view list, the period's full label, the user menu) stand
+  // fixed at the pressed icon's side: the sidebar scrolls its
+  // own overflow, so anything positioned inside it would be
+  // clipped by its edge.
+  const [railTip, setRailTip] = useState<{ label: string; top: number; left: number } | null>(null);
+  const [railPanel, setRailPanel] = useState<{
+    kind: "view" | "period" | "user";
+    top: number;
+    left: number;
+  } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [reorderOpen, setReorderOpen] = useState(false);
   const [orderDragIndex, setOrderDragIndex] = useState<number | null>(null);
   const sidebarCloseTimer = useRef<number | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLElement>(null);
+  const flyoutRef = useRef<HTMLDivElement>(null);
 
   const cancelSidebarClose = useCallback(() => {
     if (sidebarCloseTimer.current !== null) {
@@ -296,11 +409,28 @@ export function App({
   const scheduleSidebarClose = useCallback(() => {
     if (effectiveSidebarMode !== "auto") return;
     cancelSidebarClose();
-    sidebarCloseTimer.current = window.setTimeout(() => setSidebarOpen(false), 500);
+    sidebarCloseTimer.current = window.setTimeout(() => {
+      // A period list opened from the sidebar stands at the
+      // document root (PeriodNav's portal): the pointer or
+      // the focus resting on it reads here as "left the
+      // sidebar", but the list is the sidebar's own business
+      // — closing the sidebar under it would leave the list
+      // floating alone on the screen (Issue #242 review).
+      // The list's own close hands the focus back to the
+      // sidebar's button, and the next real leave or blur
+      // schedules this close again.
+      if (document.querySelector(".period-picker")) return;
+      setSidebarOpen(false);
+    }, 500);
   }, [effectiveSidebarMode, cancelSidebarClose]);
   // In the overlay form, a press anywhere outside the sidebar closes
   // it: touch devices get no mouseleave and no Esc, so without this an
   // opened sidebar could never be dismissed (Issue #176 review).
+  // The period lists stand at the document root (PeriodNav's portal),
+  // not inside the sidebar that opened them: a press on a list is a
+  // press inside the sidebar's own business, and closing the sidebar
+  // under it would leave the list floating alone on the screen
+  // (Issue #242 review).
   useEffect(() => {
     if (effectiveSidebarMode !== "auto" || !sidebarOpen) return;
     const onPointerDown = (event: PointerEvent) => {
@@ -308,6 +438,7 @@ export function App({
       if (!target) return;
       if (asideRef.current?.contains(target)) return;
       if (target instanceof Element && target.closest(".sidebar-edge")) return;
+      if (target instanceof Element && target.closest(".period-picker")) return;
       setSidebarOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -326,10 +457,94 @@ export function App({
     writeLocal(SIDEBAR_ORDER_KEY, JSON.stringify(next));
   }, []);
 
+  // Fold / unfold (Issue #227): one button at the sidebar's top
+  // goes both ways, and the choice is the device's own.
+  const toggleSidebarRail = useCallback(() => {
+    setSidebarRail((current) => {
+      writeLocal(SIDEBAR_RAIL_KEY, current ? "full" : "rail");
+      return !current;
+    });
+    setRailPanel(null);
+    setRailTip(null);
+  }, []);
+  // The rail's tooltip follows the icon under the pointer or
+  // the keyboard focus, and names it at once (Issue #227 論点4)
+  // — never the browser's slow title bubble.
+  const showRailTip = useCallback((event: { currentTarget: HTMLElement }, label: string) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    setRailTip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
+  }, []);
+  const hideRailTip = useCallback(() => setRailTip(null), []);
+  // The rail button that opened the fly-out standing now:
+  // closing the fly-out — by Escape, or by a pick inside it —
+  // gives the focus back to it, as a closed list gives the
+  // focus back to its own button (Issue #252 review).
+  const railPanelButtonRef = useRef<HTMLElement | null>(null);
+  const toggleRailPanel = useCallback(
+    (kind: "view" | "period" | "user", event: { currentTarget: HTMLElement }) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      railPanelButtonRef.current = event.currentTarget;
+      setRailPanel((current) =>
+        current?.kind === kind ? null : { kind, top: rect.top, left: rect.right + 8 },
+      );
+      setRailTip(null);
+    },
+    [],
+  );
+  // A press outside the sidebar closes an open rail panel, as
+  // it closes the overlay sidebar (touch has no hover to leave
+  // by); Escape closes it too, wherever the focus stands. The
+  // period lists stand at the document root (PeriodNav's
+  // portal), outside the fly-out that opened them: a press on
+  // a list must not read as a press outside, or the panel and
+  // the list would both close on the pointer's way down and
+  // the pick under it would never be clicked (Issue #242
+  // review).
+  useEffect(() => {
+    if (!railPanel) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (asideRef.current?.contains(target)) return;
+      if (flyoutRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest(".period-picker")) return;
+      setRailPanel(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setRailPanel(null);
+      railPanelButtonRef.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [railPanel]);
+
   // Bumped after a saved write (a cell edit, or a change landed
   // from the duty panel), so the table (and its conflict marks)
   // is read again.
   const [reloadTick, setReloadTick] = useState(0);
+  // Undo / redo (Issue #224): the history's stacks redraw the
+  // sidebar's buttons through this tick, and an undo or redo
+  // leaves its notice beside the table.
+  const [, setUndoTick] = useState(0);
+  const [undoNotice, setUndoNotice] = useState<string | null>(null);
+  // Every call the screens make goes through this recording口:
+  // it gathers the table's edits into the history the sidebar's
+  // buttons walk, and lets reads and the out-of-scope writes
+  // (duties, settings, publications) pass through untouched.
+  const undoable = useMemo(
+    () =>
+      createUndoableApi(api, {
+        getBootstrap: () => bootstrapRef.current,
+        notify: () => setUndoTick((t) => t + 1),
+      }),
+    [api],
+  );
+  const screenApi = undoable.api;
   // Bumped when the settings screens save a definition, so the
   // bootstrap (views, items, duties) is read again and the table
   // is drawn from the new definitions (Issue #39).
@@ -343,7 +558,7 @@ export function App({
     setApplyingSetup(true);
     setSetupError(null);
     try {
-      await api.applyStandardSetup();
+      await screenApi.applyStandardSetup();
       // The bootstrap is read again; the standard 職員用月表 is
       // its first view, so the table opens on it.
       setBootstrapTick((t) => t + 1);
@@ -353,7 +568,7 @@ export function App({
     } finally {
       setApplyingSetup(false);
     }
-  }, [api]);
+  }, [screenApi]);
 
   const handleError = useCallback(
     (cause: unknown) => {
@@ -377,7 +592,7 @@ export function App({
 
   useEffect(() => {
     let cancelled = false;
-    api
+    screenApi
       .getBootstrap()
       .then((result) => {
         if (cancelled) return;
@@ -396,7 +611,7 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [api, handleError, bootstrapTick]);
+  }, [screenApi, handleError, bootstrapTick]);
 
   const view = useMemo(
     () => bootstrap?.views.find((v) => v.id === viewId) ?? null,
@@ -419,7 +634,7 @@ export function App({
     }
     let cancelled = false;
     const { from, to } = rangeFor(view, anchor);
-    api
+    screenApi
       .getRange({ from, to, viewId: view.id })
       .then((result) => {
         if (!cancelled) setRange(result);
@@ -430,7 +645,7 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [api, bootstrap, view, anchor, reloadTick, handleError]);
+  }, [screenApi, bootstrap, view, anchor, reloadTick, handleError]);
 
   // The summary (Issue #47) is read for the same period as the
   // range, and re-read with it — a saved cell edit bumps
@@ -467,7 +682,7 @@ export function App({
       setSummary(null);
       setSummaryError(null);
     }
-    api
+    screenApi
       .getSummary({ from, to, viewId: view.id })
       .then((result) => {
         if (cancelled) return;
@@ -486,15 +701,15 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [api, bootstrap, view, anchor, reloadTick, handleError]);
+  }, [screenApi, bootstrap, view, anchor, reloadTick, handleError]);
 
   const editor = useMemo<CellEditorContext>(
     () => ({
-      api,
+      api: screenApi,
       onSaved: () => setReloadTick((t) => t + 1),
       onUnauthorizedError: () => handleError(new UnauthorizedError()),
     }),
-    [api, handleError],
+    [screenApi, handleError],
   );
 
   // Drag & drop moving of events (Issue #50): one drag context
@@ -503,14 +718,127 @@ export function App({
   // notice stands under the header.
   const drag = useEventDrag(editor);
 
-  // A failed move's notice belongs to the view and period it
-  // happened in (Issue #125): switching either clears it, so
-  // it never trails the reader onto an unrelated table. The
-  // reader can also close it where it stands.
+  // A move's notices — the failure's (Issue #125) and the
+  // landed move's own (Issue #222, decision 3) — belong to
+  // the view and period they happened in: switching either
+  // clears them, so they never trail the reader onto an
+  // unrelated table. The reader can also close them where
+  // they stand.
+
+  // Column widths (Issue #223): the rows table's heading drag
+  // saves through the view.layout action, and the range is
+  // read again so the stored width is what stands. A width is
+  // part of the view's definition, so the bootstrap is read
+  // again too (as after a settings save, Issue #39): the
+  // settings screen seeds its form from it, and a form opened
+  // after a drag must show the dragged width, not the one the
+  // screen first loaded. The table is offered the drag only
+  // when the person's permissions carry view.layout, as the
+  // server judges it.
+  const saveColumnWidth = useCallback(
+    async (columnId: string, width: number) => {
+      if (!view) return;
+      try {
+        await api.updateViewColumnWidth({
+          viewId: view.id,
+          columnId,
+          widthHint: width,
+        });
+        setReloadTick((t) => t + 1);
+        setBootstrapTick((t) => t + 1);
+      } catch (e) {
+        handleError(e);
+        throw e;
+      }
+    },
+    [api, view, handleError],
+  );
+
   const clearDragNotice = drag.clearNotice;
   useEffect(() => {
     clearDragNotice();
   }, [clearDragNotice, viewId, anchor]);
+
+  // Undo / redo (Issue #224): the sidebar's buttons and the
+  // keyboard walk the same history, and the outcome's notice
+  // stands beside the table like a failed move's does. A
+  // conflict (論点5) drops the entry and re-reads, so the other
+  // person's newer content is what the table shows.
+  const runUndo = useCallback(async () => {
+    const outcome = await undoable.undo();
+    // One notice at a time: an undo's notice takes the drag
+    // notice's place, instead of the two standing side by
+    // side (Issue #224 re-review).
+    if (outcome.kind !== "empty") clearDragNotice();
+    if (outcome.kind === "done") {
+      setUndoNotice(`${outcome.entry.label}を元に戻しました`);
+      setReloadTick((t) => t + 1);
+    } else if (outcome.kind === "conflict") {
+      setUndoNotice(
+        `${outcome.entry.subject}はほかの人が変更したため、元に戻せませんでした。今の内容を表示しています`,
+      );
+      setReloadTick((t) => t + 1);
+    } else if (outcome.kind === "failed") {
+      setUndoNotice(`元に戻せませんでした：${outcome.message}`);
+    }
+  }, [undoable, clearDragNotice]);
+  const runRedo = useCallback(async () => {
+    const outcome = await undoable.redo();
+    if (outcome.kind !== "empty") clearDragNotice();
+    if (outcome.kind === "done") {
+      setUndoNotice(`${outcome.entry.label}をやり直しました`);
+      setReloadTick((t) => t + 1);
+    } else if (outcome.kind === "conflict") {
+      setUndoNotice(
+        `${outcome.entry.subject}はほかの人が変更したため、やり直せませんでした。今の内容を表示しています`,
+      );
+      setReloadTick((t) => t + 1);
+    } else if (outcome.kind === "failed") {
+      setUndoNotice(`やり直せませんでした：${outcome.message}`);
+    }
+  }, [undoable, clearDragNotice]);
+  const runUndoRef = useRef(runUndo);
+  runUndoRef.current = runUndo;
+  const runRedoRef = useRef(runRedo);
+  runRedoRef.current = runRedo;
+  const settingsOpenRef = useRef(false);
+  settingsOpenRef.current = settingsOpen;
+  useEffect(() => {
+    setUndoNotice(null);
+  }, [viewId, anchor]);
+  // Ctrl+Z (⌘Z on a Mac) undoes, Ctrl+Shift+Z and Ctrl+Y redo
+  // (論点8) — except inside a text field, where the browser's
+  // own text undo wins, on the settings page, whose writes
+  // the history does not hold, and while a dialog (a detail
+  // modal, a popover, a panel) stands open: the keys belong
+  // to the dialog then, never to the table behind it.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A held key repeats: one press is one undo, however
+      // long the key stays down (Issue #224 re-review).
+      if (event.repeat) return;
+      if (settingsOpenRef.current) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing) return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) void runRedoRef.current();
+      else void runUndoRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   // Logout (Issue #131): end the platform session, then move to
   // /platform/login either way — a failed call must not strand the
@@ -559,12 +887,23 @@ export function App({
     return (
       <SettingsPage
         bootstrap={bootstrap}
-        api={api}
+        api={screenApi}
         onClose={() => setSettingsOpen(false)}
         onChanged={() => {
           setBootstrapTick((t) => t + 1);
           setReloadTick((t) => t + 1);
         }}
+        onOpenPublish={
+          view
+            ? () => {
+                // The print settings live on the table screen
+                // (Issue #237): the settings' 表 screen offers
+                // the way over, and this is it.
+                setSettingsOpen(false);
+                setPublishOpen(true);
+              }
+            : undefined
+        }
       />
     );
   }
@@ -629,23 +968,94 @@ export function App({
     view.layout === "transposed" &&
     (view.periodScope === "week" || view.periodScope === "two_weeks");
 
-  // The sidebar (Issue #176): the period's own label stands with
-  // the period move, as it did in the controls row.
-  const periodText =
+  // The rail's short period word (Issue #227 論点5): the month
+  // number alone, the week's first day for the week forms, the
+  // school year for the year forms. The full label is one press
+  // away, in the period's fly-out.
+  const shortPeriodText =
     view.layout === "week_rows" || view.layout === "week_timeline" || transposedWeek
       ? range
-        ? `${range.from} 〜 ${range.to}`
+        ? `${Number(range.from.slice(5, 7))}/${Number(range.from.slice(8, 10))}〜`
         : ""
       : view.layout === "year_columns" ||
           (view.layout === "transposed" && view.periodScope === "year")
         ? yearLabel(anchor)
-        : monthLabel(anchor);
+        : `${Number(anchor.slice(5, 7))}月`;
+  // The period move in the tables' own heads (Issue #242) and
+  // the sidebar's period: one context carried to each table in
+  // the shape its head takes, and to the sidebar whole (論点3 /
+  // Issue #252 論点2). A year-shaped table picks a year, the
+  // rest pick a month of a school year; a picked month lands on
+  // its first day, which a week-shaped table reads as the
+  // month's first week (lib's anchorForPickedMonth). A picked
+  // year keeps the month (Issue #252 論点4).
+  const form = periodFormOf(view);
+  const yearForm = form === "year";
+  const weekForm = form === "week";
+  // A pick made inside the rail's fly-out closes it (the
+  // callbacks below, and the view fly-out's own picks); the
+  // focus then goes back to the rail button that opened it,
+  // instead of falling to the page with the unmounted panel.
+  // A pick in a head or the wide sidebar closes no fly-out
+  // and moves no focus.
+  const closeRailPanelFromPick = () => {
+    if (!railPanel) return;
+    setRailPanel(null);
+    railPanelButtonRef.current?.focus();
+  };
+  const periodNav: PeriodNavContext = {
+    label:
+      view.layout === "week_timeline"
+        ? range
+          ? timelineNavLabel(range.from)
+          : ""
+        : weekForm
+          ? range
+            ? weekNavLabel(range.from, range.to)
+            : ""
+          : yearForm
+            ? yearLabel(anchor)
+            : monthNavLabel(anchor, localToday()),
+    // The school-year word beside the period word (Issue #252
+    // 論点1): the year-shaped tables need no second word, their
+    // period word being the year itself.
+    yearWord: yearForm ? null : `${schoolYearOf(anchor)}年度`,
+    stepUnit: yearForm ? "年度" : weekForm ? "週" : "月",
+    picker: yearForm ? "years" : "months",
+    schoolYear: schoolYearOf(anchor),
+    currentMonth: yearForm ? null : anchor.slice(0, 7),
+    years: schoolYearListRange(bootstrap.firstSchoolYear, localToday()),
+    // The year range above bounds the year LIST only: the
+    // step arrows move without it, a month or a week at a
+    // time, into years the list does not offer (Issue #252
+    // review, made explicit rather than changed — the list
+    // is where years are chosen from, the arrows only move).
+    onStep: (dir) => setAnchor((a) => stepAnchor(view, a, dir)),
+    onPickMonth: (year, month) => {
+      closeRailPanelFromPick();
+      setAnchor(anchorForPickedMonth(year, month));
+    },
+    // A picked year keeps the month (Issue #252 論点4): the
+    // anchor moves by whole years in the view's own shape.
+    onPickYear: (schoolYear) => {
+      closeRailPanelFromPick();
+      setAnchor((a) => anchorForYearSwitch(view, a, schoolYear));
+    },
+    onToday: () => {
+      closeRailPanelFromPick();
+      setAnchor(todayText());
+    },
+  };
   // Which sidebar items this reader and view offer. An item the
   // screen cannot offer is not rendered and not rearranged; the
   // saved order still keeps its place for when it returns.
   const availableItems: Record<SidebarItemId, boolean> = {
     view: true,
     period: true,
+    // The undo pair (Issue #243) is offered to the people who
+    // can edit, like the confirmation queue below: a reader
+    // who only views never makes a change to walk back.
+    undo: bootstrap.role === "Editor" || bootstrap.role === "Admin",
     duties: Boolean(rowsLayout && range && view.audience === "staff"),
     pending: bootstrap.role === "Editor" || bootstrap.role === "Admin",
     publish: Boolean(
@@ -707,23 +1117,41 @@ export function App({
               <NavIcon name="calendar" />
               期間
             </span>
-            <div className="period-label">{periodText}</div>
-            <div className="period-nav">
+            {/* The whole head move stands in the sidebar too
+                (Issue #242 論点3, Issue #252 論点2): the year
+                and period words open their lists, ◀▶ step, and
+                ［今日］ returns to today (Issue #252 論点4). */}
+            <PeriodNav nav={periodNav} side />
+          </div>
+        );
+      case "undo":
+        // The undo pair (Issue #224) stands in the saved order
+        // like the other items now (Issue #243): one row of the
+        // list, the two buttons side by side, each naming what
+        // it would walk back or forward, dimmed while its
+        // stack is empty.
+        return (
+          <div className="sidebar-item" key={id}>
+            <div className="sidebar-undo-pair">
               <button
                 type="button"
-                className="btn"
-                aria-label="前へ"
-                onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
+                className="btn btn-quiet sidebar-tool"
+                disabled={!undoable.canUndo()}
+                title={undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す"}
+                onClick={() => void runUndo()}
               >
-                ← 前
+                <NavIcon name="undo" />
+                <span>元に戻す</span>
               </button>
               <button
                 type="button"
-                className="btn"
-                aria-label="次へ"
-                onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
+                className="btn btn-quiet sidebar-tool"
+                disabled={!undoable.canRedo()}
+                title={undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す"}
+                onClick={() => void runRedo()}
               >
-                次 →
+                <NavIcon name="redo" />
+                <span>やり直す</span>
               </button>
             </div>
           </div>
@@ -817,6 +1245,193 @@ export function App({
     }
   };
 
+  /** Hover / focus naming for one rail control (Issue #227
+   * 論点4): the tooltip stands at the icon's side at once. */
+  const railTipProps = (label: string) =>
+    railActive
+      ? {
+          onMouseEnter: (e: React.MouseEvent<HTMLElement>) => showRailTip(e, label),
+          onMouseLeave: hideRailTip,
+          onFocus: (e: React.FocusEvent<HTMLElement>) => showRailTip(e, label),
+          onBlur: hideRailTip,
+        }
+      : {};
+
+  // One sidebar item in the folded rail (Issue #227): an icon
+  // button, named for the screen reader and the tooltip, doing
+  // what the wide item does. The order is the wide sidebar's
+  // own saved order. The view switch and the period open their
+  // fly-outs; the period also keeps its short word and its
+  // ‹ › steppers, so the common moves stay one press deep.
+  const renderRailSidebarItem = (id: SidebarItemId) => {
+    switch (id) {
+      case "view":
+        return (
+          <div className="sidebar-item rail-item" key={id}>
+            <button
+              type="button"
+              className="btn rail-btn"
+              aria-label="表の切り替え"
+              aria-haspopup="true"
+              aria-expanded={railPanel?.kind === "view"}
+              onClick={(e) => toggleRailPanel("view", e)}
+              {...railTipProps("表の切り替え")}
+            >
+              <NavIcon name="grid" />
+            </button>
+          </div>
+        );
+      case "period":
+        return (
+          <div className="sidebar-item rail-item" key={id}>
+            <button
+              type="button"
+              className="btn rail-btn"
+              aria-label="期間"
+              aria-haspopup="true"
+              aria-expanded={railPanel?.kind === "period"}
+              onClick={(e) => toggleRailPanel("period", e)}
+              {...railTipProps("期間")}
+            >
+              <NavIcon name="calendar" />
+            </button>
+            <div className="rail-period-text" aria-hidden="true">
+              {shortPeriodText}
+            </div>
+            <button
+              type="button"
+              className="btn rail-step"
+              aria-label="前へ"
+              onClick={() => setAnchor((a) => stepAnchor(view, a, -1))}
+              {...railTipProps("前へ")}
+            >
+              {"‹"}
+            </button>
+            <button
+              type="button"
+              className="btn rail-step"
+              aria-label="次へ"
+              onClick={() => setAnchor((a) => stepAnchor(view, a, 1))}
+              {...railTipProps("次へ")}
+            >
+              {"›"}
+            </button>
+          </div>
+        );
+      case "undo":
+        // The pair folds as two icon buttons, one above the
+        // other (Issue #243): their names and tooltips say
+        // what they would walk back or forward, dimmed while
+        // their stack is empty, as in the foot before.
+        return (
+          <div className="sidebar-item rail-item" key={id}>
+            <button
+              type="button"
+              className="btn rail-btn"
+              disabled={!undoable.canUndo()}
+              aria-label={undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す"}
+              onClick={() => void runUndo()}
+              {...railTipProps(
+                undoable.undoLabel() ? `元に戻す：${undoable.undoLabel()}` : "元に戻す",
+              )}
+            >
+              <NavIcon name="undo" />
+            </button>
+            <button
+              type="button"
+              className="btn rail-btn"
+              disabled={!undoable.canRedo()}
+              aria-label={undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す"}
+              onClick={() => void runRedo()}
+              {...railTipProps(
+                undoable.redoLabel() ? `やり直す：${undoable.redoLabel()}` : "やり直す",
+              )}
+            >
+              <NavIcon name="redo" />
+            </button>
+          </div>
+        );
+      case "duties":
+        return (
+          <button
+            key={id}
+            type="button"
+            className="btn rail-btn"
+            aria-label={
+              range && range.conflicts.length > 0
+                ? `当番・競合（警告${range.conflicts.length}件）`
+                : "当番・競合"
+            }
+            onClick={() => setPanelOpen(true)}
+            {...railTipProps("当番・競合")}
+          >
+            <NavIcon name="alert" />
+            {/* The count rides on the icon's corner (論点4); the
+                button's name above carries it in words. */}
+            {range && range.conflicts.length > 0 && (
+              <span className="count-badge rail-count" aria-hidden="true">
+                {range.conflicts.length}
+              </span>
+            )}
+          </button>
+        );
+      case "pending":
+        return (
+          <button
+            key={id}
+            type="button"
+            className="btn rail-btn"
+            aria-label="確認待ち"
+            onClick={() => setPendingOpen(true)}
+            {...railTipProps("確認待ち")}
+          >
+            <NavIcon name="check" />
+          </button>
+        );
+      case "publish":
+        return (
+          <button
+            key={id}
+            type="button"
+            className="btn rail-btn"
+            aria-label="発行・印刷"
+            onClick={() => setPublishOpen(true)}
+            {...railTipProps("発行・印刷")}
+          >
+            <NavIcon name="printer" />
+          </button>
+        );
+      case "settings":
+        return (
+          <button
+            key={id}
+            ref={settingsButtonRef}
+            type="button"
+            className="btn rail-btn"
+            aria-label="設定"
+            onClick={() => setSettingsOpen(true)}
+            {...railTipProps("設定")}
+          >
+            <NavIcon name="sliders" />
+          </button>
+        );
+      case "members":
+        return (
+          <a
+            key={id}
+            className="btn rail-btn"
+            href="/platform/login?members=1"
+            aria-label="所属の管理"
+            {...railTipProps("所属の管理")}
+          >
+            <NavIcon name="users" />
+          </a>
+        );
+    }
+  };
+
+  const schoolName = bootstrap.school.name ?? "行事予定";
+
   return (
     <main className="schedule-app app-shell">
       <div className={`app-layout${effectiveSidebarMode === "auto" ? " is-auto" : ""}`}>
@@ -836,7 +1451,7 @@ export function App({
           ref={asideRef}
           className={`app-sidebar${effectiveSidebarMode === "auto" ? " is-overlay" : ""}${
             effectiveSidebarMode === "auto" && sidebarOpen ? " is-open" : ""
-          }`}
+          }${railActive ? " is-rail" : ""}`}
           onMouseEnter={cancelSidebarClose}
           onMouseLeave={scheduleSidebarClose}
           onFocus={() => {
@@ -858,42 +1473,255 @@ export function App({
             }
           }}
         >
-          <div className="sidebar-school">{bootstrap.school.name ?? "行事予定"}</div>
-          <div className="sidebar-items">{visibleOrder.map((id) => renderSidebarItem(id))}</div>
-          <div className="sidebar-foot">
-            {!narrowScreen && (
+          {/* The head (Issue #227 論点2・5): the school name —
+              or, folded, its first letter in a disc — and the
+              fold button beside it, in the same place in both
+              forms. The button is a wide-screen choice, like
+              the pin toggle below. */}
+          {railActive ? (
+            <div className="sidebar-head">
+              <span
+                className="rail-mark"
+                role="img"
+                aria-label={schoolName}
+                tabIndex={0}
+                {...railTipProps(schoolName)}
+              >
+                {[...schoolName][0]}
+              </span>
               <button
                 type="button"
-                className="btn btn-quiet sidebar-tool"
-                aria-pressed={sidebarMode === "pinned"}
-                title="縦帯の出し方を切り替える"
-                onClick={toggleSidebarMode}
+                className="btn btn-quiet rail-toggle"
+                aria-label="メニューを展開する"
+                onClick={toggleSidebarRail}
+                {...railTipProps("メニューを展開する")}
               >
-                <NavIcon name="pin" />
-                <span>{sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-quiet sidebar-tool"
-              onClick={() => setReorderOpen(true)}
-            >
-              <span aria-hidden="true">↕</span>
-              <span>並びを変える</span>
-            </button>
-            <div className="sidebar-session">
-              {bootstrap.user.name && <span className="user-name">{bootstrap.user.name} さん</span>}
-              {bootstrap.schools.length >= 2 && <a href="/platform/login">学校を選び直す</a>}
-              <button type="button" className="btn btn-quiet" onClick={() => void handleLogout()}>
-                ログアウト
+                {"»"}
               </button>
             </div>
+          ) : (
+            <div className="sidebar-head">
+              <div className="sidebar-school">{schoolName}</div>
+              {!narrowScreen && (
+                <button
+                  type="button"
+                  className="btn btn-quiet rail-toggle"
+                  aria-label="メニューを折りたたむ"
+                  onClick={toggleSidebarRail}
+                >
+                  {"«"}
+                </button>
+              )}
+            </div>
+          )}
+          <div className="sidebar-items">
+            {visibleOrder.map((id) =>
+              railActive ? renderRailSidebarItem(id) : renderSidebarItem(id),
+            )}
+          </div>
+          <div className="sidebar-foot">
+            {railActive ? (
+              <>
+                {/* The foot's tools fold with the rest (Issue
+                    #227 論点4): the pin and the reorder stand as
+                    icons, and the reader's own mark opens the
+                    session menu (論点6). */}
+                {!narrowScreen && (
+                  <button
+                    type="button"
+                    className="btn rail-btn"
+                    aria-pressed={sidebarMode === "pinned"}
+                    aria-label={sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}
+                    onClick={toggleSidebarMode}
+                    {...railTipProps(sidebarMode === "pinned" ? "常に出す" : "自動で隠す")}
+                  >
+                    <NavIcon name="pin" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn rail-btn"
+                  aria-label="並びを変える"
+                  onClick={() => setReorderOpen(true)}
+                  {...railTipProps("並びを変える")}
+                >
+                  <NavIcon name="swap" />
+                </button>
+                <button
+                  type="button"
+                  className="btn rail-btn"
+                  aria-label="利用者メニュー"
+                  aria-haspopup="true"
+                  aria-expanded={railPanel?.kind === "user"}
+                  onClick={(e) => toggleRailPanel("user", e)}
+                  {...railTipProps(
+                    bootstrap.user.name ? `${bootstrap.user.name} さん` : "利用者メニュー",
+                  )}
+                >
+                  {bootstrap.user.name ? (
+                    <span className="rail-mark" aria-hidden="true">
+                      {[...bootstrap.user.name][0]}
+                    </span>
+                  ) : (
+                    <NavIcon name="user" />
+                  )}
+                </button>
+              </>
+            ) : (
+              <>
+                {!narrowScreen && (
+                  <button
+                    type="button"
+                    className="btn btn-quiet sidebar-tool"
+                    aria-pressed={sidebarMode === "pinned"}
+                    title="縦帯の出し方を切り替える"
+                    onClick={toggleSidebarMode}
+                  >
+                    <NavIcon name="pin" />
+                    <span>{sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-quiet sidebar-tool"
+                  onClick={() => setReorderOpen(true)}
+                >
+                  <span aria-hidden="true">↕</span>
+                  <span>並びを変える</span>
+                </button>
+                <div className="sidebar-session">
+                  {bootstrap.user.name && (
+                    <span className="user-name">{bootstrap.user.name} さん</span>
+                  )}
+                  {bootstrap.schools.length >= 2 && <a href="/platform/login">学校を選び直す</a>}
+                  <button
+                    type="button"
+                    className="btn btn-quiet"
+                    onClick={() => void handleLogout()}
+                  >
+                    ログアウト
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </aside>
+        {/* The rail's fly-outs and tooltip (Issue #227 論点4〜6)
+            stand outside the aside: fixed at the pressed icon's
+            side, where the sidebar's own scrolling cannot clip
+            them. */}
+        {railActive && railPanel && (
+          <div
+            ref={flyoutRef}
+            className="sidebar-flyout"
+            style={{ top: railPanel.top, left: railPanel.left }}
+            role="group"
+            aria-label={
+              railPanel.kind === "view"
+                ? "表の切り替え"
+                : railPanel.kind === "period"
+                  ? "期間"
+                  : "利用者メニュー"
+            }
+          >
+            {railPanel.kind === "view" && (
+              <>
+                <div className="flyout-title">表の切り替え</div>
+                {bootstrap.views
+                  .filter((v) => !v.isArchived)
+                  .map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      className="btn flyout-item"
+                      aria-current={v.id === view.id || undefined}
+                      onClick={() => {
+                        setViewId(v.id);
+                        closeRailPanelFromPick();
+                      }}
+                    >
+                      {v.name}
+                    </button>
+                  ))}
+              </>
+            )}
+            {railPanel.kind === "period" && (
+              <>
+                <div className="flyout-title">期間</div>
+                {/* The fly-out carries the same move as the
+                    sidebar's period (Issue #252 論点2). */}
+                <PeriodNav nav={periodNav} side />
+              </>
+            )}
+            {railPanel.kind === "user" && (
+              <>
+                {bootstrap.user.name && (
+                  <div className="flyout-user">{bootstrap.user.name} さん</div>
+                )}
+                {bootstrap.schools.length >= 2 && (
+                  <a className="btn flyout-item" href="/platform/login">
+                    学校を選び直す
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="btn flyout-item"
+                  onClick={() => {
+                    setRailPanel(null);
+                    void handleLogout();
+                  }}
+                >
+                  <NavIcon name="logout" />
+                  <span>ログアウト</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {railActive && railTip && !railPanel && (
+          <div
+            className="sidebar-tooltip"
+            style={{ top: railTip.top, left: railTip.left }}
+            role="tooltip"
+          >
+            {railTip.label}
+          </div>
+        )}
         <div className="app-content" ref={contentRef} tabIndex={-1}>
+          {/* The undo notice stands before the drag notices:
+              Issue #234 adds the landed move's own notice right
+              after the failed move's, and keeping this block
+              out of that seam lets the two changes land in any
+              order. */}
+          {undoNotice && (
+            <p className="move-notice" role="status">
+              {undoNotice}{" "}
+              <button
+                type="button"
+                className="btn btn-quiet btn-small"
+                aria-label="お知らせを閉じる"
+                onClick={() => setUndoNotice(null)}
+              >
+                閉じる
+              </button>
+            </p>
+          )}
           {drag.notice && (
             <p className="move-notice" role="alert">
               {drag.notice}{" "}
+              <button
+                type="button"
+                className="btn btn-quiet btn-small"
+                aria-label="お知らせを閉じる"
+                onClick={drag.clearNotice}
+              >
+                閉じる
+              </button>
+            </p>
+          )}
+          {drag.movedNotice && (
+            <p className="move-notice move-notice-done" role="status">
+              {drag.movedNotice}{" "}
               <button
                 type="button"
                 className="btn btn-quiet btn-small"
@@ -910,7 +1738,13 @@ export function App({
             </p>
           )}
           {supported && range && view.layout === "year_columns" && (
-            <YearTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+            <YearTable
+              bootstrap={bootstrap}
+              range={range}
+              editor={editor}
+              drag={drag}
+              periodNav={periodNav}
+            />
           )}
           {supported && range && view.layout === "year_columns" && summary && (
             <SummaryTable summary={summary} />
@@ -922,17 +1756,40 @@ export function App({
               anchor={anchor}
               editor={editor}
               drag={drag}
+              periodNav={periodNav}
             />
           )}
           {supported && range && view.layout === "week_timeline" && (
-            <WeekTimeline bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+            <WeekTimeline
+              bootstrap={bootstrap}
+              range={range}
+              editor={editor}
+              drag={drag}
+              periodNav={periodNav}
+            />
           )}
           {supported && range && view.layout === "transposed" && (
-            <TransposedTable bootstrap={bootstrap} range={range} editor={editor} />
+            <TransposedTable
+              bootstrap={bootstrap}
+              range={range}
+              editor={editor}
+              periodNav={periodNav}
+            />
           )}
           {rowsLayout && range && (
             <>
-              <RowsTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+              <RowsTable
+                bootstrap={bootstrap}
+                range={range}
+                editor={editor}
+                drag={drag}
+                periodNav={periodNav}
+                columnResize={
+                  bootstrap.permissions.includes("view.layout")
+                    ? { onSave: saveColumnWidth }
+                    : undefined
+                }
+              />
               <UndecidedSection events={undecidedForMonth(range, anchor)} />
               {view.layout === "month_rows" && summary && (
                 <SummarySection period={summary.months[0] ?? summary.total} />
@@ -945,11 +1802,17 @@ export function App({
                 key={`${range.view.id}:${anchor.slice(0, 7)}`}
                 range={range}
                 anchor={anchor}
-                api={api}
+                api={screenApi}
                 canEdit={bootstrap.permissions.includes("daily.write")}
                 onSaved={editor.onSaved}
               />
-              <TwoColumnTable bootstrap={bootstrap} range={range} editor={editor} drag={drag} />
+              <TwoColumnTable
+                bootstrap={bootstrap}
+                range={range}
+                editor={editor}
+                drag={drag}
+                periodNav={periodNav}
+              />
               <UndecidedSection events={undecidedForMonth(range, anchor)} />
               {summary && <SummarySection period={summary.months[0] ?? summary.total} />}
             </>
@@ -968,7 +1831,7 @@ export function App({
         <DutyPanel
           bootstrap={bootstrap}
           range={range}
-          api={api}
+          api={screenApi}
           onClose={() => setPanelOpen(false)}
           onChanged={() => setReloadTick((t) => t + 1)}
         />
@@ -976,7 +1839,7 @@ export function App({
       {pendingOpen && (
         <PendingPanel
           bootstrap={bootstrap}
-          api={api}
+          api={screenApi}
           onClose={() => setPendingOpen(false)}
           onChanged={() => setReloadTick((t) => t + 1)}
         />
@@ -984,7 +1847,7 @@ export function App({
       {publishOpen && (
         <PublishPanel
           bootstrap={bootstrap}
-          api={api}
+          api={screenApi}
           view={view}
           period={publicationPeriodFor(view, anchor)}
           periodLabel={publicationPeriodLabel(view, publicationPeriodFor(view, anchor))}
@@ -1085,6 +1948,13 @@ export function App({
         >
           {drag.ghost.label}
         </div>
+      )}
+      {drag.pendingMove && (
+        <MoveConfirmDialog
+          pending={drag.pendingMove}
+          onConfirm={drag.confirmMove}
+          onCancel={drag.cancelMove}
+        />
       )}
     </main>
   );

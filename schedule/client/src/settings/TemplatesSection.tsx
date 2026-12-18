@@ -1,6 +1,60 @@
 import { useState } from "react";
 import type { KindTemplateData } from "../types";
-import { OrderButtons, STEP_KIND_LABELS, newRowId, type SectionCtx } from "./shared";
+import type { SettingsScreenId } from "./HomeScreen";
+import { InputSettingsSection } from "./PresetSection";
+import {
+  OrderButtons,
+  ReorderToggle,
+  STEP_KIND_LABELS,
+  autoKey,
+  newRowId,
+  type SectionCtx,
+} from "./shared";
+
+type TemplateForm = {
+  id: string | null;
+  key: string;
+  name: string;
+  subjectKind: "event" | "absence";
+  kindCode: string;
+  personLabel: string;
+  displaySource: string;
+  steps: { kind: string; itemDefinitionId: string | null }[];
+  itemDefinitionIds: string[];
+};
+
+/** The editor's form as it stands for a stored template
+ *  (or the blank shape for a new one): opening the panel
+ *  and telling whether the form carries a change both
+ *  read the form through here. */
+const formOf = (template: KindTemplateData | null): TemplateForm => ({
+  id: template?.id ?? null,
+  key: template?.key ?? "",
+  name: template?.name ?? "",
+  subjectKind: template?.subjectKind ?? "event",
+  kindCode: template?.kindCode ?? "event",
+  personLabel: template?.personLabel ?? "担当者",
+  displaySource: template?.displaySource ?? "title",
+  steps: template
+    ? template.steps.map((s) => ({
+        kind: s.kind,
+        itemDefinitionId: s.itemDefinitionId ?? null,
+      }))
+    : [{ kind: "person", itemDefinitionId: null }],
+  itemDefinitionIds: template?.itemDefinitionIds ?? [],
+});
+
+/** The form as the change check reads it (Issue #239,
+ *  point 4): the additional items are a set of ticks, so
+ *  both sides are read in sorted order before they are
+ *  compared — unticking an item and ticking it again
+ *  restores the stored shape, instead of leaving the save
+ *  lit on the order of the ticking. The steps keep their
+ *  order: that order is the order the input asks in. */
+const comparableForm = (value: TemplateForm): TemplateForm => ({
+  ...value,
+  itemDefinitionIds: [...value.itemDefinitionIds].sort(),
+});
 
 /** The input templates screen (Issues #29 / #36, rebuilt in
  *  #168): one kind of entry's shape — which platform record it
@@ -8,48 +62,42 @@ import { OrderButtons, STEP_KIND_LABELS, newRowId, type SectionCtx } from "./sha
  *  a table, with the editing in a panel on the right. The
  *  steps stand in the order they are actually asked, both in
  *  the table's 入力の順番 column and in the editor, where they
- *  move by the up / down buttons. The key is typed only when
- *  a template is made, under 詳しい設定. Applying the default
- *  templates lives on the 標準の構成 screen (and stays here
- *  too, as Issue #168 allows). */
-export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
-  const { templates, setTemplates, api, run, busy, deleteButton, defs, setNotice } = ctx;
+ *  move by the up / down buttons. The key stands under
+ *  詳しい設定 and may be left blank when a template is made:
+ *  one is then made from the name (Issue #236).
+ *
+ *  Issue #237: applying the default templates lives on the
+ *  標準の構成 screen alone now — this screen only points
+ *  there — and the 入力のしかた setting (how cell input
+ *  opens), a screen of its own until now, stands at this
+ *  screen's foot. */
+export function TemplatesSection({
+  ctx,
+  go,
+}: {
+  ctx: SectionCtx;
+  go: (screen: SettingsScreenId) => void;
+}) {
+  const { templates, setTemplates, api, run, busy, deleteButton, defs } = ctx;
   const items = defs?.itemDefinitions ?? [];
   const [formOpen, setFormOpen] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
-  const [form, setForm] = useState<{
-    id: string | null;
-    key: string;
-    name: string;
-    subjectKind: "event" | "absence";
-    kindCode: string;
-    personLabel: string;
-    displaySource: string;
-    steps: { kind: string; itemDefinitionId: string | null }[];
-    itemDefinitionIds: string[];
-  } | null>(null);
+  const [form, setForm] = useState<TemplateForm | null>(null);
 
   const openForm = (template: KindTemplateData | null) => {
-    setForm({
-      id: template?.id ?? null,
-      key: template?.key ?? "",
-      name: template?.name ?? "",
-      subjectKind: template?.subjectKind ?? "event",
-      kindCode: template?.kindCode ?? "event",
-      personLabel: template?.personLabel ?? "担当者",
-      displaySource: template?.displaySource ?? "title",
-      steps: template
-        ? template.steps.map((s) => ({
-            kind: s.kind,
-            itemDefinitionId: s.itemDefinitionId ?? null,
-          }))
-        : [{ kind: "person", itemDefinitionId: null }],
-      itemDefinitionIds: template?.itemDefinitionIds ?? [],
-    });
+    setForm(formOf(template));
     setFormOpen(true);
   };
 
   const editing = templates.find((t) => t.id === form?.id) ?? null;
+
+  // The save button takes the primary colour only while
+  // the form carries a change (Issue #239, point 4), in
+  // the view form's shape.
+  const dirty =
+    form !== null &&
+    JSON.stringify(comparableForm(form)) !== JSON.stringify(comparableForm(formOf(editing)));
 
   const upsertTemplate = (row: KindTemplateData, sort: number) =>
     api.upsertKindTemplate({
@@ -110,15 +158,25 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
   return (
     <div>
       <h2>入力のひな形</h2>
+      <p className="dim">
+        ひな形は、行事や不在を入力するときに、どの順番で何を聞くかを決めるものです。種別（出張・研修・休暇など）ごとに作ります。
+      </p>
       <div className="settings-with-editor">
         <div className="settings-table-wrap">
+          <div className="settings-table-tools">
+            <ReorderToggle
+              active={reordering}
+              onToggle={() => setReordering((r) => !r)}
+              disabled={busy}
+            />
+          </div>
           <table className="settings-table">
             <thead>
               <tr>
                 <th>名前</th>
                 <th>保存先</th>
                 <th>入力の順番</th>
-                <th>並び</th>
+                {reordering && <th>並び</th>}
                 <th aria-label="操作" />
               </tr>
             </thead>
@@ -127,7 +185,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                 <tr
                   key={template.id}
                   aria-selected={formOpen && form?.id === template.id}
-                  draggable
+                  draggable={reordering}
                   onDragStart={() => setDragId(template.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
@@ -137,17 +195,21 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                   onClick={() => openForm(template)}
                 >
                   <td>{template.name}</td>
-                  <td>{template.subjectKind === "absence" ? "不在" : "行事"}</td>
-                  <td>{template.steps.map(stepLabel).join(" → ")}</td>
-                  <td>
-                    <OrderButtons
-                      name={template.name}
-                      index={index}
-                      count={templates.length}
-                      disabled={busy}
-                      onStep={(dir) => step(template, dir)}
-                    />
+                  <td className="settings-nowrap">
+                    {template.subjectKind === "absence" ? "不在" : "行事"}
                   </td>
+                  <td>{template.steps.map(stepLabel).join(" → ")}</td>
+                  {reordering && (
+                    <td>
+                      <OrderButtons
+                        name={template.name}
+                        index={index}
+                        count={templates.length}
+                        disabled={busy}
+                        onStep={(dir) => step(template, dir)}
+                      />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"
@@ -168,11 +230,11 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
         </div>
         {formOpen && form && (
           <aside className="settings-editor" aria-label="入力のひな形の編集">
-            <h3>{editing ? `${editing.name}を直す` : "入力のひな形を足す"}</h3>
+            <h3>{editing ? `${editing.name}を直す` : "入力のひな形を追加"}</h3>
             <label>
               名前{" "}
               <input
-                aria-label="テンプレートの名前"
+                aria-label="ひな形の名前"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
               />
@@ -195,9 +257,9 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
               </select>
             </label>
             <label>
-              種別コード{" "}
+              種別{" "}
               <select
-                aria-label="種別コード"
+                aria-label="種別"
                 value={form.kindCode}
                 onChange={(e) => setForm({ ...form, kindCode: e.target.value })}
               >
@@ -248,7 +310,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                 <div key={i} className="settings-row">
                   <span>{i + 1}.</span>
                   <select
-                    aria-label="ステップの種類"
+                    aria-label="聞く順番の種類"
                     value={stepRow.kind}
                     onChange={(e) =>
                       setForm({
@@ -267,7 +329,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                   </select>
                   {stepRow.kind === "item" && (
                     <select
-                      aria-label="ステップの項目"
+                      aria-label="聞く順番の項目"
                       value={stepRow.itemDefinitionId ?? ""}
                       onChange={(e) =>
                         setForm({
@@ -293,10 +355,11 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                     onStep={(dir) => {
                       const j = i + dir;
                       const other = form.steps[j];
-                      if (!other) return;
+                      const current = form.steps[i];
+                      if (!other || !current) return;
                       setForm({
                         ...form,
-                        steps: form.steps.map((s, k) => (k === i ? other : k === j ? s : s)),
+                        steps: form.steps.map((s, k) => (k === i ? other : k === j ? current : s)),
                       });
                     }}
                   />
@@ -321,7 +384,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                   })
                 }
               >
-                ステップを足す
+                聞く順番を追加
               </button>
             </fieldset>
             <fieldset className="settings-checks">
@@ -344,34 +407,44 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                 </label>
               ))}
             </fieldset>
-            <details open={editing === null}>
+            <details>
               <summary>詳しい設定</summary>
               <div className="settings-detail-fields">
                 <label>
                   キー（英数字）{" "}
                   <input
-                    aria-label="テンプレートのキー"
+                    aria-label="ひな形のキー"
                     value={form.key}
                     disabled={editing !== null}
                     onChange={(e) => setForm({ ...form, key: e.target.value })}
                   />
                 </label>
-                {editing !== null && (
+                {editing !== null ? (
                   <p className="dim">キーは作るときだけ決められます。あとからは変えません。</p>
+                ) : (
+                  <p className="dim">空欄なら、名前から自動で付けます。</p>
                 )}
               </div>
             </details>
             <div className="settings-editor-foot">
               <button
                 type="button"
-                className="btn btn-primary"
+                className={dirty ? "btn btn-primary" : "btn"}
                 disabled={busy}
                 onClick={() =>
                   void run(
                     async () => {
                       const saved = await api.upsertKindTemplate({
                         id: form.id ?? newRowId("tpl"),
-                        key: form.key,
+                        // No key typed: one is made from
+                        // the name (Issue #236 論点1).
+                        key:
+                          form.key.trim() ||
+                          autoKey(
+                            form.name,
+                            templates.map((t) => t.key),
+                            "template",
+                          ),
                         name: form.name,
                         subjectKind: form.subjectKind,
                         kindCode: form.kindCode,
@@ -393,7 +466,7 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
                   )
                 }
               >
-                テンプレートを保存
+                ひな形を保存
               </button>
               <button
                 className="btn"
@@ -421,26 +494,20 @@ export function TemplatesSection({ ctx }: { ctx: SectionCtx }) {
             disabled={busy}
             onClick={() => openForm(null)}
           >
-            入力のひな形を足す
+            入力のひな形を追加
           </button>
         )}
+        <span className="dim">既定のひな形は、標準の構成から入れます。</span>
         <button
           className="btn btn-small"
           type="button"
           disabled={busy}
-          onClick={() =>
-            void run(
-              async () => {
-                const applied = (await api.applyDefaultKindTemplates()) as KindTemplateData[];
-                if (Array.isArray(applied)) setTemplates(applied);
-              },
-              () => setNotice("既定の種別テンプレートを適用しました"),
-            )
-          }
+          onClick={() => go("standard")}
         >
-          既定のテンプレートを適用
+          標準の構成を開く
         </button>
       </div>
+      <InputSettingsSection ctx={ctx} />
     </div>
   );
 }

@@ -1,4 +1,18 @@
 import { Fragment } from "react";
+import { entryStyleClassName, type DailyCellPart } from "./lib";
+import type { BadgeDefinitionData } from "./types";
+
+/**
+ * One entry's badge (Issue #251): the school's registered word
+ * in a rounded frame of its own colour, standing before the
+ * title it marks. The frame and the word are the badge's whole
+ * drawing — in black-and-white print the frame still reads, as
+ * the Issue's 論点2 asks. No badge, no mark.
+ */
+export function BadgeMark({ badge }: { badge: BadgeDefinitionData | null | undefined }) {
+  if (!badge) return null;
+  return <span className={`entry-badge entry-badge-${badge.color}`}>{badge.label}</span>;
+}
 
 /**
  * Display helpers for the text inside table cells. They only add
@@ -7,30 +21,125 @@ import { Fragment } from "react";
  */
 
 /** A leading time on an entry line: a clock time or range
- *  ("9:00 ", "15:30〜17:00 ") or a half day ("午前 ", "午後 "),
- *  as eventTimeText (lib.ts) writes it before the title. */
-const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2})?|午前|午後) (?=\S)/;
+ *  ("9:00〜 ", "15:30〜17:00 ") or a half day ("午前 ", "午後 "),
+ *  as eventTimeText (lib.ts) writes it before the title. A
+ *  start-only time ends in the wave dash alone (Issue #191).
+ *  An absence's span of periods ("2〜4限 ", "3限 "), as
+ *  absenceTimeText writes it, stands in the time column too
+ *  (Issue #225). */
+const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後|\d+〜\d+限|\d+限) (?=\S)/;
+
+/** A range's time split at the wave dash: the start carries
+ *  the dash, the end stands alone, so the stylesheet can stack
+ *  the end under the start in a narrow cell (Issue #212). */
+const TIME_RANGE_PARTS = /^(\d{1,2}:\d{2}〜)(\d{1,2}:\d{2})$/;
+
+/** An entry line split at its leading time, or null when the
+ *  line carries none. The dev document builder (devAdapter.ts)
+ *  wraps its printed lines with the same split, so the paper
+ *  form and the screen tell times apart the same way. A range's
+ *  time also comes apart into its start and end boxes
+ *  (timeStart / timeEnd); a start-only time and a half day have
+ *  no end box. The boxes join with no characters between them,
+ *  so the line's text is the time as it was. */
+export function splitEntryTime(text: string): {
+  time: string;
+  title: string;
+  timeStart: string;
+  timeEnd: string | null;
+} | null {
+  const match = TIME_PREFIX.exec(text);
+  if (!match) return null;
+  const time = match[1] as string;
+  const range = TIME_RANGE_PARTS.exec(time);
+  return {
+    time,
+    title: text.slice(match[0].length),
+    timeStart: range ? (range[1] as string) : time,
+    timeEnd: range ? (range[2] as string) : null,
+  };
+}
 
 /**
  * An entry line with its leading time set apart: the time is
- * drawn quieter and in even-width figures, and a title that
+ * drawn quieter and in even-width figures, in a column of one
+ * fixed width (the stylesheet's .entry-time), and a title that
  * wraps keeps to its own side of the time, so the titles read
- * down the column. A line without a leading time is left as it
- * is.
+ * down the column. A range's time stands in two boxes — the
+ * start and the end — so a narrow cell can stack the end under
+ * the start and narrow the column (Issue #212); the title
+ * never drops under the time. A line without a leading time
+ * is left as it is.
  */
-export function EntryText({ text }: { text: string }) {
-  const match = TIME_PREFIX.exec(text);
-  if (!match) return <>{text}</>;
+export function EntryText({
+  text,
+  badge,
+}: {
+  text: string;
+  /** The entry's badge (Issue #251): it stands before the
+   *  title — after the time, when the line carries one — so
+   *  the time column's alignment is untouched. */
+  badge?: BadgeDefinitionData | null;
+}) {
+  const split = splitEntryTime(text);
+  if (!split)
+    return (
+      <>
+        {badge ? (
+          <>
+            <BadgeMark badge={badge} />{" "}
+          </>
+        ) : null}
+        {text}
+      </>
+    );
   return (
     <span className="entry-timed">
-      <span className="entry-time">{match[1]}</span>{" "}
-      <span className="entry-title">{text.slice(match[0].length)}</span>
+      <span className="entry-time">
+        <span className="entry-time-start">{split.timeStart}</span>
+        {split.timeEnd !== null && <span className="entry-time-end">{split.timeEnd}</span>}
+      </span>{" "}
+      {badge ? (
+        <>
+          <BadgeMark badge={badge} />{" "}
+        </>
+      ) : null}
+      <span className="entry-title">{split.title}</span>
     </span>
   );
 }
 
+/**
+ * A line of plain text with a badge, for the surfaces that draw
+ * their lines without the time column (the calendar grid's
+ * entries and bars, the week timeline): the badge still stands
+ * after a leading time and before the title, the text itself
+ * untouched around it.
+ */
+export function BadgedText({ text, badge }: { text: string; badge?: BadgeDefinitionData | null }) {
+  if (!badge) return <>{text}</>;
+  const split = splitEntryTime(text);
+  if (!split)
+    return (
+      <>
+        <BadgeMark badge={badge} /> {text}
+      </>
+    );
+  return (
+    <>
+      {split.time} <BadgeMark badge={badge} /> {split.title}
+    </>
+  );
+}
+
 /** A part longer than this may still break inside itself, so a
- *  long free text never forces its column wide. */
+ *  long free text never forces its column wide. It carries the
+ *  seg-long class instead: no one-line stand of its own, but a
+ *  rows table (theme.css) treats it as it treats a short part
+ *  in a fixed layout — whole while it fits the column, breaking
+ *  inside only when it is wider (Issue #240). A line of the
+ *  one-per-line drawing over the limit carries seg-line-long
+ *  the same way. */
 const SEGMENT_MAX = 20;
 
 /**
@@ -39,8 +148,39 @@ const SEGMENT_MAX = 20;
  * keeps itself on one line and a narrow column breaks after a
  * "／", never inside a time or a grade; the "／" itself is drawn
  * quieter, so the parts stand apart.
+ *
+ * A value whose parts stand one per line instead (a column
+ * with lineBreakParts, Issue #240) arrives joined by newlines
+ * and is called with lineBreak: each part becomes a line of
+ * its own, with no "／" between them, and a short line keeps
+ * the one-line stand of a joined part — an automatic column
+ * grows to the line's width instead of shrinking until the
+ * line breaks inside itself, at the space between a grade
+ * and its time. The newline itself stays in the markup
+ * between the lines, so the cell's text is the text as it
+ * came.
+ *
+ * The split follows the column's setting, not the text: a
+ * value that carries a newline of its own (a note written
+ * over two lines, say) in a joined column keeps the joined
+ * drawing, the newline standing inside its part.
  */
-export function SegmentedText({ text }: { text: string }) {
+export function SegmentedText({ text, lineBreak = false }: { text: string; lineBreak?: boolean }) {
+  if (lineBreak) {
+    const lines = text.split("\n");
+    return (
+      <span className="seg-lines">
+        {lines.map((line, i) => (
+          <Fragment key={i}>
+            {i > 0 && "\n"}
+            <span className={line.length <= SEGMENT_MAX ? "seg-line" : "seg-line-long"}>
+              {line}
+            </span>
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
   const parts = text.split("／");
   if (parts.length < 2) return <>{text}</>;
   return (
@@ -48,11 +188,187 @@ export function SegmentedText({ text }: { text: string }) {
       {parts.map((part, i) => (
         <Fragment key={i}>
           {i > 0 && <wbr />}
-          <span className={part.length <= SEGMENT_MAX ? "seg" : undefined}>
+          <span className={part.length <= SEGMENT_MAX ? "seg" : "seg-long"}>
             {part}
             {i < parts.length - 1 && <span className="seg-sep">／</span>}
           </span>
         </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A cell value standing in vertical writing (Issue #241): its
+ * parts stand as upright strips side by side, so a column only
+ * a character or two wide still reads — the spreadsheet's way
+ * with a duty holder's name. The parts carry no separator
+ * between them: standing apart in their own strips is the
+ * separation (the vertical form of the "／" parts, Issue #241
+ * 論点4 — a duty's morning and afternoon holders likewise
+ * stand as two strips, without their slot labels).
+ *
+ * Tight (a duty's holders in a column too narrow for their
+ * full-size stand, columnWidth's dutyStandsTight): the strips
+ * draw smaller and never wrap, so the two holders keep their
+ * places side by side down to the 24px floor.
+ */
+export function VerticalParts({ parts, tight }: { parts: string[]; tight?: boolean }) {
+  return (
+    <span className={tight ? "cell-vertical cell-vertical-tight" : "cell-vertical"}>
+      {parts.map((part, i) => (
+        <span key={i} className="v-strip">
+          {part}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A part-joined value in vertical writing: one strip a part.
+ *  The parts arrive joined the way the column's settings had
+ *  them joined — by "／", or by newlines in a line-break
+ *  column (Issue #240) — and are split at the join they came
+ *  with, so a column with both settings stands its parts as
+ *  strips side by side (Issue #241 論点4). Free text is the
+ *  exception (Issue #241 review): a prose value's own "／"
+ *  belong to the sentence — a note reading 保護者／職員 is
+ *  one value, not two parts — so a prose text stands as one
+ *  strip whole and keeps its characters. */
+export function VerticalSegmentedText({
+  text,
+  prose,
+  lineBreak = false,
+}: {
+  text: string;
+  prose?: boolean;
+  lineBreak?: boolean;
+}) {
+  if (prose) return text === "" ? <>{text}</> : <VerticalParts parts={[text]} />;
+  const parts = text.split(lineBreak ? "\n" : "／").filter((part) => part !== "");
+  if (parts.length === 0) return <>{text}</>;
+  return <VerticalParts parts={parts} />;
+}
+
+/**
+ * A daily value's parts, each drawn in its own text style
+ * (Issue #250): the parts of dailyCellStyledParts, joined the
+ * way SegmentedText joins its text — by "／" in the quieter
+ * separator colour (the separator itself takes no part's
+ * colour), or one per line in a line-break column. The cell's
+ * text is the parts' text joined the same way, so what a
+ * screen reader reads is unchanged.
+ */
+export function StyledPartsText({
+  parts,
+  lineBreak = false,
+}: {
+  parts: DailyCellPart[];
+  lineBreak?: boolean;
+}) {
+  if (parts.length === 0) return null;
+  if (lineBreak) {
+    return (
+      <span className="seg-lines">
+        {parts.map((part, i) => (
+          <Fragment key={i}>
+            {i > 0 && "\n"}
+            <span
+              className={`${part.text.length <= SEGMENT_MAX ? "seg-line" : "seg-line-long"} ${entryStyleClassName(part.style)}`}
+            >
+              {part.badge ? (
+                <>
+                  <BadgeMark badge={part.badge} />{" "}
+                </>
+              ) : null}
+              {part.text}
+            </span>
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
+  // A part's own text may still carry "／" inside it — a
+  // grouped run's text joins its groups with them — and the
+  // segments split there too, each in its part's style, so a
+  // styled cell segments exactly as the plain text always
+  // did; the separators between segments never take a style.
+  // A part's badge stands before its first segment (Issue
+  // #251), as it stands before the part in the line drawing.
+  const segments = parts.flatMap((part) =>
+    part.text
+      .split("／")
+      .map((text, i) => ({ text, style: part.style, badge: i === 0 ? part.badge : null })),
+  );
+  if (segments.length === 1) {
+    const segment = segments[0] as (typeof segments)[number];
+    return (
+      <span className={entryStyleClassName(segment.style)}>
+        {segment.badge ? (
+          <>
+            <BadgeMark badge={segment.badge} />{" "}
+          </>
+        ) : null}
+        {segment.text}
+      </span>
+    );
+  }
+  return (
+    <span className="seg-text">
+      {segments.map((segment, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          <span
+            className={`${segment.text.length <= SEGMENT_MAX ? "seg" : "seg-long"} ${entryStyleClassName(segment.style)}`}
+          >
+            {segment.badge ? (
+              <>
+                <BadgeMark badge={segment.badge} />{" "}
+              </>
+            ) : null}
+            {segment.text}
+            {i < segments.length - 1 && <span className="seg-sep">／</span>}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** The vertical form of the styled parts (Issue #241's strips
+ *  with Issue #250's styles): one strip a part, each strip in
+ *  its part's colour and weight. */
+export function StyledVerticalParts({
+  parts,
+  split = false,
+}: {
+  parts: DailyCellPart[];
+  /** A daily cell's parts split at their own "／" as well
+   *  (Issue #241): a grouped run's text joins its groups with
+   *  them, and the strips stand per segment as they always
+   *  did. Free text is never split — its "／" belong to the
+   *  prose — so a text item's caller leaves this off, and an
+   *  entry line's caller does too: a title's "／" is its own. */
+  split?: boolean;
+}) {
+  const strips = split
+    ? parts.flatMap((part) =>
+        part.text
+          .split("／")
+          .map((text, i) => ({ text, style: part.style, badge: i === 0 ? part.badge : null })),
+      )
+    : parts;
+  return (
+    <span className="cell-vertical">
+      {strips.map((part, i) => (
+        <span key={i} className={`v-strip ${entryStyleClassName(part.style)}`}>
+          {part.badge ? (
+            <>
+              <BadgeMark badge={part.badge} />{" "}
+            </>
+          ) : null}
+          {part.text}
+        </span>
       ))}
     </span>
   );

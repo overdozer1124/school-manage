@@ -5,6 +5,7 @@ import {
   certaintySchema,
   datePrecisionSchema,
   dateStringSchema,
+  entryTextColorSchema,
   eventAssigneeSchema,
   eventImpactSchema,
   eventKindSchema,
@@ -81,6 +82,13 @@ export type PublicGrade = z.infer<typeof publicGradeSchema>;
  * #200) is staff working information in the same way an absence's
  * purpose is, so the public shape never carries it — a parse
  * through this schema drops it.
+ * The text style (Issue #250) does ride along: it is a palette
+ * symbol and a flag, carrying no content of its own, and the
+ * public page draws with the same tables as the staff side —
+ * the daily values already bring their style through, and the
+ * publications show the event's, so holding the event's back
+ * here would leave one page disagreeing with itself and with
+ * the paper.
  */
 export const publicCalendarEventSchema = z.object({
   id: nonEmptyString,
@@ -95,6 +103,15 @@ export const publicCalendarEventSchema = z.object({
   locationText: nonEmptyString.nullable(),
   description: z.string().nullable(),
   certainty: certaintySchema,
+  textColor: entryTextColorSchema.nullable(),
+  bold: z.boolean(),
+  /** The badge on the event (Issue #251): the id of one of the
+   *  school's badge definitions, or null. The badge is a mark,
+   *  not content — a word and a colour from the school's own
+   *  registered list — so it stays in the public shape with the
+   *  text style; the schedule side resolves the id against its
+   *  definitions where the event is drawn. */
+  badgeId: nonEmptyString.nullable(),
   visibility: visibilitySchema,
   targets: z.array(targetRefSchema),
   impacts: z.array(eventImpactSchema),

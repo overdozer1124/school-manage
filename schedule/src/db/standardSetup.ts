@@ -125,8 +125,10 @@ export async function applyStandardSetup(
     // guardian to student reach is gone with the distinction
     // itself.)
 
-    // The duty: one 日番， day granularity, all year, no rotation
-    // rule (the roster starts empty). Matched by id or by name —
+    // The duty: one 日番， day granularity, on school days only
+    // (Issue #215: a 日番 stands on the days pupils come to
+    // school, not on weekends and holidays), no rotation rule
+    // (the roster starts empty). Matched by id or by name —
     // a school that made its own 日番 keeps it.
     const existingDuties = await tx
       .select()
@@ -143,7 +145,7 @@ export async function applyStandardSetup(
         id: STANDARD_DUTY_ID,
         name: STANDARD_DUTY_NAME,
         granularity: "day",
-        applicablePeriod: "all_year",
+        applicablePeriod: "school_days",
         sort: 1,
       });
       dutyId = STANDARD_DUTY_ID;
@@ -204,6 +206,7 @@ export async function applyStandardSetup(
           viewDefinitionId: view.id,
           sourceKind: column.sourceKind,
           groupSameValues: true,
+          lineBreakParts: false,
           sort: column.sort,
         };
         if (column.sourceKind === "event_category") {

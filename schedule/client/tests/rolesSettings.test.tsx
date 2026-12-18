@@ -64,6 +64,11 @@ describe("roles in the settings (Issue #204)", () => {
     expect(within(row).getByText("田中先生")).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: "編集" }));
     const editor = editorOf();
+    // The editor is its own full-width screen (Issue #238):
+    // the list steps aside, and the holders stand in their
+    // own tab.
+    expect(inPage.queryByText("学年主任")).not.toBeInTheDocument();
+    fireEvent.click(within(editor).getByRole("tab", { name: "担当者" }));
     expect(editor.textContent).toContain("田中先生（2026-04-01〜未定）");
   });
 
@@ -80,7 +85,41 @@ describe("roles in the settings (Issue #204)", () => {
       name: "校長",
       active: true,
     });
+    // Saving the post keeps the editor open on the saved
+    // post (the #238 review's must-fix 2); the list behind
+    // it carries the new post once the admin goes back.
+    await waitFor(() => expect(editorOf().textContent).toContain("校長を直す"));
+    fireEvent.click(within(editorOf()).getByRole("button", { name: /一覧へ戻る/ }));
     await waitFor(() => expect(inPage.queryAllByText("校長").length).toBeGreaterThan(0));
+  });
+
+  it("keeps an assignment typed in the holders tab when the post itself is saved", async () => {
+    const { api, calls } = spiedApi();
+    const { inPage } = await openRoles(api);
+    const row = inPage.getByText("教務主任").closest("tr") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "編集" }));
+    const editor = within(editorOf());
+    fireEvent.click(editor.getByRole("tab", { name: "担当者" }));
+    fireEvent.click(editor.getByRole("button", { name: "担当者を追加" }));
+    fireEvent.change(editor.getByLabelText("担当する人"), { target: { value: "teacher-2" } });
+    fireEvent.change(editor.getByLabelText("開始日"), { target: { value: "2027-04-01" } });
+    // Save the post itself from the other tab: the typed
+    // assignment must survive, not vanish with the editor
+    // (the #238 review's must-fix 2).
+    fireEvent.click(editor.getByRole("tab", { name: "役職の内容" }));
+    fireEvent.click(editor.getByRole("button", { name: "役職を保存" }));
+    await waitFor(() => expect(calls.some((c) => c.kind === "role")).toBe(true));
+    const editorAfter = within(editorOf());
+    fireEvent.click(editorAfter.getByRole("tab", { name: "担当者" }));
+    expect((editorAfter.getByLabelText("担当する人") as HTMLSelectElement).value).toBe("teacher-2");
+    expect((editorAfter.getByLabelText("開始日") as HTMLInputElement).value).toBe("2027-04-01");
+    fireEvent.click(editorAfter.getByRole("button", { name: "担当者を保存" }));
+    await waitFor(() => expect(calls.some((c) => c.kind === "role_assignment")).toBe(true));
+    expect(calls.find((c) => c.kind === "role_assignment")?.record).toMatchObject({
+      roleId: "role-1",
+      staffId: "teacher-2",
+      fromDate: "2027-04-01",
+    });
   });
 
   it("adds a holder with a period to a post", async () => {
@@ -89,7 +128,8 @@ describe("roles in the settings (Issue #204)", () => {
     const row = inPage.getByText("教務主任").closest("tr") as HTMLElement;
     fireEvent.click(within(row).getByRole("button", { name: "編集" }));
     const editor = within(editorOf());
-    fireEvent.click(editor.getByRole("button", { name: "担当者を足す" }));
+    fireEvent.click(editor.getByRole("tab", { name: "担当者" }));
+    fireEvent.click(editor.getByRole("button", { name: "担当者を追加" }));
     fireEvent.change(editor.getByLabelText("担当する人"), { target: { value: "teacher-2" } });
     fireEvent.change(editor.getByLabelText("開始日"), { target: { value: "2027-04-01" } });
     fireEvent.change(editor.getByLabelText("終了日"), { target: { value: "2028-03-31" } });
@@ -154,5 +194,56 @@ describe("roles in the settings (Issue #204)", () => {
     expect(day?.absences[0]?.staffId).toBe("teacher-1");
     // The entry stays an entry under the role.
     expect(day?.absences[0]?.roleId).toBe("role-1");
+  });
+
+  it("offers the re-assignment inside the editor too, where the holder change is saved", async () => {
+    const base = createDevApi();
+    // The same shape as the list-screen case above: a future
+    // absence left pointing at a former holder.
+    await base.createMaster({
+      kind: "role_assignment",
+      record: {
+        id: "ra-former-kyomu",
+        roleId: "role-1",
+        staffId: "teacher-2",
+        fromDate: "2026-04-01",
+        toDate: "2026-12-31",
+      },
+    });
+    await base.createAbsence({
+      absence: {
+        id: "abs-future-role",
+        staffId: "teacher-2",
+        fromDate: "2027-01-15",
+        toDate: "2027-01-15",
+        time: { kind: "all_day" },
+        kind: "business_trip",
+        subdivisionKey: null,
+        purpose: "県教研大会",
+        location: null,
+        note: null,
+        roleId: "role-1",
+        groupId: "grp-future",
+      },
+    });
+    const { inPage } = await openRoles(base);
+    await waitFor(() => expect(inPage.queryByText("付け替えの確認")).toBeInTheDocument(), {
+      timeout: 5000,
+    });
+    // Open the post's editor: the list steps aside, and the
+    // confirmation stands on the editor screen as well (the
+    // #238 review's must-fix 1). (The row is looked up in
+    // the list's own table: the panel below names the post
+    // too.)
+    const listTable = document.querySelector(".settings-table-wrap table") as HTMLElement;
+    const row = within(listTable).getByText("教務主任").closest("tr") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "編集" }));
+    expect(editorOf()).toBeInTheDocument();
+    expect(inPage.queryByText("学年主任")).not.toBeInTheDocument();
+    const panel = document.querySelector('[aria-label="付け替えの確認"]') as HTMLElement;
+    expect(panel).not.toBeNull();
+    expect(within(panel).getByText("2027-01-15")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "選んだ行を付け替える" }));
+    await waitFor(() => expect(inPage.queryByText(/1件を付け替えました/)).toBeInTheDocument());
   });
 });

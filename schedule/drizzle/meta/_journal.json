@@ -127,6 +127,41 @@
       "when": 1796888992929,
       "tag": "0017_day_entry_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797424665301,
+      "tag": "0018_duty_periods_school_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797482913879,
+      "tag": "0019_line_break_parts",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797505433527,
+      "tag": "0020_vertical_writing",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797543287415,
+      "tag": "0021_entry_text_style",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797566628803,
+      "tag": "0022_spooky_network",
+      "breakpoints": true
     }
   ]
 }

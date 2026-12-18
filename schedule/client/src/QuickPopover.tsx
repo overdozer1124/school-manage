@@ -14,7 +14,13 @@ import {
   leaveSlotsTimeOfRecord,
   type LeaveSlotsDraft,
 } from "./detail/LeaveSlotsEditor";
-import { absenceLineText, eventTitle, matchStaffByName, normalizeName } from "./lib";
+import {
+  absenceLineText,
+  eventTitle,
+  matchStaffByName,
+  normalizeName,
+  targetRefForTarget,
+} from "./lib";
 import type {
   BootstrapData,
   EventValueData,
@@ -589,7 +595,11 @@ export function QuickPopover({
 
   if (!step) return null;
 
-  const title = subjectKind === "event" ? eventTitle(record) : absenceLineText(record, bootstrap);
+  // The popover's heading names the record the way an event's
+  // heading does — by its title alone, without the line's time
+  // prefix (Issue #225 reaches the display lines, not this).
+  const title =
+    subjectKind === "event" ? eventTitle(record) : absenceLineText(record, bootstrap, false);
 
   // ---- person step pieces --------------------------------------
   const staff = bootstrap.masters.staff.filter((s) => typeof s.name === "string");
@@ -1119,9 +1129,10 @@ function itemStepValue(text: string): unknown {
  *  rewrite of the whole set keeps the items this popover did not
  *  touch. A row whose value cannot be read back in its item's
  *  terms — an option id the definition no longer has, a target
- *  known only by id — is left out rather than guessed. The detail
- *  modal (Issue #37) rewrites a record's set through the same
- *  helper, so both screens keep exactly what the other wrote. */
+ *  that no longer resolves on the item's axis — is left out
+ *  rather than guessed. The detail modal (Issue #37) rewrites
+ *  a record's set through the same helper, so both screens
+ *  keep exactly what the other wrote. */
 export function eventValueInputOf(
   row: EventValueData,
   bootstrap: BootstrapData,
@@ -1132,7 +1143,20 @@ export function eventValueInputOf(
 } | null {
   const itemDef = bootstrap.itemDefinitions.find((i) => i.id === row.itemDefinitionId);
   if (!itemDef) return null;
-  if (row.targetId && !row.targetRef) return null;
+  // A value on one of the item's own target groups (a club, a
+  // bus route, a course) is stored under its target id alone:
+  // the server keeps no targetRef for an app-axis row
+  // (schedule/src/dailyValues/target). The write-side reference
+  // is rebuilt from the item's axis — the same reference the
+  // cell editors save under — so such a row reads back whole
+  // instead of being left out. Only a target that no longer
+  // resolves (its group is gone from the bootstrap) is left
+  // out, as before.
+  let target = row.targetRef;
+  if (!target && row.targetId) {
+    target = targetRefForTarget(itemDef, bootstrap, row.targetId);
+    if (!target) return null;
+  }
   let value: unknown;
   if (row.valueOptionId) {
     const code = itemDef.options.find((o) => o.id === row.valueOptionId)?.code;
@@ -1153,5 +1177,5 @@ export function eventValueInputOf(
   } else {
     return null;
   }
-  return { itemDefinitionId: row.itemDefinitionId, target: row.targetRef, value };
+  return { itemDefinitionId: row.itemDefinitionId, target, value };
 }

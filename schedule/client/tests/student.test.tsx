@@ -155,8 +155,10 @@ describe("the student view on the staff screen (Issue #46)", () => {
     // Move to December with the editor still open: the editor
     // closes with the month, December stands unset, and there
     // is no save button left to press November's text into it.
-    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
-    await screen.findByText("2026年12月");
+    fireEvent.click(screen.getAllByRole("button", { name: "次の月" })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("12月"),
+    );
     expect(screen.queryByLabelText("生活目標")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "保存" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "今月の目標を編集" })).toBeInTheDocument();
@@ -211,6 +213,7 @@ const STUDENT_VIEW = {
       dutyDefinitionId: null,
       targetGroupId: null,
       groupSameValues: true,
+      lineBreakParts: false,
       widthHint: null,
       sort: 1,
     },
@@ -222,6 +225,7 @@ const STUDENT_VIEW = {
       dutyDefinitionId: null,
       targetGroupId: null,
       groupSameValues: true,
+      lineBreakParts: false,
       widthHint: null,
       sort: 2,
     },

@@ -1,10 +1,14 @@
 import {
+  ENTRY_TEXT_COLOR_HEX,
   addDays,
   applyEntryOrder,
+  clockStartMinutes,
   formatGroupedValues,
+  groupSameValues,
   leaveSlotsDisplayText,
   weekStartOf,
   weekdayOf,
+  type EntryTextColor,
   type LeaveSlot,
   type LeaveSlotsTime,
   type Weekday,
@@ -83,9 +87,21 @@ export interface PrintContext {
   roles: Record_[];
   roleAssignments: Record_[];
   locations: DefinitionSet["locations"];
+  /** The school's badge definitions (Issue #251): an entry's
+   *  badge id resolves against these for its word and colour. */
+  badges: DefinitionSet["badges"];
   staff: Record_[];
   grades: Record_[];
   dayPatterns: Record_[];
+  /** The view's showEventTime (Issue #191): false prints the
+   *  entry lines by title alone, the way the view's own screen
+   *  reads. It governs the absences' times as well as the
+   *  events' (Issue #225). Undefined — a caller that does not
+   *  speak for a view — prints the times, as every view that
+   *  never said does. Set by the publish action from the view's
+   *  layout params, so the snapshot built from the same context
+   *  carries the same lines. */
+  showEventTime?: boolean;
 }
 
 export interface RenderPublicationInput {
@@ -180,10 +196,213 @@ function eventTimeText(event: Record_): string {
   if (t["kind"] === "clock" && typeof t["startsAt"] === "string") {
     return typeof t["endsAt"] === "string"
       ? `${t["startsAt"]}〜${t["endsAt"]} `
-      : `${t["startsAt"]} `;
+      : `${t["startsAt"]}〜 `;
   }
   if (t["kind"] === "half_day") return t["half"] === "pm" ? "午後 " : "午前 ";
   return "";
+}
+
+/** The time prefix as this document prints it: nothing at all
+ *  when the view hides event times (Issue #191). */
+function printedEventTimeText(event: Record_, ctx: PrintContext): string {
+  return ctx.showEventTime === false ? "" : eventTimeText(event);
+}
+
+/** The leading time of one absence's line, exactly as the
+ *  screen's absenceTimeText composes it (Issue #225): a clock
+ *  time or range, a half day, or — for absences only — a span
+ *  of periods as 「2〜4限」. Nothing when the view hides times,
+ *  nothing for an all-day absence, and nothing for a leave
+ *  taken by slots, whose marks already say the hours. */
+function absenceTimeText(absence: Record_, ctx: PrintContext): string {
+  if (ctx.showEventTime === false) return "";
+  const time = absence["time"];
+  if (typeof time !== "object" || time === null) return "";
+  const t = time as Record<string, unknown>;
+  if (t["kind"] === "clock" && typeof t["startsAt"] === "string") {
+    return typeof t["endsAt"] === "string"
+      ? `${t["startsAt"]}〜${t["endsAt"]} `
+      : `${t["startsAt"]}〜 `;
+  }
+  if (t["kind"] === "half_day") return t["half"] === "pm" ? "午後 " : "午前 ";
+  if (t["kind"] === "periods" && typeof t["from"] === "number" && typeof t["to"] === "number") {
+    return t["from"] === t["to"] ? `${t["from"]}限 ` : `${t["from"]}〜${t["to"]}限 `;
+  }
+  return "";
+}
+
+/** A leading time on an entry line, as the screens split it
+ *  (client/src/cellText.tsx): a clock time or range — a
+ *  start-only time ends in the wave dash alone — or a half
+ *  day, before the title. An absence's span of periods
+ *  ("2〜4限 ", "3限 ") stands in the time column too
+ *  (Issue #225). */
+const TIME_PREFIX = /^(\d{1,2}:\d{2}(?:〜\d{1,2}:\d{2}|〜)?|午前|午後|\d+〜\d+限|\d+限) (?=\S)/;
+
+/** A range's time split at the wave dash, as the screens split
+ *  it (client/src/cellText.tsx): the start carries the dash,
+ *  the end stands alone, so the stylesheet can stack the end
+ *  under the start in a narrow cell (Issue #212). */
+const TIME_RANGE_PARTS = /^(\d{1,2}:\d{2}〜)(\d{1,2}:\d{2})$/;
+
+/** One entry line as document HTML: a leading time stands in
+ *  the fixed time column (the .entry-time of the document's
+ *  stylesheet, the screens' width), so the printed titles line
+ *  up the way the screen's do. A line without a leading time
+ *  prints as it is. The line's text is unchanged — the column
+ *  is the stylesheet's width, never padding characters, and a
+ *  range's two boxes join with no characters between them. */
+function entryLineHtml(line: string, badge?: PrintBadge | null): string {
+  const badgePart = badge ? `${badgeHtml(badge)} ` : "";
+  const match = TIME_PREFIX.exec(line);
+  if (!match) return `${badgePart}${esc(line)}`;
+  const time = match[1] as string;
+  const range = TIME_RANGE_PARTS.exec(time);
+  const start = range ? (range[1] as string) : time;
+  const end = range ? (range[2] as string) : null;
+  const timeHtml =
+    end !== null
+      ? `<span class="entry-time-start">${esc(start)}</span><span class="entry-time-end">${esc(end)}</span>`
+      : `<span class="entry-time-start">${esc(start)}</span>`;
+  // The badge stands between the time and the title (Issue
+  // #251, 論点2): the time column keeps its width, and the
+  // badge leads the title it marks.
+  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> ${badgePart}<span class="entry-title">${esc(line.slice(match[0].length))}</span></span>`;
+}
+
+/** One entry's or value's text style as printed (Issue #250,
+ *  論点5): the colour and bold the entry stands in on screen
+ *  print with it. The document's stylesheet carries the same
+ *  palette classes as the screen's, so a line wraps in the
+ *  classes its style names. */
+export interface PrintEntryStyle {
+  textColor: EntryTextColor | null;
+  bold: boolean;
+}
+
+export const PLAIN_PRINT_STYLE: PrintEntryStyle = { textColor: null, bold: false };
+
+/** A platform record's style: the symbol it stores, read
+ *  against the fixed palette — a value outside it (a record
+ *  shaped before the palette, or by another writer) prints
+ *  plain rather than in a colour the document has no rule for. */
+function recordStyle(record: Record_): PrintEntryStyle {
+  const raw = record["textColor"];
+  const textColor =
+    typeof raw === "string" && raw in ENTRY_TEXT_COLOR_HEX ? (raw as EntryTextColor) : null;
+  return { textColor, bold: record["bold"] === true };
+}
+
+/** A daily value row's style, the row's own two fields. */
+function dailyValueStyle(value: DailyValueRow): PrintEntryStyle {
+  const raw = value.textColor;
+  const textColor =
+    typeof raw === "string" && raw in ENTRY_TEXT_COLOR_HEX ? (raw as EntryTextColor) : null;
+  return { textColor, bold: value.bold === true };
+}
+
+function printStylesEqual(a: PrintEntryStyle, b: PrintEntryStyle): boolean {
+  return a.textColor === b.textColor && a.bold === b.bold;
+}
+
+/** A badge as printed (Issue #251): the word and the colour of
+ *  the school's definition the entry names. The definitions
+ *  ride in the print context; an id they do not carry — a
+ *  definition deleted since, which the delete clears from the
+ *  entries, so this is only a stale bundle's caution — prints
+ *  no badge. */
+export interface PrintBadge {
+  label: string;
+  color: EntryTextColor;
+}
+
+function badgeOf(ctx: PrintContext, badgeId: string | null): PrintBadge | null {
+  if (badgeId === null) return null;
+  const found = ctx.badges.find((b) => b.id === badgeId);
+  if (!found || !(found.color in ENTRY_TEXT_COLOR_HEX)) return null;
+  return { label: found.label, color: found.color as EntryTextColor };
+}
+
+/** A platform record's badge, resolved against the context. */
+function recordBadge(record: Record_, ctx: PrintContext): PrintBadge | null {
+  return badgeOf(ctx, stringField(record, "badgeId"));
+}
+
+/** A daily value row's badge, resolved against the context. */
+function dailyValueBadge(value: DailyValueRow, ctx: PrintContext): PrintBadge | null {
+  return badgeOf(ctx, value.badgeId);
+}
+
+function printBadgesEqual(a: PrintBadge | null, b: PrintBadge | null): boolean {
+  return a?.label === b?.label && a?.color === b?.color;
+}
+
+/** A badge's document HTML: the word in its colour's frame,
+ *  standing before the title it marks. */
+function badgeHtml(badge: PrintBadge): string {
+  return `<span class="entry-badge entry-badge-${badge.color}">${esc(badge.label)}</span>`;
+}
+
+/** The stylesheet classes a style prints under: the colour
+ *  class and the bold class, either possibly absent. */
+function styleClassOf(style: PrintEntryStyle): string {
+  return [
+    style.textColor !== null ? `entry-color-${style.textColor}` : "",
+    style.bold ? "entry-bold" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** A style's classes as a class-attribute suffix: a leading
+ *  space and the classes, or nothing for a plain style — so a
+ *  plain line's markup is byte-for-byte what it was before the
+ *  styles existed. */
+function styleSuffix(style: PrintEntryStyle): string {
+  const cls = styleClassOf(style);
+  return cls ? ` ${cls}` : "";
+}
+
+/** One printed line with the style it stands in; an unstyled
+ *  leading part (a calendar line's item name) rides in
+ *  `prefix`, outside the style. A line of several styled
+ *  parts (a calendar cell's daily one-liner, whose values may
+ *  differ in style) carries them in `parts` instead: `text`
+ *  is their "／" join, and the document joins the parts with
+ *  an unstyled separator. */
+export interface StyledPrintLine {
+  text: string;
+  style: PrintEntryStyle;
+  prefix?: string;
+  /** The badge the line wears (Issue #251), standing before
+   *  its title; a line of parts carries each part's badge in
+   *  the part instead. */
+  badge?: PrintBadge | null;
+  parts?: { text: string; style: PrintEntryStyle; badge?: PrintBadge | null }[];
+}
+
+/** A calendar cell's line as HTML: plain text in its style's
+ *  span — or, a daily one-liner, its parts each in their own
+ *  style joined by an unstyled "／", under the item name the
+ *  prefix carries. */
+function styledCalendarLineHtml(line: StyledPrintLine): string {
+  const prefix = line.prefix ? esc(line.prefix) : "";
+  if (line.parts) {
+    return (
+      prefix +
+      line.parts
+        .map((part, i) => {
+          const cls = styleClassOf(part.style);
+          const sep = i > 0 ? '<span class="part-sep">／</span>' : "";
+          const badge = part.badge ? `${badgeHtml(part.badge)} ` : "";
+          return `${sep}${badge}${cls ? `<span class="${cls}">${esc(part.text)}</span>` : esc(part.text)}`;
+        })
+        .join("")
+    );
+  }
+  const cls = styleClassOf(line.style);
+  const badge = line.badge ? `${badgeHtml(line.badge)} ` : "";
+  return `${prefix}${badge}${cls ? `<span class="${cls}">${esc(line.text)}</span>` : esc(line.text)}`;
 }
 
 function staffName(ctx: PrintContext, personId: string | null): string {
@@ -262,11 +481,13 @@ function provisionalLineText(event: Record_, ctx: PrintContext): string {
   return location ? `${head}（${location}）` : head;
 }
 
-/** The absence templates whose provisional entries a sibling
- *  column of the same view claims as its own (the entry cells'
- *  rule): the event column leaves a claimed provisional to its
- *  own column, so nothing prints twice. */
-function claimedProvisionalLabels(
+/** The event kinds a sibling column of the same view claims as
+ *  its own (the entry cells' rule): a column bound to one event
+ *  template (the 〆切 column to the deadline template) takes that
+ *  kind's events, and the event column leaves them to it, so
+ *  nothing prints twice (Issue #217, 論点5). The plain event
+ *  kind is never claimed: it is the event column's own. */
+function claimedEventKinds(
   column: ViewColumnRow,
   columns: ViewColumnRow[],
   ctx: PrintContext,
@@ -276,17 +497,18 @@ function claimedProvisionalLabels(
     if (sibling.id === column.id || sibling.sourceKind !== "daily_item") continue;
     const item = ctx.itemDefinitions.find((i) => i.id === sibling.itemDefinitionId);
     if (!item || item.valueType !== "event_list") continue;
-    if (item.key === "staff_movement") {
-      for (const t of ctx.kindTemplates) {
-        if (t.subjectKind === "absence") claimed.add(t.name);
-      }
-      continue;
-    }
     const bound =
       ctx.kindTemplates.find((t) => t.key === item.key || t.kindCode === item.key) ?? null;
-    if (bound?.subjectKind === "absence") claimed.add(bound.name);
+    if (bound?.subjectKind === "event" && bound.kindCode !== "event") claimed.add(bound.kindCode);
   }
   return claimed;
+}
+
+/** The school's leave template, if it has one: the absence kind
+ *  Issue #217 took out of the 職員動静 bundle into a column of
+ *  its own (the entry cells' rule, kept in step). */
+function leaveTemplateOf(ctx: PrintContext) {
+  return templateForKind(ctx, "absence", "leave");
 }
 
 /** One absence's line, led the way its kind template prescribes
@@ -306,6 +528,12 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
   const kind = stringField(absence, "kind") ?? "";
   const template = templateForKind(ctx, "absence", kind);
   const purpose = stringField(absence, "purpose");
+  // The line is led by the absence's time (Issue #225), as on
+  // screen. A gathered line's members share one group key,
+  // which carries the time itself, so the first member's time
+  // is every member's — the time prints exactly when all
+  // members share it.
+  const prefix = absenceTimeText(absence, ctx);
   if (template?.displaySource === "person") {
     const subdivision = stringField(absence, "subdivisionKey");
     // A leave taken by slots (Issue #202) reads as the name and
@@ -326,38 +554,53 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
           ] as string | undefined) ?? subdivision)
         : "休暇";
       const slots = ctx.leaveSlots as unknown as LeaveSlot[];
+      // No time prefix here (Issue #225, 論点2): the slots'
+      // marks already say the hours taken, as on screen.
       return `${name} ${leaveSlotsDisplayText(time as LeaveSlotsTime, slots, label)}`;
     }
-    if (!subdivision) return name;
+    if (!subdivision) return `${prefix}${name}`;
     const found = ctx.absenceSubdivisions.find(
       (s) => s["code"] === kind && s["key"] === subdivision,
     );
     const label = (found && stringField(found, "label")) ?? subdivision;
-    return `${name}（${label}）`;
+    return `${prefix}${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {
     // Name, purpose, and the place in brackets (Issue #177):
     // 田中先生 県教研大会（県庁）. Either text may be missing.
     const location = stringField(absence, "location");
     const head = purpose ? `${name} ${purpose}` : name;
-    return location ? `${head}（${location}）` : head;
+    return location ? `${prefix}${head}（${location}）` : `${prefix}${head}`;
   }
-  return purpose ?? name;
+  return `${prefix}${purpose ?? name}`;
 }
 
-/** The group key of an absence entered together with others
- *  under one role (Issue #204, decision F), exactly as the
- *  screen's lib computes it. */
+/** The key two absences share when they stand together in
+ *  one line: their content — kind, subdivision, purpose,
+ *  place, time and certainty — blanks trimmed (Issue #226),
+ *  and their text style (Issue #250: one printed line stands
+ *  in one style, so absences that differ in colour or bold
+ *  stand in lines of their own), exactly as the screen's lib
+ *  computes it. An absence without a purpose, and a leave,
+ *  never join a line. */
 function absenceGroupKey(absence: Record_): string | null {
-  const groupId = stringField(absence, "groupId");
-  if (groupId === null) return null;
+  if (stringField(absence, "kind") === "leave") return null;
+  const purpose = stringField(absence, "purpose")?.trim() ?? "";
+  if (purpose === "") return null;
+  const style = recordStyle(absence);
   return [
-    groupId,
     stringField(absence, "kind") ?? "",
     stringField(absence, "subdivisionKey") ?? "",
-    stringField(absence, "purpose") ?? "",
-    stringField(absence, "location") ?? "",
+    purpose,
+    stringField(absence, "location")?.trim() ?? "",
     JSON.stringify(absence["time"] ?? null),
+    stringField(absence, "certainty") ?? "confirmed",
+    style.textColor ?? "",
+    style.bold ? "bold" : "",
+    // The badge stands in the key too (Issue #251): a gathered
+    // line wears one badge, so absences whose badges differ
+    // never gather, exactly as a different style parts them.
+    stringField(absence, "badgeId") ?? "",
   ].join("\n");
 }
 
@@ -375,8 +618,9 @@ function roleHoldersOn(ctx: PrintContext, roleId: string, date: string): Set<str
   return holders;
 }
 
-/** A day's absences as line entries, groups gathered into one
- *  line as on screen (decision F): the entry stands at its
+/** A day's absences as line entries, absences of one content
+ *  gathered into one line as on screen (Issue #204 decision F,
+ *  widened to content by Issue #226): the entry stands at its
  *  first member's place and orders by that member in the day's
  *  saved entry order. */
 function absenceLineEntries(
@@ -424,9 +668,10 @@ function absenceLineEntries(
  * The lines of one entry column (an event_category column, or a
  * daily_item column whose item is an event list): which records
  * the column shows follows the entry cells' plan — the event
- * column shows the day's events and absences, 職員動静 shows the
- * absences and every absence kind's provisionals, a column bound
- * to one template shows that kind's records.
+ * column shows the day's events alone (Issue #217), 職員動静
+ * shows the absences and provisionals of every absence kind
+ * except leave, a column bound to one template shows that kind's
+ * records.
  */
 function entryLines(
   day: RangeDay,
@@ -434,15 +679,33 @@ function entryLines(
   columns: ViewColumnRow[],
   ctx: PrintContext,
 ): string[] {
-  // The day's saved entry order (Issue #178) arranges the
-  // lines here exactly as on screen: the shared rule puts the
-  // saved entries first in their sequence, the rest after.
-  const lines = (events: Record_[], absences: Record_[], absenceFamily: boolean): string[] => {
+  return entryStyledLines(day, column, columns, ctx).map((line) => line.text);
+}
+
+/** The entry lines with the style each stands in (Issue
+ *  #250): an event's line in its record's style, a gathered
+ *  absence line in its members' one shared style — the first
+ *  member's record carries it, as it carries the line's place. */
+function entryStyledLines(
+  day: RangeDay,
+  column: ViewColumnRow,
+  columns: ViewColumnRow[],
+  ctx: PrintContext,
+): StyledPrintLine[] {
+  // The shared entry order (Issues #178 and #228) arranges
+  // the lines here exactly as on screen: clock-timed lines
+  // first in start-time order, the rest by the day's saved
+  // entry order.
+  const lines = (
+    events: Record_[],
+    absences: Record_[],
+    absenceFamily: boolean,
+  ): StyledPrintLine[] => {
     const entries = [
       ...events.map((e) => ({
         kind: "event" as const,
         record: e,
-        text: `${eventTimeText(e)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e, ctx) : eventTitle(e)}`,
+        text: `${printedEventTimeText(e, ctx)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e, ctx) : eventTitle(e)}`,
       })),
       ...absenceLineEntries(absences, ctx, day.date).map((a) => ({
         kind: "absence" as const,
@@ -454,25 +717,42 @@ function entryLines(
       entries,
       (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
       day.entryOrder,
-    ).map((entry) => entry.text);
+      (entry) => clockStartMinutes(entry.record["time"]),
+    ).map((entry) => ({
+      text: entry.text,
+      style: recordStyle(entry.record),
+      badge: recordBadge(entry.record, ctx),
+    }));
   };
   if (column.sourceKind === "event_category") {
-    const claimed = claimedProvisionalLabels(column, columns, ctx);
+    const claimedKinds = claimedEventKinds(column, columns, ctx);
+    // Events only (Issue #217, 論点1 (b)): no absences and no
+    // provisional entries print here, in any view, and an event
+    // whose kind a sibling column claims (a deadline, where the
+    // view carries a 〆切 column) prints in that column instead.
     return lines(
       day.events.filter((e) => {
-        const provisional = provisionalTemplateOf(e, ctx);
-        return !provisional || !claimed.has(provisional.name);
+        if (provisionalTemplateOf(e, ctx)) return false;
+        const kind = stringField(e, "kind");
+        return kind === null || !claimedKinds.has(kind);
       }),
-      day.absences,
+      [],
       false,
     );
   }
   const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   if (!item || item.valueType !== "event_list") return [];
   if (item.key === "staff_movement") {
+    // The absence bundle except leave (Issue #217, 論点2): leave
+    // absences and leave provisionals print in the leave column,
+    // in every view, whether the view carries it or not.
+    const leave = leaveTemplateOf(ctx);
     return lines(
-      day.events.filter((e) => provisionalTemplateOf(e, ctx) !== null),
-      day.absences,
+      day.events.filter((e) => {
+        const provisional = provisionalTemplateOf(e, ctx);
+        return provisional !== null && provisional.key !== leave?.key;
+      }),
+      leave ? day.absences.filter((a) => a["kind"] !== leave.kindCode) : day.absences,
       true,
     );
   }
@@ -554,32 +834,110 @@ function axisEntries(item: ItemDefinitionRow, ctx: PrintContext): { id: string; 
   return [];
 }
 
-/** One daily_item cell's text, with the 4.8.2 grouping — the
- *  screen's dailyCellText rule, unchanged. */
-function dailyCellText(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
+/** One daily_item cell's parts as plain texts, with the
+ *  4.8.2 grouping — the screen's dailyCellText rule,
+ *  unchanged: the values without a target first, then one
+ *  part per target group. */
+function dailyCellParts(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string[] {
+  return dailyCellStyledParts(day, column, ctx).map((part) => part.text);
+}
+
+/** The cell's parts with the style each stands in (Issue
+ *  #250), composed exactly as the screen's dailyCellStyledParts
+ *  composes them: a value without a target is a part in its
+ *  own style, and the target axis's grouping runs inside a
+ *  run of one style — values that look different never share
+ *  a grouped part, and a grouped part stands in the style its
+ *  values share. */
+function dailyCellStyledParts(
+  day: RangeDay,
+  column: ViewColumnRow,
+  ctx: PrintContext,
+): StyledPrintLine[] {
   const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
-  if (!item) return "";
+  if (!item) return [];
   const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
-  if (values.length === 0) return "";
+  if (values.length === 0) return [];
   const plain = values.filter((v) => targetNameOf(v, ctx) === null);
   const targeted = values.filter((v) => targetNameOf(v, ctx) !== null);
-  const parts: string[] = plain.map((v) => dailyValueText(v, item));
+  const parts: StyledPrintLine[] = plain.map((v) => ({
+    text: dailyValueText(v, item),
+    style: dailyValueStyle(v),
+    badge: dailyValueBadge(v, ctx),
+  }));
   if (targeted.length > 0) {
-    const byTarget = new Map<string, string>();
+    const byTarget = new Map<
+      string,
+      { text: string; style: PrintEntryStyle; badge: PrintBadge | null }
+    >();
     for (const v of targeted) {
       const name = targetNameOf(v, ctx);
-      if (name) byTarget.set(name, dailyValueText(v, item));
+      if (name)
+        byTarget.set(name, {
+          text: dailyValueText(v, item),
+          style: dailyValueStyle(v),
+          badge: dailyValueBadge(v, ctx),
+        });
     }
     const entries = axisEntries(item, ctx)
       .filter((e) => byTarget.has(e.name))
-      .map((e) => ({ name: e.name, value: byTarget.get(e.name) ?? null }));
+      .map((e) => ({
+        name: e.name,
+        value: byTarget.get(e.name)?.text ?? null,
+        style: byTarget.get(e.name)?.style ?? PLAIN_PRINT_STYLE,
+        badge: byTarget.get(e.name)?.badge ?? null,
+      }));
     const known = new Set(entries.map((e) => e.name));
-    for (const [name, text] of byTarget) {
-      if (!known.has(name)) entries.push({ name, value: text });
+    for (const [name, cell] of byTarget) {
+      if (!known.has(name))
+        entries.push({ name, value: cell.text, style: cell.style, badge: cell.badge });
     }
-    parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
+    // The grouping runs inside a run of one style, in both
+    // drawings: a run's entries group together (the same-value
+    // grouping, or one part per group in a line-break column,
+    // Issue #240), and each part stands in its run's style.
+    // A run shares one badge too (Issue #251): values wearing
+    // different badges never group, exactly as values in
+    // different styles do not.
+    let run: typeof entries = [];
+    const flush = () => {
+      if (run.length === 0) return;
+      const style = (run[0] as (typeof entries)[number]).style;
+      const badge = (run[0] as (typeof entries)[number]).badge;
+      if (column.lineBreakParts) {
+        for (const g of groupSameValues(run, { groupSameValues: column.groupSameValues })) {
+          parts.push({ text: `${g.label} ${g.value}`, style, badge });
+        }
+      } else {
+        parts.push({
+          text: formatGroupedValues(run, { groupSameValues: column.groupSameValues }),
+          style,
+          badge,
+        });
+      }
+      run = [];
+    };
+    for (const entry of entries) {
+      if (
+        run.length > 0 &&
+        (!printStylesEqual(entry.style, (run[0] as (typeof entries)[number]).style) ||
+          !printBadgesEqual(entry.badge, (run[0] as (typeof entries)[number]).badge))
+      ) {
+        flush();
+      }
+      run.push(entry);
+    }
+    flush();
   }
-  return parts.filter((p) => p !== "").join("／");
+  return parts.filter((p) => p.text !== "");
+}
+
+/** One daily_item cell's text: the parts joined by "／", or —
+ *  a column that asks for it (Issue #240) — one part per line,
+ *  joined by newlines so the printed lines and the snapshot's
+ *  text tell the same story. */
+function dailyCellText(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
+  return dailyCellParts(day, column, ctx).join(column.lineBreakParts ? "\n" : "／");
 }
 
 /** One duty cell's lines: the holders by slot, with the （交代）
@@ -593,6 +951,48 @@ function dutyLines(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): str
     const prefix = a.slot === "am" ? "午前 " : a.slot === "pm" ? "午後 " : "";
     return `${prefix}${staffName(ctx, a.personId)}${a.origin === "swap" ? "（交代）" : ""}`;
   });
+}
+
+/**
+ * One duty cell's parts in vertical writing (Issue #241): the
+ * holders stand as upright strips side by side, the morning
+ * holder on the right and the afternoon holder on the left,
+ * with no 午前 / 午後 labels — the two strips' places say
+ * which is which, as the spreadsheet this replaces drew it.
+ * A day with one holder is one strip.
+ */
+function dutyVerticalParts(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string[] {
+  const slotOrder = ["am", "pm", "all_day", "week"];
+  const assignments = [...day.dutyAssignments]
+    .filter((a) => a.dutyDefinitionId === column.dutyDefinitionId)
+    .sort((a, b) => slotOrder.indexOf(a.slot) - slotOrder.indexOf(b.slot));
+  const parts = assignments.map((a) => ({
+    slot: a.slot,
+    text: `${staffName(ctx, a.personId)}${a.origin === "swap" ? "（交代）" : ""}`,
+  }));
+  const amIndex = parts.findIndex((p) => p.slot === "am");
+  const pmIndex = parts.findIndex((p) => p.slot === "pm");
+  if (amIndex >= 0 && pmIndex === amIndex + 1) {
+    const am = parts[amIndex] as (typeof parts)[number];
+    parts[amIndex] = parts[pmIndex] as (typeof parts)[number];
+    parts[pmIndex] = am;
+  }
+  return parts.map((p) => p.text);
+}
+
+/** A cell's parts standing in vertical writing (Issue #241):
+ *  one upright strip a part, side by side. The parts are
+ *  plain text here and escaped; entry lines, which carry
+ *  their own markup, use verticalEntryHtml below. A duty's
+ *  holders carry the duty class: their strips never wrap
+ *  (Issue #241 re-review) — wrapped, the afternoon holder
+ *  would stand over the morning one and the places that say
+ *  which is which would be lost; on paper the column widens
+ *  to fit the pair instead, as it does for any wide content. */
+function verticalHtml(parts: string[], duty = false): string {
+  return `<span class="cell-vertical${duty ? " cell-vertical-duty" : ""}">${parts
+    .map((part) => `<span class="v-strip">${esc(part)}</span>`)
+    .join("")}</span>`;
 }
 
 function dayAttributeText(day: RangeDay): string {
@@ -615,32 +1015,173 @@ export function columnLabel(column: ViewColumnRow, ctx: PrintContext): string {
   return ctx.dutyDefinitions.find((d) => d.id === column.dutyDefinitionId)?.name ?? "当番";
 }
 
+/** The one-line stand's limit for a part, in characters — the
+ *  screen's SEGMENT_MAX (client/src/cellText.tsx), kept the
+ *  same here: a part up to this length carries the part class
+ *  when it stands joined to its neighbours, and a longer one
+ *  part-long, the screen's seg / seg-long naming. The limit
+ *  names the class only: how a part wraps is the printed
+ *  column's width to decide, never the character count — the
+ *  document's stylesheet gives both classes, and the
+ *  one-per-line part-line, the screen's fixed-table treatment
+ *  (a part stands whole while it fits the column and breaks
+ *  inside itself only when it is wider), so no part can force
+ *  the printed table past the paper's width (Issue #240,
+ *  re-review). */
+const PART_LINE_MAX = 20;
+
 function cellHtml(
   day: RangeDay,
   column: ViewColumnRow,
   columns: ViewColumnRow[],
   ctx: PrintContext,
+  narrowColumns: ReadonlySet<string>,
 ): string {
+  const lineClass = narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line";
   if (column.sourceKind === "event_category") {
-    return entryLines(day, column, columns, ctx)
-      .map((line) => `<div>${esc(line)}</div>`)
+    const lines = entryStyledLines(day, column, columns, ctx);
+    // Vertical writing (Issue #241): the lines stand as
+    // upright strips side by side instead of stacking. A
+    // styled line's strip carries its style (Issue #250).
+    if (column.verticalWriting) {
+      return `<span class="cell-vertical">${lines
+        .map(
+          (line) =>
+            `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</span>`,
+        )
+        .join("")}</span>`;
+    }
+    return lines
+      .map(
+        (line) =>
+          `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</div>`,
+      )
       .join("");
   }
   if (column.sourceKind === "daily_item") {
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
-      return entryLines(day, column, columns, ctx)
-        .map((line) => `<div>${esc(line)}</div>`)
+      const lines = entryStyledLines(day, column, columns, ctx);
+      if (column.verticalWriting) {
+        return `<span class="cell-vertical">${lines
+          .map(
+            (line) =>
+              `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</span>`,
+          )
+          .join("")}</span>`;
+      }
+      return lines
+        .map(
+          (line) =>
+            `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</div>`,
+        )
         .join("");
     }
-    return esc(dailyCellText(day, column, ctx));
+    if (column.verticalWriting) {
+      // The parts stand as strips, each in its own value's
+      // style (Issue #250). A part splits at its own "／" —
+      // a grouped run's text joins its groups with them, and
+      // the strips stand per segment as they always did —
+      // except a free text's, whose "／" belong to the prose
+      // and stand inside its part (Issue #241 review), as on
+      // screen.
+      const styledParts = dailyCellStyledParts(day, column, ctx);
+      const parts =
+        item?.valueType === "text"
+          ? styledParts
+          : styledParts.flatMap((part) =>
+              part.text.split("／").map((text, i) => ({
+                text,
+                style: part.style,
+                badge: i === 0 ? (part.badge ?? null) : null,
+              })),
+            );
+      return parts.length > 0
+        ? `<span class="cell-vertical">${parts
+            .map(
+              (part) =>
+                `<span class="v-strip${styleSuffix(part.style)}">${part.badge ? `${badgeHtml(part.badge)} ` : ""}${esc(part.text)}</span>`,
+            )
+            .join("")}</span>`
+        : "";
+    }
+    if (column.lineBreakParts) {
+      // One part per line (Issue #240), the way dutyLines
+      // stands its lines: each part in its own block, and no
+      // "／" between them. Every part carries the part-line
+      // class, long ones too: the class's rule in the
+      // document's own stylesheet is the screen's fixed-table
+      // treatment of a .seg-line — no one-line stand, and the
+      // line wraps inside itself when it is wider than the
+      // printed column, so a line never forces the column
+      // (and the table) past the paper's width.
+      return dailyCellStyledParts(day, column, ctx)
+        .map(
+          (part) =>
+            `<div class="part-line${styleSuffix(part.style)}">${part.badge ? `${badgeHtml(part.badge)} ` : ""}${esc(part.text)}</div>`,
+        )
+        .join("");
+    }
+    // The joined drawing (Issue #240, decision 5): the parts
+    // stand in spans of their own, so a part that fits the
+    // printed column never breaks inside itself here either.
+    return joinedCellHtml(day, column, ctx);
   }
   if (column.sourceKind === "duty") {
+    if (column.verticalWriting) return verticalHtml(dutyVerticalParts(day, column, ctx), true);
     return dutyLines(day, column, ctx)
       .map((line) => `<div>${esc(line)}</div>`)
       .join("");
   }
+  if (column.verticalWriting) {
+    const text = dayAttributeText(day);
+    return text === "" ? "" : verticalHtml([text]);
+  }
   return esc(dayAttributeText(day));
+}
+
+/** One daily_item cell's joined value as printed — the
+ *  screen's SegmentedText (client/src/cellText.tsx) drawn the
+ *  same way: the value split at its "／"s, each part in a span
+ *  of its own, a <wbr> before every part after the first, and
+ *  the "／" itself inside the part before it, in a part-sep
+ *  span the stylesheet draws quieter. A part up to
+ *  PART_LINE_MAX carries the part class and a longer one
+ *  part-long, and the stylesheet gives both the screen's
+ *  fixed-table treatment: a part stands as its own box,
+ *  capped at the column's width, so a part that fits the
+ *  printed column moves whole to the next line — the column
+ *  breaks after a "／", never inside a grade or a time
+ *  (Issue #240, decision 5) — and a part wider than the
+ *  column wraps inside its own box instead of forcing the
+ *  table past the paper's width. A value of a single part
+ *  stands in its span too (Issue #240, re-review): with no
+ *  span the wrap rule never reaches it, and a long unbroken
+ *  run of digits in a cell of its own would hold the printed
+ *  table past the paper's width on its least width. */
+function joinedCellHtml(day: RangeDay, column: ViewColumnRow, ctx: PrintContext): string {
+  // The segments are the styled parts split at their own
+  // "／" as well (Issue #250): a grouped run's text joins its
+  // groups with them, and the printed cell segments there
+  // exactly as it always did — each segment in its part's
+  // style, and the "／" between segments in the segment
+  // before it, unstyled: the separator takes no colour, as
+  // on screen.
+  const segments = dailyCellStyledParts(day, column, ctx).flatMap((part) =>
+    part.text.split("／").map((text, i) => ({
+      text,
+      style: part.style,
+      badge: i === 0 ? (part.badge ?? null) : null,
+    })),
+  );
+  return segments
+    .map((segment, i) => {
+      const sep = i < segments.length - 1 ? '<span class="part-sep">／</span>' : "";
+      const cls = segment.text.length <= PART_LINE_MAX ? "part" : "part-long";
+      const badge = segment.badge ? `${badgeHtml(segment.badge)} ` : "";
+      return `${i > 0 ? "<wbr>" : ""}<span class="${cls}${styleSuffix(segment.style)}">${badge}${esc(segment.text)}${sep}</span>`;
+    })
+    .join("");
 }
 
 /**
@@ -697,13 +1238,27 @@ export function calendarDayText(
   columns: ViewColumnRow[],
   ctx: PrintContext,
 ): string {
+  return calendarDayStyledLines(day, columns, ctx)
+    .map((line) => `${line.prefix ?? ""}${line.text}`)
+    .join("\n");
+}
+
+/** The calendar day's lines with their styles (Issue #250):
+ *  the entry lines in their records' styles, and each daily
+ *  one-liner as its styled parts under the item's name, which
+ *  itself stands unstyled in the prefix. */
+export function calendarDayStyledLines(
+  day: RangeDay,
+  columns: ViewColumnRow[],
+  ctx: PrintContext,
+): StyledPrintLine[] {
   const entries = [
     ...day.events.map((event) => ({
       kind: "event" as const,
       record: event,
       text: provisionalTemplateOf(event, ctx)
         ? provisionalLineText(event, ctx)
-        : `${eventTimeText(event)}${eventTitle(event)}`,
+        : `${printedEventTimeText(event, ctx)}${eventTitle(event)}`,
     })),
     ...absenceLineEntries(day.absences, ctx, day.date).map((entry) => ({
       kind: "absence" as const,
@@ -711,19 +1266,45 @@ export function calendarDayText(
       text: entry.text,
     })),
   ];
-  const lines: string[] = applyEntryOrder(
+  const lines: StyledPrintLine[] = applyEntryOrder(
     entries,
     (entry) => ({ kind: entry.kind, id: stringField(entry.record, "id") ?? "" }),
     day.entryOrder,
-  ).map((entry) => entry.text);
+    (entry) => clockStartMinutes(entry.record["time"]),
+  ).map((entry) => ({
+    text: entry.text,
+    style: recordStyle(entry.record),
+    badge: recordBadge(entry.record, ctx),
+  }));
   for (const column of columns) {
     if (column.sourceKind !== "daily_item") continue;
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (!item || (item.valueType !== "symbol" && item.valueType !== "boolean")) continue;
-    const text = dailyCellText(day, column, ctx);
-    if (text) lines.push(`${item.name}：${text}`);
+    // The calendar's line is a one-liner, as the screen's
+    // grid composes it: a column that stands its parts one
+    // per line in the tables joins them here with "／", so
+    // no part stands as a line of its own without the item's
+    // name before it (Issue #240, review).
+    // Split at a part's own "／" too, so every separator of
+    // the line stands unstyled between styled segments.
+    const parts = dailyCellStyledParts(day, { ...column, lineBreakParts: false }, ctx).flatMap(
+      (part) =>
+        part.text.split("／").map((text, i) => ({
+          text,
+          style: part.style,
+          badge: i === 0 ? (part.badge ?? null) : null,
+        })),
+    );
+    if (parts.length > 0) {
+      lines.push({
+        text: parts.map((p) => p.text).join("／"),
+        style: (parts[0] as StyledPrintLine).style,
+        prefix: `${item.name}：`,
+        parts,
+      });
+    }
   }
-  return lines.join("\n");
+  return lines;
 }
 
 /** The school year (April start) a date belongs to. */
@@ -782,6 +1363,73 @@ const FONT_SIZES: Record<PublicationPrintSettings["fontScale"], string> = {
   large: "12px",
 };
 
+const PAPER_MM: Record<PublicationPrintSettings["paper"], { short: number; long: number }> = {
+  A4: { short: 210, long: 297 },
+  A3: { short: 297, long: 420 },
+};
+
+/**
+ * The columns whose entry lines take the narrow (stacked
+ * time) form on paper (Issue #212). Paper cannot measure its
+ * cells the way the screens' observer does, and a CSS
+ * container query is not available either — review measured
+ * its size containment crushing an auto-laid column here
+ * just as on the screens — so the renderer decides from what
+ * generation knows: the printable width (the paper, the
+ * orientation, the margins), halved for the two-column
+ * layout and divided by the twelve month blocks of the year
+ * table, the date column's box (the stylesheet's 92px, its
+ * padding and a border: 101px, measured), and each column's
+ * own widthHint. A column without a hint is estimated at an
+ * equal share of what the date column and the hinted columns
+ * leave: auto layout in fact shares by content, so the
+ * estimate can be off — either way the line keeps its hanging
+ * indent and its titles aligned, and only the time column's
+ * width differs.
+ */
+function narrowEntryColumnIds(
+  columns: ViewColumnRow[],
+  printSettings: PublicationPrintSettings,
+  layout: string,
+): Set<string> {
+  const paper = PAPER_MM[printSettings.paper];
+  const printableMm =
+    (printSettings.orientation === "landscape" ? paper.long : paper.short) -
+    2 * printSettings.marginMm;
+  let tablePx = printableMm * (96 / 25.4);
+  if (layout === "two_column") tablePx = (tablePx - 12) / 2;
+  if (layout === "year_columns") tablePx = tablePx / 12;
+  const hintedTotal = columns.reduce((sum, column) => sum + (column.widthHint ?? 0), 0);
+  const unhinted = columns.filter((column) => !column.widthHint);
+  const share = unhinted.length > 0 ? (tablePx - 101 - hintedTotal) / unhinted.length : 0;
+  const narrow = new Set<string>();
+  for (const column of columns) {
+    const contentPx = (column.widthHint ?? share) - 9;
+    if (contentPx < 153) narrow.add(column.id);
+  }
+  return narrow;
+}
+
+/** Whether a column's heading stands in vertical writing on
+ *  paper — the screens' rule (Issue #241 論点2), in the
+ *  renderer's own terms: a column in vertical writing, or a
+ *  short-value column (○ × and one-letter codes, an item
+ *  without targets) a person has narrowed under the shared
+ *  floor of 80px. The heading stands upright so it still
+ *  reads at that width, while the column's values stay
+ *  horizontal; widening the column stands it down again. */
+function headingStandsVerticalOnPaper(column: ViewColumnRow, ctx: PrintContext): boolean {
+  if (column.verticalWriting) return true;
+  if (column.widthHint == null || column.widthHint >= 80) return false;
+  const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  return (
+    item !== undefined &&
+    (item.valueType === "symbol" || item.valueType === "code" || item.valueType === "boolean") &&
+    item.targetGroupId == null &&
+    item.targetPlatformAxis == null
+  );
+}
+
 /**
  * Renders the issued document. The @page rule carries the print
  * settings (paper, orientation, margins) and the page-number
@@ -802,19 +1450,24 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
     minute: "2-digit",
   }).format(input.publishedAt);
   const schoolName = input.schoolName ?? "行事予定";
+  const narrowColumns = narrowEntryColumnIds(columns, printSettings, range.view.layout);
 
   const head = columns
-    .map(
-      (column) =>
-        `<th scope="col"${column.widthHint ? ` style="width:${column.widthHint}px"` : ""}>${esc(columnLabel(column, ctx))}</th>`,
-    )
+    .map((column) => {
+      const verticalHead = headingStandsVerticalOnPaper(column, ctx);
+      return `<th scope="col"${verticalHead ? ' class="col-vertical"' : ""}${column.widthHint ? ` style="width:${column.widthHint}px"` : ""}>${
+        verticalHead
+          ? `<span class="v-head">${esc(columnLabel(column, ctx))}</span>`
+          : esc(columnLabel(column, ctx))
+      }</th>`;
+    })
     .join("");
   const tableHtml = (days: RangeDay[]): string => {
     const rows = days
       .map((day) => {
         const mark = dayMark(day, ctx);
         const cells = columns
-          .map((column) => `<td>${cellHtml(day, column, columns, ctx)}</td>`)
+          .map((column) => `<td>${cellHtml(day, column, columns, ctx, narrowColumns)}</td>`)
           .join("");
         return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
       })
@@ -860,7 +1513,9 @@ ${rows}
           const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>`;
           return (
             dateCell +
-            columns.map((column) => `<td>${cellHtml(day, column, columns, ctx)}</td>`).join("")
+            columns
+              .map((column) => `<td>${cellHtml(day, column, columns, ctx, narrowColumns)}</td>`)
+              .join("")
           );
         })
         .join("");
@@ -904,11 +1559,9 @@ ${rows}
           continue;
         }
         const mark = dayMark(day, ctx);
-        const lines = calendarDayText(day, columns, ctx)
-          .split("\n")
-          .filter((line) => line !== "");
+        const lines = calendarDayStyledLines(day, columns, ctx).filter((line) => line.text !== "");
         cells.push(
-          `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${esc(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${esc(line)}</div>`).join("")}</td>`,
+          `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${esc(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${styledCalendarLineHtml(line)}</div>`).join("")}</td>`,
         );
       }
       weeks.push(`<tr>${cells.join("")}</tr>`);
@@ -958,10 +1611,16 @@ ${rows}
     undecided.length > 0
       ? `<section class="undecided"><h2>${fromMonth === toMonth ? "その月の未定" : "未定の行事"}</h2><ul>${undecided
           .flatMap((group) =>
-            group.events.map(
-              (event) =>
-                `<li>${esc(eventTitle(event))}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`,
-            ),
+            group.events.map((event) => {
+              // An undecided entry's title prints in its style
+              // too (Issue #250); the precision note after it
+              // is the document's own, unstyled.
+              const cls = styleClassOf(recordStyle(event));
+              const title = cls
+                ? `<span class="${cls}">${esc(eventTitle(event))}</span>`
+                : esc(eventTitle(event));
+              return `<li>${title}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`;
+            }),
           )
           .join("")}</ul></section>`
       : "";
@@ -994,6 +1653,32 @@ tr.closed { background: #f3f4f6; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
+.entry-timed { display: inline-flex; flex-wrap: nowrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
+.entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
+.entry-narrow .entry-time { width: 64px; }
+.entry-narrow .entry-time-end { display: block; }
+.cell-vertical { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.cell-vertical-duty { flex-wrap: nowrap; }
+.v-strip { writing-mode: vertical-rl; }
+th.col-vertical .v-head { writing-mode: vertical-rl; }
+.part-line { overflow-wrap: anywhere; }
+.entry-color-red { color: #b91c1c; }
+.entry-color-blue { color: #1d4ed8; }
+.entry-color-green { color: #166534; }
+.entry-color-orange { color: #c2410c; }
+.entry-color-purple { color: #7e22ce; }
+.entry-color-pink { color: #be185d; }
+.entry-bold { font-weight: 700; }
+.entry-badge { display: inline-block; border: 1px solid; border-radius: 6px; padding: 0 4px; font-size: 0.85em; line-height: 1.5; white-space: nowrap; }
+.entry-badge-red { color: #b91c1c; border-color: #b91c1c; background: #fdecec; }
+.entry-badge-blue { color: #1d4ed8; border-color: #1d4ed8; background: #e3ecfd; }
+.entry-badge-green { color: #166534; border-color: #166534; background: #e2f2e5; }
+.entry-badge-orange { color: #c2410c; border-color: #c2410c; background: #fdeee2; }
+.entry-badge-purple { color: #7e22ce; border-color: #7e22ce; background: #f3e8fd; }
+.entry-badge-pink { color: #be185d; border-color: #be185d; background: #fde7f1; }
+.part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.part-sep { color: #555; }
 th.year-month-head { text-align: center; font-size: 1.15em; }
 .date-cell.closed { background: #f3f4f6; }
 th.no-date, td.no-date { background: #fafafa; }

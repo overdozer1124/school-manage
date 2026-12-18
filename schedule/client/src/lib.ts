@@ -1,8 +1,10 @@
 import {
+  ENTRY_TEXT_COLOR_HEX,
   addDays,
   calendarTimeToPeriods,
   datesInRange,
   formatGroupedValues,
+  groupSameValues,
   isValidTimeString,
   leaveSlotsClockRanges,
   leaveSlotsDaySpan,
@@ -16,6 +18,7 @@ import {
   type Weekday,
 } from "@school-manage/calendar-types";
 import type {
+  BadgeDefinitionData,
   BootstrapData,
   DailyValueData,
   DutyConflictData,
@@ -330,6 +333,139 @@ export function publicationPeriodOf(pub: {
   return { from: `${pub.targetMonth}-01`, to: monthEndOf(`${pub.targetMonth}-01`) };
 }
 
+// ---- the period move in the tables' heads (Issue #242) ----------
+
+/**
+ * The month word of the head's period move: the month alone
+ * inside the school year the reader stands in, and with its
+ * calendar year outside it (Issue #242 論点1) — a month of the
+ * current school year needs no year to be told from any other,
+ * and a month of another year carries one so it is not mistaken
+ * for this year's.
+ */
+export function monthNavLabel(anchor: string, today: string): string {
+  const month = Number(anchor.slice(5, 7));
+  return schoolYearOf(anchor) === schoolYearOf(today)
+    ? `${month}月`
+    : `${anchor.slice(0, 4)}年${month}月`;
+}
+
+/** The week forms' head word (Issue #242): the span's two ends
+ *  as M/D — "12/14〜12/20". */
+export function weekNavLabel(from: string, to: string): string {
+  const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+  return `${md(from)}〜${md(to)}`;
+}
+
+/** The timeline's head word (Issue #242): its week's first day
+ *  — "12/14〜". */
+export function timelineNavLabel(from: string): string {
+  return `${Number(from.slice(5, 7))}/${Number(from.slice(8, 10))}〜`;
+}
+
+/** The anchor a month picked in the head's list moves the
+ *  display to: the month's first day. A month-shaped table
+ *  shows that month; a week-shaped one shows the week holding
+ *  its first day — the month's first week (Issue #242 論点2). */
+export function anchorForPickedMonth(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, "0")}-01`;
+}
+
+/** The anchor a school year picked in the head's list moves
+ *  the display to: the year's first day, April 1. */
+export function anchorForPickedYear(schoolYear: number): string {
+  return `${schoolYear}-04-01`;
+}
+
+/**
+ * Which period shape a view's head navigation works in (Issues
+ * #242 / #252): month-shaped tables step and pick by month,
+ * week-shaped ones by week, year-shaped ones by school year. The
+ * transposed table follows its period scope, as its range does.
+ */
+export function periodFormOf(view: ViewDefinitionData): "month" | "week" | "year" {
+  if (view.layout === "transposed") {
+    // The transposed table's axis is its period scope, the
+    // same reading transposedRange makes.
+    if (view.periodScope === "week" || view.periodScope === "two_weeks") return "week";
+    if (view.periodScope === "year") return "year";
+    return "month";
+  }
+  switch (view.layout) {
+    case "week_rows":
+    case "week_timeline":
+      return "week";
+    case "year_columns":
+      return "year";
+    default:
+      return "month";
+  }
+}
+
+/**
+ * The anchor after switching only the school year (Issue #252
+ * 論点4): the month stays the same. Month-shaped tables go to the
+ * same month of the picked year; week-shaped tables keep their
+ * week's position within the month (the nth week from the week
+ * containing the month's first day); year-shaped tables open the
+ * picked year from its April.
+ *
+ * The anchor itself always lands inside the picked month: the
+ * screens read the shown school year and month back off the
+ * anchor, so a week start spilling into the neighbouring month
+ * would name the wrong year and month in the head. Any day of
+ * the intended week that lies in the month names the same week
+ * to the range, so the week's start is clamped into the month —
+ * a first week starting in the previous month lands on the 1st,
+ * and a sixth week the picked month has not got lands on its
+ * last day, a day of its final week.
+ */
+export function anchorForYearSwitch(
+  view: ViewDefinitionData,
+  anchor: string,
+  schoolYear: number,
+): string {
+  const form = periodFormOf(view);
+  if (form === "year") return anchorForPickedYear(schoolYear);
+  const month = Number(anchor.slice(5, 7));
+  // The calendar year the month falls in within the picked school
+  // year: April–December of the year itself, January–March of the
+  // next.
+  const calendarYear = month >= 4 ? schoolYear : schoolYear + 1;
+  const first = `${calendarYear}-${String(month).padStart(2, "0")}-01`;
+  if (form === "month") return first;
+  // The week's start weekday is the one the view's own range
+  // reads: the timeline's setting (gridWeekStart), Monday for
+  // the week rows and the transposed week scopes, whose ranges
+  // stand on the local weekStartOf.
+  const start: Weekday = view.layout === "week_timeline" ? gridWeekStart(view) : "mon";
+  const anchorWeek = firstDayOfWeek(anchor, start);
+  const firstWeek = firstDayOfWeek(monthStartOf(anchor), start);
+  const weekIndex = Math.round((Date.parse(anchorWeek) - Date.parse(firstWeek)) / 604_800_000);
+  const candidate = addDays(firstDayOfWeek(first, start), weekIndex * 7);
+  if (candidate < first) return first;
+  const last = monthEndOf(first);
+  if (candidate > last) return last;
+  return candidate;
+}
+
+/**
+ * The school years the year list offers (Issue #252 論点3): from
+ * the oldest school year with records — the bootstrap's
+ * firstSchoolYear, when the school has any — through the school
+ * year after the current one, so next year's events can be
+ * entered during this one. With no records yet, only the current
+ * and next years stand.
+ */
+export function schoolYearListRange(
+  firstSchoolYear: number | null | undefined,
+  today: string,
+): { from: number; to: number } {
+  const current = schoolYearOf(today);
+  const from = firstSchoolYear != null && firstSchoolYear < current ? firstSchoolYear : current;
+  return { from, to: current + 1 };
+}
+
 /** Step the anchor by one period of the view's layout. */
 export function stepAnchor(view: ViewDefinitionData, anchor: string, dir: 1 | -1): string {
   if (view.layout === "week_rows") return addDays(anchor, dir * weekSpanOf(view));
@@ -411,23 +547,152 @@ function stringField(record: Record<string, unknown>, key: string): string | nul
   return typeof value === "string" && value !== "" ? value : null;
 }
 
+/**
+ * One entry's text style (Issue #250): a colour from the fixed
+ * palette — carried as its symbol, the shades living in the
+ * stylesheet — or null for the plain colour, and bold or not.
+ * Events and absences carry it on the platform record; a daily
+ * value carries it on its row. The style is presentation only:
+ * it never changes a line's text, only the classes the line is
+ * drawn with.
+ */
+export interface EntryStyle {
+  textColor: string | null;
+  bold: boolean;
+}
+
+export const PLAIN_ENTRY_STYLE: EntryStyle = { textColor: null, bold: false };
+
+/** The style a platform record (an event or an absence) carries;
+ *  a record shaped before the field existed reads as plain, and
+ *  a colour outside the fixed palette — the stylesheet has no
+ *  shade for it — reads as no colour. */
+export function entryStyleOf(record: Record<string, unknown>): EntryStyle {
+  const raw = stringField(record, "textColor");
+  return {
+    textColor: raw !== null && raw in ENTRY_TEXT_COLOR_HEX ? raw : null,
+    bold: record["bold"] === true,
+  };
+}
+
+/** The style one daily value carries. */
+export function dailyValueStyleOf(value: DailyValueData): EntryStyle {
+  return { textColor: value.textColor ?? null, bold: value.bold === true };
+}
+
+/**
+ * The badge an entry wears (Issue #251): the id of one of the
+ * school's badge definitions, carried on the platform record
+ * (events and absences) and on the daily value's row alike, or
+ * null for no badge. The word and its colour live on the
+ * definition; the tables resolve the id where they draw.
+ */
+export function entryBadgeIdOf(record: Record<string, unknown>): string | null {
+  return stringField(record, "badgeId");
+}
+
+/** The badge one daily value wears: the row's own id. */
+export function dailyValueBadgeIdOf(value: DailyValueData): string | null {
+  return value.badgeId ?? null;
+}
+
+/** A badge id resolved against the school's definitions: the
+ *  definition it names, or null when it names none of them —
+ *  a definition deleted since (the delete clears the entries,
+ *  so this is a stale bundle's caution) or a colour outside
+ *  the fixed palette, which the stylesheet has no frame for. */
+export function badgeDefinitionOf(
+  bootstrap: BootstrapData,
+  badgeId: string | null,
+): BadgeDefinitionData | null {
+  if (badgeId === null) return null;
+  const found = (bootstrap.badges ?? []).find((b) => b.id === badgeId);
+  if (!found || !(found.color in ENTRY_TEXT_COLOR_HEX)) return null;
+  return found;
+}
+
+export function badgesEqual(a: BadgeDefinitionData | null, b: BadgeDefinitionData | null): boolean {
+  return a?.id === b?.id;
+}
+
+export function entryStylesEqual(a: EntryStyle, b: EntryStyle): boolean {
+  return a.textColor === b.textColor && a.bold === b.bold;
+}
+
+/** The stylesheet classes a style draws with: the colour's class
+ *  and the bold class, either possibly absent. */
+export function entryStyleClassName(style: EntryStyle): string {
+  const classes: string[] = [];
+  if (style.textColor) classes.push(`entry-color-${style.textColor}`);
+  if (style.bold) classes.push("entry-bold");
+  return classes.join(" ");
+}
+
 /** The display text of one event record, as the platform shapes it. */
 export function eventTitle(event: Record<string, unknown>): string {
   return stringField(event, "title") ?? stringField(event, "kindLabel") ?? "（無題）";
 }
 
-/** A short time prefix for an event ("9:00 " etc.), when it has one. */
-export function eventTimeText(event: Record<string, unknown>): string {
+/**
+ * A short time prefix for an event ("9:00〜 " etc.), when it has
+ * one. A start-only clock time carries the wave dash with no end
+ * after it (Issue #191), so its line reads the way a range's does
+ * and the title column the stylesheet draws from the prefix (the
+ * .entry-time box) is the same width on every timed line.
+ * `showTime` is the view's showEventTime (below): a view that
+ * hides event times gets no prefix at all, and the entry reads
+ * by its title alone.
+ */
+export function eventTimeText(event: Record<string, unknown>, showTime = true): string {
+  if (!showTime) return "";
   const time = event["time"];
   if (typeof time !== "object" || time === null) return "";
   const t = time as Record<string, unknown>;
   if (t["kind"] === "clock" && typeof t["startsAt"] === "string") {
     return typeof t["endsAt"] === "string"
       ? `${t["startsAt"]}〜${t["endsAt"]} `
-      : `${t["startsAt"]} `;
+      : `${t["startsAt"]}〜 `;
   }
   if (t["kind"] === "half_day") return t["half"] === "pm" ? "午後 " : "午前 ";
   return "";
+}
+
+/**
+ * The leading time of one absence's line (Issue #225): the
+ * events' rule (eventTimeText) carried over to absences — a
+ * clock time or range, a half day as 「午前」「午後」 — and, for
+ * absences only, a span of periods as 「2〜4限」 (a single period
+ * as 「3限」), because which lessons a person misses is the
+ * point of the line. An all-day absence carries no prefix, and
+ * neither does a leave taken by slots (Issue #202): its marks
+ * already say the hours, so no clock time is added. One record
+ * holds one time for its whole span of days, so a multi-day
+ * absence reads with the same time on every day.
+ */
+export function absenceTimeText(absence: Record<string, unknown>, showTime = true): string {
+  if (!showTime) return "";
+  const time = recordTime(absence);
+  if (!time) return "";
+  if (time.kind === "clock") {
+    return time.endsAt ? `${time.startsAt}〜${time.endsAt} ` : `${time.startsAt}〜 `;
+  }
+  if (time.kind === "half_day") return time.half === "pm" ? "午後 " : "午前 ";
+  if (time.kind === "periods") {
+    return time.from === time.to ? `${time.from}限 ` : `${time.from}〜${time.to}限 `;
+  }
+  return "";
+}
+
+/**
+ * Whether a view shows entries' times (Issue #191): the view's
+ * layout_params.showEventTime, a per-view choice made on the
+ * settings 表 screen. It governs the absences' times as well
+ * as the events' (Issue #225). A view that never said — every
+ * view made before the setting existed — shows them, as it
+ * always has.
+ */
+export function showEventTimeOf(view: ViewDefinitionData): boolean {
+  return view.layoutParams?.["showEventTime"] !== false;
 }
 
 /** The text one daily value shows, before any target grouping. */
@@ -570,40 +835,126 @@ export function eventTargetIds(event: Record<string, unknown>): string[] {
 }
 
 /**
- * The text of one daily_item cell. Values that belong to targets are
- * grouped with the shared pure function of Issue #32
- * (formatGroupedValues, DESIGN schedule 4.8.2) unless the column
- * switches grouping off; values without a target are listed plainly.
+ * The parts of one daily_item cell. Values that belong to targets are
+ * grouped with the shared pure functions of Issue #32
+ * (groupSameValues / formatGroupedValues, DESIGN schedule 4.8.2)
+ * unless the column switches grouping off; values without a target
+ * are listed plainly.
+ */
+/** One part of a daily_item cell, with the text style of the
+ *  value (or of the group's values) it stands for (Issue #250),
+ *  and the badge it wears (Issue #251). */
+export interface DailyCellPart {
+  text: string;
+  style: EntryStyle;
+  badge: BadgeDefinitionData | null;
+}
+
+export function dailyCellParts(
+  day: RangeDayData,
+  column: ViewColumnData,
+  bootstrap: BootstrapData,
+): string[] {
+  return dailyCellStyledParts(day, column, bootstrap).map((p) => p.text);
+}
+
+/** The parts of one daily_item cell, each with its style. The
+ *  grouping of Issue #32 never spans two styles (Issue #250):
+ *  targets whose values agree but whose styles differ stand in
+ *  separate groups — 「1年 14:30／2年 14:30」 with only the second
+ *  bold — so the axis entries are grouped within runs of one
+ *  style, each run through the shared grouping as before. */
+export function dailyCellStyledParts(
+  day: RangeDayData,
+  column: ViewColumnData,
+  bootstrap: BootstrapData,
+): DailyCellPart[] {
+  const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  if (!item) return [];
+  const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
+  if (values.length === 0) return [];
+  const plain = values.filter((v) => targetNameOf(v, item, bootstrap) === null);
+  const targeted = values.filter((v) => targetNameOf(v, item, bootstrap) !== null);
+  const parts: DailyCellPart[] = plain.map((v) => ({
+    text: dailyValueText(v, item),
+    style: dailyValueStyleOf(v),
+    badge: badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(v)),
+  }));
+  if (targeted.length > 0) {
+    const byTarget = new Map<
+      string,
+      { text: string; style: EntryStyle; badge: BadgeDefinitionData | null }
+    >();
+    for (const v of targeted) {
+      const name = targetNameOf(v, item, bootstrap);
+      if (name)
+        byTarget.set(name, {
+          text: dailyValueText(v, item),
+          style: dailyValueStyleOf(v),
+          badge: badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(v)),
+        });
+    }
+    const entries = axisEntries(item, bootstrap)
+      .filter((e) => byTarget.has(e.name))
+      .map((e) => ({
+        name: e.name,
+        value: byTarget.get(e.name)?.text ?? null,
+        style: byTarget.get(e.name)?.style ?? PLAIN_ENTRY_STYLE,
+        badge: byTarget.get(e.name)?.badge ?? null,
+      }));
+    // Targets the axis list does not know keep their own line.
+    const known = new Set(entries.map((e) => e.name));
+    for (const [name, cell] of byTarget) {
+      if (!known.has(name))
+        entries.push({ name, value: cell.text, style: cell.style, badge: cell.badge });
+    }
+    let run: typeof entries = [];
+    const flush = () => {
+      if (run.length === 0) return;
+      const style = (run[0] as (typeof entries)[number]).style;
+      const badge = (run[0] as (typeof entries)[number]).badge;
+      if (column.lineBreakParts) {
+        // One part per group (Issue #240): the groups stand as
+        // their own parts, so the join below puts each on its
+        // own line and no "／" appears.
+        for (const g of groupSameValues(run, { groupSameValues: column.groupSameValues })) {
+          parts.push({ text: `${g.label} ${g.value}`, style, badge });
+        }
+      } else {
+        parts.push({
+          text: formatGroupedValues(run, { groupSameValues: column.groupSameValues }),
+          style,
+          badge,
+        });
+      }
+      run = [];
+    };
+    for (const entry of entries) {
+      if (
+        run.length > 0 &&
+        (!entryStylesEqual((run[0] as typeof entry).style, entry.style) ||
+          !badgesEqual((run[0] as typeof entry).badge, entry.badge))
+      )
+        flush();
+      run.push(entry);
+    }
+    flush();
+  }
+  return parts.filter((p) => p.text !== "");
+}
+
+/**
+ * The text of one daily_item cell: the parts joined by "／", or —
+ * a column that asks for it (Issue #240) — one part per line,
+ * joined by newlines, which SegmentedText (cellText.tsx) draws
+ * as lines of their own.
  */
 export function dailyCellText(
   day: RangeDayData,
   column: ViewColumnData,
   bootstrap: BootstrapData,
 ): string {
-  const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
-  if (!item) return "";
-  const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
-  if (values.length === 0) return "";
-  const plain = values.filter((v) => targetNameOf(v, item, bootstrap) === null);
-  const targeted = values.filter((v) => targetNameOf(v, item, bootstrap) !== null);
-  const parts: string[] = plain.map((v) => dailyValueText(v, item));
-  if (targeted.length > 0) {
-    const byTarget = new Map<string, string>();
-    for (const v of targeted) {
-      const name = targetNameOf(v, item, bootstrap);
-      if (name) byTarget.set(name, dailyValueText(v, item));
-    }
-    const entries = axisEntries(item, bootstrap)
-      .filter((e) => byTarget.has(e.name))
-      .map((e) => ({ name: e.name, value: byTarget.get(e.name) ?? null }));
-    // Targets the axis list does not know keep their own line.
-    const known = new Set(entries.map((e) => e.name));
-    for (const [name, text] of byTarget) {
-      if (!known.has(name)) entries.push({ name, value: text });
-    }
-    parts.push(formatGroupedValues(entries, { groupSameValues: column.groupSameValues }));
-  }
-  return parts.filter((p) => p !== "").join("／");
+  return dailyCellParts(day, column, bootstrap).join(column.lineBreakParts ? "\n" : "／");
 }
 
 /** The text of one duty cell: the holders' names, by slot. */
@@ -729,13 +1080,30 @@ export function dutyCellLines(
   return lines;
 }
 
-/** The text of one event_category cell: the day's events, in the
- *  order the platform returned them. Event categories in this
- *  implementation are the platform's event kinds, so a category
- *  column without a narrower key shows the day's events; absence
- *  records are not events and are not mixed in here. */
-export function eventCellLines(day: RangeDayData): string[] {
-  return day.events.map((e) => `${eventTimeText(e)}${eventTitle(e)}`);
+/** The text of one event_category cell: the events it is given,
+ *  in the order they stand. Which of the day's events those are
+ *  is the column's own narrowing (cells' eventColumnEvents:
+ *  no provisional entries, no kind a sibling column claims),
+ *  applied by every caller — the read-only tables included;
+ *  absence records are not events and are never among them. */
+export function eventCellLines(day: RangeDayData, showTime = true): string[] {
+  return eventCellStyledLines(day, showTime).map((line) => line.text);
+}
+
+/** The same lines with each event's text style (Issue #250):
+ *  a styled line draws in its colour / bold, its text unchanged.
+ *  Each line carries the event's badge too (Issue #251),
+ *  resolved against the bootstrap's definitions. */
+export function eventCellStyledLines(
+  day: RangeDayData,
+  showTime = true,
+  bootstrap?: BootstrapData,
+): DailyCellPart[] {
+  return day.events.map((e) => ({
+    text: `${eventTimeText(e, showTime)}${eventTitle(e)}`,
+    style: entryStyleOf(e),
+    badge: bootstrap ? badgeDefinitionOf(bootstrap, entryBadgeIdOf(e)) : null,
+  }));
 }
 
 /** The span of one event record, from its startsOn / endsOn.
@@ -1315,25 +1683,34 @@ export function provisionalLineText(
 export function absenceLineText(
   absence: Record<string, unknown>,
   bootstrap: BootstrapData,
+  showTime = true,
 ): string {
   const staffId = stringField(absence, "staffId");
   const name = staffId ? staffNameOf(bootstrap, staffId) : "（不明）";
-  return absenceLineTextWithName(absence, bootstrap, name);
+  return absenceLineTextWithName(absence, bootstrap, name, showTime);
 }
 
 /** The cell line of one absence under a name the caller supplies:
  *  a group of absences entered together under one role reads
  *  with the participants' names joined (Issue #204, Araki's
  *  decision F), composed exactly as a single absence's line is
- *  composed around its one name. */
+ *  composed around its one name. The line is led by the
+ *  absence's time when the view shows times (Issue #225), the
+ *  way an event's line is led by its own: the time stands in
+ *  the time column and the names line up under each other. A
+ *  group's members share one group key, which carries the
+ *  time itself, so a gathered line's time is every member's
+ *  time — the time shows exactly when all members share it. */
 export function absenceLineTextWithName(
   absence: Record<string, unknown>,
   bootstrap: BootstrapData,
   name: string,
+  showTime = true,
 ): string {
   const kind = stringField(absence, "kind") ?? "";
   const template = templateForKind(bootstrap, "absence", kind);
   const purpose = stringField(absence, "purpose");
+  const prefix = absenceTimeText(absence, showTime);
   if (template?.displaySource === "person") {
     const subdivision = stringField(absence, "subdivisionKey");
     // A leave taken by slots (Issue #202) reads as the name and
@@ -1344,29 +1721,31 @@ export function absenceLineTextWithName(
     // unchanged — 「山田 1h＋休暇②③」 (Issue #203 論点6).
     const time = recordTime(absence);
     if (time?.kind === "leave_slots") {
+      // No time prefix here (Issue #225, 論点2): the slots'
+      // marks already say the hours taken.
       const label = subdivision
         ? (bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)
             ?.label ?? subdivision)
         : "休暇";
       return `${name} ${leaveSlotsDisplayText(time, bootstrap.leaveSlots, label)}`;
     }
-    if (!subdivision) return name;
+    if (!subdivision) return `${prefix}${name}`;
     // The bracket shows the school's word for the classification,
     // not the stored key (Issue #36): the platform's subdivision
     // definitions ride along in the bootstrap for exactly this.
     const label =
       bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)?.label ??
       subdivision;
-    return `${name}（${label}）`;
+    return `${prefix}${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {
     // Name, purpose, and the place in brackets (Issue #177):
     // 田中先生 県教研大会（県庁）. Either text may be missing.
     const location = stringField(absence, "location");
     const head = purpose ? `${name} ${purpose}` : name;
-    return location ? `${head}（${location}）` : head;
+    return location ? `${prefix}${head}（${location}）` : `${prefix}${head}`;
   }
-  return purpose ?? name;
+  return `${prefix}${purpose ?? name}`;
 }
 
 // ---- roles (Issue #204) --------------------------------------------
@@ -1490,21 +1869,43 @@ export function roleAssigneeNameOf(
   return roleId === null ? null : roleNameOf(bootstrap, roleId);
 }
 
-/** The key two absences entered together under one role share
- *  for display: the group, and the 件名・場所・時間 the group
- *  was entered with (Issue #204, decision F). A member edited
- *  apart on its own no longer shares the key, so it leaves the
- *  group line and stands on its own, exactly as decided. */
+/** The key two absences share for display when they stand
+ *  together in one line: their content — kind, subdivision,
+ *  purpose, place, time and certainty — compared with the
+ *  surrounding blanks trimmed (Issue #226, 論点1). How the
+ *  absences were entered no longer matters: a group entered
+ *  together under one role (Issue #204, decision F) shares its
+ *  content and so its line, and so do absences imported or
+ *  entered one by one whose content happens to agree. A member
+ *  edited apart on its own no longer shares the key, so it
+ *  leaves the group line and stands on its own, exactly as
+ *  decided. An absence without a purpose never joins a line —
+ *  there is no shared 件名 to read the line by — and neither
+ *  does a leave (論点4): only absences carrying a purpose,
+ *  such as trips, gather. A missing certainty reads as
+ *  confirmed, the way the detail screen reads it. */
 function absenceGroupKey(absence: Record<string, unknown>): string | null {
-  const groupId = stringField(absence, "groupId");
-  if (groupId === null) return null;
+  if (stringField(absence, "kind") === "leave") return null;
+  const purpose = stringField(absence, "purpose")?.trim() ?? "";
+  if (purpose === "") return null;
+  // The text style stands in the key (Issue #250): a line is
+  // drawn in one style, so absences whose styles differ never
+  // gather — each style stands on its own line, exactly as a
+  // different 件名 would part them.
+  const style = entryStyleOf(absence);
   return [
-    groupId,
     stringField(absence, "kind") ?? "",
     stringField(absence, "subdivisionKey") ?? "",
-    stringField(absence, "purpose") ?? "",
-    stringField(absence, "location") ?? "",
+    purpose,
+    stringField(absence, "location")?.trim() ?? "",
     JSON.stringify(absence["time"] ?? null),
+    stringField(absence, "certainty") ?? "confirmed",
+    style.textColor ?? "",
+    style.bold ? "bold" : "",
+    // The badge stands in the key too (Issue #251): a gathered
+    // line wears one badge, so absences whose badges differ
+    // never gather, exactly as a different style parts them.
+    entryBadgeIdOf(absence) ?? "",
   ].join("\n");
 }
 
@@ -1517,22 +1918,35 @@ export interface AbsenceDisplayEntry {
   record: Record<string, unknown>;
   members: Record<string, unknown>[];
   text: string;
+  /** The line's text style (Issue #250): the first member's —
+   *  a gathered line's members all share it, the style standing
+   *  in the group key. */
+  style: EntryStyle;
+  /** The line's badge (Issue #251): the first member's —
+   *  a gathered line's members all share it, the badge standing
+   *  in the group key as the style does. */
+  badge: BadgeDefinitionData | null;
 }
 
 /**
- * A day's absences as display entries: members of one group
- * (same groupId, same 件名・場所・時間） stand together in one
- * entry whose line joins their names with ・, in the input's
- * candidate order (the day's holders first, then roster order).
- * The entry stands where its first member stands, so the day's
- * saved entry order (Issue #178) reads the group as one line,
- * ordered by its first member. Every other absence stands
- * alone, in place.
+ * A day's absences as display entries: absences whose content
+ * agrees (same kind, subdivision, 件名・場所・時間 and
+ * certainty — Issue #226) stand together in one entry whose
+ * line joins their names with ・, in the input's candidate
+ * order (the day's holders first, then roster order). The
+ * judgment is per day: the caller hands over one day's
+ * absences, so a multi-day absence joins a line on each day
+ * its content agrees with a colleague's that day, and stands
+ * alone on the days it does not. The entry stands where its
+ * first member stands, so the day's saved entry order (Issue
+ * #178) reads the group as one line, ordered by its first
+ * member. Every other absence stands alone, in place.
  */
 export function absenceDisplayEntries(
   absences: Record<string, unknown>[],
   bootstrap: BootstrapData,
   date: string,
+  showTime = true,
 ): AbsenceDisplayEntry[] {
   const staffOrder = new Map(bootstrap.masters.staff.map((s, i) => [s.id, i]));
   const memberOrder = (absence: Record<string, unknown>): number => {
@@ -1560,7 +1974,9 @@ export function absenceDisplayEntries(
       entries.push({
         record: absence,
         members: [absence],
-        text: absenceLineText(absence, bootstrap),
+        text: absenceLineText(absence, bootstrap, showTime),
+        style: entryStyleOf(absence),
+        badge: badgeDefinitionOf(bootstrap, entryBadgeIdOf(absence)),
       });
       continue;
     }
@@ -1577,7 +1993,9 @@ export function absenceDisplayEntries(
     entries.push({
       record: first,
       members: ordered,
-      text: absenceLineTextWithName(first, bootstrap, names),
+      text: absenceLineTextWithName(first, bootstrap, names, showTime),
+      style: entryStyleOf(first),
+      badge: badgeDefinitionOf(bootstrap, entryBadgeIdOf(first)),
     });
   }
   return entries;

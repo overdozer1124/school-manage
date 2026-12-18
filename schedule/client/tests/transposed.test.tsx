@@ -66,6 +66,7 @@ function column(
     dutyDefinitionId: null,
     targetGroupId: null,
     groupSameValues: true,
+    lineBreakParts: false,
     widthHint: null,
     sort,
     ...extra,
@@ -196,6 +197,10 @@ function makeBootstrap(views: ViewDefinitionData[] = [clubView]): BootstrapData 
     ],
     dutyDefinitions: [],
     locations: [],
+    badges: [
+      { id: "badge-confirm", label: "確認", color: "blue", sort: 1 },
+      { id: "badge-important", label: "重要！", color: "red", sort: 2 },
+    ],
     absenceSubdivisions: [],
     leaveSlots: [],
     inputOpener: "popover",
@@ -208,6 +213,9 @@ interface ValueFixture {
   itemId: string;
   targetId?: string | null;
   optionCode?: string;
+  textColor?: string | null;
+  bold?: boolean;
+  badgeId?: string | null;
 }
 
 interface RangeFixture {
@@ -248,6 +256,9 @@ function makeRange(
           valueBoolean: null,
           valueOptionId: item?.options.find((o) => o.code === v.optionCode)?.id ?? null,
           valuePersonId: null,
+          textColor: v.textColor ?? null,
+          bold: v.bold ?? false,
+          badgeId: v.badgeId ?? null,
         } as DailyValueData;
       });
     return {
@@ -540,6 +551,35 @@ describe("TransposedTable: rows are targets, columns are days", () => {
     expect(document.querySelectorAll(".transposed-table select")).toHaveLength(0);
     expect(cell("2026-11-16", "tgt-club-baseball").getAttribute("tabindex")).toBeNull();
   });
+
+  it("shows a value's badge in the read-only display too (Issue #251 review)", () => {
+    // Without an editor the cell is this table's own read-only
+    // branch — the face a viewer and the public screen get.
+    // The badge must stand there as it does in the editor's
+    // DailyCell resting display, or readers see the bare value
+    // (「休」) where editors see the mark (「確認 休」).
+    render(
+      <TransposedTable
+        bootstrap={makeBootstrap()}
+        range={makeRange(clubView, {
+          values: [
+            {
+              date: "2026-11-16",
+              itemId: "item-club-activity",
+              targetId: "tgt-club-baseball",
+              optionCode: "off",
+              badgeId: "badge-confirm",
+            },
+          ],
+        })}
+      />,
+    );
+    const mark = cell("2026-11-16", "tgt-club-baseball").querySelector(".entry-badge");
+    expect(mark).not.toBeNull();
+    expect(mark).toHaveTextContent("確認");
+    expect(mark).toHaveClass("entry-badge-blue");
+    expect(cell("2026-11-16", "tgt-club-baseball")).toHaveTextContent("確認 休");
+  });
 });
 
 describe("TransposedTable: input writes the one per-target datum", () => {
@@ -579,6 +619,43 @@ describe("TransposedTable: input writes the one per-target datum", () => {
       value: "tournament",
     });
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it("shows a value's text style to an editor too, not only to readers (Issue #250 review)", () => {
+    // With an editor present the cell is a DailyCell even while
+    // it is not being edited; its resting display must carry
+    // the value's colour and bold (Issue #250), as the
+    // read-only branch of this table already does — the people
+    // who set the style are the editors.
+    const api = createDevApi() as unknown as ScheduleApi;
+    const editor: CellEditorContext = {
+      api,
+      onSaved: () => undefined,
+      onUnauthorizedError: () => undefined,
+    };
+    render(
+      <TransposedTable
+        bootstrap={makeBootstrap()}
+        range={makeRange(clubView, {
+          values: [
+            {
+              date: "2026-11-16",
+              itemId: "item-club-activity",
+              targetId: "tgt-club-baseball",
+              optionCode: "practice",
+              textColor: "red",
+              bold: true,
+            },
+          ],
+        })}
+        editor={editor}
+      />,
+    );
+    const styled = cell("2026-11-16", "tgt-club-baseball").querySelector(
+      ".entry-color-red.entry-bold",
+    );
+    expect(styled).not.toBeNull();
+    expect(styled).toHaveTextContent("練");
   });
 
   it("the value entered in the transposed table is the value the L1 table shows (one datum)", () => {
@@ -716,6 +793,7 @@ describe("scenario 5: the per-club table from the junior-high preset", () => {
           dutyDefinitionId: null,
           targetGroupId: "tg-club",
           groupSameValues: true,
+          lineBreakParts: false,
           widthHint: null,
           sort: 1,
         },
@@ -738,6 +816,7 @@ describe("scenario 5: the per-club table from the junior-high preset", () => {
           dutyDefinitionId: null,
           targetGroupId: null,
           groupSameValues: true,
+          lineBreakParts: false,
           widthHint: null,
           sort: 1,
         },
@@ -749,6 +828,7 @@ describe("scenario 5: the per-club table from the junior-high preset", () => {
           dutyDefinitionId: null,
           targetGroupId: null,
           groupSameValues: true,
+          lineBreakParts: false,
           widthHint: null,
           sort: 2,
         },

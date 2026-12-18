@@ -42,6 +42,11 @@ function asTableBootstrap(boot: PublicBootstrapData): BootstrapData {
     views: [boot.view],
     itemDefinitions: boot.itemDefinitions,
     targetGroups: boot.targetGroups,
+    // The badge definitions ride along (Issue #251): without
+    // them the shared table parts cannot resolve an entry's
+    // badge id, and a public table would draw no badge even
+    // though the server sent both the definitions and the ids.
+    badges: boot.badges ?? [],
     kindTemplates: [],
     dutyDefinitions: [],
     locations: [],

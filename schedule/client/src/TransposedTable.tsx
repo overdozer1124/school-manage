@@ -1,4 +1,8 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
+import { AttachmentMark } from "./AttachmentMark";
+import { BadgeMark, EntryText } from "./cellText";
+import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
   hasActiveLeaveGuard,
@@ -8,15 +12,23 @@ import {
   type CellEditorContext,
 } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
+import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import {
+  badgeDefinitionOf,
+  dailyValueBadgeIdOf,
   dailyValueForTarget,
+  dailyValueStyleOf,
   dailyValueText,
   dayMark,
+  entryBadgeIdOf,
+  entryStyleClassName,
+  entryStyleOf,
   eventTargetIds,
   eventTimeText,
   eventTitle,
   plainDailyValue,
   provisionalTemplateOf,
+  showEventTimeOf,
   templateForKind,
   transposedModel,
   weekdayLabel,
@@ -57,10 +69,15 @@ export function TransposedTable({
   bootstrap,
   range,
   editor,
+  periodNav,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
   editor?: CellEditorContext;
+  /** The period move (Issue #242): the head's left cell is the
+   *  axis name's; the move stands in it, with the axis name
+   *  kept small under it so the column still names itself. */
+  periodNav?: PeriodNavContext;
 }) {
   const [detail, setDetail] = useState<DetailTarget | null>(null);
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -201,7 +218,27 @@ export function TransposedTable({
             targetId={targetId}
           />
         ) : (
-          <>{value ? dailyValueText(value, item) : ""}</>
+          <>
+            {value ? (
+              <span className={entryStyleClassName(dailyValueStyleOf(value))}>
+                {/* The value's badge stands before its text
+                    here too (Issue #251): this read-only branch
+                    is what a viewer and the public screen see,
+                    so the mark must not wait for the editor's
+                    DailyCell resting display. */}
+                {badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(value)) ? (
+                  <>
+                    <BadgeMark
+                      badge={badgeDefinitionOf(bootstrap, dailyValueBadgeIdOf(value))}
+                    />{" "}
+                  </>
+                ) : null}
+                {dailyValueText(value, item)}
+              </span>
+            ) : (
+              ""
+            )}
+          </>
         )}
       </div>
     );
@@ -222,7 +259,14 @@ export function TransposedTable({
         <thead>
           <tr>
             <th scope="col" className="target-col">
-              {model.axisLabel}
+              {periodNav ? (
+                <>
+                  <PeriodNav nav={periodNav} />
+                  <span className="target-axis-label">{model.axisLabel}</span>
+                </>
+              ) : (
+                model.axisLabel
+              )}
             </th>
             {range.days.map((day, index) => {
               const mark = marks.get(day.date) ?? { kind: "", closed: false, sub: "" };
@@ -252,9 +296,23 @@ export function TransposedTable({
                 {row.name}
               </th>
               {range.days.map((day) => {
+                // The target's own event lines under the day's
+                // cells read in the shared entry order, like
+                // every other listing of a day's entries
+                // (Issues #178 and #228).
                 const targetEvents =
                   row.targetId !== null
-                    ? day.events.filter((e) => eventTargetIds(e).includes(row.targetId as string))
+                    ? applyEntryOrder(
+                        day.events.filter((e) =>
+                          eventTargetIds(e).includes(row.targetId as string),
+                        ),
+                        (event) => ({
+                          kind: "event" as const,
+                          id: stringField(event, "id") ?? "",
+                        }),
+                        day.entryOrder,
+                        (event) => clockStartMinutes(event["time"]),
+                      )
                     : [];
                 return (
                   <td
@@ -265,20 +323,37 @@ export function TransposedTable({
                       cellShell(day, column, row.targetId, item),
                     )}
                     {targetEvents.map((event) => {
-                      const text = `${eventTimeText(event)}${eventTitle(event)}`;
+                      // The event lines carry their times the
+                      // rows tables' way (Issue #191): the same
+                      // EntryText split, in the same fixed time
+                      // column, and the view's showEventTime.
+                      const text = `${eventTimeText(event, showEventTimeOf(range.view))}${eventTitle(event)}`;
                       const id = stringField(event, "id") ?? text;
                       return editor && typeof event["revision"] === "number" ? (
                         <button
                           key={id}
                           type="button"
-                          className="transposed-event"
+                          className={`transposed-event ${entryStyleClassName(entryStyleOf(event))}`}
+                          ref={entryNarrowRef}
                           onClick={() => openEventDetail(event, day)}
                         >
-                          {text}
+                          <EntryText
+                            text={text}
+                            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
+                          />
+                          <AttachmentMark record={event} />
                         </button>
                       ) : (
-                        <span key={id} className="transposed-event">
-                          {text}
+                        <span
+                          key={id}
+                          className={`transposed-event ${entryStyleClassName(entryStyleOf(event))}`}
+                          ref={entryNarrowRef}
+                        >
+                          <EntryText
+                            text={text}
+                            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
+                          />
+                          <AttachmentMark record={event} />
                         </span>
                       );
                     })}

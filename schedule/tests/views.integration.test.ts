@@ -122,12 +122,48 @@ describe.skipIf(!url)("schedule views", () => {
     ]);
     // group_same_values defaults to on (DESIGN 4.8.2).
     expect(view.columns.every((c) => c.groupSameValues)).toBe(true);
+    // line_break_parts defaults to off (Issue #240): the
+    // one-line join is the look existing views have.
+    expect(view.columns.every((c) => !c.lineBreakParts)).toBe(true);
 
     const read = await views.getViews.run(auth(A, "Viewer"), null);
     expect(read.map((v) => v.id)).toEqual(["view-staff-month"]);
     expect(read[0]?.columns).toHaveLength(4);
     // School B sees none of A's views.
     expect(await views.getViews.run(auth(B, "Admin"), null)).toEqual([]);
+  });
+
+  it("stores a column's line-break-parts choice and reads it back (Issue #240)", async () => {
+    const admin = auth(A, "Admin");
+    const view = await views.upsertViewDefinition.run(admin, {
+      id: "view-line-break",
+      name: "改行の表",
+      layout: "month_rows",
+      audience: "staff",
+      periodScope: "month",
+      columns: [
+        {
+          id: "col-dismissal-break",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-dismissal-a",
+          targetGroupId: "tg-grade-a",
+          lineBreakParts: true,
+          sort: 1,
+        },
+        {
+          id: "col-dismissal-joined",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-dismissal-a",
+          targetGroupId: "tg-grade-a",
+          sort: 2,
+        },
+      ],
+    });
+    expect(view.columns.find((c) => c.id === "col-dismissal-break")?.lineBreakParts).toBe(true);
+    expect(view.columns.find((c) => c.id === "col-dismissal-joined")?.lineBreakParts).toBe(false);
+    const read = await views.getViews.run(auth(A, "Viewer"), null);
+    const stored = read.find((v) => v.id === "view-line-break");
+    expect(stored?.columns.find((c) => c.id === "col-dismissal-break")?.lineBreakParts).toBe(true);
   });
 
   it("accepts Phase 2 layouts in definitions", async () => {
@@ -265,19 +301,42 @@ describe.skipIf(!url)("schedule views", () => {
     const widened = await views.updateViewColumnWidth.run(editor, {
       viewId: "view-roles",
       columnId: "col-width",
-      widthHint: 24,
+      widthHint: 240,
     });
-    expect(widened.widthHint).toBe(24);
+    expect(widened.widthHint).toBe(240);
     const after = await views.getViews.run(admin, null);
     const roles = after.find((v) => v.id === "view-roles");
     expect(roles?.name).toBe("役割テスト");
-    expect(roles?.columns[0]?.widthHint).toBe(24);
+    expect(roles?.columns[0]?.widthHint).toBe(240);
+
+    // A width outside the screens' bounds is an input error,
+    // not a stored value (Issue #223 review): 0 read two ways
+    // on the client, and a negative or a stray huge value is
+    // no width at all. The floor itself is 24 since Issue
+    // #241 (the narrow columns' floor), so 23 is out too.
+    for (const bad of [0, -5, 23, 1201]) {
+      await expect(
+        views.updateViewColumnWidth.run(editor, {
+          viewId: "view-roles",
+          columnId: "col-width",
+          widthHint: bad,
+        }),
+      ).rejects.toMatchObject({ name: "ZodError" });
+    }
+
+    // The narrow floor itself is a storable width (Issue #241).
+    const narrowed = await views.updateViewColumnWidth.run(editor, {
+      viewId: "view-roles",
+      columnId: "col-width",
+      widthHint: 24,
+    });
+    expect(narrowed.widthHint).toBe(24);
 
     await expect(
       views.updateViewColumnWidth.run(viewer, {
         viewId: "view-roles",
         columnId: "col-width",
-        widthHint: 10,
+        widthHint: 100,
       }),
     ).rejects.toMatchObject({ status: 403 });
     // Another school's column is not found, not leaked.
@@ -285,9 +344,29 @@ describe.skipIf(!url)("schedule views", () => {
       views.updateViewColumnWidth.run(auth(B, "Admin"), {
         viewId: "view-roles",
         columnId: "col-width",
-        widthHint: 10,
+        widthHint: 100,
       }),
     ).rejects.toThrow(/view column not found/);
+  });
+
+  it("stores a column's vertical writing and reads it back, defaulting to off (Issue #241)", async () => {
+    const admin = auth(A, "Admin");
+    await views.upsertViewDefinition.run(admin, {
+      id: "view-vertical",
+      name: "縦書きテスト",
+      layout: "month_rows",
+      audience: "staff",
+      periodScope: "month",
+      columns: [
+        { id: "col-vertical", sourceKind: "event_category", verticalWriting: true, sort: 1 },
+        { id: "col-plain", sourceKind: "event_category", sort: 2 },
+      ],
+    });
+    const after = await views.getViews.run(admin, null);
+    const view = after.find((v) => v.id === "view-vertical");
+    expect(view?.columns.find((c) => c.id === "col-vertical")?.verticalWriting).toBe(true);
+    // A column that never named the flag reads back off.
+    expect(view?.columns.find((c) => c.id === "col-plain")?.verticalWriting).toBe(false);
   });
 
   it("deleting a view removes its columns; an item used by a view cannot be deleted", async () => {

@@ -24,6 +24,29 @@ export const rotationRuleInputSchema = z.object({
 });
 export type RotationRuleInput = z.infer<typeof rotationRuleInputSchema>;
 
+/**
+ * One named season of a duty definition (Issue #215): a date
+ * range with its own roster (the season's lottery order) and an
+ * optional granularity of its own — only the two per-day
+ * granularities can vary by season; null follows the
+ * definition's granularity.
+ */
+export const dutyPeriodInputSchema = z
+  .object({
+    id: nonEmptyString,
+    name: nonEmptyString,
+    startsOn: dateStringSchema,
+    endsOn: dateStringSchema,
+    /** The season's roster, in its own order: staff-master ids. */
+    personIds: z.array(nonEmptyString),
+    granularity: z.enum(["day", "am_pm"]).nullable().optional(),
+    sort: z.number().int().optional(),
+  })
+  .refine((v) => v.startsOn <= v.endsOn, {
+    message: "a duty period's startsOn must not be after its endsOn",
+  });
+export type DutyPeriodInput = z.infer<typeof dutyPeriodInputSchema>;
+
 export const dutyDefinitionInputSchema = z
   .object({
     id: nonEmptyString,
@@ -42,6 +65,9 @@ export const dutyDefinitionInputSchema = z
     /** When given, replaces the definition's rotation rule
      *  wholesale; null clears it (no automatic generation). */
     rotation: rotationRuleInputSchema.nullable().optional(),
+    /** When given, replaces the definition's seasons (Issue
+     *  #215's duty periods) wholesale; omitted leaves them. */
+    periods: z.array(dutyPeriodInputSchema).optional(),
   })
   .refine(
     (v) =>
@@ -99,6 +125,49 @@ export const rotationRangeInputSchema = z
   })
   .refine(rangeRefine, { message: "from must not be after to" });
 export type RotationRangeInput = z.infer<typeof rotationRangeInputSchema>;
+
+/**
+ * The day-type rebuild (Issue #215, 論点2): re-lays the automatic
+ * assignments of one duty definition — or of every definition
+ * the day types can move — from tomorrow onward. No dates are
+ * named: the range is the server's to derive (tomorrow, in
+ * Japan, to the definition's last standing assignment).
+ */
+export const rebuildDutyAssignmentsInputSchema = z.object({
+  dutyDefinitionId: nonEmptyString.optional(),
+});
+export type RebuildDutyAssignmentsInput = z.infer<typeof rebuildDutyAssignmentsInputSchema>;
+
+/**
+ * One duty warning (Issue #215, 論点3・論点5): a derived note
+ * shown beside the duty conflicts, never a block. The conflicts
+ * themselves stay the shared derivation's business; these are
+ * the schedule screen's own observations about standing rows
+ * and season records.
+ *
+ * - manual_on_day_off: a manual / swap row names a holder on a
+ *   day the duty is not in force (the day became a day off).
+ * - manual_near_duplicate: after a rebuild, the person of a
+ *   manual / swap row also stands in an automatic row within a
+ *   day of it.
+ * - period_not_recorded: days inside a duty period are not
+ *   recorded as a long vacation (the period's dates choose the
+ *   season's list, but the school's day records disagree).
+ */
+export interface DutyWarning {
+  kind: "manual_on_day_off" | "manual_near_duplicate" | "period_not_recorded";
+  dutyDefinitionId: string;
+  dutyName: string;
+  /** The day the warning is about (for period_not_recorded,
+   *  the first mismatching day of the period in the range). */
+  date: string;
+  personId: string | null;
+  /** The season's name (period_not_recorded only). */
+  periodName: string | null;
+  /** How many days the warning covers (period_not_recorded:
+   *  the mismatching days in the range; otherwise 1). */
+  dayCount: number;
+}
 
 // ---------- Duty changes and conflicts (Issue #31) -----------------
 

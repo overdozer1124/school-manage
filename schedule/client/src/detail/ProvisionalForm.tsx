@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { KindTemplateData } from "../types";
+import { BadgeField, EntryStyleFields } from "./EntryStyleFields";
 import { VISIBILITY_OPTIONS } from "./shared";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
@@ -34,6 +35,15 @@ export function ProvisionalForm({
   itemFields,
   description,
   onDescriptionChange,
+  textColor,
+  onTextColorChange,
+  bold,
+  onBoldChange,
+  canEditStyle,
+  badgeId,
+  onBadgeChange,
+  canEditBadge,
+  badges,
   visibility,
   onVisibilityChange,
   certaintyField,
@@ -66,6 +76,26 @@ export function ProvisionalForm({
   itemFields: ReactNode;
   description: string;
   onDescriptionChange(value: string): void;
+  /** The entry's text style (Issue #250): the provisional entry
+   *  is an event, and its style is the event's own — a later
+   *  conversion into an absence carries it over. Whether the
+   *  fields are offered follows the same rule as every form:
+   *  an Editor's or an Admin's work alone (ODN's decision,
+   *  2026-12-18). */
+  textColor: string | null;
+  onTextColorChange(value: string | null): void;
+  bold: boolean;
+  onBoldChange(value: boolean): void;
+  canEditStyle: boolean;
+  /** The entry's badge (Issue #251), under the style's own
+   *  gate: a Viewer is never offered it, and an absence whose
+   *  badge the reader may not see keeps the field away. */
+  badgeId: string | null;
+  onBadgeChange(value: string | null): void;
+  canEditBadge: boolean;
+  /** The school's badge words (Issue #251): this form takes no
+   *  bootstrap, so the modal hands the list down. */
+  badges: { id: string; label: string }[];
   visibility: string;
   onVisibilityChange(value: string): void;
   certaintyField: ReactNode;
@@ -128,6 +158,15 @@ export function ProvisionalForm({
       </div>
       <TimeEditor label="時間" state={time} periods={periods} onChange={onTimeChange} />
       {itemFields}
+      {canEditStyle && (
+        <EntryStyleFields
+          textColor={textColor}
+          bold={bold}
+          onTextColorChange={onTextColorChange}
+          onBoldChange={onBoldChange}
+        />
+      )}
+      {canEditBadge && <BadgeField badges={badges} value={badgeId} onChange={onBadgeChange} />}
       <div>
         <label className="detail-label" htmlFor="detail-description">
           メモ

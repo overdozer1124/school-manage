@@ -5,6 +5,7 @@ import {
   type AbsenceStore,
   type AbsenceSubdivisionStore,
 } from "./absences.js";
+import { createAttachmentStore, type AttachmentStore } from "./attachments.js";
 import { createAuthStore, type AuthStore } from "./authStore.js";
 import { createChangeStore, type ChangeStore } from "./changes.js";
 import { createDb } from "./client.js";
@@ -53,6 +54,11 @@ export function createMasterStoreFromEnv(): MasterStore {
 export function createEventStoreFromEnv(): EventStore {
   const { db } = createDb();
   return createEventStore(db);
+}
+
+export function createAttachmentStoreFromEnv(): AttachmentStore {
+  const { db } = createDb();
+  return createAttachmentStore(db);
 }
 
 export function createDayStoreFromEnv(): DayStore {

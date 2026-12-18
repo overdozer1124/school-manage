@@ -7,8 +7,8 @@ import type { PresetKey } from "./types.js";
  * contents: Issue #157 範囲 2). The item / target-axis half is a
  * preset: elementary schools take the shipped `elementary_bus`,
  * junior-high schools take `junior_high` plus the staff items the
- * staff month table needs （職員動静・〆切 — the junior-high preset
- * predates them), and compulsory-education schools take the new
+ * staff month table needs （職員動静・〆切・休暇 — the junior-high
+ * preset predates them), and compulsory-education schools take the new
  * `compulsory` preset. The view half lives in calendar-types
  * (`standardViewsFor`), shared with the screens' development
  * adapter; the duty, kind templates and leave subdivisions are
@@ -33,16 +33,18 @@ export function standardPresetKeyFor(schoolType: SchoolType): PresetKey {
 
 /**
  * The preset a standard application inserts for one school type.
- * For junior high the two staff items are borrowed from the
+ * For junior high the staff items are borrowed from the
  * elementary preset under their shipped ids and keys, at the
- * sorts the staff columns expect (7 and 8, after 最終下校）.
+ * sorts the staff columns expect （職員動静 7, 〆切 8, 休暇 9 —
+ * the last added by Issue #217 — after 最終下校）.
  */
 export function standardPresetFor(schoolType: SchoolType): Preset {
   const key = standardPresetKeyFor(schoolType);
   const preset = PRESETS[key];
   if (schoolType !== "junior_high") return preset;
+  const staffSorts: Record<string, number> = { staff_movement: 7, deadline: 8, leave: 9 };
   const staffItems = PRESETS.elementary_bus.itemDefinitions.filter(
-    (item) => item.key === "staff_movement" || item.key === "deadline",
+    (item) => item.key in staffSorts,
   );
   return {
     ...preset,
@@ -50,7 +52,7 @@ export function standardPresetFor(schoolType: SchoolType): Preset {
       ...preset.itemDefinitions,
       ...staffItems.map((item) => ({
         ...item,
-        sort: item.key === "staff_movement" ? 7 : 8,
+        sort: staffSorts[item.key] ?? item.sort,
       })),
     ],
   };

@@ -7,6 +7,8 @@ import {
   absenceSubdivisionPublicSchema,
   absenceSubdivisionInputSchema,
   absenceSubdivisionRecordSchema,
+  canViewAbsenceBadge,
+  canViewAbsenceStyle,
   canViewAbsenceSubdivision,
   canViewAbsenceTexts,
   isOwnAbsence,
@@ -28,6 +30,7 @@ import {
   type AbsenceStore,
   type AbsenceSubdivisionStore,
 } from "../db/absences.js";
+import type { AttachmentStore } from "../db/attachments.js";
 import { RevisionConflictError } from "../db/changes.js";
 import type { Membership, Product } from "../db/schema.js";
 
@@ -64,6 +67,23 @@ import type { Membership, Product } from "../db/schema.js";
  * the subdivision without the texts. The texts' judgment does
  * not move with the setting.
  *
+ * The text style (Issue #250) has two judgments of its own, both
+ * ODN's decisions of 2026-12-18. Setting it is an Editor's or an
+ * Admin's work alone (the 論点4 decision): a non-writer's save
+ * of their own absence never takes a colour or the bold from
+ * the body — a create stores a plain style and an update keeps
+ * the stored one, the same treatment storedCertainty gives the
+ * certainty. And a hidden leave's style is private under the
+ * subdivision's judgment (canViewAbsenceStyle): the restricted
+ * shape has no style fields, and a save by a caller who may not
+ * see the style carries the stored one over, like the texts.
+ *
+ * The badge (Issue #251) follows the style on both judgments
+ * (論点4 and canViewAbsenceBadge): an Editor or an Admin sets
+ * it, and a hidden leave's badge is as private as its colour —
+ * the restricted shape has no badge field, and a save by a
+ * caller who may not see the badge carries the stored one over.
+ *
  * The write-check endpoint answers the write judgment for one
  * existing absence — the same rule a PUT runs — without writing
  * anything, for the schedule server's values-only saves (Issue #29).
@@ -73,6 +93,11 @@ export interface AbsencesRouterDeps {
   authStore: AuthStore;
   absenceStore: AbsenceStore;
   subdivisionStore: AbsenceSubdivisionStore;
+  /** When wired, read answers carry an absence's live attachment
+   *  count (Issue #253) — but only for a reader who may see the
+   *  absence's texts: a hidden leave's attachments stay as hidden
+   *  as its purpose, count included (論点4). */
+  attachmentStore?: AttachmentStore;
 }
 
 function bodyObject(req: Request): Record<string, unknown> {
@@ -263,7 +288,8 @@ function canWriteAbsence(existing: Absence, authed: AuthedMember, flags: RoleFla
  * caller may not see. The input schema requires every field, but a
  * caller who was never shown a field — the subdivision for anyone
  * but an Admin and the person, a leave's texts (purpose, note, location) under the
- * same judgment — cannot name its value: leaving the key out would
+ * same judgment, and a hidden leave's text style under the
+ * subdivision's judgment — cannot name its value: leaving the key out would
  * refuse the edit with a 400, and sending null would silently clear
  * what is stored. So whatever the body carries for such a field is
  * ignored and the stored value is carried over instead; a caller
@@ -286,6 +312,13 @@ function carriedFields(
     carried.note = existing.note;
     carried.location = existing.location;
   }
+  if (!canViewAbsenceStyle(existing, viewer, subdivisionVisible)) {
+    carried.textColor = existing.textColor;
+    carried.bold = existing.bold;
+  }
+  if (!canViewAbsenceBadge(existing, viewer, subdivisionVisible)) {
+    carried.badgeId = existing.badgeId;
+  }
   return carried;
 }
 
@@ -300,6 +333,33 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
   async function visibilityOf(schoolId: string): Promise<SubdivisionVisibility> {
     const items = await deps.subdivisionStore.list(schoolId);
     return new Map(items.map((s) => [visibilityKey(s.code, s.key), s.visibleToStaff]));
+  }
+
+  /** Read answers with the attachment counts filled in (Issue
+   *  #253), for exactly the absences whose texts this viewer may
+   *  see — the count follows the texts' rule, so a hidden leave
+   *  does not even reveal that it carries files. */
+  async function withCounts(
+    schoolId: string,
+    items: Absence[],
+    viewer: AbsenceViewer,
+    visibility: SubdivisionVisibility,
+  ): Promise<unknown[]> {
+    const bodies = items.map((item) => readResponse(item, viewer, visibility));
+    if (!deps.attachmentStore || items.length === 0) return bodies;
+    const visible = items.filter((item) => canViewAbsenceTexts(item, viewer));
+    if (visible.length === 0) return bodies;
+    const counts = await deps.attachmentStore.countsForOwners(
+      schoolId,
+      "absence",
+      visible.map((item) => item.id),
+    );
+    return items.map((item, index) => {
+      const count = counts.get(item.id);
+      return count
+        ? { ...(bodies[index] as Record<string, unknown>), attachmentCount: count }
+        : bodies[index];
+    });
   }
 
   // --- The school's subdivision definitions -------------------------
@@ -410,7 +470,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const viewer = viewerOf(authed.membership, flags);
       const items = await deps.absenceStore.listPending(authed.claims.schoolId);
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.json({ items: items.map((item) => readResponse(item, viewer, visibility)) });
+      res.json({ items: await withCounts(authed.claims.schoolId, items, viewer, visibility) });
     } catch (error) {
       handleError(res, error);
     }
@@ -424,7 +484,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const viewer = viewerOf(authed.membership, flags);
       const items = await deps.absenceStore.listRange(authed.claims.schoolId, range);
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.json({ items: items.map((item) => readResponse(item, viewer, visibility)) });
+      res.json({ items: await withCounts(authed.claims.schoolId, items, viewer, visibility) });
     } catch (error) {
       handleError(res, error);
     }
@@ -438,7 +498,13 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       if (!item) throw new AbsenceNotFoundError("absence", id);
       const flags = await roleFlags(deps.authStore, authed.membership.id);
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.json(readResponse(item, viewerOf(authed.membership, flags), visibility));
+      const [body] = await withCounts(
+        authed.claims.schoolId,
+        [item],
+        viewerOf(authed.membership, flags),
+        visibility,
+      );
+      res.json(body);
     } catch (error) {
       handleError(res, error);
     }
@@ -471,8 +537,16 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const input = parseAbsenceInput(withSchool(bodyObject(req), authed.claims.schoolId));
       const flags = await roleFlags(deps.authStore, authed.membership.id);
       assertSelfService(input, authed, flags);
+      // The text style is an Editor's or an Admin's to set (Issue
+      // #250, ODN's decision 2026-12-18): a non-writer registering
+      // their own absence gets a plain style, whatever the body
+      // asks for — the same treatment storedCertainty gives the
+      // certainty below.
+      const stored = flags.isWriter
+        ? input
+        : { ...input, textColor: undefined, bold: undefined, badgeId: undefined };
       const created = await deps.absenceStore.create(
-        input,
+        stored,
         { userId: authed.claims.personId, via: "platform" },
         storedCertainty(input, flags),
       );
@@ -527,8 +601,22 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
           throw new AuthError(403, "権限がありません");
         }
       }
+      // A non-writer's save never changes the text style either
+      // (Issue #250, ODN's decision 2026-12-18): only an Editor
+      // or an Admin sets a colour or the bold, so the stored
+      // style stands over whatever the body carries — the save
+      // itself still goes through, for the fields that are the
+      // member's own to edit.
+      const styledInput = flags.isWriter
+        ? input
+        : {
+            ...input,
+            textColor: existing.textColor,
+            bold: existing.bold,
+            badgeId: existing.badgeId,
+          };
       const updated = await deps.absenceStore.update(
-        { ...input, revision },
+        { ...styledInput, revision },
         { userId: authed.claims.personId, via: "platform" },
         storedCertainty(input, flags),
       );

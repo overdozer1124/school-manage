@@ -167,6 +167,52 @@ describe.skipIf(!url)("schedule daily values", () => {
     expect(none.filter((r) => r.itemDefinitionId === "item-lunch")).toHaveLength(0);
   });
 
+  it("stores a value's text style, replaces it when sent, and keeps it when a write sends none (Issue #250)", async () => {
+    const editor = auth(A, "Editor");
+    const row = await actions.setDailyValue.run(editor, {
+      date: "2026-11-20",
+      itemDefinitionId: "item-lunch",
+      value: "yes",
+      textColor: "orange",
+      bold: true,
+    });
+    expect(row.textColor).toBe("orange");
+    expect(row.bold).toBe(true);
+
+    // A write that names no style leaves the stored style
+    // standing — the rule every added field follows (Issue
+    // #250, 論点6) — while the value itself is replaced.
+    const kept = await actions.setDailyValue.run(editor, {
+      date: "2026-11-20",
+      itemDefinitionId: "item-lunch",
+      value: "no",
+    });
+    expect(kept.id).toBe(row.id);
+    expect(kept.valueOptionId).toBe("opt-lunch-no");
+    expect(kept.textColor).toBe("orange");
+    expect(kept.bold).toBe(true);
+
+    // A write that names a style replaces it, field by field:
+    // the colour clears, the bold the write does not name
+    // stands.
+    const restyled = await actions.setDailyValue.run(editor, {
+      date: "2026-11-20",
+      itemDefinitionId: "item-lunch",
+      value: "yes",
+      textColor: null,
+    });
+    expect(restyled.textColor).toBeNull();
+    expect(restyled.bold).toBe(true);
+
+    const rows = await actions.getDailyValues.run(auth(A, "Viewer"), {
+      from: "2026-11-20",
+      to: "2026-11-20",
+    });
+    const lunch = rows.find((r) => r.itemDefinitionId === "item-lunch");
+    expect(lunch?.textColor).toBeNull();
+    expect(lunch?.bold).toBe(true);
+  });
+
   it("stores each value type in its own columns", async () => {
     const editor = auth(A, "Editor");
     const time = await actions.setDailyValue.run(editor, {
