@@ -16,6 +16,8 @@ import {
   schoolYearMonths,
   schoolYearOf,
   showEventTimeOf,
+  showWeekdayOf,
+  weekendColorOf,
   weekdayLabel,
 } from "./lib";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
@@ -209,7 +211,9 @@ export function YearTable({
                       </Fragment>
                     );
                   }
-                  const mark = dayMark(day, bootstrap.masters.dayPatterns);
+                  const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+                    weekendColor: weekendColorOf(range.view),
+                  });
                   return (
                     <Fragment key={`${year}-${month}`}>
                       <th
@@ -219,7 +223,9 @@ export function YearTable({
                         className={`date-cell kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
                       >
                         <span className="date-num">{dayNum}</span>{" "}
-                        <span className="date-weekday">{weekdayLabel(date)}</span>
+                        {showWeekdayOf(range.view) && (
+                          <span className="date-weekday">{weekdayLabel(date)}</span>
+                        )}
                         {mark.sub && <span className="date-sub">{mark.sub}</span>}
                       </th>
                       {columns.map((column, i) => (

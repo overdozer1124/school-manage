@@ -31,6 +31,8 @@ import {
   eventTitle,
   monthEndOf,
   showEventTimeOf,
+  showWeekdayOf,
+  weekendColorOf,
   provisionalLineText,
   provisionalTemplateOf,
   publicationPeriodOf,
@@ -1191,6 +1193,10 @@ function buildDevDocument(input: {
   const staffView = view.audience === "staff";
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const claimedEventKinds = claimedEventKindsOf(bootstrap, columns);
+  // The weekday after a date's number, as the server prints it
+  // (Issue #249): nothing when the view hides it.
+  const weekdaySpan = (date: string): string =>
+    showWeekdayOf(view) ? ` <span class="date-weekday">${weekdayLabel(date)}</span>` : "";
   const cellLines = (day: RangeDayData, column: (typeof columns)[number]): string[] =>
     devCellLines({
       bootstrap,
@@ -1312,9 +1318,11 @@ function buildDevDocument(input: {
     })
     .join("");
   const rowFor = (day: RangeDayData): string => {
-    const mark = dayMark(day, bootstrap.masters.dayPatterns);
+    const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+      weekendColor: weekendColorOf(view),
+    });
     const cells = columns.map((column) => `<td>${cellHtml(day, column)}</td>`).join("");
-    return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
+    return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span>${weekdaySpan(day.date)}${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
   };
   const tableFor = (days: RangeDayData[]): string => `<table>
 <thead><tr><th scope="col" class="date-cell">日</th>${head}</tr></thead>
@@ -1353,8 +1361,10 @@ ${days.map(rowFor).join("\n")}
           if (!day) {
             return `<th scope="row" class="date-cell no-date"></th>${columns.map(() => `<td class="no-date"></td>`).join("")}`;
           }
-          const mark = dayMark(day, bootstrap.masters.dayPatterns);
-          const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span> <span class="date-weekday">${weekdayLabel(day.date)}</span>${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>`;
+          const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+            weekendColor: weekendColorOf(view),
+          });
+          const dateCell = `<th scope="row" class="date-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><span class="date-num">${dayNum}</span>${weekdaySpan(day.date)}${mark.sub ? `<span class="date-sub">${escHtml(mark.sub)}</span>` : ""}</th>`;
           return dateCell + columns.map((column) => `<td>${cellHtml(day, column)}</td>`).join("");
         })
         .join("");
@@ -1373,7 +1383,7 @@ ${days.map(rowFor).join("\n")}
     const headCells = (weeks[0] ?? [])
       .map((date) => {
         const weekday = weekdayOf(date);
-        return `<th scope="col" class="cal-weekday${weekday === "sat" ? " wd-sat" : weekday === "sun" ? " wd-sun" : ""}">${weekdayLabel(date)}</th>`;
+        return `<th scope="col" class="cal-weekday${!weekendColorOf(view) ? "" : weekday === "sat" ? " wd-sat" : weekday === "sun" ? " wd-sun" : ""}">${weekdayLabel(date)}</th>`;
       })
       .join("");
     const weekRows = weeks
@@ -1384,7 +1394,9 @@ ${days.map(rowFor).join("\n")}
             if (!day) {
               return `<td class="cal-cell outside"><div class="cal-date">${Number(date.slice(8, 10))}</div></td>`;
             }
-            const mark = dayMark(day, bootstrap.masters.dayPatterns);
+            const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+              weekendColor: weekendColorOf(view),
+            });
             const lines = devCalendarLines({
               bootstrap,
               day,

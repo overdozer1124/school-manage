@@ -24,6 +24,9 @@ import {
   provisionalLineText,
   provisionalTemplateOf,
   showEventTimeOf,
+  dateOnlyLabel,
+  showWeekdayOf,
+  weekendColorOf,
   templateForKind,
   timeLanes,
   timelineConfig,
@@ -471,7 +474,9 @@ export function WeekTimeline({
         >
           <div className="timeline-corner" />
           {range.days.map((day) => {
-            const mark = dayMark(day, bootstrap.masters.dayPatterns);
+            const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+              weekendColor: weekendColorOf(range.view),
+            });
             const holidayNames = day.holidays
               .map((h) => (typeof h["name"] === "string" ? (h["name"] as string) : null))
               .filter((n): n is string => n !== null);
@@ -480,7 +485,9 @@ export function WeekTimeline({
                 key={day.date}
                 className={`timeline-day-head kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
               >
-                <span className="timeline-day-label">{dayLabel(day.date)}</span>
+                <span className="timeline-day-label">
+                  {showWeekdayOf(range.view) ? dayLabel(day.date) : dateOnlyLabel(day.date)}
+                </span>
                 {holidayNames.map((name) => (
                   <span key={name} className="grid-holiday">
                     {name}
@@ -562,7 +569,9 @@ export function WeekTimeline({
                   end: span.end,
                 })),
               );
-              const mark = dayMark(day, bootstrap.masters.dayPatterns);
+              const mark = dayMark(day, bootstrap.masters.dayPatterns, {
+                weekendColor: weekendColorOf(range.view),
+              });
               return (
                 <div
                   key={day.date}

@@ -1237,13 +1237,11 @@ describe("the view's event-time toggle (Issue #191)", () => {
     goTo(inPage, "表");
 
     fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
-    const toggle = inPage.getByRole("checkbox", {
-      name: "時刻を表示する",
-    }) as HTMLInputElement;
+    const toggle = inPage.getByRole("switch", { name: "時刻を表示する" });
     // A view that never said reads as shown.
-    expect(toggle.checked).toBe(true);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
     fireEvent.click(toggle);
-    expect(toggle.checked).toBe(false);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
     fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
     await waitFor(() => expect(savedInputs).toHaveLength(1));
     expect(savedInputs[0]?.["layoutParams"]).toMatchObject({ showEventTime: false });
@@ -1256,6 +1254,50 @@ describe("the view's event-time toggle (Issue #191)", () => {
     goTo(inPage, "表");
 
     fireEvent.click(inPage.getByRole("button", { name: "職員用タイムライン" }));
-    expect(inPage.queryByRole("checkbox", { name: "時刻を表示する" })).not.toBeInTheDocument();
+    expect(inPage.queryByRole("switch", { name: "時刻を表示する" })).not.toBeInTheDocument();
+  }, 20000);
+});
+
+describe("the view's weekday and weekend-colour switches (Issue #249, point 6)", () => {
+  it("saves showWeekday and weekendColor in the view's layout params", async () => {
+    const base = createDevApi();
+    const savedInputs: Record<string, unknown>[] = [];
+    const api: ScheduleApi = {
+      ...base,
+      upsertViewDefinition: async (input) => {
+        savedInputs.push(input as Record<string, unknown>);
+        return base.upsertViewDefinition(input);
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    const weekday = inPage.getByRole("switch", { name: "曜日を表示する" });
+    const weekend = inPage.getByRole("switch", { name: "土日を色で区別する" });
+    // A view that never said reads as shown and coloured.
+    expect(weekday).toHaveAttribute("aria-checked", "true");
+    expect(weekend).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(weekday);
+    fireEvent.click(weekend);
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(() => expect(savedInputs).toHaveLength(1));
+    expect(savedInputs[0]?.["layoutParams"]).toMatchObject({
+      showWeekday: false,
+      weekendColor: false,
+    });
+  }, 20000);
+
+  it("offers no weekday switch on a calendar, whose weekday heads name its columns", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    fireEvent.click(inPage.getByRole("button", { name: "職員用カレンダー" }));
+    expect(inPage.queryByRole("switch", { name: "曜日を表示する" })).not.toBeInTheDocument();
+    expect(inPage.getByRole("switch", { name: "土日を色で区別する" })).toBeInTheDocument();
   }, 20000);
 });

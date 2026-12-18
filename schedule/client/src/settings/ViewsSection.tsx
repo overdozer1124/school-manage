@@ -6,6 +6,7 @@ import {
   headingStandsVertical,
   minColumnWidth,
 } from "../columnWidth";
+import { Panel, Switch } from "./ui";
 import { VerticalParts } from "../cellText";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
@@ -226,6 +227,12 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   // stands quiet until there is something to save. Both
   // sides come out of formOf, so the comparison is between
   // two shapes of the one maker's making.
+  /** Sets one display choice in the form's layout params. */
+  const setLayoutParam = (key: string, value: boolean) => {
+    if (!form) return;
+    setForm({ ...form, layoutParams: { ...(form.layoutParams ?? {}), [key]: value } });
+  };
+
   const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(formOf(selected));
 
   const setColumnWidth = (index: number, widthHint: number | null) => {
@@ -445,33 +452,44 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   ))}
                 </select>
               </label>
-              {/* Whether the view's entry lines carry their
-                  times (Issue #191): a per-view choice kept in
-                  the layout params as showEventTime — a view
-                  that never said shows them. The setting speaks
-                  of entries, not events alone: it governs the
-                  absences' times too (Issue #225). The timeline
-                  names no toggle: its times are positions, not
-                  text. */}
-              {form.layout !== "week_timeline" && (
-                <label>
-                  <input
-                    type="checkbox"
-                    aria-label="時刻を表示する"
-                    checked={form.layoutParams?.["showEventTime"] !== false}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        layoutParams: {
-                          ...(form.layoutParams ?? {}),
-                          showEventTime: e.target.checked,
-                        },
-                      })
-                    }
-                  />{" "}
-                  時刻を表示する
-                </label>
-              )}
+              {/* 表示のオプション (Issue #249): the view's display
+                  choices, each a switch kept in the layout
+                  params — a view that never said shows each.
+                  - 時刻を表示する (Issue #191): the entry lines'
+                    times, the absences' too (Issue #225). The
+                    timeline names no such switch: its times are
+                    positions, not text.
+                  - 曜日を表示する (point 6): the weekday beside
+                    each date. The calendar's weekday heads are
+                    its columns' names, so it names none.
+                  - 土日を色で区別する (point 6): Saturdays and
+                    Sundays coloured; a holiday keeps its own. */}
+              <Panel title="表示のオプション">
+                <div className="sx-switchlist">
+                  {form.layout !== "week_timeline" && (
+                    <Switch
+                      label="時刻を表示する"
+                      hint="行事などの開始時刻を表に出します。"
+                      checked={form.layoutParams?.["showEventTime"] !== false}
+                      onChange={(next) => setLayoutParam("showEventTime", next)}
+                    />
+                  )}
+                  {form.layout !== "calendar_grid" && (
+                    <Switch
+                      label="曜日を表示する"
+                      hint="日付の横に曜日を出します。"
+                      checked={form.layoutParams?.["showWeekday"] !== false}
+                      onChange={(next) => setLayoutParam("showWeekday", next)}
+                    />
+                  )}
+                  <Switch
+                    label="土日を色で区別する"
+                    hint="土曜日と日曜日に色を付けます。祝日の色は、切っても残ります。"
+                    checked={form.layoutParams?.["weekendColor"] !== false}
+                    onChange={(next) => setLayoutParam("weekendColor", next)}
+                  />
+                </div>
+              </Panel>
               <fieldset className="settings-checks">
                 <legend>列（上から順に左から並びます。ドラッグでも並び替えられます）</legend>
                 {form.columns.map((column, i) => {

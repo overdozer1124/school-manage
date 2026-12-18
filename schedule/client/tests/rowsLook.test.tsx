@@ -399,3 +399,41 @@ describe("segmented cell text (Issue #240)", () => {
     expect(parts[1]?.textContent).toBe("2年 15:20");
   });
 });
+
+// Issue #249, point 6: the view's 曜日を表示する and
+// 土日を色で区別する reach the rows table.
+describe("the rows table follows the view's weekday and weekend switches (Issue #249)", () => {
+  const apiWith = (layoutParams: Record<string, unknown>) => {
+    const base = createDevApi();
+    const api: ScheduleApi = {
+      ...base,
+      getRange: async (input) => {
+        const range = await base.getRange(input);
+        return {
+          ...range,
+          view: { ...range.view, layoutParams: { ...range.view.layoutParams, ...layoutParams } },
+        };
+      },
+    };
+    return api;
+  };
+
+  it("shows the weekday and colours the weekend by default", async () => {
+    render(<App api={apiWith({})} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    await waitFor(() =>
+      expect(document.querySelectorAll(".date-weekday").length).toBeGreaterThan(0),
+    );
+    expect(document.querySelector(".kind-sat")).not.toBeNull();
+  });
+
+  it("drops the weekday and the weekend colour when the view turns them off", async () => {
+    render(
+      <App api={apiWith({ showWeekday: false, weekendColor: false })} initialAnchor="2026-11-15" />,
+    );
+    await screen.findByText("開発用小学校");
+    await waitFor(() => expect(document.querySelectorAll(".date-num").length).toBeGreaterThan(0));
+    expect(document.querySelectorAll(".date-weekday")).toHaveLength(0);
+    expect(document.querySelector(".kind-sat")).toBeNull();
+  });
+});

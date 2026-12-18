@@ -5306,3 +5306,17 @@ ul.sx-rows:not(.sx-panel) {
   padding-left: 34px;
   font-size: 14px;
 }
+
+/* A panel's list of switches (Issue #249): one switch to a
+   row, a thin line between rows. */
+.sx-switchlist {
+  padding: 2px 16px;
+}
+
+.sx-switchlist > .sx-switchrow {
+  padding: 11px 0;
+}
+
+.sx-switchlist > .sx-switchrow + .sx-switchrow {
+  border-top: 1px solid var(--line-soft);
+}

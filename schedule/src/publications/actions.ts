@@ -214,6 +214,10 @@ export function createPublicationActions(
         // The view's own choice (Issue #191): a view that hides
         // event times issues its document without them too.
         showEventTime: view.layoutParams?.["showEventTime"] !== false,
+        // The weekday and the weekend colour (Issue #249): the
+        // document follows the view's own screen.
+        showWeekday: view.layoutParams?.["showWeekday"] !== false,
+        weekendColor: view.layoutParams?.["weekendColor"] !== false,
       };
       const printSettings = resolvePrintSettings(
         view.printSettings,
