@@ -298,7 +298,16 @@ function nextMonth(month: string): string {
 type AnyTargetRef = { axis: string; id: string; axisKey?: string };
 
 function targetKeyOf(ref: AnyTargetRef | null | undefined, targetId?: string | null): string {
-  if (ref) return `${ref.axis}:${ref.id}:${ref.axisKey ?? ""}`;
+  // An app-axis target is one row of one of the item's own
+  // target groups, and a stored row names that target by id
+  // alone — the server keeps no targetRef for it
+  // (schedule/src/dailyValues/target) — so both shapes key
+  // by the id: the key a range reading files the value under
+  // is then the key its saves and write-backs look up, and a
+  // stands-check compares the cell with itself, not with an
+  // empty slot under a differently spelled key.
+  if (ref)
+    return ref.axis === "app" ? `id:${ref.id}` : `${ref.axis}:${ref.id}:${ref.axisKey ?? ""}`;
   return targetId ? `id:${targetId}` : "";
 }
 
