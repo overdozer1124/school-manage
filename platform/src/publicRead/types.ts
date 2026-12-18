@@ -105,6 +105,13 @@ export const publicCalendarEventSchema = z.object({
   certainty: certaintySchema,
   textColor: entryTextColorSchema.nullable(),
   bold: z.boolean(),
+  /** The badge on the event (Issue #251): the id of one of the
+   *  school's badge definitions, or null. The badge is a mark,
+   *  not content — a word and a colour from the school's own
+   *  registered list — so it stays in the public shape with the
+   *  text style; the schedule side resolves the id against its
+   *  definitions where the event is drawn. */
+  badgeId: nonEmptyString.nullable(),
   visibility: visibilitySchema,
   targets: z.array(targetRefSchema),
   impacts: z.array(eventImpactSchema),

@@ -38,6 +38,11 @@ export type GetDailyValuesInput = z.infer<typeof getDailyValuesInputSchema>;
 const styleInputFields = {
   textColor: entryTextColorSchema.nullable().optional(),
   bold: z.boolean().optional(),
+  /** The badge a set may carry (Issue #251): the id of one of
+   *  the school's badge definitions, judged like the style —
+   *  left out keeps the stored badge, an explicit null clears
+   *  it. */
+  badgeId: nonEmptyString.nullable().optional(),
 };
 
 export const setDailyValueInputSchema = z.object({

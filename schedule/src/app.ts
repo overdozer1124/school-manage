@@ -181,6 +181,12 @@ const ACTION_NAMES = [
   "deleteItemDefinition",
   "upsertLocation",
   "deleteLocation",
+  // Issue #251: the badge definitions (school.admin) — the
+  // registration itself, the usage count its delete confirms
+  // by, and the delete that clears the badge everywhere.
+  "upsertBadgeDefinition",
+  "getBadgeUsage",
+  "deleteBadgeDefinition",
   "saveSettings",
   "applyPreset",
   "getViews",

@@ -4,7 +4,9 @@ import {
   absenceRestrictedSchema,
   absenceSchema,
   absenceSubdivisionSchema,
+  canViewAbsenceBadge,
   canViewAbsenceStyle,
+  calendarEventInputSchema,
   canViewAbsenceSubdivision,
   canViewAbsenceTexts,
   defaultLeaveSubdivisions,
@@ -268,6 +270,7 @@ describe("absence privacy shape", () => {
     location: "市民病院",
     textColor: null,
     bold: false,
+    badgeId: null,
     createdBy: "person-1",
     confirmedBy: "person-2",
     confirmedAt: "2026-11-01T09:00:00.000Z",
@@ -336,6 +339,27 @@ describe("absence privacy shape", () => {
     const trip = { ...absence, kind: "business_trip" as const };
     expect(canViewAbsenceStyle(trip, other)).toBe(true);
     expect(canViewAbsenceStyle(trip, { teacherId: null, isAdmin: false })).toBe(true);
+  });
+
+  it("drops a hidden leave's badge in the restricted shape, and judges it as the style is judged (Issue #251)", () => {
+    // A badge word a school keeps for one classification would
+    // name it as plainly as a colour would, so the badge is
+    // private under the subdivision's judgment, exactly as the
+    // style is (ODN's decisions, 2026-12-17 / 2026-12-18).
+    const badged = { ...absence, badgeId: "badge-confirm" };
+    const parsed = absenceRestrictedSchema.parse(badged);
+    expect("badgeId" in parsed).toBe(false);
+    expect(absencePublicSchema.parse(badged).badgeId).toBe("badge-confirm");
+    expect(absenceSchema.parse(badged).badgeId).toBe("badge-confirm");
+
+    const other = { teacherId: "staff-2", isAdmin: false };
+    expect(canViewAbsenceBadge(absence, { teacherId: "staff-2", isAdmin: true })).toBe(true);
+    expect(canViewAbsenceBadge(absence, { teacherId: "staff-1", isAdmin: false })).toBe(true);
+    expect(canViewAbsenceBadge(absence, other)).toBe(false);
+    expect(canViewAbsenceBadge(absence, other, true)).toBe(true);
+    // A trip's badge is everyone's to see, as its style is.
+    const trip = { ...absence, kind: "business_trip" as const };
+    expect(canViewAbsenceBadge(trip, other)).toBe(true);
   });
 
   it("shows the subdivision to other staff too when the school set it visible (Issue #203)", () => {
@@ -562,6 +586,7 @@ describe("roles (Issue #204)", () => {
       ...input,
       textColor: null,
       bold: false,
+      badgeId: null,
       roleId: "role-1",
       groupId: "grp-1",
       createdBy: "person-1",
@@ -608,6 +633,45 @@ describe("entry text styles (Issue #250)", () => {
     expect(absenceInputSchema.safeParse({ ...absenceInput, textColor: "#ff0000" }).success).toBe(
       false,
     );
+  });
+
+  it("lets an absence input omit the badge, and carries it when sent (Issue #251)", () => {
+    const omitted = absenceInputSchema.parse(absenceInput);
+    expect(omitted.badgeId).toBeUndefined();
+    const badged = absenceInputSchema.parse({ ...absenceInput, badgeId: "badge-confirm" });
+    expect(badged.badgeId).toBe("badge-confirm");
+    const cleared = absenceInputSchema.parse({ ...absenceInput, badgeId: null });
+    expect(cleared.badgeId).toBeNull();
+    // An empty word is no badge id at all.
+    expect(absenceInputSchema.safeParse({ ...absenceInput, badgeId: "" }).success).toBe(false);
+  });
+
+  it("lets an event input omit the badge, and carries it when sent (Issue #251)", () => {
+    const eventInput = {
+      schoolId: "school-1",
+      id: "ev-1",
+      title: "運動会",
+      kind: "event",
+      kindLabel: null,
+      datePrecision: "day",
+      startsOn: "2026-11-10",
+      endsOn: null,
+      time: { kind: "all_day" },
+      locationId: null,
+      locationText: null,
+      purpose: null,
+      description: null,
+      certainty: "confirmed",
+      visibility: "staff_only",
+      targets: [],
+      impacts: [],
+      assignees: [],
+    } as const;
+    expect(calendarEventInputSchema.parse(eventInput).badgeId).toBeUndefined();
+    expect(
+      calendarEventInputSchema.parse({ ...eventInput, badgeId: "badge-important" }).badgeId,
+    ).toBe("badge-important");
+    expect(calendarEventInputSchema.parse({ ...eventInput, badgeId: null }).badgeId).toBeNull();
   });
 });
 

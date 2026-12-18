@@ -52,6 +52,14 @@ export const schoolSettings = pgTable(
      * kind; a list counts only those kinds.
      */
     dutyConflictAbsenceKinds: jsonb("duty_conflict_absence_kinds").$type<string[]>(),
+    /**
+     * When the school's badge definitions were seeded with the
+     * first words （確認・重要！, Issue #251). Null until the
+     * seeding runs; the marker is what tells "not seeded yet"
+     * from "the school deleted every badge on purpose", so the
+     * seeds are never put back under an admin who cleared them.
+     */
+    badgesSeededAt: timestamp("badges_seeded_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -211,6 +219,40 @@ export const locations = pgTable(
 export type LocationRow = typeof locations.$inferSelect;
 
 /**
+ * A badge definition (Issue #251): one of the school's
+ * registered badge words （確認・重要！ and their kin), with the
+ * colour it draws in — a palette symbol of calendar-types'
+ * entryTextColorSchema, the same fixed palette as the entries'
+ * text colour (Issue #250). Entries on both products name a
+ * badge by its id: the daily values here, and the platform's
+ * events and absences as a bare id, the definitions living on
+ * this side because the school's settings do (論点6). Renaming
+ * a word or changing its colour reaches every entry wearing it;
+ * deleting a definition takes the badge off them (the delete
+ * clears the daily values here and the platform's records
+ * through the platform API).
+ */
+export const badgeDefinitions = pgTable(
+  "badge_definitions",
+  {
+    schoolId: text("school_id").notNull(),
+    id: text("id").notNull(),
+    label: text("label").notNull(),
+    color: text("color").notNull(),
+    sort: integer("sort").default(0).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.id] }),
+    check(
+      "badge_definitions_color_check",
+      sql`${t.color} in ('red', 'blue', 'green', 'orange', 'purple', 'pink')`,
+    ),
+  ],
+);
+
+export type BadgeDefinitionRow = typeof badgeDefinitions.$inferSelect;
+
+/**
  * A daily value: the content of one cell of the schedule table,
  * "date x item x target" (DESIGN schedule 4.6, 3). Events are not
  * stored here; this is for the day's state that is not an event
@@ -261,6 +303,11 @@ export const dailyValues = pgTable(
     textColor: text("text_color"),
     /** Whether the value's text stands bold (Issue #250). */
     bold: boolean("bold").default(false).notNull(),
+    /** The badge on the value (Issue #251): the id of one of
+     *  the school's badge definitions, or null. A composite
+     *  foreign key to the definitions below keeps a value from
+     *  naming another school's badge, or one that is gone. */
+    badgeId: text("badge_id"),
     createdBy: text("created_by").notNull(),
     updatedBy: text("updated_by").notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -283,6 +330,11 @@ export const dailyValues = pgTable(
       name: "daily_values_target_fk",
       columns: [t.schoolId, t.targetId],
       foreignColumns: [targets.schoolId, targets.id],
+    }),
+    foreignKey({
+      name: "daily_values_badge_fk",
+      columns: [t.schoolId, t.badgeId],
+      foreignColumns: [badgeDefinitions.schoolId, badgeDefinitions.id],
     }),
     check("daily_values_target_check", sql`${t.targetId} is null or ${t.targetRef} is null`),
     check(

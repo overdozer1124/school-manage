@@ -14,10 +14,12 @@ import {
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import {
+  badgeDefinitionOf,
   dailyValueForTarget,
   dailyValueStyleOf,
   dailyValueText,
   dayMark,
+  entryBadgeIdOf,
   entryStyleClassName,
   entryStyleOf,
   eventTargetIds,
@@ -322,7 +324,10 @@ export function TransposedTable({
                           ref={entryNarrowRef}
                           onClick={() => openEventDetail(event, day)}
                         >
-                          <EntryText text={text} />
+                          <EntryText
+                            text={text}
+                            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
+                          />
                           <AttachmentMark record={event} />
                         </button>
                       ) : (
@@ -331,7 +336,10 @@ export function TransposedTable({
                           className={`transposed-event ${entryStyleClassName(entryStyleOf(event))}`}
                           ref={entryNarrowRef}
                         >
-                          <EntryText text={text} />
+                          <EntryText
+                            text={text}
+                            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
+                          />
                           <AttachmentMark record={event} />
                         </span>
                       );

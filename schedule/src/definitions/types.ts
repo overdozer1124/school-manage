@@ -94,6 +94,36 @@ export const locationInputSchema = z.object({
 });
 export type LocationInput = z.infer<typeof locationInputSchema>;
 
+/** A badge definition as the settings screen sends it (Issue
+ *  #251): the word and its colour — a symbol of calendar-types'
+ *  entryTextColorSchema, the fixed palette of Issue #250, which
+ *  the database's check constraint repeats. */
+export const badgeDefinitionInputSchema = z.object({
+  id: nonEmptyString,
+  label: nonEmptyString.max(20),
+  color: z.enum(["red", "blue", "green", "orange", "purple", "pink"]),
+  sort: z.number().int().optional(),
+});
+export type BadgeDefinitionInput = z.infer<typeof badgeDefinitionInputSchema>;
+
+/** Naming one badge definition for the usage count the
+ *  delete's confirmation shows: the id, and the caller's cookie
+ *  for the platform half of the count, riding as a named field
+ *  as in every relay input. */
+export const badgeUsageInputSchema = z.object({
+  id: nonEmptyString,
+  cookie: nonEmptyString,
+});
+export type BadgeUsageInput = z.infer<typeof badgeUsageInputSchema>;
+
+/** Deleting one badge definition: the id, and the caller's
+ *  cookie for the platform half of the clearing. */
+export const deleteBadgeDefinitionInputSchema = z.object({
+  id: nonEmptyString,
+  cookie: nonEmptyString,
+});
+export type DeleteBadgeDefinitionInput = z.infer<typeof deleteBadgeDefinitionInputSchema>;
+
 export const inputOpenerSchema = z.enum(["popover", "modal"]);
 export type InputOpener = z.infer<typeof inputOpenerSchema>;
 

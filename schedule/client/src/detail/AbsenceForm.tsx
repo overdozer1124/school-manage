@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { AbsenceSubdivisionData, BootstrapData, KindTemplateData } from "../types";
-import { EntryStyleFields } from "./EntryStyleFields";
+import { BadgeField, EntryStyleFields } from "./EntryStyleFields";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
 /**
@@ -41,6 +41,9 @@ export function AbsenceForm({
   bold,
   onBoldChange,
   canEditStyle,
+  badgeId,
+  onBadgeChange,
+  canEditBadge,
   certaintyField,
 }: {
   template: KindTemplateData;
@@ -80,6 +83,12 @@ export function AbsenceForm({
   bold: boolean;
   onBoldChange(value: boolean): void;
   canEditStyle: boolean;
+  /** The entry's badge (Issue #251), under the style's own
+   *  gate: a Viewer is never offered it, and an absence whose
+   *  badge the reader may not see keeps the field away. */
+  badgeId: string | null;
+  onBadgeChange(value: string | null): void;
+  canEditBadge: boolean;
   certaintyField: ReactNode;
 }) {
   return (
@@ -197,6 +206,9 @@ export function AbsenceForm({
           onTextColorChange={onTextColorChange}
           onBoldChange={onBoldChange}
         />
+      )}
+      {canEditBadge && (
+        <BadgeField badges={bootstrap.badges ?? []} value={badgeId} onChange={onBadgeChange} />
       )}
       <div>
         <label className="detail-label" htmlFor="detail-note">

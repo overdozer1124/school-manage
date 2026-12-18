@@ -68,6 +68,7 @@ export function createDailyValueActions(db: Db) {
           slot: normalizeSlot(input.slot ?? "all_day"),
           columns,
           style: styleOf(input),
+          badgeId: input.badgeId,
         },
         auth.userId,
       );
@@ -91,6 +92,7 @@ export function createDailyValueActions(db: Db) {
           slot,
           columns,
           style: styleOf(input),
+          badgeId: input.badgeId,
         });
       }
       return store.setDailyValues(db, auth.schoolId, entries, auth.userId);

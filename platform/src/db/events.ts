@@ -191,6 +191,18 @@ export interface EventStore {
    *  lower bound from the oldest record anywhere (Issue #252
    *  review), so the platform answers for its own records. */
   earliestDate(schoolId: string): Promise<string | null>;
+  /** How many of the school's events carry this badge (Issue
+   *  #251): the settings screen names the count before a badge
+   *  definition is deleted. */
+  countBadgeUsage(schoolId: string, badgeId: string): Promise<number>;
+  /** Takes this badge off every event of the school that
+   *  carries it, returning how many were cleared (Issue #251):
+   *  deleting a badge definition takes the badge off the
+   *  entries wearing it. A definition-level operation, not an
+   *  edit of each event: revisions do not move and no change
+   *  events are recorded, exactly as a master's rename reaches
+   *  the records naming it without editing them. */
+  clearBadge(schoolId: string, badgeId: string): Promise<number>;
   create(input: CalendarEventInput, actor: Actor): Promise<CalendarEventRecord>;
   update(
     input: CalendarEventInput & { revision: number },
@@ -401,6 +413,7 @@ function toRecord(row: EventRow, children: Children): CalendarEventRecord {
     description: row.description,
     textColor: row.textColor as CalendarEventRecord["textColor"],
     bold: row.bold,
+    badgeId: row.badgeId,
     certainty: row.certainty as CalendarEventRecord["certainty"],
     visibility: row.visibility as CalendarEventRecord["visibility"],
     targets,
@@ -558,6 +571,23 @@ export function createEventStore(db: Db): EventStore {
       return rows[0]?.earliest ?? null;
     },
 
+    async countBadgeUsage(schoolId, badgeId) {
+      const rows = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(events)
+        .where(and(eq(events.schoolId, schoolId), eq(events.badgeId, badgeId)));
+      return rows[0]?.count ?? 0;
+    },
+
+    async clearBadge(schoolId, badgeId) {
+      const rows = await db
+        .update(events)
+        .set({ badgeId: null })
+        .where(and(eq(events.schoolId, schoolId), eq(events.badgeId, badgeId)))
+        .returning({ id: events.id });
+      return rows.length;
+    },
+
     async create(input, actor) {
       try {
         return await saveWithChange(
@@ -596,6 +626,9 @@ export function createEventStore(db: Db): EventStore {
                 // plain (Issue #250, the purpose arrangement).
                 textColor: input.textColor ?? null,
                 bold: input.bold ?? false,
+                // A create that does not send a badge reads as
+                // no badge (Issue #251, the same arrangement).
+                badgeId: input.badgeId ?? null,
                 certainty: input.certainty,
                 visibility: input.visibility,
                 revision: 1,
@@ -684,6 +717,10 @@ export function createEventStore(db: Db): EventStore {
                   textColor:
                     input.textColor === undefined ? existing[0].textColor : input.textColor,
                   bold: input.bold === undefined ? existing[0].bold : input.bold,
+                  // The badge takes the same arrangement (Issue
+                  // #251): an update that does not send one keeps
+                  // the stored badge; an explicit null clears it.
+                  badgeId: input.badgeId === undefined ? existing[0].badgeId : input.badgeId,
                   certainty: input.certainty,
                   visibility: input.visibility,
                   ...stamps,

@@ -494,6 +494,14 @@ export function createRangeActions(
       // the bootstrap answers (Issue #157 判断1: automatic, no
       // initialized marker). Best effort — see standardSetup.ts.
       await maybeAutoApplyStandardSetup(db, platformClient, auth, input.cookie);
+      // Issue #251: a school's badge definitions are seeded
+      // with the first words （確認・重要！) the first time the
+      // bootstrap reads them, so every school — set up before
+      // this Issue or after — starts with the two. The seeding
+      // runs once per school (the settings row carries the
+      // marker), and an admin who deleted every badge on
+      // purpose never has them put back.
+      await definitionsStore.ensureBadgeSeeds(db, auth.schoolId);
       const [
         me,
         staff,
@@ -613,6 +621,10 @@ export function createRangeActions(
         // Issue #27 — a school with no settings row yet takes the
         // schema's default, the popover).
         locations: definitionSet.locations,
+        // The school's badge definitions (Issue #251): the
+        // tables resolve an entry's badge id against these, and
+        // the input screens offer them.
+        badges: definitionSet.badges,
         absenceSubdivisions: subdivisions,
         leaveSlots,
         roles,

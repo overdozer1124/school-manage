@@ -197,6 +197,11 @@ interface DailyCellState {
    *  state before it. */
   textColor?: string | null;
   bold?: boolean;
+  /** The cell's badge (Issue #251), under the style's own
+   *  rule: a seen row carries its own; a write that named no
+   *  badge leaves the stored one standing, so the state after
+   *  it takes the badge of the state before it. */
+  badgeId?: string | null;
 }
 
 interface DailyValueStep {
@@ -682,6 +687,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     "subdivisionKey",
     "textColor",
     "bold",
+    "badgeId",
   ];
   const EVENT_SHAPE_KEYS = [
     "schoolId",
@@ -710,6 +716,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     "assignees",
     "textColor",
     "bold",
+    "badgeId",
   ];
 
   /** The snapshot a record is stood back up from, or null
@@ -918,6 +925,13 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     return { textColor: state.textColor ?? null, bold: state.bold ?? false };
   }
 
+  /** The badge a daily cell state stands in (Issue #251),
+   *  under the style's own rule. */
+  function dailyStateBadge(state: DailyCellState): string | null {
+    if (state.row) return state.row.badgeId ?? null;
+    return state.badgeId ?? null;
+  }
+
   async function applyDailyCell(
     step: { date: string; itemDefinitionId: string; slot: string },
     target: TargetRefData | null,
@@ -932,8 +946,10 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       }
       // The value goes back in the style its state stands in
       // (Issue #250): an undo of a colour change brings the
-      // plain text back with the value.
+      // plain text back with the value. The badge goes back
+      // with it (Issue #251).
       const style = dailyStateStyle(state);
+      const badgeId = dailyStateBadge(state);
       await raw.setDailyValue({
         date: step.date,
         itemDefinitionId: step.itemDefinitionId,
@@ -941,6 +957,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         value,
         textColor: style.textColor,
         bold: style.bold,
+        badgeId,
         ...(step.slot !== "all_day" ? { slot: step.slot } : {}),
       } as Parameters<ScheduleApi["setDailyValue"]>[0]);
       dailyCache.set(dailyKey(step.date, step.itemDefinitionId, step.slot, target), {
@@ -948,6 +965,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         value,
         textColor: style.textColor,
         bold: style.bold,
+        badgeId,
       });
       return;
     }
@@ -1042,8 +1060,12 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       }
       // The style is part of what the operation left (Issue
       // #250): a value recoloured since is no longer the
-      // state to write back over.
+      // state to write back over. The badge stands with it
+      // (Issue #251).
       if (JSON.stringify(dailyStateStyle(current)) !== JSON.stringify(dailyStateStyle(expected))) {
+        throw new UndoConflict("the daily value no longer stands as the operation left it");
+      }
+      if (dailyStateBadge(current) !== dailyStateBadge(expected)) {
         throw new UndoConflict("the daily value no longer stands as the operation left it");
       }
     }
@@ -1572,6 +1594,9 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
         value: clone(input.value),
         textColor: input.textColor !== undefined ? input.textColor : beforeStyle.textColor,
         bold: input.bold !== undefined ? input.bold : beforeStyle.bold,
+        // The badge stands under the style's rule (Issue
+        // #251): named by the write, or the state before's.
+        badgeId: input.badgeId !== undefined ? input.badgeId : dailyStateBadge(before),
       };
       refreshDailyCache(input.date, input.itemDefinitionId, slot, input.target, after);
       noteStep({

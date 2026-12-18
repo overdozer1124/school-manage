@@ -14,6 +14,7 @@ import { HomeScreen, type SettingsScreenId } from "./settings/HomeScreen";
 import { ItemsSection } from "./settings/ItemDefinitionsSection";
 import { LeaveSlotsSection } from "./settings/LeaveSlotsSection";
 import { RolesSection } from "./settings/RolesSection";
+import { BadgesSection } from "./settings/BadgesSection";
 import { LocationsSection } from "./settings/LocationsSection";
 import { DayPatternsSection, GradesClassesSection, StaffSection } from "./settings/MastersSection";
 import { DutyConflictKindsEditor, StandardSetupSection } from "./settings/PresetSection";
@@ -92,6 +93,7 @@ const INDEX: { group: string | null; items: { id: SettingsScreenId; label: strin
       { id: "grades", label: "学年・クラス" },
       { id: "patterns", label: "日課と時限" },
       { id: "locations", label: "場所" },
+      { id: "badges", label: "バッジ" },
       { id: "targets", label: "対象のまとまり" },
     ],
   },
@@ -118,6 +120,7 @@ const SEARCH_KEYWORDS: Partial<Record<SettingsScreenId, string[]>> = {
   grades: ["学年", "クラス"],
   patterns: ["時限", "時刻"],
   targets: ["スクールバス便", "課程"],
+  badges: ["確認", "重要", "目印", "バッジの言葉"],
   standard: ["プリセット", "既定のひな形", "既定の休暇分類"],
 };
 
@@ -338,6 +341,8 @@ export function SettingsPage({
         return <DayPatternsSection ctx={ctx} />;
       case "locations":
         return <LocationsSection ctx={ctx} />;
+      case "badges":
+        return <BadgesSection ctx={ctx} />;
       case "targets":
         return <TargetsSection ctx={ctx} />;
       case "subdivisions":

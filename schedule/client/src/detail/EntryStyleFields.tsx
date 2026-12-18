@@ -94,3 +94,57 @@ export function EntryStyleFields({
     </div>
   );
 }
+
+/**
+ * The badge choice (Issue #251), shared by the detail forms and
+ * the daily value editor: one of the school's registered badge
+ * words, or バッジなし. The words and their colours are the
+ * school's own (registered in the settings screen); the choice
+ * is a plain select, so the word itself is what the reader
+ * picks. A school with no words registered shows no field at
+ * all — there is nothing to choose.
+ */
+export function BadgeSelect({
+  badges,
+  value,
+  onChange,
+}: {
+  badges: { id: string; label: string }[];
+  value: string | null;
+  onChange(value: string | null): void;
+}) {
+  return (
+    <select
+      aria-label="バッジ"
+      value={value ?? ""}
+      onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
+    >
+      <option value="">バッジなし</option>
+      {badges.map((badge) => (
+        <option key={badge.id} value={badge.id}>
+          {badge.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** The badge field in the detail form's shape: the label the
+ *  form's other fields carry, over the shared select. */
+export function BadgeField({
+  badges,
+  value,
+  onChange,
+}: {
+  badges: { id: string; label: string }[];
+  value: string | null;
+  onChange(value: string | null): void;
+}) {
+  if (badges.length === 0) return null;
+  return (
+    <div>
+      <span className="detail-label">バッジ</span>
+      <BadgeSelect badges={badges} value={value} onChange={onChange} />
+    </div>
+  );
+}

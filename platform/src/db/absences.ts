@@ -221,6 +221,7 @@ function absenceToRecord(row: AbsenceRow): Absence {
     groupId: row.groupId,
     textColor: row.textColor as Absence["textColor"],
     bold: row.bold,
+    badgeId: row.badgeId,
     createdBy: row.createdBy,
     confirmedBy: row.confirmedBy,
     confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
@@ -256,6 +257,13 @@ export interface AbsenceStore {
    *  its lower bound from the oldest record anywhere (Issue
    *  #252 review), as the events store's earliestDate. */
   earliestDate(schoolId: string): Promise<string | null>;
+  /** How many of the school's absences carry this badge (Issue
+   *  #251), as the events store's countBadgeUsage. */
+  countBadgeUsage(schoolId: string, badgeId: string): Promise<number>;
+  /** Takes this badge off every absence of the school that
+   *  carries it, returning how many were cleared (Issue #251),
+   *  as the events store's clearBadge. */
+  clearBadge(schoolId: string, badgeId: string): Promise<number>;
   create(input: AbsenceInput, actor: Actor, certainty: Certainty): Promise<Absence>;
   update(
     input: AbsenceInput & { revision: number },
@@ -475,6 +483,23 @@ export function createAbsenceStore(db: Db): AbsenceStore {
       return rows[0]?.earliest ?? null;
     },
 
+    async countBadgeUsage(schoolId, badgeId) {
+      const rows = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(absences)
+        .where(and(eq(absences.schoolId, schoolId), eq(absences.badgeId, badgeId)));
+      return rows[0]?.count ?? 0;
+    },
+
+    async clearBadge(schoolId, badgeId) {
+      const rows = await db
+        .update(absences)
+        .set({ badgeId: null })
+        .where(and(eq(absences.schoolId, schoolId), eq(absences.badgeId, badgeId)))
+        .returning({ id: absences.id });
+      return rows.length;
+    },
+
     async create(input, actor, certainty) {
       try {
         return await saveWithChange(
@@ -514,6 +539,9 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                 // plain (Issue #250, the purpose arrangement).
                 textColor: input.textColor ?? null,
                 bold: input.bold ?? false,
+                // A create that does not send a badge reads as
+                // no badge (Issue #251, the same arrangement).
+                badgeId: input.badgeId ?? null,
                 certainty,
                 createdBy: actor.userId,
                 confirmedBy: confirmed ? actor.userId : null,
@@ -593,6 +621,10 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                   // still clears it.
                   textColor: input.textColor === undefined ? existing.textColor : input.textColor,
                   bold: input.bold === undefined ? existing.bold : input.bold,
+                  // The badge takes the same arrangement (Issue
+                  // #251): an omitted badge keeps the stored one;
+                  // an explicit null clears it.
+                  badgeId: input.badgeId === undefined ? existing.badgeId : input.badgeId,
                   certainty,
                   ...stamps,
                 } as never,

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { UnauthorizedError } from "./api";
 import { AttachmentMark } from "./AttachmentMark";
+import { BadgedText } from "./cellText";
 import { buildEventRecord, type CellEditorContext } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
@@ -8,9 +9,11 @@ import { QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
   absenceDisplayEntries,
   absenceTimeText,
+  badgeDefinitionOf,
   dayLabel,
   dayMark,
   dayPeriodBands,
+  entryBadgeIdOf,
   entryClockSpan,
   entryPeriod,
   entryStyleClassName,
@@ -369,7 +372,10 @@ export function WeekTimeline({
           openDetail(entry, day);
         }}
       >
-        {entry.text}
+        <BadgedText
+          text={entry.text}
+          badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
+        />
         <AttachmentMark record={entry.record} />
       </button>
     ) : (
@@ -377,7 +383,10 @@ export function WeekTimeline({
         key={entry.id}
         className={`${className} ${entryStyleClassName(entryStyleOf(entry.record))}`}
       >
-        {entry.text}
+        <BadgedText
+          text={entry.text}
+          badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
+        />
         <AttachmentMark record={entry.record} />
       </span>
     );

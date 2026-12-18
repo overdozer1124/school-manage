@@ -7,6 +7,7 @@ import {
   absenceSubdivisionPublicSchema,
   absenceSubdivisionInputSchema,
   absenceSubdivisionRecordSchema,
+  canViewAbsenceBadge,
   canViewAbsenceStyle,
   canViewAbsenceSubdivision,
   canViewAbsenceTexts,
@@ -76,6 +77,12 @@ import type { Membership, Product } from "../db/schema.js";
  * subdivision's judgment (canViewAbsenceStyle): the restricted
  * shape has no style fields, and a save by a caller who may not
  * see the style carries the stored one over, like the texts.
+ *
+ * The badge (Issue #251) follows the style on both judgments
+ * (論点4 and canViewAbsenceBadge): an Editor or an Admin sets
+ * it, and a hidden leave's badge is as private as its colour —
+ * the restricted shape has no badge field, and a save by a
+ * caller who may not see the badge carries the stored one over.
  *
  * The write-check endpoint answers the write judgment for one
  * existing absence — the same rule a PUT runs — without writing
@@ -309,6 +316,9 @@ function carriedFields(
     carried.textColor = existing.textColor;
     carried.bold = existing.bold;
   }
+  if (!canViewAbsenceBadge(existing, viewer, subdivisionVisible)) {
+    carried.badgeId = existing.badgeId;
+  }
   return carried;
 }
 
@@ -532,7 +542,9 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       // their own absence gets a plain style, whatever the body
       // asks for — the same treatment storedCertainty gives the
       // certainty below.
-      const stored = flags.isWriter ? input : { ...input, textColor: undefined, bold: undefined };
+      const stored = flags.isWriter
+        ? input
+        : { ...input, textColor: undefined, bold: undefined, badgeId: undefined };
       const created = await deps.absenceStore.create(
         stored,
         { userId: authed.claims.personId, via: "platform" },
@@ -597,7 +609,12 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       // member's own to edit.
       const styledInput = flags.isWriter
         ? input
-        : { ...input, textColor: existing.textColor, bold: existing.bold };
+        : {
+            ...input,
+            textColor: existing.textColor,
+            bold: existing.bold,
+            badgeId: existing.badgeId,
+          };
       const updated = await deps.absenceStore.update(
         { ...styledInput, revision },
         { userId: authed.claims.personId, via: "platform" },

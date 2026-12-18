@@ -1,5 +1,18 @@
 import { Fragment } from "react";
 import { entryStyleClassName, type DailyCellPart } from "./lib";
+import type { BadgeDefinitionData } from "./types";
+
+/**
+ * One entry's badge (Issue #251): the school's registered word
+ * in a rounded frame of its own colour, standing before the
+ * title it marks. The frame and the word are the badge's whole
+ * drawing — in black-and-white print the frame still reads, as
+ * the Issue's 論点2 asks. No badge, no mark.
+ */
+export function BadgeMark({ badge }: { badge: BadgeDefinitionData | null | undefined }) {
+  if (!badge) return null;
+  return <span className={`entry-badge entry-badge-${badge.color}`}>{badge.label}</span>;
+}
 
 /**
  * Display helpers for the text inside table cells. They only add
@@ -58,17 +71,64 @@ export function splitEntryTime(text: string): {
  * never drops under the time. A line without a leading time
  * is left as it is.
  */
-export function EntryText({ text }: { text: string }) {
+export function EntryText({
+  text,
+  badge,
+}: {
+  text: string;
+  /** The entry's badge (Issue #251): it stands before the
+   *  title — after the time, when the line carries one — so
+   *  the time column's alignment is untouched. */
+  badge?: BadgeDefinitionData | null;
+}) {
   const split = splitEntryTime(text);
-  if (!split) return <>{text}</>;
+  if (!split)
+    return (
+      <>
+        {badge ? (
+          <>
+            <BadgeMark badge={badge} />{" "}
+          </>
+        ) : null}
+        {text}
+      </>
+    );
   return (
     <span className="entry-timed">
       <span className="entry-time">
         <span className="entry-time-start">{split.timeStart}</span>
         {split.timeEnd !== null && <span className="entry-time-end">{split.timeEnd}</span>}
       </span>{" "}
+      {badge ? (
+        <>
+          <BadgeMark badge={badge} />{" "}
+        </>
+      ) : null}
       <span className="entry-title">{split.title}</span>
     </span>
+  );
+}
+
+/**
+ * A line of plain text with a badge, for the surfaces that draw
+ * their lines without the time column (the calendar grid's
+ * entries and bars, the week timeline): the badge still stands
+ * after a leading time and before the title, the text itself
+ * untouched around it.
+ */
+export function BadgedText({ text, badge }: { text: string; badge?: BadgeDefinitionData | null }) {
+  if (!badge) return <>{text}</>;
+  const split = splitEntryTime(text);
+  if (!split)
+    return (
+      <>
+        <BadgeMark badge={badge} /> {text}
+      </>
+    );
+  return (
+    <>
+      {split.time} <BadgeMark badge={badge} /> {split.title}
+    </>
   );
 }
 
@@ -216,6 +276,11 @@ export function StyledPartsText({
             <span
               className={`${part.text.length <= SEGMENT_MAX ? "seg-line" : "seg-line-long"} ${entryStyleClassName(part.style)}`}
             >
+              {part.badge ? (
+                <>
+                  <BadgeMark badge={part.badge} />{" "}
+                </>
+              ) : null}
               {part.text}
             </span>
           </Fragment>
@@ -228,12 +293,25 @@ export function StyledPartsText({
   // segments split there too, each in its part's style, so a
   // styled cell segments exactly as the plain text always
   // did; the separators between segments never take a style.
+  // A part's badge stands before its first segment (Issue
+  // #251), as it stands before the part in the line drawing.
   const segments = parts.flatMap((part) =>
-    part.text.split("／").map((text) => ({ text, style: part.style })),
+    part.text
+      .split("／")
+      .map((text, i) => ({ text, style: part.style, badge: i === 0 ? part.badge : null })),
   );
   if (segments.length === 1) {
     const segment = segments[0] as (typeof segments)[number];
-    return <span className={entryStyleClassName(segment.style)}>{segment.text}</span>;
+    return (
+      <span className={entryStyleClassName(segment.style)}>
+        {segment.badge ? (
+          <>
+            <BadgeMark badge={segment.badge} />{" "}
+          </>
+        ) : null}
+        {segment.text}
+      </span>
+    );
   }
   return (
     <span className="seg-text">
@@ -243,6 +321,11 @@ export function StyledPartsText({
           <span
             className={`${segment.text.length <= SEGMENT_MAX ? "seg" : "seg-long"} ${entryStyleClassName(segment.style)}`}
           >
+            {segment.badge ? (
+              <>
+                <BadgeMark badge={segment.badge} />{" "}
+              </>
+            ) : null}
             {segment.text}
             {i < segments.length - 1 && <span className="seg-sep">／</span>}
           </span>
@@ -269,12 +352,21 @@ export function StyledVerticalParts({
   split?: boolean;
 }) {
   const strips = split
-    ? parts.flatMap((part) => part.text.split("／").map((text) => ({ text, style: part.style })))
+    ? parts.flatMap((part) =>
+        part.text
+          .split("／")
+          .map((text, i) => ({ text, style: part.style, badge: i === 0 ? part.badge : null })),
+      )
     : parts;
   return (
     <span className="cell-vertical">
       {strips.map((part, i) => (
         <span key={i} className={`v-strip ${entryStyleClassName(part.style)}`}>
+          {part.badge ? (
+            <>
+              <BadgeMark badge={part.badge} />{" "}
+            </>
+          ) : null}
           {part.text}
         </span>
       ))}
