@@ -355,6 +355,8 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
       valueType: "symbol",
       granularity: "day",
       defaultVisibility: "family",
+      // A staff-facing help line (Issue #249): never public.
+      inputHint: "欠食は前日までに担任へ",
       options: [
         { id: "opt-lunch-yes", code: "yes", label: "○", sort: 1 },
         { id: "opt-lunch-no", code: "no", label: "×", sort: 2 },
@@ -575,6 +577,8 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
     expect(text).not.toContain("先生A");
     expect(text).not.toContain("teacher-a1");
     expect(text).not.toContain("staff");
+    // An item's 入力時の補足 stays at school (Issue #249).
+    expect(text).not.toContain("欠食は前日までに担任へ");
   });
 
   it("the public range has the day's public face and nothing staff-shaped", async () => {

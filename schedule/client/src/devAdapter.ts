@@ -2958,6 +2958,16 @@ export function createDevApi(): ScheduleApi {
     },
 
     async upsertItemDefinition(input) {
+      const stored = boot.itemDefinitions.find((i) => i.id === String(input["id"]));
+      // 入力時の補足, as the server keeps it (Issue #249): sent
+      // nothing, the stored line stays; an empty line is none.
+      const rawHint = input["inputHint"];
+      const inputHint =
+        rawHint === undefined
+          ? (stored?.inputHint ?? null)
+          : typeof rawHint === "string" && rawHint.trim() !== ""
+            ? rawHint.trim()
+            : null;
       const saved: ItemDefinitionData = {
         id: String(input["id"]),
         key: String(input["key"]),
@@ -2968,6 +2978,7 @@ export function createDevApi(): ScheduleApi {
         granularity: String(input["granularity"]),
         defaultVisibility: String(input["defaultVisibility"]),
         isActive: input["isActive"] !== false,
+        inputHint,
         sort: typeof input["sort"] === "number" ? (input["sort"] as number) : 0,
         options: ((input["options"] as ItemDefinitionData["options"] | undefined) ?? []).map(
           (o) => ({ ...o }),
@@ -3907,7 +3918,11 @@ export function createDevPublicApi(tokenValue: string): PublicApi {
           .filter((c) => c.sourceKind === "daily_item" && c.itemDefinitionId)
           .map((c) => c.itemDefinitionId as string),
       );
-      const itemDefinitions = boot.itemDefinitions.filter((i) => itemIds.has(i.id));
+      // The public page never carries an item's 入力時の補足
+      // (Issue #249), as the server strips it.
+      const itemDefinitions = boot.itemDefinitions
+        .filter((i) => itemIds.has(i.id))
+        .map((i) => ({ ...i, inputHint: null }));
       const groupIds = new Set<string>();
       for (const column of view.columns) {
         if (column.targetGroupId) groupIds.add(column.targetGroupId);

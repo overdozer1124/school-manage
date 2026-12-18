@@ -141,6 +141,10 @@ export const itemDefinitions = pgTable(
     isAggregatable: boolean("is_aggregatable").default(false).notNull(),
     sort: integer("sort").default(0).notNull(),
     isActive: boolean("is_active").default(true).notNull(),
+    // 入力時の補足 (Issue #249, point 6): a short help line the
+    // school writes for the item, shown to whoever enters its
+    // value. Staff-facing: the public pages never carry it.
+    inputHint: text("input_hint"),
   },
   (t) => [
     primaryKey({ columns: [t.schoolId, t.id] }),

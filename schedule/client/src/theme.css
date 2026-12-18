@@ -5320,3 +5320,212 @@ ul.sx-rows:not(.sx-panel) {
 .sx-switchlist > .sx-switchrow + .sx-switchrow {
   border-top: 1px solid var(--line-soft);
 }
+
+/* An item's 入力時の補足 (Issue #249, point 6): the school's
+   help line where the value is entered — over a cell's
+   controls, in the quick input's item step, and under the
+   detail's item field. */
+.input-hint {
+  margin: 0 0 4px;
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.detail-modal .input-hint,
+.quick-popover .input-hint {
+  margin: 4px 0 0;
+}
+
+/* A panel's body, and the editing screen (Issue #249, point
+   8): the editor stands as its own full-width screen of
+   panels — no frame of its own around them — with the save
+   bar held at its foot. */
+.sx-panelbody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+}
+
+.settings-page .settings-editor.sx-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  position: static;
+  max-height: none;
+  overflow: visible;
+}
+
+.sx-editor .sx-screenhead {
+  margin-bottom: 4px;
+}
+
+.settings-page .btn.sx-backlink {
+  align-self: flex-start;
+  padding-left: 4px;
+  color: var(--accent);
+}
+
+.sx-backlink .nav-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.sx-field-label {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.sx-field-wide {
+  max-width: 840px;
+}
+
+/* 詳しい設定: a panel that folds. */
+.sx-details > summary {
+  padding: 12px 16px;
+  font-weight: 700;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.sx-details[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+/* A choosable value's row: its label, its meaning, 外す. */
+.sx-option-row {
+  display: grid;
+  grid-template-columns: minmax(6em, 1fr) minmax(8em, 2fr) auto;
+  gap: 8px;
+  align-items: center;
+  max-width: 840px;
+}
+
+/* The labels inside the editing screen keep the parts' own
+   shape — the older side panel stacked every label as a
+   column, which split a field's 必須 mark from its name. */
+.settings-page .sx-editor .sx-field > label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+}
+
+.settings-page .sx-editor .settings-checks label {
+  display: grid;
+  grid-template-columns: minmax(4em, max-content) minmax(0, 20em);
+  align-items: center;
+  gap: 10px;
+}
+
+.sx-editor .settings-danger-zone {
+  align-items: flex-start;
+}
+
+.sx-under {
+  margin-top: 14px;
+}
+
+.sx-under .nav-icon {
+  width: 17px;
+  height: 17px;
+}
+
+/* A list inside a panel: the mockups' data table — no side
+   borders, a thin line between rows, a quiet head; columns
+   sized to their content (Issue #239, point 5). */
+.sx-tablewrap {
+  overflow-x: auto;
+}
+
+.settings-page .sx-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.settings-page .sx-table th,
+.settings-page .sx-table td {
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  padding: 11px 12px;
+  vertical-align: middle;
+}
+
+.settings-page .sx-table th:first-child,
+.settings-page .sx-table td:first-child {
+  padding-left: 16px;
+}
+
+.settings-page .sx-table thead th {
+  background: #f8fafd;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.settings-page .sx-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.settings-page .sx-table tbody tr:hover {
+  background: #f9fbff;
+}
+
+.sx-cell-name {
+  font-weight: 700;
+}
+
+.sx-cell-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* On a narrow screen a row becomes a card: the name on top,
+   each value under its column's name. */
+@media (max-width: 760px) {
+  .settings-page .sx-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .settings-page .sx-table,
+  .settings-page .sx-table tbody {
+    display: block;
+  }
+  .settings-page .sx-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .settings-page .sx-table td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .settings-page .sx-table td:first-child {
+    padding-left: 0;
+  }
+  .settings-page .sx-table td.sx-cell-name,
+  .settings-page .sx-table td.sx-cell-actions {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .settings-page .sx-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--dim);
+    font-size: 13px;
+  }
+  .sx-option-row {
+    grid-template-columns: 1fr;
+  }
+}

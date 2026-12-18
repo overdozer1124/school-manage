@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
-import { isCommitEnter } from "./cells";
+import { InputHint, isCommitEnter } from "./cells";
 import { useDialogFocus } from "./useDialogFocus";
 import { ClockPicker } from "./ClockPicker";
 import {
@@ -966,6 +966,7 @@ export function QuickPopover({
 
         {step.kind === "item" && itemDef && (
           <div>
+            <InputHint item={itemDef} />
             {itemDef.valueType === "text" ? (
               <input
                 aria-label={itemDef.name}

@@ -110,7 +110,7 @@ describe("settings page", () => {
     );
   }, 20000);
 
-  it("the item editor opens beside the list, and saving updates the list", async () => {
+  it("the item editor opens as its own screen, and saving returns to the updated list (Issue #249)", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
     const inPage = await openSettings();
@@ -118,10 +118,12 @@ describe("settings page", () => {
 
     const lunchRow = inPage.getByText("給食").closest("tr") as HTMLElement;
     fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
-    // The editor stands to the right; the list is still there.
+    // The editor is a full-width screen of its own (Issue #249,
+    // point 8): the list gives way to it.
     const nameInput = inPage.getByLabelText("項目の名前") as HTMLInputElement;
     expect(nameInput.value).toBe("給食");
-    expect(inPage.getByText("下校時刻")).toBeInTheDocument();
+    expect(inPage.getByRole("heading", { name: "給食を直す" })).toBeInTheDocument();
+    expect(inPage.queryByText("下校時刻")).not.toBeInTheDocument();
     // An existing item's audience shows as the pressed button:
     // 給食 reaches families in this school (Issue #163).
     expect(inPage.getByRole("button", { name: "保護者・生徒まで" })).toHaveAttribute(
@@ -136,6 +138,9 @@ describe("settings page", () => {
     fireEvent.change(nameInput, { target: { value: "給食（変更）" } });
     fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
     await waitFor(() => expect(inPage.getByText("給食（変更）")).toBeInTheDocument());
+    // Back on the list, the keyboard lands on the row's 編集.
+    const changedRow = inPage.getByText("給食（変更）").closest("tr") as HTMLElement;
+    expect(within(changedRow).getByRole("button", { name: "編集" })).toHaveFocus();
   }, 20000);
 
   it("items reorder by the up and down buttons", async () => {
@@ -226,6 +231,32 @@ describe("settings page", () => {
     );
   }, 20000);
 
+  it("saves an item's 入力時の補足, and a reorder keeps it (Issue #249)", async () => {
+    const api = createDevApi();
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "項目");
+
+    const lunchRow = inPage.getByText("給食").closest("tr") as HTMLElement;
+    fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
+    const hint = inPage.getByLabelText("入力時の補足");
+    expect(hint).toHaveAccessibleDescription(/入力欄のそばに出す説明/);
+    fireEvent.change(hint, { target: { value: "  欠食は前日までに  " } });
+    fireEvent.click(inPage.getByRole("button", { name: "項目を保存" }));
+    await waitFor(() => expect(inPage.getByRole("heading", { name: "項目" })).toBeInTheDocument());
+    const lunchOf = async () =>
+      (await api.getDefinitions()).itemDefinitions.find((i) => i.id === "item-lunch");
+    expect((await lunchOf())?.inputHint).toBe("欠食は前日までに");
+
+    // A reorder sends the rows back without the hint; the
+    // stored line stays.
+    fireEvent.click(inPage.getByRole("button", { name: "並べ替える" }));
+    fireEvent.click(inPage.getByRole("button", { name: "給食を下へ" }));
+    await waitFor(async () => expect((await lunchOf())?.sort).toBeGreaterThan(2));
+    expect((await lunchOf())?.inputHint).toBe("欠食は前日までに");
+  }, 20000);
+
   it("a new item's key may be left blank: one is made from the name (Issue #236)", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
@@ -238,7 +269,7 @@ describe("settings page", () => {
     fireEvent.click(within(lunchRow).getByRole("button", { name: "編集" }));
     const settledKey = inPage.getByLabelText("項目のキー") as HTMLInputElement;
     expect((settledKey.closest("details") as HTMLDetailsElement).open).toBe(false);
-    fireEvent.click(inPage.getByRole("button", { name: "やめる" }));
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
 
     fireEvent.click(inPage.getByRole("button", { name: "項目を追加" }));
     // A new item's fold starts folded too: the key no longer
@@ -366,7 +397,7 @@ describe("settings page", () => {
     expect(inPage.getByRole("button", { name: "項目を保存" })).toHaveClass("btn-primary");
     fireEvent.change(itemName, { target: { value: "給食" } });
     expect(inPage.getByRole("button", { name: "項目を保存" })).not.toHaveClass("btn-primary");
-    fireEvent.click(inPage.getByRole("button", { name: "やめる" }));
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
 
     // Duties: the same shape — quiet as opened, lit by the
     // 使用中 toggle.
@@ -915,7 +946,8 @@ describe("settings page", () => {
       { timeout: 5000 },
     );
     expect(inPage.getByRole("alert").textContent).not.toContain("保存できませんでした");
-    expect(inPage.getByText("給食")).toBeInTheDocument();
+    // The item stays, and so does its editor.
+    expect(inPage.getByRole("heading", { name: "給食を直す" })).toBeInTheDocument();
   }, 20000);
 
   it("a settings load that fails is headed as a load, not a save", async () => {

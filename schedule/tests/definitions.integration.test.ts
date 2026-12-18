@@ -53,6 +53,36 @@ describe.skipIf(!url)("schedule definitions", () => {
     await queryClient.end();
   });
 
+  it("stores an item's 入力時の補足, keeps it when a save sends none, and clears it (Issue #249)", async () => {
+    const admin = auth(A, "Admin");
+    const base = {
+      id: "item-hint",
+      key: "hint_item",
+      name: "補足つき",
+      valueType: "text",
+      granularity: "day",
+      defaultVisibility: "staff_only",
+    } as const;
+    const created = await actions.upsertItemDefinition.run(admin, {
+      ...base,
+      inputHint: "  前日までに入れてください  ",
+    });
+    expect(created.inputHint).toBe("前日までに入れてください");
+    // A save that sends no hint (a reorder) keeps the stored one.
+    const reordered = await actions.upsertItemDefinition.run(admin, { ...base, sort: 9 });
+    expect(reordered.inputHint).toBe("前日までに入れてください");
+    expect(reordered.sort).toBe(9);
+    // An empty line, or null, clears it.
+    expect(
+      (await actions.upsertItemDefinition.run(admin, { ...base, inputHint: " " })).inputHint,
+    ).toBeNull();
+    await actions.upsertItemDefinition.run(admin, { ...base, inputHint: "x" });
+    expect(
+      (await actions.upsertItemDefinition.run(admin, { ...base, inputHint: null })).inputHint,
+    ).toBeNull();
+    await actions.deleteItemDefinition.run(admin, { id: "item-hint" });
+  });
+
   it("creates, reads back, updates and deletes definitions", async () => {
     const admin = auth(A, "Admin");
     await actions.upsertTargetGroup.run(admin, {

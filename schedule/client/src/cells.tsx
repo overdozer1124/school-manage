@@ -1438,6 +1438,13 @@ export function EntryCell({
 
 // ---- daily-value cells ----------------------------------------------
 
+/** An item's 入力時の補足 (Issue #249, point 6): the school's
+ *  help line, over the controls where its value is entered.
+ *  Nothing when the item has none. */
+export function InputHint({ item }: { item: Pick<ItemDefinitionData, "inputHint"> }) {
+  if (!item.inputHint) return null;
+  return <p className="input-hint">{item.inputHint}</p>;
+}
 export function DailyCell({
   day,
   column,
@@ -1705,6 +1712,7 @@ export function DailyCell({
         : (axisEntries(item, bootstrap).find((e) => e.id === targetId)?.name ?? null);
     return (
       <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
+        <InputHint item={item} />
         <DailyValueControl
           item={item}
           value={singleValue()}
@@ -1736,6 +1744,7 @@ export function DailyCell({
 
   return (
     <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
+      <InputHint item={item} />
       {hasAxis ? (
         entries.map((entry, index) => {
           const target = targetRefForTarget(item, bootstrap, entry.id);
