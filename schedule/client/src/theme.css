@@ -6054,3 +6054,154 @@ ul.sx-rows:not(.sx-panel) {
   align-items: center;
   gap: 8px;
 }
+
+/* ---- Staff requests (Issue #266) ----------------------------- */
+
+/* The cell's request mark: a small speech bubble at the cell's
+   foot, in the accent colour, with the count when more than one
+   waits. It is a button — it opens the cell's requests — sized
+   to be pressed, never drawn as one of the cell's lines. */
+.request-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.request-mark:hover {
+  background: var(--surface-hover);
+}
+.request-mark:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
+}
+.request-mark-count {
+  font-variant-numeric: tabular-nums;
+}
+.entry-request-open {
+  margin-top: 4px;
+}
+.cell-notice-done {
+  color: var(--accent);
+}
+
+.request-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.request-card {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--surface);
+}
+.request-card.request-approved {
+  border-left-color: #15803d;
+}
+.request-card.request-rejected {
+  border-left-color: var(--danger);
+}
+.request-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.request-kind {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+.request-title {
+  font-weight: 700;
+}
+.request-status {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 700;
+}
+.request-status-pending,
+.request-status-approving {
+  color: var(--warn-text);
+}
+.request-status-approved {
+  color: #15803d;
+}
+.request-status-rejected {
+  color: var(--danger);
+}
+.request-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+.request-facts dt {
+  color: var(--dim);
+}
+.request-facts dd {
+  margin: 0;
+}
+.request-memo {
+  white-space: pre-wrap;
+}
+.request-duplicate,
+.request-hidden-count {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 13px;
+}
+.request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.request-reject {
+  margin-top: 8px;
+}
+.request-reject textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.request-lead {
+  margin: 0 0 4px;
+  color: var(--dim);
+  font-size: 14px;
+}
+.request-lead p {
+  margin: 0 0 4px;
+}
+.request-visibility-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0;
+}
+.request-visibility-note {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+}

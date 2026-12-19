@@ -10,6 +10,7 @@ import { createPublicationActions } from "./publications/actions.js";
 import { createPublicActions, createPublicTokenAdminActions } from "./publicViews/actions.js";
 import type { PublicPlatformClient } from "./publicViews/publicPlatform.js";
 import { createRangeActions } from "./range/actions.js";
+import { createRequestActions } from "./requests/actions.js";
 import { createRoleAssignmentActions } from "./roles/actions.js";
 import { createStandardSetupActions } from "./standardSetup.js";
 import { createSummaryActions } from "./summary/actions.js";
@@ -82,6 +83,11 @@ export function createScheduleActions(db: Db, platformClient: PlatformApiClient,
     // candidates a holder change leaves behind, and the chosen
     // re-pointings, each an ordinary absence update.
     ...createRoleAssignmentActions(platformClient),
+    // Issue #266: the staff's requests — sending one, the reads
+    // (the table's marks, the confirmation queue, one's own
+    // list), and the decisions, an approval making the entry
+    // through the event relay above.
+    ...createRequestActions(db, platformClient),
   };
 }
 

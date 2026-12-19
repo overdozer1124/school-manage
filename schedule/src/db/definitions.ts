@@ -587,6 +587,7 @@ export async function saveSettings(
   inputOpener: "popover" | "modal",
   dutyConflictAbsenceKinds?: string[] | null,
   spanStyle?: "line" | "arrow" | "frame",
+  requestVisibility?: "requester_and_editors" | "all_staff",
 ): Promise<SchoolSettingsRow> {
   // The conflict-kinds setting (Issue #31) is only written when
   // the caller names it: saveSettings also serves callers that
@@ -603,6 +604,12 @@ export async function saveSettings(
   if (spanStyle !== undefined) {
     set.spanStyle = spanStyle;
     values.spanStyle = spanStyle;
+  }
+  // The request visibility (Issue #266) follows the same rule:
+  // only a caller who names it changes it.
+  if (requestVisibility !== undefined) {
+    set.requestVisibility = requestVisibility;
+    values.requestVisibility = requestVisibility;
   }
   const rows = await db
     .insert(schoolSettings)

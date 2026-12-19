@@ -449,6 +449,66 @@ export interface SchoolSettingsData {
   /** The span drawing (Issue #267); optional for older
    *  fixtures, missing reads as 案C. */
   spanStyle?: SpanStyle;
+  /** Who may see the staff's requests (Issue #266 論点4). A
+   *  server that predates the setting leaves it out. */
+  requestVisibility?: RequestVisibilityData;
+}
+
+/** Who may see the staff's requests (Issue #266 論点4). */
+export type RequestVisibilityData = "requester_and_editors" | "all_staff";
+
+/**
+ * One staff request (Issue #266), as the server shows it to this
+ * reader: the entry it asks for (`record`, the platform's event or
+ * absence input, and `values`, its additional items), the memo to
+ * whoever decides, and where it stands. The server sends only the
+ * requests this reader may see.
+ */
+export interface EntryRequestData {
+  id: string;
+  subjectKind: "event" | "absence";
+  kind: string;
+  templateKey: string | null;
+  fromDate: string;
+  toDate: string;
+  staffId: string | null;
+  record: Record<string, unknown>;
+  values: { itemDefinitionId: string; target?: TargetRefData | null; value: unknown }[];
+  memo: string | null;
+  /** "approving": an approval accepted whose entry is being
+   *  made; nothing else may act on it meanwhile. */
+  status: "pending" | "approving" | "approved" | "rejected";
+  requestedBy: string;
+  requesterTeacherId: string | null;
+  requestedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  rejectReason: string | null;
+  createdSubjectId: string | null;
+  revision: number;
+  mine: boolean;
+  canDecide: boolean;
+  /** A leave request whose private contents were taken out for
+   *  this reader (論点4付随): they follow its status only. */
+  privateHidden?: boolean;
+  /** An approval that stopped half-way: a decider may look again. */
+  approvingStale?: boolean;
+  /** An entry like this one already stands, and why. */
+  duplicate?: EntryRequestDuplicateData | null;
+}
+
+/** Why an entry like a request already stands: the same title on
+ *  an overlapping day (an event), or the same person away for the
+ *  same kind on an overlapping day (a trip, a leave). */
+export type EntryRequestDuplicateData = "same_title" | "same_person";
+
+/** The request read's answer: the requests this reader may see,
+ *  and — for an Editor — how many leave requests wait for the
+ *  Admin, the number alone (論点4付随). */
+export interface RequestListData {
+  items: EntryRequestData[];
+  hiddenLeaveCount: number;
+  visibility: RequestVisibilityData;
 }
 
 /**

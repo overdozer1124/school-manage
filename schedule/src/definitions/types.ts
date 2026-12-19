@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { absenceKindSchema, spanStyleSchema } from "@school-manage/calendar-types";
+import {
+  absenceKindSchema,
+  requestVisibilitySchema,
+  spanStyleSchema,
+} from "@school-manage/calendar-types";
 
 /**
  * Payload shapes for the definition actions (Issue #27). The enums
@@ -145,6 +149,12 @@ export const saveSettingsInputSchema = z.object({
    * keeps the stored drawing.
    */
   spanStyle: spanStyleSchema.optional(),
+  /**
+   * Who may see the staff's requests (Issue #266 論点4).
+   * Optional like the conflict kinds: leaving it out keeps the
+   * stored value.
+   */
+  requestVisibility: requestVisibilitySchema.optional(),
 });
 export type SaveSettingsInput = z.infer<typeof saveSettingsInputSchema>;
 

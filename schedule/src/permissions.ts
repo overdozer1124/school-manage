@@ -31,6 +31,13 @@ export const schedulePermissions = {
   "master.write": ["Admin", "Editor"],
   "definition.write": ["Admin"],
   "school.admin": ["Admin"],
+  // Issue #266: deciding the staff's requests — approving one
+  // (which makes the entry) or rejecting it. The requests are
+  // this database's own records, so the check is this table's;
+  // the entry an approval makes is still written through the
+  // platform, which judges that write itself. A leave request
+  // is narrowed further, to the Admin, inside the handler.
+  "request.decide": ["Admin", "Editor"],
 } as const satisfies PermissionTable;
 
 /** A schedule permission name: a key of the table above. */

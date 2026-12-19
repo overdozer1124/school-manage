@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { buildAbsenceRecord, buildFreeTextEntry, buildTitleOnlyEntry, newEntryId } from "./cells";
@@ -87,13 +87,106 @@ import {
 
 export type { DetailTarget } from "./detail/shared";
 
+/** One additional item in the input shape the server takes. */
+export type DetailValueInput = {
+  itemDefinitionId: string;
+  target?: TargetRefData | null;
+  value: unknown;
+};
+
+/**
+ * The modal as a request form (Issue #266 論点3 (a): 「予定と
+ * 同じ入力欄＋ひとことメモ」). The same fields an entry is made
+ * of, framed by the same kind template, but nothing is saved to
+ * the table: the finished record and its additional items are
+ * handed to `submit` — sending the request, or approving it as
+ * corrected (論点5 (a)). A request carries no text style, no
+ * badge, no files and no certainty (論点3付随), so those fields
+ * stay away, and there is nothing to delete or confirm.
+ */
+/** A request mode's submit that stops short on purpose — the
+ *  approval's duplicate warning asking for a second press: its
+ *  message is shown as it is, not as a failed save. */
+export class RequestSubmitHeld extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RequestSubmitHeld";
+  }
+}
+
+export interface DetailRequestMode {
+  heading: string;
+  submitLabel: string;
+  /** The memo to whoever decides (sending only). */
+  memo?: { value: string; onChange(value: string): void };
+  /** What stands above the form: the sender's memo, a note that
+   *  an entry like this one already stands. */
+  lead?: ReactNode;
+  /** The additional items the form opens on. */
+  initialValues?: DetailValueInput[];
+  /** Takes the finished record and items; a throw keeps the
+   *  form open with the error's words. */
+  submit(payload: { record: Record<string, unknown>; values: DetailValueInput[] }): Promise<void>;
+}
+
+/** The stored-row shape of one input value, for the form's item
+ *  fields to open on (the inverse of the popover's
+ *  eventValueInputOf, for the values a request carries). */
+function valueRowOf(value: DetailValueInput, bootstrap: BootstrapData): EventValueData | null {
+  const def = bootstrap.itemDefinitions.find((i) => i.id === value.itemDefinitionId);
+  if (!def || value.target) return null;
+  const row: EventValueData = {
+    id: `request-value-${def.id}`,
+    itemDefinitionId: def.id,
+    targetId: null,
+    targetRef: null,
+    valueText: null,
+    valueTime: null,
+    valueTimeEnd: null,
+    valueNumber: null,
+    valueBoolean: null,
+    valueOptionId: null,
+    valuePersonId: null,
+  };
+  const v = value.value;
+  switch (def.valueType) {
+    case "symbol":
+    case "code":
+      row.valueOptionId = def.options.find((o) => o.code === v)?.id ?? null;
+      break;
+    case "time":
+      row.valueTime = typeof v === "string" ? v : null;
+      break;
+    case "time_range":
+      if (v && typeof v === "object") {
+        const range = v as { startsAt?: unknown; endsAt?: unknown };
+        row.valueTime = typeof range.startsAt === "string" ? range.startsAt : null;
+        row.valueTimeEnd = typeof range.endsAt === "string" ? range.endsAt : null;
+      } else if (typeof v === "string") row.valueTime = v;
+      break;
+    case "number":
+      row.valueNumber = typeof v === "number" ? v : null;
+      break;
+    case "boolean":
+      row.valueBoolean = typeof v === "boolean" ? v : null;
+      break;
+    case "person":
+      row.valuePersonId = typeof v === "string" ? v : null;
+      break;
+    default:
+      row.valueText = typeof v === "string" ? v : null;
+  }
+  return row;
+}
+
 export function DetailModal({
   target,
   bootstrap,
-  api,
+  api: apiProp,
   onSaved,
   onUnauthorizedError,
   onClose,
+  request,
 }: {
   target: DetailTarget;
   bootstrap: BootstrapData;
@@ -102,7 +195,46 @@ export function DetailModal({
   onSaved(): void;
   onUnauthorizedError(): void;
   onClose(): void;
+  /** Opens the modal as a request form (Issue #266). */
+  request?: DetailRequestMode;
 }) {
+  // In request mode every save the form's own paths make lands
+  // here instead of on the platform: the record a save would
+  // send is captured, and the request's submit takes it (see
+  // saveValues). Nothing else is reachable — the delete, the
+  // confirm, the files and the conversions are not offered.
+  const capturedRecord = useRef<Record<string, unknown> | null>(null);
+  const api = useMemo<ScheduleApi>(() => {
+    if (!request) return apiProp;
+    const refuse = async (): Promise<never> => {
+      throw new Error("要望の画面では保存できません");
+    };
+    const wrapped: ScheduleApi = {
+      ...apiProp,
+      updateEvent: async (input) => {
+        capturedRecord.current = { ...input.event };
+        return { record: { ...input.event, revision: 1 }, values: null };
+      },
+      updateAbsence: async (input) => {
+        capturedRecord.current = { ...input.absence };
+        return { record: { ...input.absence, revision: 1 }, values: null };
+      },
+      getEventValues: async () =>
+        (request.initialValues ?? [])
+          .map((v) => valueRowOf(v, bootstrap))
+          .filter((row): row is EventValueData => row !== null),
+      setEventValues: refuse,
+      createEvent: refuse,
+      createAbsence: refuse,
+      deleteEvent: refuse,
+      deleteAbsence: refuse,
+    };
+    delete wrapped.beginOperation;
+    delete wrapped.endOperation;
+    delete wrapped.moveAttachments;
+    return wrapped;
+    // The form opens on one request; its API is fixed for it.
+  }, []);
   const { subjectKind, template } = target;
   // The modal's whole session is one operation for the undo
   // history (Issue #224, 論点7): its fields save one by one,
@@ -132,13 +264,14 @@ export function DetailModal({
   // the form would open on a plain stand-in, and the platform
   // keeps the stored style over a save regardless, so offering
   // the fields would only mislead.
-  const canEditStyle = !isViewer && (subjectKind !== "absence" || "textColor" in record);
+  const canEditStyle =
+    !request && !isViewer && (subjectKind !== "absence" || "textColor" in record);
   // The badge stands under the same gate as the style (Issue
   // #251): an absence whose badge this reader may not see — a
   // hidden leave's — carries no badgeId in the shape the
   // platform answered with, and the field stays away then too,
   // for the same reason the style fields do.
-  const canEditBadge = !isViewer && (subjectKind !== "absence" || "badgeId" in record);
+  const canEditBadge = !request && !isViewer && (subjectKind !== "absence" || "badgeId" in record);
   const recordId = stringField(record, "id") ?? "";
   const provisional =
     subjectKind === "event" &&
@@ -349,13 +482,17 @@ export function DetailModal({
   }, []);
 
   const periods = periodChoicesOf(bootstrap, target.dayScheduleId);
-  const heading = `${template.name}の詳細`;
+  const heading = request?.heading ?? `${template.name}の詳細`;
   const personLabel =
     subjectKind === "absence" || provisional ? template.personLabel : chosenTemplate.personLabel;
 
   const fail = (cause: unknown) => {
     if (cause instanceof UnauthorizedError) {
       onUnauthorizedError();
+      return;
+    }
+    if (cause instanceof RequestSubmitHeld) {
+      setNotice(cause.message);
       return;
     }
     if (cause instanceof ForbiddenError) {
@@ -373,7 +510,32 @@ export function DetailModal({
    *  read back through the popover's helper (rows this form does
    *  not edit — other items, targeted rows — ride along), the
    *  edited items' target-less rows replaced by their drafts. */
+  /** Request mode's end of every save path (Issue #266): the
+   *  record the path just "saved" — captured above — and the
+   *  item drafts go to the request's submit, in one call. */
+  const submitRequest = async (): Promise<boolean> => {
+    if (!request || !capturedRecord.current) return false;
+    const values: DetailValueInput[] = [];
+    for (const def of itemDefs) {
+      const draft = valueDrafts[def.id] ?? { text: "", end: "" };
+      const value = draftValueOf(def, draft);
+      if (value === undefined) {
+        setNotice(`「${def.name}」の値を確認してください`);
+        return false;
+      }
+      if (value !== null) values.push({ itemDefinitionId: def.id, target: null, value });
+    }
+    try {
+      await request.submit({ record: capturedRecord.current, values });
+      return true;
+    } catch (cause) {
+      fail(cause);
+      return false;
+    }
+  };
+
   const saveValues = async (): Promise<boolean> => {
+    if (request) return submitRequest();
     if (itemDefs.length === 0 || valueRows === null) return true;
     const editedIds = new Set(itemDefs.map((d) => d.id));
     const values = (valueRows ?? [])
@@ -961,7 +1123,7 @@ export function DetailModal({
   // non-staff response in the first place.
   const confirmedBy = stringField(record, "confirmedBy");
   const confirmedAt = stringField(record, "confirmedAt");
-  const certaintyField = (
+  const certaintyField = request ? null : (
     <div>
       <span className="detail-label">確定度</span>
       {isViewer ? (
@@ -1025,6 +1187,7 @@ export function DetailModal({
         </div>
 
         <div className="detail-form">
+          {request?.lead}
           {subjectKind === "absence" && absenceRoleId && (
             <div>
               <span className="detail-label">役職</span>
@@ -1182,15 +1345,33 @@ export function DetailModal({
               certaintyField={certaintyField}
             />
           )}
-          <AttachmentsSection
-            api={api}
-            subjectKind={subjectKind}
-            subjectId={recordId}
-            canWrite={!isViewer}
-            onError={fail}
-            onNotice={setNotice}
-            onChanged={onSaved}
-          />
+          {request ? (
+            request.memo && (
+              <div>
+                <label className="detail-label" htmlFor="detail-request-memo">
+                  ひとことメモ（承認する人への伝言。予定には残りません）
+                </label>
+                <textarea
+                  id="detail-request-memo"
+                  aria-label="ひとことメモ"
+                  rows={2}
+                  maxLength={500}
+                  value={request.memo.value}
+                  onChange={(e) => request.memo?.onChange(e.target.value)}
+                />
+              </div>
+            )
+          ) : (
+            <AttachmentsSection
+              api={api}
+              subjectKind={subjectKind}
+              subjectId={recordId}
+              canWrite={!isViewer}
+              onError={fail}
+              onNotice={setNotice}
+              onChanged={onSaved}
+            />
+          )}
           {provisional && eventRoleId && (
             <div>
               <span className="detail-label">参加する人</span>
@@ -1280,9 +1461,9 @@ export function DetailModal({
             disabled={busy}
             onClick={() => void save()}
           >
-            保存する
+            {request?.submitLabel ?? "保存する"}
           </button>
-          {!isViewer && certainty === "tentative" && (
+          {!request && !isViewer && certainty === "tentative" && (
             <button
               type="button"
               className="btn"
@@ -1295,7 +1476,7 @@ export function DetailModal({
           <button type="button" className="btn" onClick={onClose}>
             閉じる
           </button>
-          {confirmDelete ? (
+          {request ? null : confirmDelete ? (
             <span className="detail-delete-confirm">
               本当に削除しますか？
               <button

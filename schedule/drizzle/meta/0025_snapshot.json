@@ -1,6 +1,6 @@
 {
   "id": "f5d2670b-9e47-4cdc-ac41-b5a226347727",
-  "prevId": "8bfb1961-2f8a-4254-8154-0deee5b3ac3e",
+  "prevId": "1342ae2d-6f59-4c21-a940-0e2fbf556255",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -906,6 +906,186 @@
         "duty_periods_range_order": {
           "name": "duty_periods_range_order",
           "value": "\"duty_periods\".\"starts_on\" <= \"duty_periods\".\"ends_on\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.entry_requests": {
+      "name": "entry_requests",
+      "schema": "",
+      "columns": {
+        "school_id": {
+          "name": "school_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_kind": {
+          "name": "subject_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_key": {
+          "name": "template_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "from_date": {
+          "name": "from_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_date": {
+          "name": "to_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "staff_id": {
+          "name": "staff_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "values": {
+          "name": "values",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "memo": {
+          "name": "memo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requester_teacher_id": {
+          "name": "requester_teacher_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reject_reason": {
+          "name": "reject_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_subject_id": {
+          "name": "created_subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_subject_revision": {
+          "name": "created_subject_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_values_digest": {
+          "name": "created_values_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reserved_subject_id": {
+          "name": "reserved_subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "entry_requests_school_id_id_pk": {
+          "name": "entry_requests_school_id_id_pk",
+          "columns": ["school_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "entry_requests_subject_kind_check": {
+          "name": "entry_requests_subject_kind_check",
+          "value": "\"entry_requests\".\"subject_kind\" in ('event', 'absence')"
+        },
+        "entry_requests_status_check": {
+          "name": "entry_requests_status_check",
+          "value": "\"entry_requests\".\"status\" in ('pending', 'approving', 'approved', 'rejected')"
+        },
+        "entry_requests_dates_check": {
+          "name": "entry_requests_dates_check",
+          "value": "\"entry_requests\".\"to_date\" >= \"entry_requests\".\"from_date\""
         }
       },
       "isRLSEnabled": false
@@ -1820,6 +2000,13 @@
           "notNull": true,
           "default": "'line'"
         },
+        "request_visibility": {
+          "name": "request_visibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'requester_and_editors'"
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -1837,6 +2024,10 @@
         "school_settings_input_opener_check": {
           "name": "school_settings_input_opener_check",
           "value": "\"school_settings\".\"input_opener\" in ('popover', 'modal')"
+        },
+        "school_settings_request_visibility_check": {
+          "name": "school_settings_request_visibility_check",
+          "value": "\"school_settings\".\"request_visibility\" in ('requester_and_editors', 'all_staff')"
         },
         "school_settings_span_style_check": {
           "name": "school_settings_span_style_check",

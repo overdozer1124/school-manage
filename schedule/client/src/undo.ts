@@ -237,7 +237,28 @@ interface MonthNoteStep {
   after: { lifeGoal: string | null; healthGoal: string | null };
 }
 
+/** A staff request's decision (Issue #266 論点5付随): the
+ *  decider approved it (the approval made the entry) or
+ *  rejected it. Undoing asks the server to walk the decision
+ *  back — the entry an approval made goes away, and the
+ *  request waits again — and redoing decides it again the same
+ *  way, with the same corrected record. `revision` is the
+ *  request's revision as the latest application left it: each
+ *  direction writes against it, so a request somebody else has
+ *  decided in the meantime refuses with the server's 409. */
+interface RequestDecisionStep {
+  type: "requestDecision";
+  label: string;
+  requestId: string;
+  decision: "approve" | "reject";
+  revision: number;
+  record?: RecordMap;
+  values?: ValueInput[];
+  reason?: string | null;
+}
+
 export type UndoStep =
+  | RequestDecisionStep
   | RecordStep
   | EventValuesStep
   | DailyValueStep
@@ -445,6 +466,12 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
     const staffId = stringField(record, "staffId");
     const staff = bootstrap?.masters.staff.find((s) => s.id === staffId);
     return staff ? `${staff.name}さんの不在` : "不在";
+  }
+
+  /** A request's name for the labels: what its record is
+   *  called, as an entry of that kind would be. */
+  function requestName(record: RecordMap, subjectKind: SubjectKind): string {
+    return recordName(record, subjectKind);
   }
 
   function recordStepLabel(
@@ -1141,6 +1168,36 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       case "record":
         await applyRecordStep(step, direction, entry);
         return;
+      case "requestDecision": {
+        if (direction === "undo") {
+          if (!raw.revertRequestDecision) throw new UndoUnrestorable("元に戻せませんでした");
+          const back = await raw.revertRequestDecision({
+            id: step.requestId,
+            revision: step.revision,
+          });
+          step.revision = back.revision;
+          return;
+        }
+        if (step.decision === "approve") {
+          if (!raw.approveRequest) throw new UndoUnrestorable("やり直せませんでした");
+          const result = await raw.approveRequest({
+            id: step.requestId,
+            revision: step.revision,
+            ...(step.record ? { record: clone(step.record) } : {}),
+            ...(step.values ? { values: clone(step.values) } : {}),
+          });
+          step.revision = result.request.revision;
+          return;
+        }
+        if (!raw.rejectRequest) throw new UndoUnrestorable("やり直せませんでした");
+        const result = await raw.rejectRequest({
+          id: step.requestId,
+          revision: step.revision,
+          reason: step.reason ?? null,
+        });
+        step.revision = result.revision;
+        return;
+      }
       case "eventValues":
         await checkValuesStand(step, direction);
         await raw.setEventValues({
@@ -1472,6 +1529,55 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       if (before) noteRecordSave("event", before, { record: record as RecordMap }, "確定");
       return record;
     },
+    // The staff requests' decisions (Issue #266): each is an
+    // operation of its own in the history. The read and the
+    // sending pass through untouched — a request is not an
+    // entry until someone approves it.
+    ...(raw.approveRequest
+      ? {
+          approveRequest: async (
+            input: Parameters<NonNullable<ScheduleApi["approveRequest"]>>[0],
+          ) => {
+            const result = await (raw.approveRequest as NonNullable<ScheduleApi["approveRequest"]>)(
+              input,
+            );
+            const created = (result.created as { record?: unknown } | null)?.record;
+            if (created && typeof created === "object") {
+              cacheRecord(result.request.subjectKind, created as RecordMap);
+            }
+            noteStep({
+              type: "requestDecision",
+              label: `『${requestName(result.request.record, result.request.subjectKind)}』の要望の承認`,
+              requestId: result.request.id,
+              decision: "approve",
+              revision: result.request.revision,
+              record: clone(result.request.record),
+              values: clone(result.request.values),
+            });
+            return result;
+          },
+        }
+      : {}),
+    ...(raw.rejectRequest
+      ? {
+          rejectRequest: async (
+            input: Parameters<NonNullable<ScheduleApi["rejectRequest"]>>[0],
+          ) => {
+            const result = await (raw.rejectRequest as NonNullable<ScheduleApi["rejectRequest"]>)(
+              input,
+            );
+            noteStep({
+              type: "requestDecision",
+              label: `『${requestName(result.record, result.subjectKind)}』の要望の却下`,
+              requestId: result.id,
+              decision: "reject",
+              revision: result.revision,
+              reason: input.reason,
+            });
+            return result;
+          },
+        }
+      : {}),
     getPendingAbsences: async () => {
       const result = await raw.getPendingAbsences();
       for (const item of result.items) cacheRecord("absence", item as RecordMap);
