@@ -87,7 +87,7 @@ export interface EntryRequestView {
   /** An approval under way that stopped half-way: a decider may
    *  look again (approveRequest picks it up). */
   approvingStale: boolean;
-  /** Set on the confirmation queue's read: an entry like this
+  /** Set after a successful check on the confirmation queue: an entry like this
    *  one already stands, and why. */
   duplicate?: EntryRequestDuplicate | null;
 }
@@ -285,8 +285,7 @@ export function createRequestActions(
   }
 
   /** For each probe, whether an entry like it already stands, and
-   *  why. A failed read finds nothing: the note is a help, not a
-   *  gate. */
+   *  why. A failed read must reach the decider as a failed check. */
   async function findDuplicates(
     probes: readonly DuplicateProbe[],
     cookie: string,
@@ -295,16 +294,11 @@ export function createRequestActions(
     const from = probes.reduce((m, v) => (v.fromDate < m ? v.fromDate : m), probes[0]!.fromDate);
     const to = probes.reduce((m, v) => (v.toDate > m ? v.toDate : m), probes[0]!.toDate);
     const read = async (path: string): Promise<Record<string, unknown>[]> => {
-      try {
-        const result = await platformClient.getJson(path, cookie);
-        if (result.status < 200 || result.status >= 300) return [];
-        const items = (result.body as { items?: unknown } | null)?.items;
-        return Array.isArray(items)
-          ? items.filter((i): i is Record<string, unknown> => typeof i === "object" && i !== null)
-          : [];
-      } catch {
-        return [];
-      }
+      const result = await platformClient.getJson(path, cookie);
+      if (result.status < 200 || result.status >= 300) throw new PlatformRelayError(result);
+      const items = (result.body as { items?: unknown } | null)?.items;
+      if (!Array.isArray(items)) throw refusal(502, "予定の一覧を取得できませんでした");
+      return items.filter((i): i is Record<string, unknown> => typeof i === "object" && i !== null);
     };
     const needsEvents = probes.some((v) => v.subjectKind === "event");
     const needsAbsences = probes.some((v) => v.subjectKind === "absence");
@@ -343,10 +337,16 @@ export function createRequestActions(
 
   /** Marks the requests an entry like which already stands. */
   async function markDuplicates(views: EntryRequestView[], cookie: string): Promise<void> {
-    const found = await findDuplicates(
-      views.map((v) => ({ ...v, title: v.record["title"] })),
-      cookie,
-    );
+    let found: (EntryRequestDuplicate | null)[];
+    try {
+      found = await findDuplicates(
+        views.map((v) => ({ ...v, title: v.record["title"] })),
+        cookie,
+      );
+    } catch {
+      // Keep the queue available and leave duplicate unset so each card retries.
+      return;
+    }
     views.forEach((v, i) => {
       v.duplicate = found[i] ?? null;
     });

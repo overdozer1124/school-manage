@@ -350,6 +350,55 @@ describe("requests (Issue #266)", () => {
     expect(within(list).getByRole("button", { name: "承認する" })).toBeEnabled();
   });
 
+  it("warns on the card and allows explicit approval after a failed check", async () => {
+    const api = createDevApi();
+    await sendEventRequest(api, "読み聞かせ", "2026-12-21");
+    api.checkRequestDuplicate = async () => {
+      throw new Error("offline");
+    };
+    const approve = vi.spyOn(api, "approveRequest");
+    await renderApp(api);
+
+    fireEvent.click(await screen.findByRole("button", { name: "確認待ち" }));
+    const dialog = await screen.findByRole("dialog", { name: "確認待ちの一覧" });
+    const card = (await within(dialog).findByText(/^読み聞かせ$/)).closest("li") as HTMLElement;
+    expect(
+      await within(card).findByText("同じような予定がないか確認できませんでした。"),
+    ).toBeInTheDocument();
+    expect(approve).not.toHaveBeenCalled();
+    fireEvent.click(within(card).getByRole("button", { name: "確認できないまま承認する" }));
+    await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+  });
+
+  it("holds a corrected request after a failed check until the same record is submitted again", async () => {
+    const api = createDevApi();
+    await sendEventRequest(api, "読み聞かせ", "2026-12-21");
+    api.checkRequestDuplicate = async () => {
+      throw new Error("offline");
+    };
+    const approve = vi.spyOn(api, "approveRequest");
+    await renderApp(api);
+
+    fireEvent.click(await screen.findByRole("button", { name: "確認待ち" }));
+    const dialog = await screen.findByRole("dialog", { name: "確認待ちの一覧" });
+    const card = (await within(dialog).findByText(/^読み聞かせ$/)).closest("li") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "直して承認する" }));
+    const form = await screen.findByRole("dialog", { name: "要望を直して承認する（行事）" });
+    expect(
+      await within(form).findByText("同じような予定がないか確認できませんでした。"),
+    ).toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText("件名"), { target: { value: "読み聞かせ会" } });
+    fireEvent.click(within(form).getByRole("button", { name: "この内容で承認する" }));
+    expect(
+      await within(form).findByText(
+        "同じような予定がないか確認できませんでした。それでも承認するときは、もう一度「この内容で承認する」を押してください。",
+      ),
+    ).toBeInTheDocument();
+    expect(approve).not.toHaveBeenCalled();
+    fireEvent.click(within(form).getByRole("button", { name: "この内容で承認する" }));
+    await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+  });
+
   it("checks the corrected record before approving it, and holds the approval once", async () => {
     const api = createDevApi();
     await api.createEvent({

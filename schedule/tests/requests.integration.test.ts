@@ -50,6 +50,7 @@ class FakePlatform {
   failNextPost: { stored: boolean } | null = null;
   /** How many of the next single-record reads answer 500. */
   failingReads = 0;
+  failRangeReads = false;
   events = new Map<string, Record<string, unknown>>();
   absences = new Map<string, Record<string, unknown>>();
 
@@ -71,6 +72,9 @@ class FakePlatform {
     ] as const) {
       if (path === base && method === "GET") {
         void query;
+        if (this.failRangeReads) {
+          return Promise.resolve(jsonResponse(500, { error: "落ちました" }));
+        }
         return Promise.resolve(jsonResponse(200, { items: [...store.values()] }));
       }
       if (path === base && method === "POST") {
@@ -573,6 +577,27 @@ describe.skipIf(!url)("staff requests and their approval", () => {
       withDuplicates: true,
     });
     expect(list.items.find((i) => i.id === sent.id)?.duplicate).toBe("same_title");
+  });
+
+  it("propagates failed duplicate checks but leaves the queue available for retries", async () => {
+    const sent = await submitEvent();
+    fake.failRangeReads = true;
+    await expect(
+      actions.checkRequestDuplicate.run(editor, {
+        cookie: EDITOR_COOKIE,
+        subjectKind: "event",
+        record: sent.record,
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+
+    const list = await actions.getRequests.run(editor, {
+      cookie: EDITOR_COOKIE,
+      status: "pending",
+      withDuplicates: true,
+    });
+    const item = list.items.find((i) => i.id === sent.id);
+    expect(item).toBeDefined();
+    expect(item?.duplicate).toBeUndefined();
   });
 
   it("checks the record about to be approved, corrections included (checkRequestDuplicate)", async () => {

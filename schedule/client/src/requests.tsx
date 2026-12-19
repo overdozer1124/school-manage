@@ -123,13 +123,15 @@ const STATUS_LABELS: Record<EntryRequestData["status"], string> = {
   rejected: "却下",
 };
 
-/** The duplicate warning, in the words of what was found: an
- *  event by its title, a trip or a leave by its person. */
+type DuplicateWarning = EntryRequestDuplicateData | "failed";
+
+/** A failed check needs an explicit decision just like a possible duplicate. */
 export function duplicateText(
-  duplicate: EntryRequestDuplicateData,
+  duplicate: DuplicateWarning,
   subjectKind: EntryRequestData["subjectKind"],
   kind: string,
 ): string {
+  if (duplicate === "failed") return "同じような予定がないか確認できませんでした。";
   if (duplicate === "same_person" || subjectKind === "absence") {
     return `同じ職員の${absenceKindLabel(kind)}が、この期間にすでにあります。`;
   }
@@ -146,8 +148,8 @@ function approvedText(result: { valuesSaved?: boolean } | undefined): string {
 /**
  * Asks the server whether an entry like this record already
  * stands — the record as it is about to be approved — for a
- * reader who may decide. Undefined until the answer comes (or
- * when it cannot be asked); the note is a help, not a gate.
+ * reader who may decide. Only a successful check can return null.
+ * A failed check warns the reader before they proceed.
  */
 function useDuplicateCheck(
   api: ScheduleApi,
@@ -155,8 +157,8 @@ function useDuplicateCheck(
   record: Record<string, unknown>,
   enabled: boolean,
   known?: EntryRequestDuplicateData | null,
-): EntryRequestDuplicateData | null | undefined {
-  const [found, setFound] = useState<EntryRequestDuplicateData | null | undefined>(known);
+): DuplicateWarning | null | undefined {
+  const [found, setFound] = useState<DuplicateWarning | null | undefined>(known);
   const key = JSON.stringify(record);
   useEffect(() => {
     if (!enabled || known !== undefined || !api.checkRequestDuplicate) return;
@@ -169,10 +171,8 @@ function useDuplicateCheck(
       .then((result) => {
         if (!cancelled) setFound(result.duplicate);
       })
-      // A check that cannot be made does not hold the approval
-      // back for good: the decider sees no note, as before.
       .catch(() => {
-        if (!cancelled) setFound(null);
+        if (!cancelled) setFound("failed");
       });
     return () => {
       cancelled = true;
@@ -190,7 +190,7 @@ function duplicateCheckPending(
   api: ScheduleApi,
   enabled: boolean,
   known: EntryRequestDuplicateData | null | undefined,
-  answer: EntryRequestDuplicateData | null | undefined,
+  answer: DuplicateWarning | null | undefined,
 ): boolean {
   return enabled && known === undefined && !!api.checkRequestDuplicate && answer === undefined;
 }
@@ -353,7 +353,7 @@ export function RequestCard({
       {pending && duplicate && (
         <p className="request-duplicate" role="note">
           {duplicateText(duplicate, request.subjectKind, request.kind)}
-          重なっていないか確かめてから承認してください。
+          {duplicate !== "failed" && "重なっていないか確かめてから承認してください。"}
         </p>
       )}
       {request.status === "approving" && request.canDecide && (
@@ -416,7 +416,7 @@ export function RequestCard({
               )
             }
           >
-            承認する
+            {duplicate === "failed" ? "確認できないまま承認する" : "承認する"}
           </button>
           {onEdit && (
             <button
@@ -885,9 +885,8 @@ export function requestsForCell(
  * Correcting a request before approving it (論点5 (a)). The
  * duplicate check follows the record as it will be approved: it
  * is asked when the form opens, and again with the corrected
- * record when 「この内容で承認する」 is pressed — a collision
- * found then holds the approval once, with the warning, and the
- * same record pressed again approves it.
+ * record when 「この内容で承認する」 is pressed. A collision or a
+ * failed check holds approval until the same record is submitted again.
  */
 function ApproveForm({
   request,
@@ -912,7 +911,7 @@ function ApproveForm({
    *  with the same contents. */
   const [checked, setChecked] = useState<{
     key: string;
-    duplicate: EntryRequestDuplicateData | null;
+    duplicate: DuplicateWarning | null;
   } | null>(null);
   const duplicate = checked ? checked.duplicate : opened;
   return (
@@ -955,13 +954,13 @@ function ApproveForm({
           delete contents["revision"];
           const key = JSON.stringify(contents);
           if (api.checkRequestDuplicate && checked?.key !== key) {
-            let found: EntryRequestDuplicateData | null = null;
+            let found: DuplicateWarning | null;
             try {
               found = (
                 await api.checkRequestDuplicate({ subjectKind: request.subjectKind, record })
               ).duplicate;
             } catch {
-              found = null;
+              found = "failed";
             }
             setChecked({ key, duplicate: found });
             if (found) {
