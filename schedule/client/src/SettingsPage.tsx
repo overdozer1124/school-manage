@@ -400,6 +400,13 @@ export function SettingsPage({
   return (
     <main className="settings-page">
       <header className="settings-topbar">
+        {/* At the band's left end, over the index (Issue #265):
+            the shortest reach from the menu, first in the Tab
+            order, and in the same place on a narrow screen. */}
+        <button type="button" className="btn sx-back" onClick={onClose}>
+          <NavIcon name="back" />
+          表に戻る
+        </button>
         <div className="sx-brand">
           <span className="sx-brandmark" aria-hidden="true">
             <NavIcon name="school" />
@@ -411,10 +418,6 @@ export function SettingsPage({
             <span className="sx-brand-sub">{bootstrap.school.name}</span>
           </div>
         </div>
-        <button type="button" className="btn sx-back" onClick={onClose}>
-          <NavIcon name="back" />
-          表に戻る
-        </button>
       </header>
       {defs === null || masters === null || subdivisions === null ? (
         <div className="sx-loading">
