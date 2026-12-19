@@ -427,3 +427,29 @@ describe("the transposed table's spans after the review (Issue #267)", () => {
     expect(calls[0]?.event["endsOn"]).toBe("2026-11-16");
   }, 20000);
 });
+
+describe("案B's marks stand on the frame's first shown day only (Issue #267 re-review)", () => {
+  it("puts the badge in the first day's frame and not in the next", async () => {
+    const api = createDevApi();
+    await api.saveSettings({ inputOpener: "popover", spanStyle: "frame" });
+    const bootstrap = await api.getBootstrap();
+    const range = await api.getRange({
+      from: "2026-11-01",
+      to: "2026-11-30",
+      viewId: "view-month-staff",
+    });
+    for (const day of range.days) {
+      for (const event of day.events) {
+        if (event["title"] === "修学旅行") event["badgeId"] = "badge-important";
+      }
+    }
+    render(<RowsTable bootstrap={bootstrap} range={range} />);
+    const frameOf = (date: string) =>
+      [...rowOf(date).querySelectorAll<HTMLElement>(".span-seg-frame")].find((f) =>
+        (f.getAttribute("title") ?? "").includes("修学旅行"),
+      ) as HTMLElement;
+    expect(within(frameOf("2026-11-04")).getByText("重要！")).toBeInTheDocument();
+    expect(frameOf("2026-11-05")).not.toHaveTextContent("重要！");
+    expect(frameOf("2026-11-06")).not.toHaveTextContent("重要！");
+  });
+});
