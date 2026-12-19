@@ -1,3 +1,4 @@
+import { COL_HEAD_CLASS, COL_HEAD_LABEL_CLASS, useHeadingFit } from "./headingFit";
 import { useRef, useState, type CSSProperties } from "react";
 import { AttachmentMark } from "./AttachmentMark";
 import {
@@ -174,6 +175,7 @@ export function RowsTable({
   // floors, so the wrapper is measured as it resizes.
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const wrapWidth = useWrapperWidth(wrapRef);
+  useHeadingFit(wrapRef);
   // The week rows' dated column stands wider: its head
   // carries the week's span (columnWidth's note).
   const dateWidth = range.view.layout === "week_rows" ? WEEK_DATE_COLUMN_WIDTH : DATE_COLUMN_WIDTH;
@@ -236,6 +238,10 @@ export function RowsTable({
                 scope="col"
                 className={
                   [
+                    // Judged by the width it stands at (Issue #271):
+                    // 18px where the column carries it, 14px where
+                    // it stands narrow.
+                    COL_HEAD_CLASS,
                     isMarkColumn(column, bootstrap) ? "col-mark" : "",
                     columnResize ? "col-resizable" : "",
                     // A column that may stand narrow (Issue
@@ -265,7 +271,7 @@ export function RowsTable({
                 ) ? (
                   <span className="v-head">{columnLabel(column, bootstrap)}</span>
                 ) : (
-                  columnLabel(column, bootstrap)
+                  <span className={COL_HEAD_LABEL_CLASS}>{columnLabel(column, bootstrap)}</span>
                 )}
                 {columnResize && (
                   <span

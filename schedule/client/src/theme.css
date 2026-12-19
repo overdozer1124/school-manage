@@ -1022,6 +1022,22 @@ button.transposed-event:focus-visible,
   vertical-align: middle;
 }
 
+/* The column headings speak larger, centred over their column
+   (Issue #271, ODN's decision 2026-12-19: 18px): only where the
+   column stands wide enough to carry them — headingFit.ts marks
+   a heading whose column stands under 100px, or too narrow for
+   its words at 18px, and that one keeps the 14px above. The
+   dated cell, the transposed table's corner and the day detail
+   carry no col-head and stay as they were. */
+.rows-table thead th.col-head {
+  font-size: 18px;
+  text-align: center;
+}
+
+.rows-table thead th.col-head.col-head-narrow {
+  font-size: 14px;
+}
+
 /* The period move's two lines in a table head — the dated
    cell, or the transposed table's corner — have a clear lead
    (Issue #263): the school year stands small and quiet over
@@ -1069,6 +1085,16 @@ button.transposed-event:focus-visible,
    backgrounds, so the heads print as dark letters on white, the
    weekday colours back to the table's own blue and red. */
 @media print {
+  /* A browser printing the screen keeps the heads it printed
+     before Issue #271: 14px, the marks' columns alone centred. */
+  .rows-table thead th.col-head {
+    font-size: 14px;
+  }
+
+  .rows-table:not(.transposed-table) thead th.col-head:not(.col-mark) {
+    text-align: left;
+  }
+
   .rows-table thead th,
   .grid-weekday,
   .timeline-corner,
