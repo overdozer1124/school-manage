@@ -357,6 +357,13 @@ function useMasterForm(ctx: SectionCtx) {
     return { name: masterText(record, "name") };
   };
 
+  /** Deletes the record and takes it out of the list, but
+   *  leaves the editor open: the caller names where focus
+   *  returns (returnTo) before closing the editor itself.
+   *  Closing here, first, would stand the list again while
+   *  the return still names the opener — the deleted row's
+   *  own ［編集］ — and the focus would land nowhere
+   *  (PR #262 review). */
   const deleteFor = (kind: MasterKindData, record: MasterRecord) => async () => {
     await api.deleteMaster({
       kind,
@@ -371,7 +378,6 @@ function useMasterForm(ctx: SectionCtx) {
           }
         : current,
     );
-    setForm((current) => (current && current.id === String(record["id"]) ? null : current));
   };
 
   return { form, setForm, openForm, saveForm, moveRecord, moveRecordTo, deleteFor, listOf };
@@ -648,7 +654,12 @@ function MasterEditor({
             <div>
               {deleteButton(`master:${kind}:${String(editing["id"])}`, "削除", async () => {
                 await deleteFor(kind, editing)();
+                // Name the return before closing the editor:
+                // the list stands again as the editor closes,
+                // and the focus return looks for the key as
+                // it stands then (PR #262 review).
                 returnTo(deleteFocusKey);
+                setForm(null);
               })}
             </div>
           </div>
