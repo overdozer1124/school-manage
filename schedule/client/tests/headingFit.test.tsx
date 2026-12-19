@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createDevApi } from "../src/devAdapter";
 import { DayDetail } from "../src/DayDetail";
 import { fitHeadings, HEAD_NARROW_WIDTH } from "../src/headingFit";
@@ -20,74 +20,199 @@ afterEach(cleanup);
  * columns follow the same rule (論点2 (a)).
  */
 
-/** Gives an element the box the browser would draw it at. */
-function sized(el: HTMLElement, width: number): void {
-  el.getBoundingClientRect = () =>
-    ({ width, height: 20, top: 0, left: 0, right: width, bottom: 20, x: 0, y: 0 }) as DOMRect;
-  Object.defineProperty(el, "clientWidth", { configurable: true, get: () => width });
+/**
+ * A heading as the browser would lay it out: `width` is the
+ * column's width at 14px (`widthAt18` the width the automatic
+ * layout would give it at 18px, wider when its words push it),
+ * `words` the words' one-line width at 14px, `wrap` whether the
+ * heading wraps (the transposed table) or stands on one line.
+ * The hidden copies' metrics follow from those: the words scale
+ * with the size, and a wrapping copy takes as many lines as the
+ * words need in its room.
+ */
+interface Head {
+  width: number;
+  widthAt18?: number;
+  words: number;
+  wrap?: boolean;
 }
 
-function headTable(cols: { width: number; label: number }[]): HTMLElement {
+const PADDING = 10;
+const metrics = new WeakMap<HTMLElement, Head>();
+
+function headOf(el: HTMLElement): Head | undefined {
+  const th = el.closest("th");
+  return th ? metrics.get(th) : undefined;
+}
+
+function isProbe(el: HTMLElement): boolean {
+  return el.classList.contains("col-head-probe");
+}
+
+function probeMetric(
+  el: HTMLElement,
+  kind: "scrollWidth" | "clientWidth" | "scrollHeight",
+): number {
+  const head = headOf(el)!;
+  const size = Number(el.dataset["size"]);
+  const room = parseFloat(el.style.width);
+  const words = (head.words * size) / 14;
+  if (kind === "clientWidth") return room;
+  if (kind === "scrollWidth") return head.wrap ? Math.min(words, room) : words;
+  const lines = head.wrap ? Math.max(1, Math.ceil(words / room)) : 1;
+  return lines * Math.round(size * 1.4);
+}
+
+function thWidth(th: HTMLElement): number {
+  const head = metrics.get(th)!;
+  return th.classList.contains("col-head-narrow") ? head.width : (head.widthAt18 ?? head.width);
+}
+
+const savedRect = HTMLElement.prototype.getBoundingClientRect;
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (isProbe(this)) return probeMetric(this, "clientWidth");
+      if (metrics.has(this)) return thWidth(this);
+      return 0;
+    },
+  });
+  for (const kind of ["scrollWidth", "scrollHeight"] as const) {
+    Object.defineProperty(HTMLElement.prototype, kind, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return isProbe(this) ? probeMetric(this, kind) : 0;
+      },
+    });
+  }
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    const width = metrics.has(this) ? thWidth(this) : 0;
+    return { width, height: 20, top: 0, left: 0, right: width, bottom: 20, x: 0, y: 0 } as DOMRect;
+  };
+});
+
+afterAll(() => {
+  // The stand-ins were added on HTMLElement; jsdom's own stay on Element.
+  for (const kind of ["clientWidth", "scrollWidth", "scrollHeight"]) {
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>)[kind];
+  }
+  HTMLElement.prototype.getBoundingClientRect = savedRect;
+});
+
+function headTable(heads: Head[]): { root: HTMLElement; ths: HTMLElement[] } {
   const root = document.createElement("div");
   const row = document.createElement("tr");
-  for (const col of cols) {
+  const ths = heads.map((head) => {
     const th = document.createElement("th");
     th.className = "col-head";
-    th.style.padding = "8px 10px";
-    const label = document.createElement("span");
-    label.className = "col-head-label";
-    label.textContent = "見出し";
-    th.append(label);
-    sized(th, col.width);
-    sized(label, col.label);
+    th.style.padding = `8px ${PADDING}px`;
+    th.style.whiteSpace = head.wrap ? "normal" : "nowrap";
+    if (head.wrap) {
+      // The transposed table's day: no label box, its parts as they are.
+      th.innerHTML = '<span class="date-num">23</span> <span class="date-weekday">月</span>';
+    } else {
+      th.innerHTML =
+        '<span class="col-head-label">見出し</span><span class="col-resize-handle"></span>';
+    }
+    metrics.set(th, head);
     row.append(th);
-  }
+    return th;
+  });
   const thead = document.createElement("thead");
   thead.append(row);
   const table = document.createElement("table");
   table.append(thead);
   root.append(table);
   document.body.append(root);
-  return root;
+  return { root, ths };
 }
+
+const narrowOf = (ths: HTMLElement[]) => ths.map((th) => th.classList.contains("col-head-narrow"));
 
 describe("judging a column heading by its column's width (Issue #271)", () => {
   it("keeps a column under the line at 14px and gives a wide one 18px", () => {
-    const root = headTable([
-      { width: HEAD_NARROW_WIDTH - 1, label: 40 },
-      { width: HEAD_NARROW_WIDTH, label: 40 },
-      { width: 200, label: 60 },
+    const { root, ths } = headTable([
+      { width: HEAD_NARROW_WIDTH - 1, words: 30 },
+      { width: HEAD_NARROW_WIDTH, words: 30 },
+      { width: 200, words: 60 },
     ]);
     fitHeadings(root);
-    const heads = [...root.querySelectorAll("th")];
-    expect(heads.map((h) => h.classList.contains("col-head-narrow"))).toEqual([true, false, false]);
+    expect(narrowOf(ths)).toEqual([true, false, false]);
     root.remove();
   });
 
-  it("keeps a wide column at 14px when its words would not fit at 18px", () => {
-    // 140px less the 20px of side padding leaves 120px of room.
-    const root = headTable([
-      { width: 140, label: 121 },
-      { width: 140, label: 120 },
+  it("keeps a wide column at 14px when its words would not fit its room at 18px", () => {
+    // 140px less 20px of padding leaves 120px: 93px of words at
+    // 14px stand 119.6px at 18px and fit; 94px stand 120.9px.
+    const { root, ths } = headTable([
+      { width: 140, words: 94 },
+      { width: 140, words: 93 },
     ]);
     fitHeadings(root);
-    const heads = [...root.querySelectorAll("th")];
-    expect(heads[0]).toHaveClass("col-head-narrow");
-    expect(heads[1]).not.toHaveClass("col-head-narrow");
+    expect(narrowOf(ths)).toEqual([true, false]);
+    root.remove();
+  });
+
+  it("judges by the room at 14px, not by a column the 18px words would widen (review MUST 1)", () => {
+    // In the automatic layout the 18px words would push this
+    // column to 170px, where they would fit; at 14px it has 120px.
+    const { root, ths } = headTable([{ width: 140, widthAt18: 170, words: 110 }]);
+    fitHeadings(root);
+    expect(narrowOf(ths)).toEqual([true]);
+    root.remove();
+  });
+
+  it("keeps a wrapping day heading at 14px when 18px would take it to more lines (review MUST 2)", () => {
+    // 120px of room: 200px of words take 2 lines at 14px and 3
+    // at 18px (257px); 150px take 2 lines at either size (193px).
+    const { root, ths } = headTable([
+      { width: 140, words: 200, wrap: true },
+      { width: 140, words: 150, wrap: true },
+    ]);
+    fitHeadings(root);
+    expect(narrowOf(ths)).toEqual([true, false]);
+    root.remove();
+  });
+
+  it("leaves no hidden copy behind and keeps the drag edge out of the copy", () => {
+    const { root, ths } = headTable([{ width: 200, words: 60 }]);
+    const appended: Node[] = [];
+    const append = Element.prototype.append;
+    Element.prototype.append = function (this: Element, ...nodes: (Node | string)[]) {
+      if (this instanceof HTMLElement && this.classList.contains("col-head-probe")) {
+        appended.push(...nodes.filter((n): n is Node => typeof n !== "string"));
+      }
+      return append.apply(this, nodes);
+    };
+    try {
+      fitHeadings(root);
+    } finally {
+      Element.prototype.append = append;
+    }
+    expect(root.querySelector(".col-head-probe")).toBeNull();
+    expect(appended.length).toBeGreaterThan(0);
+    expect(appended.some((n) => n instanceof Element && n.matches(".col-resize-handle"))).toBe(
+      false,
+    );
+    expect(ths[0]!.querySelectorAll(".col-head-label")).toHaveLength(1);
     root.remove();
   });
 
   it("judges again when the column changes width", () => {
-    const root = headTable([{ width: 200, label: 60 }]);
-    const head = root.querySelector("th") as HTMLElement;
+    const head: Head = { width: 200, words: 60 };
+    const { root, ths } = headTable([head]);
     fitHeadings(root);
-    expect(head).not.toHaveClass("col-head-narrow");
-    sized(head, 60);
+    expect(narrowOf(ths)).toEqual([false]);
+    head.width = 60;
+    head.widthAt18 = 60;
     fitHeadings(root);
-    expect(head).toHaveClass("col-head-narrow");
-    sized(head, 200);
+    expect(narrowOf(ths)).toEqual([true]);
+    head.width = 200;
+    head.widthAt18 = 200;
     fitHeadings(root);
-    expect(head).not.toHaveClass("col-head-narrow");
+    expect(narrowOf(ths)).toEqual([false]);
     root.remove();
   });
 });

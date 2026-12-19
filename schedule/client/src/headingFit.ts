@@ -17,35 +17,113 @@ export const COL_HEAD_NARROW_CLASS = "col-head-narrow";
 /** The heading's words, measured against the column's room. */
 export const COL_HEAD_LABEL_CLASS = "col-head-label";
 
+/** The small and the large heading size, in px. */
+const SMALL = 14;
+const LARGE = 18;
+
 /**
  * Judges every column heading under `root` by the width its
- * column stands at. Each is measured at the small size first, so
- * the large size widening a column in the automatic layout never
- * feeds back into the judgement: a column wide at 14px takes the
- * 18px heading, unless its words then overflow the column.
+ * column stands at (Issue #271). Each is measured at the small
+ * size first: a column narrower than HEAD_NARROW_WIDTH keeps it.
+ * A wider one takes the large size only when its words fit the
+ * room the column has at the small size — measured on a hidden
+ * copy of the words pinned to that room, inside the heading so
+ * the table's own styles reach it, and never on the table, so a
+ * heading the large size would widen in the automatic layout
+ * cannot pass by widening its own column (Issue #271 review,
+ * MUST 1). The copy keeps the heading's own wrapping: a heading
+ * that stands on one line (the rows tables) must not overflow,
+ * one that wraps (the transposed table's day: its date, weekday
+ * and the day's names) must not need more lines than at the
+ * small size (MUST 2). Reads and writes are batched, so the
+ * layout is worked out a few times, not once per heading.
  */
 export function fitHeadings(root: HTMLElement | null): void {
   if (!root) return;
   const heads = [...root.querySelectorAll<HTMLElement>(`thead th.${COL_HEAD_CLASS}`)];
   if (heads.length === 0) return;
+  // Write: every heading at the small size.
   for (const head of heads) head.classList.add(COL_HEAD_NARROW_CLASS);
-  const widths = heads.map((head) => head.getBoundingClientRect().width);
-  heads.forEach((head, i) => {
-    if ((widths[i] ?? 0) >= HEAD_NARROW_WIDTH) head.classList.remove(COL_HEAD_NARROW_CLASS);
-  });
+  // Read: each column's width and room at the small size.
+  const candidates: { head: HTMLElement; room: number; wrap: boolean }[] = [];
   for (const head of heads) {
-    if (head.classList.contains(COL_HEAD_NARROW_CLASS)) continue;
-    const label = head.querySelector<HTMLElement>(`.${COL_HEAD_LABEL_CLASS}`);
-    if (!label) continue;
+    if (head.getBoundingClientRect().width < HEAD_NARROW_WIDTH) continue;
+    // An upright heading (Issue #241) is judged by its width alone.
+    if (head.querySelector(".v-head")) {
+      candidates.push({ head, room: -1, wrap: false });
+      continue;
+    }
     const style = getComputedStyle(head);
     const room =
       head.clientWidth -
       (parseFloat(style.paddingLeft) || 0) -
       (parseFloat(style.paddingRight) || 0);
-    if (label.getBoundingClientRect().width > room + 0.5) {
-      head.classList.add(COL_HEAD_NARROW_CLASS);
-    }
+    candidates.push({ head, room, wrap: style.whiteSpace !== "nowrap" });
   }
+  // Write: the hidden copies, at both sizes.
+  const probes = candidates.map((c) =>
+    c.room < 0
+      ? null
+      : { small: probe(c.head, c.room, SMALL), large: probe(c.head, c.room, LARGE) },
+  );
+  // Read: whether the words fit at the large size.
+  const fits = candidates.map((c, i) => {
+    const p = probes[i];
+    if (!p) return true;
+    if (p.large.scrollWidth > p.large.clientWidth + 0.5) return false;
+    if (!c.wrap) return true;
+    // As many lines as at the small size: the height grows by
+    // the sizes' ratio alone (a little slack for rounding).
+    return p.large.scrollHeight <= (p.small.scrollHeight * LARGE) / SMALL + 1;
+  });
+  // Write: the copies away, the large size where it fits.
+  for (const p of probes) {
+    p?.small.remove();
+    p?.large.remove();
+  }
+  candidates.forEach((c, i) => {
+    if (fits[i]) c.head.classList.remove(COL_HEAD_NARROW_CLASS);
+  });
+}
+
+/** The class of a heading's hidden copy (kept out of the copy itself). */
+const PROBE_CLASS = "col-head-probe";
+
+/**
+ * A hidden copy of a heading's words, `room` px wide at `size`
+ * px, standing inside the heading — out of the table's flow —
+ * with the heading's own wrapping.
+ */
+function probe(head: HTMLElement, room: number, size: number): HTMLElement {
+  const box = document.createElement("div");
+  box.className = PROBE_CLASS;
+  box.setAttribute("aria-hidden", "true");
+  box.dataset["size"] = String(size);
+  Object.assign(box.style, {
+    position: "absolute",
+    visibility: "hidden",
+    pointerEvents: "none",
+    left: "0",
+    top: "0",
+    boxSizing: "content-box",
+    padding: "0",
+    border: "0",
+    width: `${Math.max(0, room)}px`,
+    fontSize: `${size}px`,
+    whiteSpace: "inherit",
+    overflow: "hidden",
+  } satisfies Partial<CSSStyleDeclaration>);
+  const label = head.querySelector(`.${COL_HEAD_LABEL_CLASS}`);
+  const words = label
+    ? [label]
+    : [...head.childNodes].filter(
+        (n) =>
+          !(n instanceof Element) ||
+          !(n.classList.contains("col-resize-handle") || n.classList.contains(PROBE_CLASS)),
+      );
+  for (const node of words) box.append(node.cloneNode(true));
+  head.append(box);
+  return box;
 }
 
 /**

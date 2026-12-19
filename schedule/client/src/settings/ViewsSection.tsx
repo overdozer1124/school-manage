@@ -6,6 +6,7 @@ import {
   clampColumnWidth,
   headingStandsVertical,
   minColumnWidth,
+  columnMayStandNarrow,
 } from "../columnWidth";
 import { NavIcon } from "../NavIcon";
 import { EmptyState, Panel, ScreenHead, Switch, useListReturn } from "./ui";
@@ -726,8 +727,11 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                         <th
                           key={column.id}
                           className={`${COL_HEAD_CLASS} settings-preview-head${dragClass(i)}${
-                            column.verticalWriting ? " col-vertical" : ""
-                          }`}
+                            // The same side padding as the tables' own
+                            // heading (Issue #271 review, MUST 3), so the
+                            // preview's heading has the same room.
+                            columnMayStandNarrow(column, items) ? " col-narrow" : ""
+                          }${column.verticalWriting ? " col-vertical" : ""}`}
                           title="ドラッグで並び替え"
                           {...columnDragProps(i)}
                         >
