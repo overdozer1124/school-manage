@@ -200,6 +200,33 @@ describe("judging a column heading by its column's width (Issue #271)", () => {
     root.remove();
   });
 
+  it("spaces the copies' letters in em of their own size (re-review MUST 1)", () => {
+    const { root, ths } = headTable([{ width: 200, words: 60 }]);
+    const th = ths[0]!;
+    // The heading's 0.04em at 14px, as getComputedStyle gives it.
+    th.style.fontSize = "14px";
+    th.style.letterSpacing = "0.56px";
+    const copies: HTMLElement[] = [];
+    const append = Element.prototype.append;
+    Element.prototype.append = function (this: Element, ...nodes: (Node | string)[]) {
+      for (const n of nodes) {
+        if (n instanceof HTMLElement && n.classList.contains("col-head-probe")) copies.push(n);
+      }
+      return append.apply(this, nodes);
+    };
+    try {
+      fitHeadings(root);
+    } finally {
+      Element.prototype.append = append;
+    }
+    expect(copies.map((c) => [c.style.fontSize, parseFloat(c.style.letterSpacing)])).toEqual([
+      ["14px", 0.04],
+      ["18px", 0.04],
+    ]);
+    expect(copies.every((c) => c.style.letterSpacing.endsWith("em"))).toBe(true);
+    root.remove();
+  });
+
   it("judges again when the column changes width", () => {
     const head: Head = { width: 200, words: 60 };
     const { root, ths } = headTable([head]);

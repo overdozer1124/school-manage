@@ -45,12 +45,12 @@ export function fitHeadings(root: HTMLElement | null): void {
   // Write: every heading at the small size.
   for (const head of heads) head.classList.add(COL_HEAD_NARROW_CLASS);
   // Read: each column's width and room at the small size.
-  const candidates: { head: HTMLElement; room: number; wrap: boolean }[] = [];
+  const candidates: { head: HTMLElement; room: number; wrap: boolean; spacing: number }[] = [];
   for (const head of heads) {
     if (head.getBoundingClientRect().width < HEAD_NARROW_WIDTH) continue;
     // An upright heading (Issue #241) is judged by its width alone.
     if (head.querySelector(".v-head")) {
-      candidates.push({ head, room: -1, wrap: false });
+      candidates.push({ head, room: -1, wrap: false, spacing: 0 });
       continue;
     }
     const style = getComputedStyle(head);
@@ -58,13 +58,22 @@ export function fitHeadings(root: HTMLElement | null): void {
       head.clientWidth -
       (parseFloat(style.paddingLeft) || 0) -
       (parseFloat(style.paddingRight) || 0);
-    candidates.push({ head, room, wrap: style.whiteSpace !== "nowrap" });
+    // The heading's letter spacing is set in em (0.04em): read
+    // at the small size, it is carried to each copy's own size,
+    // so the large copy spaces its letters as the large heading
+    // will (Issue #271 re-review, MUST 1).
+    const fontSize = parseFloat(style.fontSize) || SMALL;
+    const spacing = (parseFloat(style.letterSpacing) || 0) / fontSize;
+    candidates.push({ head, room, wrap: style.whiteSpace !== "nowrap", spacing });
   }
   // Write: the hidden copies, at both sizes.
   const probes = candidates.map((c) =>
     c.room < 0
       ? null
-      : { small: probe(c.head, c.room, SMALL), large: probe(c.head, c.room, LARGE) },
+      : {
+          small: probe(c.head, c.room, SMALL, c.spacing),
+          large: probe(c.head, c.room, LARGE, c.spacing),
+        },
   );
   // Read: whether the words fit at the large size.
   const fits = candidates.map((c, i) => {
@@ -92,9 +101,10 @@ const PROBE_CLASS = "col-head-probe";
 /**
  * A hidden copy of a heading's words, `room` px wide at `size`
  * px, standing inside the heading — out of the table's flow —
- * with the heading's own wrapping.
+ * with the heading's own wrapping and its letter spacing
+ * (`spacing`, in em).
  */
-function probe(head: HTMLElement, room: number, size: number): HTMLElement {
+function probe(head: HTMLElement, room: number, size: number, spacing: number): HTMLElement {
   const box = document.createElement("div");
   box.className = PROBE_CLASS;
   box.setAttribute("aria-hidden", "true");
@@ -110,6 +120,8 @@ function probe(head: HTMLElement, room: number, size: number): HTMLElement {
     border: "0",
     width: `${Math.max(0, room)}px`,
     fontSize: `${size}px`,
+    // In em of the copy's own size, as on the heading.
+    letterSpacing: `${spacing}em`,
     whiteSpace: "inherit",
     overflow: "hidden",
   } satisfies Partial<CSSStyleDeclaration>);
