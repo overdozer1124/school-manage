@@ -2,7 +2,9 @@ import {
   audienceColumns,
   canDecideEntryRequest,
   canViewEntryRequest,
+  canViewLeaveRequestPrivate,
   isLeaveRequest,
+  withoutLeavePrivateFields,
   audienceItems,
   datesInRange,
   isVisibleTo,
@@ -4163,7 +4165,10 @@ function createDevRequestMethods(ctx: {
   const { api, reader } = ctx;
   let seq = 0;
   const now = () => new Date().toISOString();
-  type Stored = Omit<EntryRequestData, "mine" | "canDecide" | "duplicate">;
+  type Stored = Omit<
+    EntryRequestData,
+    "mine" | "canDecide" | "duplicate" | "privateHidden" | "approvingStale"
+  >;
   const event = (title: string, date: string, extra: Record<string, unknown> = {}) => ({
     id: `req-record-${title}`,
     title,
@@ -4300,12 +4305,21 @@ function createDevRequestMethods(ctx: {
     staffId: r.staffId,
     requestedBy: r.requestedBy,
   });
-  const view = (r: Stored): EntryRequestData =>
-    structuredClone({
+  const view = (r: Stored): EntryRequestData => {
+    // The leave privacy rule as the server applies it: the
+    // request's status for its sender, its contents for the
+    // person and the Admin.
+    const seesPrivate = canViewLeaveRequestPrivate(r, reader);
+    return structuredClone({
       ...r,
+      record: seesPrivate ? r.record : withoutLeavePrivateFields(r.record),
+      values: seesPrivate ? r.values : [],
       mine: r.requestedBy === reader.userId,
       canDecide: canDecideEntryRequest(r, reader),
+      privateHidden: !seesPrivate,
+      approvingStale: false,
     });
+  };
   const visible = (r: Stored) => canViewEntryRequest(subject(r), reader, ctx.visibility());
   const find = (id: string, revision?: number): Stored => {
     const r = store.find((x) => x.id === id);
@@ -4373,10 +4387,10 @@ function createDevRequestMethods(ctx: {
       const shown = rows.filter(visible);
       return {
         items: shown.map(view),
+        // The school's count, whatever the period, as the server.
         hiddenLeaveCount:
           reader.role === "Editor"
-            ? rows.filter((r) => r.status === "pending" && isLeaveRequest(r) && !shown.includes(r))
-                .length
+            ? store.filter((r) => r.status === "pending" && isLeaveRequest(r) && !visible(r)).length
             : 0,
         visibility: ctx.visibility(),
       };
@@ -4412,7 +4426,24 @@ function createDevRequestMethods(ctx: {
         createdSubjectId: record.id,
         revision: r.revision + 1,
       });
-      return { request: view(r), created };
+      return { request: view(r), created, valuesSaved: true };
+    },
+    async checkRequestDuplicate(input) {
+      const { kind, fromDate, toDate, staffId } = placement(input.subjectKind, input.record);
+      const bootstrap = await api.getBootstrap();
+      const viewId = bootstrap.views[0]?.id;
+      if (!viewId || fromDate === "undefined") return { duplicate: null };
+      const range = await api.getRange({ from: fromDate, to: toDate, viewId });
+      const norm = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, "") : "");
+      if (input.subjectKind === "event") {
+        const title = norm(input.record["title"]);
+        const found = range.days.some((d) => d.events.some((e) => norm(e["title"]) === title));
+        return { duplicate: found ? ("same_title" as const) : null };
+      }
+      const found = range.days.some((d) =>
+        d.absences.some((a) => a["staffId"] === staffId && a["kind"] === kind),
+      );
+      return { duplicate: found ? ("same_person" as const) : null };
     },
     async rejectRequest(input) {
       const r = find(input.id, input.revision);

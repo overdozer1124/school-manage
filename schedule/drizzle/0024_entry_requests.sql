@@ -18,11 +18,13 @@ CREATE TABLE "entry_requests" (
 	"decided_at" timestamp with time zone,
 	"reject_reason" text,
 	"created_subject_id" text,
+	"created_subject_revision" integer,
+	"reserved_subject_id" text,
 	"revision" integer DEFAULT 1 NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "entry_requests_school_id_id_pk" PRIMARY KEY("school_id","id"),
 	CONSTRAINT "entry_requests_subject_kind_check" CHECK ("entry_requests"."subject_kind" in ('event', 'absence')),
-	CONSTRAINT "entry_requests_status_check" CHECK ("entry_requests"."status" in ('pending', 'approved', 'rejected')),
+	CONSTRAINT "entry_requests_status_check" CHECK ("entry_requests"."status" in ('pending', 'approving', 'approved', 'rejected')),
 	CONSTRAINT "entry_requests_dates_check" CHECK ("entry_requests"."to_date" >= "entry_requests"."from_date")
 );
 --> statement-breakpoint

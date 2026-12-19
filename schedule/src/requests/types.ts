@@ -33,6 +33,8 @@ export const getRequestsInputSchema = z
     cookie: nonEmptyString,
     from: dateStringSchema.optional(),
     to: dateStringSchema.optional(),
+    /** One status; "pending" also brings the requests whose
+     *  approval is under way ("approving"): both still wait. */
     status: entryRequestStatusSchema.optional(),
     /** The confirmation queue asks whether an entry like each
      *  request already stands (論点5付随): the same title on the
@@ -41,6 +43,15 @@ export const getRequestsInputSchema = z
   })
   .refine((v) => !v.from || !v.to || v.from <= v.to, { message: "from must not be after to" });
 export type GetRequestsInput = z.infer<typeof getRequestsInputSchema>;
+
+/** Asks whether an entry like this one already stands — the
+ *  record as the decider is about to approve it, corrections
+ *  included (論点5付随). */
+export const checkRequestDuplicateInputSchema = z.object({
+  cookie: nonEmptyString,
+  subjectKind: subjectKindSchema,
+  record: recordSchema,
+});
 
 export const getMyRequestsInputSchema = z.object({ cookie: nonEmptyString });
 

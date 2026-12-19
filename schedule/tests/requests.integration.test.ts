@@ -42,6 +42,14 @@ function jsonResponse(status: number, body: unknown): Response {
 class FakePlatform {
   calls: FakeCall[] = [];
   refuseNextPost = false;
+  /** Runs after a create is stored, before it is answered: a
+   *  test's hook into the moment the entry stands. */
+  afterPost: (() => Promise<void> | void) | null = null;
+  /** The next create answers 500; with `stored`, the record is
+   *  kept all the same (an answer lost on the way back). */
+  failNextPost: { stored: boolean } | null = null;
+  /** How many of the next single-record reads answer 500. */
+  failingReads = 0;
   events = new Map<string, Record<string, unknown>>();
   absences = new Map<string, Record<string, unknown>>();
 
@@ -70,12 +78,26 @@ class FakePlatform {
           this.refuseNextPost = false;
           return Promise.resolve(jsonResponse(403, { error: "権限がありません" }));
         }
+        const failure = this.failNextPost;
+        this.failNextPost = null;
+        if (failure && !failure.stored) {
+          return Promise.resolve(jsonResponse(500, { error: "落ちました" }));
+        }
         const record: Record<string, unknown> = { ...(body ?? {}), revision: 1 };
+        if (store.has(record.id as string)) {
+          return Promise.resolve(jsonResponse(409, { error: "すでにあります" }));
+        }
         store.set(record.id as string, record);
-        return Promise.resolve(jsonResponse(201, record));
+        if (failure) return Promise.resolve(jsonResponse(500, { error: "落ちました" }));
+        const after = this.afterPost;
+        return Promise.resolve(after ? after() : undefined).then(() => jsonResponse(201, record));
       }
       if (path.startsWith(`${base}/`)) {
         const id = decodeURIComponent(path.slice(base.length + 1));
+        if (method === "GET" && this.failingReads > 0) {
+          this.failingReads -= 1;
+          return Promise.resolve(jsonResponse(500, { error: "落ちました" }));
+        }
         const record = store.get(id);
         if (!record) return Promise.resolve(jsonResponse(404, { error: "見つかりません" }));
         if (method === "GET") return Promise.resolve(jsonResponse(200, record));
@@ -448,7 +470,7 @@ describe.skipIf(!url)("staff requests and their approval", () => {
       expect(fake.writes()).toHaveLength(1);
     });
 
-    it("show their contents to the sender, the person and the Admin, under either setting", async () => {
+    it("show themselves to the sender, the person and the Admin, under either setting", async () => {
       await submitAbsence("leave", "staff-subject");
       for (const visibility of ["requester_and_editors", "all_staff"] as const) {
         await defs.saveSettings.run(admin, {
@@ -550,6 +572,292 @@ describe.skipIf(!url)("staff requests and their approval", () => {
       status: "pending",
       withDuplicates: true,
     });
-    expect(list.items.find((i) => i.id === sent.id)?.duplicate).toBe(true);
+    expect(list.items.find((i) => i.id === sent.id)?.duplicate).toBe("same_title");
+  });
+
+  it("checks the record about to be approved, corrections included (checkRequestDuplicate)", async () => {
+    fake.events.set("existing", {
+      id: "existing",
+      title: "学年集会（2年）",
+      startsOn: "2027-06-10",
+      endsOn: "2027-06-10",
+      revision: 1,
+    });
+    const sent = await submitEvent();
+    const check = (record: Record<string, unknown>, subjectKind: "event" | "absence" = "event") =>
+      actions.checkRequestDuplicate.run(editor, { cookie: EDITOR_COOKIE, subjectKind, record });
+    // As sent, nothing like it stands; as corrected, it does.
+    expect((await check(sent.record)).duplicate).toBeNull();
+    expect((await check({ ...sent.record, title: "学年集会（2年）" })).duplicate).toBe(
+      "same_title",
+    );
+    // Moved to another day, the same title no longer collides.
+    expect(
+      (
+        await check({
+          ...sent.record,
+          title: "学年集会（2年）",
+          startsOn: "2027-06-11",
+          endsOn: "2027-06-11",
+        })
+      ).duplicate,
+    ).toBeNull();
+    // A trip collides by its person and kind, whatever its title.
+    fake.absences.set("trip", {
+      id: "trip",
+      staffId: "staff-colleague",
+      kind: "business_trip",
+      fromDate: "2027-06-12",
+      toDate: "2027-06-12",
+      revision: 1,
+    });
+    expect(
+      (await check(absenceRecord("business_trip", "staff-colleague"), "absence")).duplicate,
+    ).toBe("same_person");
+    // Deciding's own permission.
+    const error = await actions.checkRequestDuplicate
+      .run(viewer, { cookie: VIEWER_COOKIE, subjectKind: "event", record: sent.record })
+      .catch((e: unknown) => e);
+    expect(statusOf(error)).toBe(403);
+  });
+
+  describe("leave privacy (論点4付随)", () => {
+    it("lets the sender of a colleague's leave follow it without its private contents", async () => {
+      const sent = await submitAbsence("leave", "staff-subject");
+      // Even what the sender wrote comes back without the private
+      // fields: the leave's contents are the person's and the Admin's.
+      expect(sent.privateHidden).toBe(true);
+      expect(sent.record).not.toHaveProperty("note");
+      expect(sent.record).not.toHaveProperty("subdivisionKey");
+      // The Admin corrects it with a private note, and approves.
+      await actions.approveRequest.run(admin, {
+        cookie: EDITOR_COOKIE,
+        id: sent.id,
+        revision: sent.revision,
+        record: {
+          ...absenceRecord("leave", "staff-subject"),
+          note: "管理者が追記した通院の理由",
+          subdivisionKey: "special",
+        },
+      });
+      for (const items of [
+        (await actions.getMyRequests.run(viewer, { cookie: VIEWER_COOKIE })).items,
+        (await actions.getRequests.run(viewer, { cookie: VIEWER_COOKIE })).items,
+      ]) {
+        expect(items).toHaveLength(1);
+        const [mine] = items;
+        // Where it stands, when, whose and what kind: yes.
+        expect(mine).toMatchObject({
+          status: "approved",
+          fromDate: "2027-06-11",
+          toDate: "2027-06-12",
+          staffId: "staff-subject",
+          kind: "leave",
+          privateHidden: true,
+        });
+        // What it says about the colleague's leave: no.
+        for (const field of ["note", "subdivisionKey", "purpose", "location"]) {
+          expect(mine?.record).not.toHaveProperty(field);
+        }
+        expect(JSON.stringify(mine)).not.toContain("管理者が追記した通院の理由");
+        expect(mine?.values).toEqual([]);
+      }
+      // The person and the Admin read it whole.
+      for (const reader of [leaveSubject, admin]) {
+        const [whole] = (await actions.getRequests.run(reader, { cookie: VIEWER_COOKIE })).items;
+        expect(whole?.privateHidden).toBe(false);
+        expect(whole?.record["note"]).toBe("管理者が追記した通院の理由");
+        expect(whole?.record["subdivisionKey"]).toBe("special");
+      }
+    });
+
+    it("tells an Editor the school's count of hidden leave requests, whatever the period", async () => {
+      await submitAbsence("leave", "staff-subject");
+      const count = async (from?: string, to?: string) =>
+        (
+          await actions.getRequests.run(editor, {
+            cookie: EDITOR_COOKIE,
+            status: "pending",
+            ...(from && to ? { from, to } : {}),
+          })
+        ).hiddenLeaveCount;
+      // The leave is on 2027-06-11..12: a day inside, a day
+      // outside, another month and no period all say the same.
+      expect(await count()).toBe(1);
+      expect(await count("2027-06-11", "2027-06-11")).toBe(1);
+      expect(await count("2027-06-20", "2027-06-20")).toBe(1);
+      expect(await count("2027-09-01", "2027-09-30")).toBe(1);
+    });
+  });
+
+  describe("an approval that fails or meets another action half-way", () => {
+    it("keeps the request approved when only the additional items failed (no second entry)", async () => {
+      const sent = await submitEvent();
+      // The entry stands, then the item it carries a value for is
+      // gone before the value is saved.
+      fake.afterPost = async () => {
+        await queryClient.unsafe("delete from item_definitions where id = 'item-bring'");
+      };
+      try {
+        const result = await actions.approveRequest.run(editor, {
+          cookie: EDITOR_COOKIE,
+          id: sent.id,
+          revision: sent.revision,
+        });
+        expect(result.valuesSaved).toBe(false);
+        expect(result.request.status).toBe("approved");
+        expect(result.request.createdSubjectId).toBe([...fake.events.keys()][0]);
+        // Approving again cannot make a second entry.
+        const again = await actions.approveRequest
+          .run(editor, { cookie: EDITOR_COOKIE, id: sent.id, revision: sent.revision })
+          .catch((e: unknown) => e);
+        expect(statusOf(again)).toBe(409);
+        expect(fake.events.size).toBe(1);
+      } finally {
+        fake.afterPost = null;
+        await defs.upsertItemDefinition.run(admin, {
+          id: "item-bring",
+          key: "bring",
+          name: "持ち物",
+          valueType: "text",
+          granularity: "day",
+          defaultVisibility: "staff_only",
+        });
+      }
+    });
+
+    it("refuses an undo or a second approval while the entry is being made", async () => {
+      const sent = await submitEvent();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let reached!: () => void;
+      const atPost = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      fake.afterPost = async () => {
+        reached();
+        await gate;
+      };
+      const approving = actions.approveRequest.run(editor, {
+        cookie: EDITOR_COOKIE,
+        id: sent.id,
+        revision: sent.revision,
+      });
+      await atPost;
+      const [mid] = (await actions.getRequests.run(admin, { cookie: EDITOR_COOKIE })).items;
+      expect(mid?.status).toBe("approving");
+      for (const call of [
+        () =>
+          actions.revertRequestDecision.run(admin, {
+            cookie: EDITOR_COOKIE,
+            id: sent.id,
+            revision: mid?.revision as number,
+          }),
+        () =>
+          actions.approveRequest.run(admin, {
+            cookie: EDITOR_COOKIE,
+            id: sent.id,
+            revision: mid?.revision as number,
+          }),
+      ]) {
+        expect(statusOf(await call().catch((e: unknown) => e))).toBe(409);
+      }
+      release();
+      const done = await approving;
+      fake.afterPost = null;
+      expect(done.request.status).toBe("approved");
+      expect(fake.events.size).toBe(1);
+      expect(fake.events.has(done.request.createdSubjectId as string)).toBe(true);
+    });
+
+    it("finds the entry an approval made when the platform's answer was lost", async () => {
+      const sent = await submitEvent();
+      fake.failNextPost = { stored: true };
+      const result = await actions.approveRequest.run(editor, {
+        cookie: EDITOR_COOKIE,
+        id: sent.id,
+        revision: sent.revision,
+      });
+      expect(result.request.status).toBe("approved");
+      expect(fake.events.size).toBe(1);
+      expect(fake.events.has(result.request.createdSubjectId as string)).toBe(true);
+    });
+
+    it("retries a refused approval with the same entry id", async () => {
+      const sent = await submitEvent();
+      fake.refuseNextPost = true;
+      await actions.approveRequest
+        .run(editor, { cookie: EDITOR_COOKIE, id: sent.id, revision: sent.revision })
+        .catch(() => undefined);
+      const firstId = fake.writes()[0]?.body?.id;
+      const [waiting] = (await actions.getRequests.run(editor, { cookie: EDITOR_COOKIE })).items;
+      expect(waiting?.status).toBe("pending");
+      const result = await actions.approveRequest.run(editor, {
+        cookie: EDITOR_COOKIE,
+        id: sent.id,
+        revision: waiting?.revision as number,
+      });
+      expect(result.request.createdSubjectId).toBe(firstId);
+      expect(fake.events.size).toBe(1);
+    });
+
+    it("leaves an approval it cannot settle as approving, for a later look to finish", async () => {
+      const sent = await submitEvent();
+      // The create fails and the platform cannot even say whether
+      // the entry stands.
+      fake.failNextPost = { stored: false };
+      fake.failingReads = 1;
+      const error = await actions.approveRequest
+        .run(editor, { cookie: EDITOR_COOKIE, id: sent.id, revision: sent.revision })
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(500);
+      const [stuck] = (await actions.getRequests.run(editor, { cookie: EDITOR_COOKIE })).items;
+      expect(stuck?.status).toBe("approving");
+      expect(stuck?.approvingStale).toBe(false);
+      const firstId = fake.writes()[0]?.body?.id;
+      // Too soon to pick it up.
+      const soon = await actions.approveRequest
+        .run(editor, { cookie: EDITOR_COOKIE, id: sent.id, revision: stuck?.revision as number })
+        .catch((e: unknown) => e);
+      expect(statusOf(soon)).toBe(409);
+      // Once stale, a decider's look finishes it with the same id.
+      const later = createRequestActions(
+        db,
+        createPlatformApiClient({ baseUrl: "http://platform.test", fetchImpl: fake.fetch }),
+        { approvingStaleMs: 0 },
+      );
+      const [stale] = (await later.getRequests.run(editor, { cookie: EDITOR_COOKIE })).items;
+      expect(stale?.approvingStale).toBe(true);
+      const result = await later.approveRequest.run(editor, {
+        cookie: EDITOR_COOKIE,
+        id: sent.id,
+        revision: stale?.revision as number,
+      });
+      expect(result.request.status).toBe("approved");
+      expect(result.request.createdSubjectId).toBe(firstId);
+      expect(fake.events.size).toBe(1);
+    });
+
+    it("refuses to undo an approval whose entry someone changed since", async () => {
+      const sent = await submitEvent();
+      const { request } = await actions.approveRequest.run(editor, {
+        cookie: EDITOR_COOKIE,
+        id: sent.id,
+        revision: sent.revision,
+      });
+      const entry = fake.events.get(request.createdSubjectId as string) as Record<string, unknown>;
+      entry.title = "学年集会（場所変更）";
+      entry.revision = 2;
+      const error = await actions.revertRequestDecision
+        .run(editor, { cookie: EDITOR_COOKIE, id: request.id, revision: request.revision })
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(409);
+      expect(JSON.stringify((error as PlatformRelayError).body)).toContain("直されています");
+      expect(fake.events.size).toBe(1);
+      const [still] = (await actions.getRequests.run(editor, { cookie: EDITOR_COOKIE })).items;
+      expect(still?.status).toBe("approved");
+    });
   });
 });

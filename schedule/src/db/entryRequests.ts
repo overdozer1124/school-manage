@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
 import {
   DEFAULT_REQUEST_VISIBILITY,
   requestVisibilitySchema,
@@ -56,7 +56,8 @@ export async function getEntryRequest(
 }
 
 export interface EntryRequestFilter {
-  status?: EntryRequestStatus | undefined;
+  /** One status, or any of several. */
+  status?: EntryRequestStatus | readonly EntryRequestStatus[] | undefined;
   /** Requests whose span overlaps [from, to]. */
   from?: string | undefined;
   to?: string | undefined;
@@ -69,7 +70,10 @@ export async function listEntryRequests(
   filter: EntryRequestFilter = {},
 ): Promise<EntryRequestRow[]> {
   const conditions: SQL[] = [eq(entryRequests.schoolId, schoolId)];
-  if (filter.status) conditions.push(eq(entryRequests.status, filter.status));
+  if (typeof filter.status === "string") conditions.push(eq(entryRequests.status, filter.status));
+  else if (filter.status && filter.status.length > 0) {
+    conditions.push(inArray(entryRequests.status, [...filter.status]));
+  }
   if (filter.from) conditions.push(gte(entryRequests.toDate, filter.from));
   if (filter.to) conditions.push(lte(entryRequests.fromDate, filter.to));
   if (filter.requestedBy) conditions.push(eq(entryRequests.requestedBy, filter.requestedBy));
@@ -104,6 +108,8 @@ export async function transitionEntryRequest(
       | "decidedAt"
       | "rejectReason"
       | "createdSubjectId"
+      | "createdSubjectRevision"
+      | "reservedSubjectId"
     >
   >,
 ): Promise<EntryRequestRow | null> {

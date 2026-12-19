@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { ApiError, ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { buildAbsenceRecord, buildEventRecord } from "./cells";
-import { DetailModal, type DetailValueInput } from "./DetailModal";
+import { DetailModal, RequestSubmitHeld, type DetailValueInput } from "./DetailModal";
 import {
   absenceKindLabel,
   dayLabel,
@@ -12,7 +12,12 @@ import {
   templateForKind,
 } from "./lib";
 import { useDialogFocus } from "./useDialogFocus";
-import type { BootstrapData, EntryRequestData, KindTemplateData } from "./types";
+import type {
+  BootstrapData,
+  EntryRequestData,
+  EntryRequestDuplicateData,
+  KindTemplateData,
+} from "./types";
 
 /**
  * The staff's requests on the screen (Issue #266, ODN's
@@ -113,9 +118,63 @@ function senderText(request: EntryRequestData, bootstrap: BootstrapData): string
 
 const STATUS_LABELS: Record<EntryRequestData["status"], string> = {
   pending: "承認待ち",
+  approving: "承認の処理中",
   approved: "承認済み",
   rejected: "却下",
 };
+
+/** The duplicate warning, in the words of what was found: an
+ *  event by its title, a trip or a leave by its person. */
+export function duplicateText(
+  duplicate: EntryRequestDuplicateData,
+  subjectKind: EntryRequestData["subjectKind"],
+  kind: string,
+): string {
+  if (duplicate === "same_person" || subjectKind === "absence") {
+    return `同じ職員の${absenceKindLabel(kind)}が、この期間にすでにあります。`;
+  }
+  return "同じ日に同じ件名の予定がすでにあります。";
+}
+
+/** What an approval's answer says to the decider. */
+function approvedText(result: { valuesSaved?: boolean } | undefined): string {
+  return result?.valuesSaved === false
+    ? "要望を承認して予定に入れましたが、追加の項目を保存できませんでした。予定を開いて、追加の項目を入れ直してください。"
+    : "要望を承認しました。予定に入りました。";
+}
+
+/**
+ * Asks the server whether an entry like this record already
+ * stands — the record as it is about to be approved — for a
+ * reader who may decide. Undefined until the answer comes (or
+ * when it cannot be asked); the note is a help, not a gate.
+ */
+function useDuplicateCheck(
+  api: ScheduleApi,
+  subjectKind: EntryRequestData["subjectKind"],
+  record: Record<string, unknown>,
+  enabled: boolean,
+  known?: EntryRequestDuplicateData | null,
+): EntryRequestDuplicateData | null | undefined {
+  const [found, setFound] = useState<EntryRequestDuplicateData | null | undefined>(known);
+  const key = JSON.stringify(record);
+  useEffect(() => {
+    if (!enabled || known !== undefined || !api.checkRequestDuplicate) return;
+    let cancelled = false;
+    api
+      .checkRequestDuplicate({ subjectKind, record })
+      .then((result) => {
+        if (!cancelled) setFound(result.duplicate);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // The record is compared by its contents (key), so a new
+    // object with the same contents asks nothing again.
+  }, [api, subjectKind, key, enabled, known]);
+  return known !== undefined ? known : found;
+}
 
 function errorText(cause: unknown, fallback: string): string {
   if (cause instanceof ForbiddenError) return cause.message || "権限がありません";
@@ -186,20 +245,29 @@ export function RequestCard({
   const place = placeText(request, bootstrap);
   const people = assigneeText(request, bootstrap);
   const pending = request.status === "pending";
+  // Whatever screen the card stands on (the queue, a cell's
+  // requests), a decider sees whether the entry would collide.
+  const duplicate = useDuplicateCheck(
+    api,
+    request.subjectKind,
+    request.record,
+    pending && request.canDecide,
+    request.duplicate,
+  );
 
-  const run = async (action: () => Promise<unknown>, message: string) => {
+  const run = async <T,>(action: () => Promise<T>, message: string | ((result: T) => string)) => {
     setBusy(true);
     setError(null);
     try {
-      await action();
-      onChanged(message);
+      const result = await action();
+      onChanged(typeof message === "string" ? message : message(result));
     } catch (cause) {
       if (cause instanceof UnauthorizedError) {
         onUnauthorizedError();
         return;
       }
       if (cause instanceof ApiError && cause.status === 409) {
-        onChanged("ほかの人が先に処理しました。一覧を更新しました。");
+        onChanged(`${cause.message || "ほかの人が先に処理しました"}。一覧を更新しました。`);
         return;
       }
       setError(errorText(cause, "処理できませんでした"));
@@ -252,10 +320,48 @@ export function RequestCard({
           </>
         )}
       </dl>
-      {pending && request.duplicate && (
-        <p className="request-duplicate" role="note">
-          同じ日に同じ件名の予定がすでにあります。重なっていないか確かめてから承認してください。
+      {request.privateHidden && (
+        <p className="input-hint request-private-note">
+          休暇の中身（分類・理由など）は、休暇を取る本人と管理者だけが見られます。
         </p>
+      )}
+      {pending && duplicate && (
+        <p className="request-duplicate" role="note">
+          {duplicateText(duplicate, request.subjectKind, request.kind)}
+          重なっていないか確かめてから承認してください。
+        </p>
+      )}
+      {request.status === "approving" && request.canDecide && (
+        <div className="request-actions">
+          {request.approvingStale ? (
+            <>
+              <p className="input-hint">
+                承認の途中で止まっています。「状態を確かめる」を押すと、予定ができているかを確かめて、承認を終わらせます。
+              </p>
+              <button
+                type="button"
+                className="btn btn-small"
+                disabled={busy || !api.approveRequest}
+                onClick={() =>
+                  void run(
+                    () =>
+                      (api.approveRequest as NonNullable<ScheduleApi["approveRequest"]>)({
+                        id: request.id,
+                        revision: request.revision,
+                      }),
+                    approvedText,
+                  )
+                }
+              >
+                状態を確かめる
+              </button>
+            </>
+          ) : (
+            <p className="input-hint">
+              予定を作っています。少し待ってから、一覧を開き直してください。
+            </p>
+          )}
+        </div>
       )}
       {error && (
         <p className="cell-notice" role="alert">
@@ -275,7 +381,7 @@ export function RequestCard({
                     id: request.id,
                     revision: request.revision,
                   }),
-                "要望を承認しました。予定に入りました。",
+                approvedText,
               )
             }
           >
@@ -413,50 +519,15 @@ export function RequestForm({
   if (!template) return null;
 
   if (target.kind === "approve") {
-    const request = target.request;
     return (
-      <DetailModal
-        target={{
-          subjectKind: request.subjectKind,
-          template,
-          record: request.record,
-          date: request.fromDate,
-          dayScheduleId: null,
-        }}
+      <ApproveForm
+        request={target.request}
+        template={template}
         bootstrap={bootstrap}
         api={api}
-        onSaved={() => undefined}
-        onUnauthorizedError={onUnauthorizedError}
+        onDone={onDone}
         onClose={onClose}
-        request={{
-          heading: `要望を直して承認する（${template.name}）`,
-          submitLabel: "この内容で承認する",
-          initialValues: request.values,
-          lead: (
-            <div className="request-lead">
-              <p>
-                {senderText(request, bootstrap)}
-                さんからの要望です。直したいところを直してから承認してください。
-              </p>
-              {request.memo && <p className="request-memo">メモ：{request.memo}</p>}
-              {request.duplicate && (
-                <p className="request-duplicate" role="note">
-                  同じ日に同じ件名の予定がすでにあります。
-                </p>
-              )}
-            </div>
-          ),
-          submit: async ({ record, values }) => {
-            if (!api.approveRequest) throw new Error("承認できませんでした");
-            await api.approveRequest({
-              id: request.id,
-              revision: request.revision,
-              record,
-              values,
-            });
-            onDone("要望を承認しました。予定に入りました。");
-          },
-        }}
+        onUnauthorizedError={onUnauthorizedError}
       />
     );
   }
@@ -720,7 +791,13 @@ export function MyRequestsPanel({
           <p>まだ要望を出していません。</p>
         ) : (
           groups.map((group) => {
-            const list = items.filter((r) => r.status === group.status);
+            // An approval under way still waits, from the
+            // sender's side.
+            const list = items.filter(
+              (r) =>
+                r.status === group.status ||
+                (group.status === "pending" && r.status === "approving"),
+            );
             if (list.length === 0) return null;
             return (
               <section key={group.status}>
@@ -763,12 +840,115 @@ export function requestsForCell(
   if (!requests || requests.length === 0 || templates.length === 0) return [];
   return requests.filter(
     (r) =>
-      r.status === "pending" &&
+      (r.status === "pending" || r.status === "approving") &&
       r.fromDate <= date &&
       date <= r.toDate &&
       templates.some(
         (t) =>
           t.key === r.templateKey || (t.subjectKind === r.subjectKind && t.kindCode === r.kind),
       ),
+  );
+}
+
+/**
+ * Correcting a request before approving it (論点5 (a)). The
+ * duplicate check follows the record as it will be approved: it
+ * is asked when the form opens, and again with the corrected
+ * record when 「この内容で承認する」 is pressed — a collision
+ * found then holds the approval once, with the warning, and the
+ * same record pressed again approves it.
+ */
+function ApproveForm({
+  request,
+  template,
+  bootstrap,
+  api,
+  onDone,
+  onClose,
+  onUnauthorizedError,
+}: {
+  request: EntryRequestData;
+  template: KindTemplateData;
+  bootstrap: BootstrapData;
+  api: ScheduleApi;
+  onDone(message: string): void;
+  onClose(): void;
+  onUnauthorizedError(): void;
+}) {
+  const opened = useDuplicateCheck(api, request.subjectKind, request.record, true);
+  /** The last check of a corrected record: its contents and what
+   *  was found. A held approval goes through when pressed again
+   *  with the same contents. */
+  const [checked, setChecked] = useState<{
+    key: string;
+    duplicate: EntryRequestDuplicateData | null;
+  } | null>(null);
+  const duplicate = checked ? checked.duplicate : opened;
+  return (
+    <DetailModal
+      target={{
+        subjectKind: request.subjectKind,
+        template,
+        record: request.record,
+        date: request.fromDate,
+        dayScheduleId: null,
+      }}
+      bootstrap={bootstrap}
+      api={api}
+      onSaved={() => undefined}
+      onUnauthorizedError={onUnauthorizedError}
+      onClose={onClose}
+      request={{
+        heading: `要望を直して承認する（${template.name}）`,
+        submitLabel: "この内容で承認する",
+        initialValues: request.values,
+        lead: (
+          <div className="request-lead">
+            <p>
+              {senderText(request, bootstrap)}
+              さんからの要望です。直したいところを直してから承認してください。
+            </p>
+            {request.memo && <p className="request-memo">メモ：{request.memo}</p>}
+            {duplicate && (
+              <p className="request-duplicate" role="note">
+                {duplicateText(duplicate, request.subjectKind, String(request.kind))}
+              </p>
+            )}
+          </div>
+        ),
+        submit: async ({ record, values }) => {
+          if (!api.approveRequest) throw new Error("承認できませんでした");
+          // The form's own bookkeeping (its record's revision)
+          // is no part of what is approved.
+          const contents: Record<string, unknown> = { ...record };
+          delete contents["revision"];
+          const key = JSON.stringify(contents);
+          if (api.checkRequestDuplicate && checked?.key !== key) {
+            let found: EntryRequestDuplicateData | null = null;
+            try {
+              found = (
+                await api.checkRequestDuplicate({ subjectKind: request.subjectKind, record })
+              ).duplicate;
+            } catch {
+              found = null;
+            }
+            setChecked({ key, duplicate: found });
+            if (found) {
+              const kind = typeof record["kind"] === "string" ? record["kind"] : request.kind;
+              throw new RequestSubmitHeld(
+                `${duplicateText(found, request.subjectKind, kind)}それでも承認するときは、もう一度「この内容で承認する」を押してください。`,
+              );
+            }
+          }
+          const result = await api.approveRequest({
+            id: request.id,
+            revision: request.revision,
+            record,
+            values,
+          });
+          onDone(approvedText(result));
+        },
+      }}
+    />
   );
 }

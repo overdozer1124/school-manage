@@ -104,6 +104,16 @@ export type DetailValueInput = {
  * badge, no files and no certainty (論点3付随), so those fields
  * stay away, and there is nothing to delete or confirm.
  */
+/** A request mode's submit that stops short on purpose — the
+ *  approval's duplicate warning asking for a second press: its
+ *  message is shown as it is, not as a failed save. */
+export class RequestSubmitHeld extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RequestSubmitHeld";
+  }
+}
+
 export interface DetailRequestMode {
   heading: string;
   submitLabel: string;
@@ -479,6 +489,10 @@ export function DetailModal({
   const fail = (cause: unknown) => {
     if (cause instanceof UnauthorizedError) {
       onUnauthorizedError();
+      return;
+    }
+    if (cause instanceof RequestSubmitHeld) {
+      setNotice(cause.message);
       return;
     }
     if (cause instanceof ForbiddenError) {

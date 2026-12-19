@@ -5,7 +5,10 @@ import {
   calendarEventInputSchema,
   canDecideEntryRequest,
   canViewEntryRequest,
+  canViewLeaveRequestPrivate,
   isLeaveRequest,
+  withoutLeavePrivateFields,
+  type EntryRequestStatus,
   type RequestVisibility,
 } from "@school-manage/calendar-types";
 import type { ValueType } from "../definitions/types.js";
@@ -14,12 +17,13 @@ import type { EntryRequestRow } from "../db/schema.js";
 import type { tenantDb } from "../db/tenant.js";
 import { createTargetResolver, loadItemWithOptions } from "../dailyValues/target.js";
 import { validateDailyValue } from "../dailyValues/value.js";
-import { createEventActions } from "../events/actions.js";
+import { createEventActions, EventValuesSaveError } from "../events/actions.js";
 import type { EventValueInput, SubjectKind } from "../events/types.js";
 import { scheduleAction } from "../permissions.js";
 import { PlatformRelayError, type PlatformApiClient } from "../platformClient.js";
 import {
   approveRequestInputSchema,
+  checkRequestDuplicateInputSchema,
   getMyRequestsInputSchema,
   getRequestsInputSchema,
   rejectRequestInputSchema,
@@ -34,6 +38,21 @@ type Db = Parameters<typeof tenantDb>[0];
 
 const EVENTS_PATH = "/platform/api/v1/calendar/events";
 const ABSENCES_PATH = "/platform/api/v1/calendar/absences";
+
+/** How long an approval may stay "approving" before a decider may
+ *  pick it up again: the entry's create normally takes a moment,
+ *  so a request still approving after this is one whose approval
+ *  stopped half-way (a lost connection, a restart). */
+export const APPROVING_STALE_MS = 2 * 60 * 1000;
+
+/** Why an entry like the request already stands: the same title
+ *  on an overlapping day (an event), or the same person away for
+ *  the same kind on an overlapping day (a trip, a leave). */
+export type EntryRequestDuplicate = "same_title" | "same_person";
+
+/** What the statuses "still waiting" covers: a request whose
+ *  approval is under way has not become an entry yet. */
+const WAITING: readonly EntryRequestStatus[] = ["pending", "approving"];
 
 /** A request as a reader is shown it. */
 export interface EntryRequestView {
@@ -60,17 +79,36 @@ export interface EntryRequestView {
   mine: boolean;
   /** The reader may approve or reject it. */
   canDecide: boolean;
+  /** A leave request whose private contents (classification,
+   *  texts, style, additional items) were taken out for this
+   *  reader: they follow its status, not what it says. */
+  privateHidden: boolean;
+  /** An approval under way that stopped half-way: a decider may
+   *  look again (approveRequest picks it up). */
+  approvingStale: boolean;
   /** Set on the confirmation queue's read: an entry like this
-   *  one already stands (the same title on the same day, or the
-   *  same person away on an overlapping day). */
-  duplicate?: boolean;
+   *  one already stands, and why. */
+  duplicate?: EntryRequestDuplicate | null;
 }
 
 function readerOf(auth: AuthContext) {
   return { userId: auth.userId, teacherId: auth.teacherId, role: auth.role };
 }
 
-function viewOf(row: EntryRequestRow, auth: AuthContext): EntryRequestView {
+function viewOf(
+  row: EntryRequestRow,
+  auth: AuthContext,
+  now: Date = new Date(),
+  staleMs: number = APPROVING_STALE_MS,
+): EntryRequestView {
+  // The request's existence and status are one judgment, its
+  // private leave contents another (論点4付随): someone who sent
+  // a colleague's leave request follows it without reading what
+  // it — or the Admin's correction of it — says.
+  const seesPrivate = canViewLeaveRequestPrivate(
+    { subjectKind: row.subjectKind as SubjectKind, kind: row.kind, staffId: row.staffId },
+    readerOf(auth),
+  );
   return {
     id: row.id,
     subjectKind: row.subjectKind as SubjectKind,
@@ -79,8 +117,8 @@ function viewOf(row: EntryRequestRow, auth: AuthContext): EntryRequestView {
     fromDate: row.fromDate,
     toDate: row.toDate,
     staffId: row.staffId,
-    record: row.payload,
-    values: row.values,
+    record: seesPrivate ? row.payload : withoutLeavePrivateFields(row.payload),
+    values: seesPrivate ? row.values : [],
     memo: row.memo,
     status: row.status as EntryRequestRow["status"],
     requestedBy: row.requestedBy,
@@ -96,6 +134,9 @@ function viewOf(row: EntryRequestRow, auth: AuthContext): EntryRequestView {
       { subjectKind: row.subjectKind as SubjectKind, kind: row.kind },
       auth,
     ),
+    privateHidden: !seesPrivate,
+    approvingStale:
+      row.status === "approving" && now.getTime() - row.updatedAt.getTime() >= staleMs,
   };
 }
 
@@ -180,9 +221,15 @@ function normalizeRecord(
  * a request the reader may not see is never sent to them. An
  * Editor is told only how many leave requests wait.
  */
-export function createRequestActions(db: Db, platformClient: PlatformApiClient) {
+export function createRequestActions(
+  db: Db,
+  platformClient: PlatformApiClient,
+  options: { approvingStaleMs?: number } = {},
+) {
   const resolver = createTargetResolver(db);
   const events = createEventActions(db, platformClient);
+  const staleMs = options.approvingStaleMs ?? APPROVING_STALE_MS;
+  const view = (row: EntryRequestRow, auth: AuthContext) => viewOf(row, auth, new Date(), staleMs);
 
   /** Checks the additional items the way a save would, without
    *  storing them: a request whose items could never be saved is
@@ -226,12 +273,26 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
     );
   }
 
-  /** Marks the requests an entry like which already stands. A
-   *  failed read marks nothing: the note is a help, not a gate. */
-  async function markDuplicates(views: EntryRequestView[], cookie: string): Promise<void> {
-    if (views.length === 0) return;
-    const from = views.reduce((m, v) => (v.fromDate < m ? v.fromDate : m), views[0]!.fromDate);
-    const to = views.reduce((m, v) => (v.toDate > m ? v.toDate : m), views[0]!.toDate);
+  /** What a duplicate check reads of a request or a record. */
+  interface DuplicateProbe {
+    subjectKind: SubjectKind;
+    kind: string;
+    staffId: string | null;
+    fromDate: string;
+    toDate: string;
+    title: unknown;
+  }
+
+  /** For each probe, whether an entry like it already stands, and
+   *  why. A failed read finds nothing: the note is a help, not a
+   *  gate. */
+  async function findDuplicates(
+    probes: readonly DuplicateProbe[],
+    cookie: string,
+  ): Promise<(EntryRequestDuplicate | null)[]> {
+    if (probes.length === 0) return [];
+    const from = probes.reduce((m, v) => (v.fromDate < m ? v.fromDate : m), probes[0]!.fromDate);
+    const to = probes.reduce((m, v) => (v.toDate > m ? v.toDate : m), probes[0]!.toDate);
     const read = async (path: string): Promise<Record<string, unknown>[]> => {
       try {
         const result = await platformClient.getJson(path, cookie);
@@ -244,8 +305,8 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
         return [];
       }
     };
-    const needsEvents = views.some((v) => v.subjectKind === "event");
-    const needsAbsences = views.some((v) => v.subjectKind === "absence");
+    const needsEvents = probes.some((v) => v.subjectKind === "event");
+    const needsAbsences = probes.some((v) => v.subjectKind === "absence");
     const [eventItems, absenceItems] = await Promise.all([
       needsEvents
         ? read(`${EVENTS_PATH}?from=${from}&to=${to}&audience=staff`)
@@ -253,29 +314,61 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
       needsAbsences ? read(`${ABSENCES_PATH}?from=${from}&to=${to}`) : Promise.resolve([]),
     ]);
     const norm = (s: unknown) => (typeof s === "string" ? s.replace(/\s+/g, "") : "");
-    for (const view of views) {
-      if (view.subjectKind === "event") {
-        const title = norm(view.record["title"]);
-        view.duplicate = eventItems.some(
+    return probes.map((probe) => {
+      if (probe.subjectKind === "event") {
+        const title = norm(probe.title);
+        const found = eventItems.some(
           (e) =>
             norm(e["title"]) === title &&
             typeof e["startsOn"] === "string" &&
-            (e["startsOn"] as string) <= view.toDate &&
+            (e["startsOn"] as string) <= probe.toDate &&
             ((typeof e["endsOn"] === "string" ? e["endsOn"] : e["startsOn"]) as string) >=
-              view.fromDate,
+              probe.fromDate,
         );
-      } else {
-        view.duplicate = absenceItems.some(
-          (a) =>
-            a["staffId"] === view.staffId &&
-            a["kind"] === view.kind &&
-            typeof a["fromDate"] === "string" &&
-            (a["fromDate"] as string) <= view.toDate &&
-            typeof a["toDate"] === "string" &&
-            (a["toDate"] as string) >= view.fromDate,
-        );
+        return found ? "same_title" : null;
       }
-    }
+      const found = absenceItems.some(
+        (a) =>
+          a["staffId"] === probe.staffId &&
+          a["kind"] === probe.kind &&
+          typeof a["fromDate"] === "string" &&
+          (a["fromDate"] as string) <= probe.toDate &&
+          typeof a["toDate"] === "string" &&
+          (a["toDate"] as string) >= probe.fromDate,
+      );
+      return found ? "same_person" : null;
+    });
+  }
+
+  /** Marks the requests an entry like which already stands. */
+  async function markDuplicates(views: EntryRequestView[], cookie: string): Promise<void> {
+    const found = await findDuplicates(
+      views.map((v) => ({ ...v, title: v.record["title"] })),
+      cookie,
+    );
+    views.forEach((v, i) => {
+      v.duplicate = found[i] ?? null;
+    });
+  }
+
+  /** The platform record of a made entry: the record, null when
+   *  the platform has no such entry, or a thrown error when it
+   *  could not tell. */
+  async function readSubject(
+    subjectKind: SubjectKind,
+    id: string,
+    cookie: string,
+  ): Promise<Record<string, unknown> | null> {
+    const path = `${subjectKind === "event" ? EVENTS_PATH : ABSENCES_PATH}/${encodeURIComponent(id)}`;
+    const result = await platformClient.getJson(path, cookie);
+    if (result.status === 404) return null;
+    if (result.status < 200 || result.status >= 300) throw new PlatformRelayError(result);
+    return (result.body ?? {}) as Record<string, unknown>;
+  }
+
+  function revisionOf(record: unknown): number {
+    const revision = (record as { revision?: unknown } | null)?.revision;
+    return typeof revision === "number" ? revision : 1;
   }
 
   return defineActions({
@@ -299,7 +392,36 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
         requestedBy: auth.userId,
         requesterTeacherId: auth.teacherId,
       });
-      return viewOf(row, auth);
+      return view(row, auth);
+    }),
+
+    /**
+     * Whether an entry like this record already stands — asked by
+     * the approval screens with the record as it is about to be
+     * approved, corrections included, wherever the approval is
+     * made from (the queue, a cell's requests).
+     */
+    checkRequestDuplicate: scheduleAction("request.decide", async ({ request }) => {
+      const input = checkRequestDuplicateInputSchema.parse(request);
+      const record = input.record;
+      const event = input.subjectKind === "event";
+      const fromDate = event ? record["startsOn"] : record["fromDate"];
+      const toDate = (event ? record["endsOn"] : record["toDate"]) ?? fromDate;
+      if (typeof fromDate !== "string" || typeof toDate !== "string") return { duplicate: null };
+      const [duplicate] = await findDuplicates(
+        [
+          {
+            subjectKind: input.subjectKind,
+            kind: typeof record["kind"] === "string" ? record["kind"] : "",
+            staffId: typeof record["staffId"] === "string" ? record["staffId"] : null,
+            fromDate,
+            toDate,
+            title: record["title"],
+          },
+        ],
+        input.cookie,
+      );
+      return { duplicate: duplicate ?? null };
     }),
 
     /**
@@ -313,21 +435,27 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
       const input = getRequestsInputSchema.parse(request);
       const visibility = await store.getRequestVisibility(db, auth.schoolId);
       const rows = await store.listEntryRequests(db, auth.schoolId, {
-        status: input.status,
+        status: input.status === "pending" ? WAITING : input.status,
         from: input.from,
         to: input.to,
       });
       const shown = visibleRows(rows, auth, visibility);
+      // The count is the whole school's, whatever period was
+      // asked: a count that followed the period would tell an
+      // Editor, a day at a time, when a hidden leave falls.
       const hiddenLeaveCount =
         auth.role === "Editor"
-          ? rows.filter(
+          ? (await store.listEntryRequests(db, auth.schoolId, { status: WAITING })).filter(
               (r) =>
-                r.status === "pending" &&
                 isLeaveRequest({ subjectKind: r.subjectKind as SubjectKind, kind: r.kind }) &&
-                !shown.includes(r),
+                !canViewEntryRequest(
+                  { ...r, subjectKind: r.subjectKind as SubjectKind },
+                  readerOf(auth),
+                  visibility,
+                ),
             ).length
           : 0;
-      const items = shown.map((row) => viewOf(row, auth));
+      const items = shown.map((row) => view(row, auth));
       if (input.withDuplicates && (auth.role === "Admin" || auth.role === "Editor")) {
         await markDuplicates(
           items.filter((v) => v.status === "pending"),
@@ -342,7 +470,7 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
     getMyRequests: scheduleAction("view.read", async ({ auth, request }) => {
       getMyRequestsInputSchema.parse(request);
       const rows = await store.listEntryRequests(db, auth.schoolId, { requestedBy: auth.userId });
-      return { items: rows.map((row) => viewOf(row, auth)) };
+      return { items: rows.map((row) => view(row, auth)) };
     }),
 
     /** A sender takes back a request still waiting. */
@@ -356,82 +484,183 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
 
     /**
      * Approving (論点5 (a)): the request, as sent or as the
-     * decider corrected it, becomes the entry. The request is
-     * claimed first — a conditional move to "approved" — so a
-     * second decider acting at the same moment gets 409 and no
-     * second entry is made; if the platform then refuses the
-     * entry, the claim is undone and the request waits again.
-     * Each approval makes a fresh record id, so an approval
-     * undone and made again never collides with the record the
-     * undo removed.
+     * decider corrected it, becomes the entry.
+     *
+     * The approval is accepted first — a conditional move from
+     * "pending" to "approving" that also fixes the entry's id — so
+     * a second decider acting at the same moment gets 409, and
+     * while the entry is being made nothing else (an undo, a second
+     * approval) may act on the request. Then the entry is made and
+     * the request becomes "approved".
+     *
+     * The id is kept through a failed attempt, so a retry makes —
+     * or finds — the very same entry, never a second one:
+     * - the entry stood but its additional items failed to save:
+     *   the request is approved (the entry exists) and the answer
+     *   says the items need saving again (valuesSaved: false);
+     * - the platform refused and has no such entry: the request
+     *   waits again;
+     * - whether the entry stands could not be told: the request
+     *   stays "approving", and once the stale time has passed a
+     *   decider's approval picks it up, looks for the entry by its
+     *   id and finishes — or makes it — from there.
      */
     approveRequest: scheduleAction("request.decide", async ({ auth, request }) => {
       const input = approveRequestInputSchema.parse(request);
       const row = await loadForDecision(auth, input.id);
       const subjectKind = row.subjectKind as SubjectKind;
-      const placed = normalizeRecord(
-        subjectKind,
-        { ...(input.record ?? row.payload), id: randomUUID() },
-        auth.schoolId,
-      );
-      // A correction may not turn the request into a different
-      // kind of thing past its gate: an Editor's correction of a
-      // trip into a leave would hand them a leave they may not
-      // decide.
-      if (!canDecideEntryRequest({ subjectKind, kind: placed.kind }, auth)) {
-        throw new AuthAccessError(403, "休暇の要望は管理者だけが処理できます");
+      if (row.revision !== input.revision) {
+        throw refusal(409, "ほかの人が先にこの要望を処理しました");
       }
-      const values = (input.values ?? (row.values as EventValueInput[])) as EventValueInput[];
-      await checkValues(auth.schoolId, values);
-      const claimed = await store.transitionEntryRequest(
-        db,
-        auth.schoolId,
-        row.id,
-        { status: "pending", revision: input.revision },
-        {
-          status: "approved",
-          payload: placed.payload,
-          values,
-          kind: placed.kind,
-          fromDate: placed.fromDate,
-          toDate: placed.toDate,
-          staffId: placed.staffId,
-          decidedBy: auth.userId,
-          decidedAt: new Date(),
-          rejectReason: null,
-          createdSubjectId: placed.payload["id"] as string,
-        },
-      );
-      if (!claimed) throw refusal(409, "ほかの人が先にこの要望を処理しました");
-      try {
-        const relayInput = {
-          cookie: input.cookie,
-          ...(values.length > 0 ? { values } : {}),
-        };
-        const created =
-          subjectKind === "event"
-            ? await events.createEvent.run(auth, { ...relayInput, event: placed.payload })
-            : await events.createAbsence.run(auth, { ...relayInput, absence: placed.payload });
-        return { request: viewOf(claimed, auth), created };
-      } catch (cause) {
-        await store.transitionEntryRequest(
+      let claimed: EntryRequestRow | null;
+      let values: EventValueInput[];
+      if (row.status === "pending") {
+        const placed = normalizeRecord(
+          subjectKind,
+          { ...(input.record ?? row.payload), id: row.reservedSubjectId ?? randomUUID() },
+          auth.schoolId,
+        );
+        // A correction may not turn the request into a different
+        // kind of thing past its gate: an Editor's correction of a
+        // trip into a leave would hand them a leave they may not
+        // decide.
+        if (!canDecideEntryRequest({ subjectKind, kind: placed.kind }, auth)) {
+          throw new AuthAccessError(403, "休暇の要望は管理者だけが処理できます");
+        }
+        values = (input.values ?? (row.values as EventValueInput[])) as EventValueInput[];
+        await checkValues(auth.schoolId, values);
+        claimed = await store.transitionEntryRequest(
           db,
           auth.schoolId,
           row.id,
-          { status: "approved", revision: claimed.revision },
+          { status: "pending", revision: input.revision },
           {
-            status: "pending",
-            payload: row.payload,
-            values: row.values,
-            kind: row.kind,
-            fromDate: row.fromDate,
-            toDate: row.toDate,
-            staffId: row.staffId,
-            decidedBy: null,
-            decidedAt: null,
+            status: "approving",
+            payload: placed.payload,
+            values,
+            kind: placed.kind,
+            fromDate: placed.fromDate,
+            toDate: placed.toDate,
+            staffId: placed.staffId,
+            decidedBy: auth.userId,
+            decidedAt: new Date(),
+            rejectReason: null,
             createdSubjectId: null,
+            createdSubjectRevision: null,
+            reservedSubjectId: placed.payload["id"] as string,
           },
         );
+      } else if (row.status === "approving") {
+        if (Date.now() - row.updatedAt.getTime() < staleMs) {
+          throw refusal(
+            409,
+            "この要望は承認の処理中です。少し待ってから、もう一度確かめてください",
+          );
+        }
+        // A stopped approval, picked up as it was: the stored
+        // record and id, whatever this call carries.
+        values = row.values as EventValueInput[];
+        claimed = await store.transitionEntryRequest(
+          db,
+          auth.schoolId,
+          row.id,
+          { status: "approving", revision: input.revision },
+          { decidedBy: auth.userId, decidedAt: new Date() },
+        );
+      } else {
+        throw refusal(409, "ほかの人が先にこの要望を処理しました");
+      }
+      if (!claimed) throw refusal(409, "ほかの人が先にこの要望を処理しました");
+      const accepted = claimed;
+      const subjectId = accepted.reservedSubjectId as string;
+
+      const finish = async (record: unknown, valuesSaved: boolean) => {
+        const done = await store.transitionEntryRequest(
+          db,
+          auth.schoolId,
+          accepted.id,
+          { status: "approving", revision: accepted.revision },
+          {
+            status: "approved",
+            createdSubjectId: subjectId,
+            createdSubjectRevision: revisionOf(record),
+          },
+        );
+        if (!done) throw refusal(409, "ほかの人が先にこの要望を処理しました");
+        return { request: view(done, auth), created: { record }, valuesSaved };
+      };
+      /** Saves the items of an entry found already standing. */
+      const saveValuesOf = async (): Promise<boolean> => {
+        if (values.length === 0) return true;
+        try {
+          await events.setEventValues.run(auth, {
+            cookie: input.cookie,
+            subjectKind,
+            subjectId,
+            values,
+          });
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      // An id chosen by an earlier attempt: the entry may stand.
+      if (row.reservedSubjectId) {
+        const standing = await readSubject(subjectKind, subjectId, input.cookie);
+        if (standing) return finish(standing, await saveValuesOf());
+      }
+
+      const relayInput = {
+        cookie: input.cookie,
+        ...(values.length > 0 ? { values } : {}),
+      };
+      const payload = { ...accepted.payload, id: subjectId };
+      try {
+        const created =
+          subjectKind === "event"
+            ? await events.createEvent.run(auth, { ...relayInput, event: payload })
+            : await events.createAbsence.run(auth, { ...relayInput, absence: payload });
+        return await finish(created.record, true);
+      } catch (cause) {
+        // The entry stands; only its additional items failed. The
+        // request is approved — approving again would make a
+        // second entry — and the answer says the items need
+        // saving again.
+        if (cause instanceof EventValuesSaveError) return finish(cause.record, false);
+        let standing: Record<string, unknown> | null | undefined;
+        try {
+          standing = await readSubject(subjectKind, subjectId, input.cookie);
+        } catch {
+          standing = undefined;
+        }
+        if (standing) return finish(standing, await saveValuesOf());
+        if (standing === null) {
+          // Not made: the request waits again, keeping its id for a
+          // retry.
+          await store.transitionEntryRequest(
+            db,
+            auth.schoolId,
+            row.id,
+            { status: "approving", revision: accepted.revision },
+            {
+              status: "pending",
+              payload: row.payload,
+              values: row.values,
+              kind: row.kind,
+              fromDate: row.fromDate,
+              toDate: row.toDate,
+              staffId: row.staffId,
+              decidedBy: null,
+              decidedAt: null,
+              createdSubjectId: null,
+              createdSubjectRevision: null,
+              reservedSubjectId: subjectId,
+            },
+          );
+        }
+        // Whether the entry stands could not be told: the request
+        // stays approving until a later look settles it.
         throw cause;
       }
     }),
@@ -449,7 +678,7 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
         { status: "rejected", decidedBy: auth.userId, decidedAt: new Date(), rejectReason: reason },
       );
       if (!moved) throw refusal(409, "ほかの人が先にこの要望を処理しました");
-      return viewOf(moved, auth);
+      return view(moved, auth);
     }),
 
     /**
@@ -463,23 +692,41 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
     revertRequestDecision: scheduleAction("request.decide", async ({ auth, request }) => {
       const input = revertRequestInputSchema.parse(request);
       const row = await loadForDecision(auth, input.id);
+      if (row.status === "approving") {
+        throw refusal(
+          409,
+          "この要望は承認の処理中です。取り消しは、承認が済んでからにしてください",
+        );
+      }
       if (row.status === "pending" || row.revision !== input.revision) {
         throw refusal(409, "ほかの人が先にこの要望を処理しました");
       }
       if (row.status === "approved" && row.createdSubjectId) {
-        const path = `${row.subjectKind === "event" ? EVENTS_PATH : ABSENCES_PATH}/${encodeURIComponent(row.createdSubjectId)}`;
-        const current = await platformClient.getJson(path, input.cookie);
-        if (current.status >= 200 && current.status < 300) {
-          const revision = (current.body as { revision?: unknown } | null)?.revision;
+        const current = await readSubject(
+          row.subjectKind as SubjectKind,
+          row.createdSubjectId,
+          input.cookie,
+        );
+        if (current) {
+          // Someone changed the entry after the approval: deleting
+          // it would take their change with it, so the undo is
+          // refused and the entry left for a person to look at.
+          if (
+            row.createdSubjectRevision != null &&
+            revisionOf(current) !== row.createdSubjectRevision
+          ) {
+            throw refusal(
+              409,
+              "承認のあとで、この予定は直されています。取り消すと直した内容も消えるため、取り消せません。予定を開いて確かめてください",
+            );
+          }
           const deleteInput = {
             cookie: input.cookie,
             id: row.createdSubjectId,
-            revision: typeof revision === "number" ? revision : 1,
+            revision: revisionOf(current),
           };
           if (row.subjectKind === "event") await events.deleteEvent.run(auth, deleteInput);
           else await events.deleteAbsence.run(auth, deleteInput);
-        } else if (current.status !== 404) {
-          throw new PlatformRelayError(current);
         }
       }
       const moved = await store.transitionEntryRequest(
@@ -493,10 +740,14 @@ export function createRequestActions(db: Db, platformClient: PlatformApiClient) 
           decidedAt: null,
           rejectReason: null,
           createdSubjectId: null,
+          createdSubjectRevision: null,
+          // An approval made again starts a fresh entry: the undone
+          // one's id may linger on the platform as removed.
+          reservedSubjectId: null,
         },
       );
       if (!moved) throw refusal(409, "ほかの人が先にこの要望を処理しました");
-      return viewOf(moved, auth);
+      return view(moved, auth);
     }),
   });
 }

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   canDecideEntryRequest,
   canViewEntryRequest,
+  canViewLeaveRequestPrivate,
   isLeaveRequest,
+  withoutLeavePrivateFields,
   type EntryRequestReader,
   type EntryRequestSubject,
 } from "../src/index.js";
@@ -64,5 +66,34 @@ describe("canDecideEntryRequest", () => {
     expect(canDecideEntryRequest(event, requester)).toBe(false);
     expect(isLeaveRequest(leave)).toBe(true);
     expect(isLeaveRequest(trip)).toBe(false);
+  });
+});
+
+describe("canViewLeaveRequestPrivate", () => {
+  it("keeps a leave's private contents from a sender who is not the person", () => {
+    // The sender sees the request (above), but not what it says.
+    expect(canViewLeaveRequestPrivate(leave, requester)).toBe(false);
+    expect(canViewLeaveRequestPrivate(leave, editor)).toBe(false);
+    expect(canViewLeaveRequestPrivate(leave, subject)).toBe(true);
+    expect(canViewLeaveRequestPrivate(leave, admin)).toBe(true);
+    // Nothing else has a private part.
+    expect(canViewLeaveRequestPrivate(trip, colleague)).toBe(true);
+    expect(canViewLeaveRequestPrivate(event, colleague)).toBe(true);
+  });
+
+  it("takes out the classification, the texts and the style", () => {
+    const out = withoutLeavePrivateFields({
+      staffId: "staff-2",
+      kind: "leave",
+      fromDate: "2027-06-11",
+      subdivisionKey: "sick",
+      purpose: "p",
+      note: "通院のため",
+      location: "病院",
+      textColor: "red",
+      bold: true,
+      badgeId: "b",
+    });
+    expect(out).toEqual({ staffId: "staff-2", kind: "leave", fromDate: "2027-06-11" });
   });
 });

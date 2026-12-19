@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   ForbiddenError,
@@ -15,6 +15,7 @@ import {
   anchorForYearSwitch,
   localToday,
   monthNavLabel,
+  pendingRange,
   periodFormOf,
   publicationPeriodFor,
   publicationPeriodLabel,
@@ -208,6 +209,10 @@ export function App({
   // this reader may decide count on the 確認待ち button — and
   // the sender's own list.
   const [requestList, setRequestList] = useState<RequestListData | null>(null);
+  /** The tentative absences and provisional events waiting in
+   *  the confirmation queue, counted for its badge. */
+  const [pendingEntryCount, setPendingEntryCount] = useState(0);
+  const queueCountId = useId();
   const [myRequestsOpen, setMyRequestsOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -596,6 +601,36 @@ export function App({
     };
   }, [screenApi, bootstrap, reloadTick]);
 
+  // The confirmation queue's own waiting entries (the tentative
+  // absences and provisional events), counted for its badge with
+  // the requests (Issue #266 論点6): an Editor's and an Admin's
+  // work list only. A failed read leaves the count at the
+  // requests alone.
+  useEffect(() => {
+    const decides = bootstrap?.role === "Editor" || bootstrap?.role === "Admin";
+    if (!bootstrap || !decides) {
+      setPendingEntryCount(0);
+      return;
+    }
+    let cancelled = false;
+    Promise.resolve()
+      .then(() =>
+        Promise.all([
+          screenApi.getPendingAbsences(),
+          screenApi.getPendingEvents(pendingRange(todayText())),
+        ]),
+      )
+      .then(([absences, events]) => {
+        if (!cancelled) setPendingEntryCount(absences.items.length + events.items.length);
+      })
+      .catch(() => {
+        if (!cancelled) setPendingEntryCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [screenApi, bootstrap, reloadTick]);
+
   const editor = useMemo<CellEditorContext>(
     () => ({
       api: screenApi,
@@ -612,6 +647,14 @@ export function App({
   const decidableRequestCount = (requestList?.items ?? []).filter(
     (r) => r.status === "pending" && r.canDecide,
   ).length;
+  /** The 確認待ち badge: everything waiting in the queue for
+   *  this reader — the tentative entries and the requests they
+   *  may decide. */
+  const queueCount = pendingEntryCount + decidableRequestCount;
+  const queueCountText =
+    decidableRequestCount > 0
+      ? `${queueCount}件（うち要望${decidableRequestCount}件）`
+      : `${queueCount}件`;
 
   // Drag & drop moving of events (Issue #50): one drag context
   // for the whole screen, shared by every layout — a move is an
@@ -1118,16 +1161,23 @@ export function App({
             type="button"
             className="btn sidebar-action"
             onClick={() => setPendingOpen(true)}
+            {...(queueCount > 0 ? { "aria-describedby": queueCountId } : {})}
           >
             <NavIcon name="check" />
             <span>確認待ち</span>
-            {/* The requests waiting for this reader (Issue #266
-                論点6), counted like the duty warnings. */}
-            {decidableRequestCount > 0 && (
-              <span className="count-badge">
-                <span className="visually-hidden">（要望</span>
-                {decidableRequestCount}
-                <span className="visually-hidden">件）</span>
+            {/* Everything waiting for this reader (Issue #266
+                論点6), counted like the duty warnings; the
+                number is read out as the button's description
+                (the hidden span is reached through
+                aria-describedby), so its name stays 確認待ち. */}
+            {queueCount > 0 && (
+              <span className="count-badge" aria-hidden="true">
+                {queueCount}
+              </span>
+            )}
+            {queueCount > 0 && (
+              <span id={queueCountId} className="visually-hidden" aria-hidden="true">
+                {queueCountText}
               </span>
             )}
           </button>
@@ -1332,16 +1382,20 @@ export function App({
             key={id}
             type="button"
             className="btn rail-btn"
-            aria-label={
-              decidableRequestCount > 0 ? `確認待ち（要望${decidableRequestCount}件）` : "確認待ち"
-            }
+            aria-label="確認待ち"
             onClick={() => setPendingOpen(true)}
             {...railTipProps("確認待ち")}
+            {...(queueCount > 0 ? { "aria-describedby": queueCountId } : {})}
           >
             <NavIcon name="check" />
-            {decidableRequestCount > 0 && (
+            {queueCount > 0 && (
               <span className="count-badge rail-count" aria-hidden="true">
-                {decidableRequestCount}
+                {queueCount}
+              </span>
+            )}
+            {queueCount > 0 && (
+              <span id={queueCountId} className="visually-hidden" aria-hidden="true">
+                {queueCountText}
               </span>
             )}
           </button>

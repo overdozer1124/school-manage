@@ -465,7 +465,9 @@ export interface EntryRequestData {
   record: Record<string, unknown>;
   values: { itemDefinitionId: string; target?: TargetRefData | null; value: unknown }[];
   memo: string | null;
-  status: "pending" | "approved" | "rejected";
+  /** "approving": an approval accepted whose entry is being
+   *  made; nothing else may act on it meanwhile. */
+  status: "pending" | "approving" | "approved" | "rejected";
   requestedBy: string;
   requesterTeacherId: string | null;
   requestedAt: string;
@@ -476,8 +478,19 @@ export interface EntryRequestData {
   revision: number;
   mine: boolean;
   canDecide: boolean;
-  duplicate?: boolean;
+  /** A leave request whose private contents were taken out for
+   *  this reader (論点4付随): they follow its status only. */
+  privateHidden?: boolean;
+  /** An approval that stopped half-way: a decider may look again. */
+  approvingStale?: boolean;
+  /** An entry like this one already stands, and why. */
+  duplicate?: EntryRequestDuplicateData | null;
 }
+
+/** Why an entry like a request already stands: the same title on
+ *  an overlapping day (an event), or the same person away for the
+ *  same kind on an overlapping day (a trip, a leave). */
+export type EntryRequestDuplicateData = "same_title" | "same_person";
 
 /** The request read's answer: the requests this reader may see,
  *  and — for an Editor — how many leave requests wait for the

@@ -1,5 +1,5 @@
 {
-  "id": "0d63b7a1-0060-4b25-90fe-a71e441446a2",
+  "id": "1342ae2d-6f59-4c21-a940-0e2fbf556255",
   "prevId": "8bfb1961-2f8a-4254-8154-0deee5b3ac3e",
   "version": "7",
   "dialect": "postgresql",
@@ -1031,6 +1031,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "created_subject_revision": {
+          "name": "created_subject_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reserved_subject_id": {
+          "name": "reserved_subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -1063,7 +1075,7 @@
         },
         "entry_requests_status_check": {
           "name": "entry_requests_status_check",
-          "value": "\"entry_requests\".\"status\" in ('pending', 'approved', 'rejected')"
+          "value": "\"entry_requests\".\"status\" in ('pending', 'approving', 'approved', 'rejected')"
         },
         "entry_requests_dates_check": {
           "name": "entry_requests_dates_check",

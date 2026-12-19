@@ -11,8 +11,10 @@ import { z } from "zod";
  * a request a reader may not see is never sent to them.
  */
 
-/** Where a request stands. */
-export const entryRequestStatusSchema = z.enum(["pending", "approved", "rejected"]);
+/** Where a request stands. "approving" is the short step between
+ *  an approval being accepted and its entry standing: the entry is
+ *  being made, and nothing else may act on the request meanwhile. */
+export const entryRequestStatusSchema = z.enum(["pending", "approving", "approved", "rejected"]);
 export type EntryRequestStatus = z.infer<typeof entryRequestStatusSchema>;
 
 /**
@@ -56,13 +58,17 @@ export function isLeaveRequest(
 }
 
 /**
- * Whether this reader may see the request (its contents and its
- * mark on the table). The person who sent it always may. A leave
- * request is the Admin's and the person's — the one the leave is
- * about, and the one who sent it — under any setting: an Editor
- * learns only how many there are (論点4付随). Any other request
- * is the Editors' and the Admins' work, and every member's to see
- * when the school chose "all_staff".
+ * Whether this reader may see the request — that it exists, where
+ * it stands, and its mark on the table. The person who sent it
+ * always may: they follow their own request. A leave request is
+ * otherwise the Admin's and the person's (the one the leave is
+ * about) under any setting: an Editor learns only how many there
+ * are (論点4付随). Any other request is the Editors' and the
+ * Admins' work, and every member's to see when the school chose
+ * "all_staff".
+ *
+ * Seeing a leave request is not seeing its private contents: see
+ * canViewLeaveRequestPrivate.
  */
 export function canViewEntryRequest(
   request: EntryRequestSubject,
@@ -88,4 +94,47 @@ export function canDecideEntryRequest(
 ): boolean {
   if (isLeaveRequest(request)) return reader.role === "Admin";
   return reader.role === "Admin" || reader.role === "Editor";
+}
+
+/**
+ * Whether this reader may see a leave request's private contents —
+ * its classification, its texts (purpose, note, location), its
+ * style and its additional items: the Admin and the person the
+ * leave is about, exactly as for a leave on the table
+ * (canViewAbsencePrivate / canViewAbsenceTexts). Someone who sent
+ * a leave request for a colleague follows its status, dates,
+ * person and kind, but not what the request — or the Admin's
+ * correction of it — says about the colleague's leave. Any other
+ * request has no private part.
+ */
+export function canViewLeaveRequestPrivate(
+  request: Pick<EntryRequestSubject, "subjectKind" | "kind" | "staffId">,
+  reader: Pick<EntryRequestReader, "teacherId" | "role">,
+): boolean {
+  if (!isLeaveRequest(request)) return true;
+  return (
+    reader.role === "Admin" || (reader.teacherId != null && request.staffId === reader.teacherId)
+  );
+}
+
+/** The fields of a leave record that stay with the Admin and the
+ *  person (the same fields the platform leaves out of a leave for
+ *  other readers). */
+export const LEAVE_REQUEST_PRIVATE_FIELDS = [
+  "subdivisionKey",
+  "purpose",
+  "note",
+  "location",
+  "textColor",
+  "bold",
+  "badgeId",
+] as const;
+
+/** A leave request's record with its private fields taken out. */
+export function withoutLeavePrivateFields(
+  record: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...record };
+  for (const field of LEAVE_REQUEST_PRIVATE_FIELDS) delete out[field];
+  return out;
 }

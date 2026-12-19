@@ -3,6 +3,15 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/App";
 import { createDevApi } from "../src/devAdapter";
+import { duplicateText } from "../src/requests";
+import { pendingRange } from "../src/lib";
+
+function todayIso(): string {
+  const now = new Date();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${m}-${d}`;
+}
 
 /**
  * The staff's requests (Issue #266): a member who cannot write
@@ -27,6 +36,28 @@ async function renderApp(api: ReturnType<typeof createDevApi>) {
   render(<App api={api} initialAnchor="2026-12-15" />);
   await screen.findByText("開発用小学校");
   await waitFor(() => expect(document.querySelector('tr[data-date="2026-12-21"]')).not.toBeNull());
+}
+
+/** A whole event record, as the cell editors build one. */
+function eventRecordFor(title: string, date: string): Record<string, unknown> {
+  return {
+    id: `draft-${title}`,
+    kind: "event",
+    title,
+    kindLabel: null,
+    datePrecision: "day",
+    startsOn: date,
+    endsOn: date,
+    time: null,
+    locationId: null,
+    locationText: null,
+    purpose: null,
+    description: null,
+    visibility: "staff_only",
+    targets: [],
+    impacts: [],
+    assignees: [],
+  };
 }
 
 /** Sends an event request through the API, as another member's
@@ -124,8 +155,18 @@ describe("requests (Issue #266)", () => {
     await sendEventRequest(api, "読み聞かせ会", "2026-12-21", "図書委員会で相談済みです");
     await renderApp(api);
 
-    // The queue's button carries the count of requests to decide.
-    const queue = await screen.findByRole("button", { name: /^確認待ち（要望1件）$/ });
+    // The queue's button counts everything waiting there: the
+    // tentative entries the fixture school carries, and the
+    // request to decide.
+    const tentative =
+      (await api.getPendingAbsences()).items.length +
+      (await api.getPendingEvents(pendingRange(todayIso()))).items.length;
+    expect(tentative).toBeGreaterThan(0);
+    const queue = await screen.findByRole("button", { name: "確認待ち" });
+    await waitFor(() =>
+      expect(queue).toHaveAccessibleDescription(`${tentative + 1}件（うち要望1件）`),
+    );
+    expect(queue.querySelector(".count-badge")).toHaveTextContent(String(tentative + 1));
     fireEvent.click(queue);
     const dialog = await screen.findByRole("dialog", { name: "確認待ちの一覧" });
     const inDialog = within(dialog);
@@ -248,6 +289,120 @@ describe("requests (Issue #266)", () => {
     fireEvent.click(inPage.getByRole("button", { name: "見える範囲を保存" }));
     await waitFor(async () =>
       expect((await api.getDefinitions()).settings?.requestVisibility).toBe("all_staff"),
+    );
+  });
+
+  it("warns of a duplicate when approving from a cell's requests", async () => {
+    const api = createDevApi();
+    await api.createEvent({
+      event: { ...eventRecordFor("読み聞かせ会", "2026-12-21"), id: "ev-standing" },
+    });
+    await sendEventRequest(api, "読み聞かせ会", "2026-12-21");
+    await renderApp(api);
+
+    const mark = await within(cell("2026-12-21", 0)).findByRole("button", {
+      name: "要望（1件）を見る",
+    });
+    fireEvent.click(mark);
+    const list = await screen.findByRole("dialog", { name: /の要望$/ });
+    expect(
+      await within(list).findByText(/同じ日に同じ件名の予定がすでにあります。/),
+    ).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "承認する" })).toBeInTheDocument();
+  });
+
+  it("checks the corrected record before approving it, and holds the approval once", async () => {
+    const api = createDevApi();
+    await api.createEvent({
+      event: { ...eventRecordFor("読み聞かせ会", "2026-12-21"), id: "ev-standing" },
+    });
+    await sendEventRequest(api, "読み聞かせ", "2026-12-21");
+    await renderApp(api);
+
+    fireEvent.click(await screen.findByRole("button", { name: "確認待ち" }));
+    const dialog = await screen.findByRole("dialog", { name: "確認待ちの一覧" });
+    const card = (await within(dialog).findByText(/^読み聞かせ$/)).closest("li") as HTMLElement;
+    // As sent, nothing collides.
+    expect(within(card).queryByRole("note")).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "直して承認する" }));
+    const form = await screen.findByRole("dialog", { name: "要望を直して承認する（行事）" });
+    // Corrected to the title that already stands that day.
+    fireEvent.change(within(form).getByLabelText("件名"), { target: { value: "読み聞かせ会" } });
+    fireEvent.click(within(form).getByRole("button", { name: "この内容で承認する" }));
+    expect(
+      await within(form).findByText(
+        /それでも承認するときは、もう一度「この内容で承認する」を押してください/,
+      ),
+    ).toBeInTheDocument();
+    let titles = (await eventsOn(api, "2026-12-21")).map((e) => e["title"]);
+    expect(titles.filter((t) => t === "読み聞かせ会")).toHaveLength(1);
+    // Pressed again with the same contents, it goes through.
+    fireEvent.click(within(form).getByRole("button", { name: "この内容で承認する" }));
+    await waitFor(async () => {
+      titles = (await eventsOn(api, "2026-12-21")).map((e) => e["title"]);
+      expect(titles.filter((t) => t === "読み聞かせ会")).toHaveLength(2);
+    });
+  });
+
+  it("names a trip's or a leave's duplicate by its person", () => {
+    expect(duplicateText("same_title", "event", "event")).toBe(
+      "同じ日に同じ件名の予定がすでにあります。",
+    );
+    expect(duplicateText("same_person", "absence", "business_trip")).toBe(
+      "同じ職員の出張が、この期間にすでにあります。",
+    );
+  });
+
+  it("shows the sender of a colleague's leave its status, not its private contents", async () => {
+    const api = createDevApi({ role: "Viewer" });
+    await api.submitRequest?.({
+      subjectKind: "absence",
+      templateKey: null,
+      record: {
+        id: "draft-leave",
+        staffId: "teacher-2",
+        fromDate: "2026-12-22",
+        toDate: "2026-12-22",
+        time: { kind: "all_day" },
+        kind: "leave",
+        certainty: "tentative",
+        purpose: null,
+        note: "通院のため",
+        location: null,
+        subdivisionKey: "annual",
+      },
+      values: [],
+      memo: null,
+    });
+    const [mine] = (await api.getMyRequests?.())?.items ?? [];
+    expect(mine?.privateHidden).toBe(true);
+    expect(mine?.record).not.toHaveProperty("note");
+    await renderApp(api);
+    fireEvent.click(screen.getByRole("button", { name: "自分の要望" }));
+    const panel = await screen.findByRole("dialog", { name: "自分の要望" });
+    expect(
+      await within(panel).findByText(
+        /休暇の中身（分類・理由など）は、休暇を取る本人と管理者だけが見られます/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText(/通院のため/)).not.toBeInTheDocument();
+  });
+
+  it("counts for an Editor's queue the tentative entries and the requests they may decide, not the leave", async () => {
+    const api = createDevApi({ role: "Editor", seedRequests: true });
+    await renderApp(api);
+    const tentative =
+      (await api.getPendingAbsences()).items.length +
+      (await api.getPendingEvents(pendingRange(todayIso()))).items.length;
+    const list = await api.getRequests?.({ status: "pending" });
+    const decidable = (list?.items ?? []).filter((r) => r.canDecide).length;
+    // The seeded leave is the Admin's: counted nowhere here.
+    expect(list?.hiddenLeaveCount).toBe(1);
+    const queue = await screen.findByRole("button", { name: "確認待ち" });
+    await waitFor(() =>
+      expect(queue).toHaveAccessibleDescription(
+        `${tentative + decidable}件（うち要望${decidable}件）`,
+      ),
     );
   });
 });

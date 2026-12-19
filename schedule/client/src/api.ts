@@ -8,6 +8,7 @@ import type {
   DutyConflictData,
   DutyDefinitionData,
   EntryRequestData,
+  EntryRequestDuplicateData,
   EventValueData,
   ItemDefinitionData,
   KindTemplateData,
@@ -433,7 +434,19 @@ export interface ScheduleApi {
     revision: number;
     record?: Record<string, unknown>;
     values?: EntryRequestData["values"];
-  }): Promise<{ request: EntryRequestData; created: unknown }>;
+  }): Promise<{
+    request: EntryRequestData;
+    created: unknown;
+    /** False when the entry stands but its additional items
+     *  could not be saved: they need entering again. */
+    valuesSaved?: boolean;
+  }>;
+  /** Whether an entry like this record already stands — the
+   *  record as it is about to be approved (Issue #266). */
+  checkRequestDuplicate?(input: {
+    subjectKind: "event" | "absence";
+    record: Record<string, unknown>;
+  }): Promise<{ duplicate: EntryRequestDuplicateData | null }>;
   rejectRequest?(input: {
     id: string;
     revision: number;
@@ -697,7 +710,12 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     getMyRequests: () => call<{ items: EntryRequestData[] }>("getMyRequests", {}),
     withdrawRequest: (input) => call<{ withdrawn: true }>("withdrawRequest", input),
     approveRequest: (input) =>
-      call<{ request: EntryRequestData; created: unknown }>("approveRequest", input),
+      call<{ request: EntryRequestData; created: unknown; valuesSaved?: boolean }>(
+        "approveRequest",
+        input,
+      ),
+    checkRequestDuplicate: (input) =>
+      call<{ duplicate: EntryRequestDuplicateData | null }>("checkRequestDuplicate", input),
     rejectRequest: (input) => call<EntryRequestData>("rejectRequest", input),
     revertRequestDecision: (input) => call<EntryRequestData>("revertRequestDecision", input),
   };

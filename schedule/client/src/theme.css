@@ -5802,7 +5802,8 @@ ul.sx-rows:not(.sx-panel) {
   font-size: 12px;
   font-weight: 700;
 }
-.request-status-pending {
+.request-status-pending,
+.request-status-approving {
   color: var(--warn-text);
 }
 .request-status-approved {

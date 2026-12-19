@@ -255,6 +255,7 @@ const ACTION_NAMES = [
   "approveRequest",
   "rejectRequest",
   "revertRequestDecision",
+  "checkRequestDuplicate",
 ] as const;
 
 /** The public viewing reads (Issue #41): the whole allowlist of

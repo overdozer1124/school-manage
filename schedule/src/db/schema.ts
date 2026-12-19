@@ -1188,14 +1188,28 @@ export const entryRequests = pgTable(
     decidedBy: text("decided_by"),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     rejectReason: text("reject_reason"),
+    /** The id of the entry the approval made (set once it
+     *  stands, while the status is "approved"). */
     createdSubjectId: text("created_subject_id"),
+    /** The made entry's revision as the approval left it: an
+     *  undo after someone else changed the entry is refused
+     *  rather than deleting their change with it. */
+    createdSubjectRevision: integer("created_subject_revision"),
+    /** The entry id an approval chose when it was accepted. Kept
+     *  through a failed attempt, so a retry makes — or finds — the
+     *  very same entry and never a second one; cleared by an undo,
+     *  so an approval made again starts a fresh entry. */
+    reservedSubjectId: text("reserved_subject_id"),
     revision: integer("revision").default(1).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.schoolId, t.id] }),
     check("entry_requests_subject_kind_check", sql`${t.subjectKind} in ('event', 'absence')`),
-    check("entry_requests_status_check", sql`${t.status} in ('pending', 'approved', 'rejected')`),
+    check(
+      "entry_requests_status_check",
+      sql`${t.status} in ('pending', 'approving', 'approved', 'rejected')`,
+    ),
     check("entry_requests_dates_check", sql`${t.toDate} >= ${t.fromDate}`),
   ],
 );
