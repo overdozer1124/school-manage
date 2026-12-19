@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { defineActions } from "@school-manage/platform-client";
-import { addDays, weekStartOf } from "@school-manage/calendar-types";
+import { addDays, parseSpanStyle, weekStartOf } from "@school-manage/calendar-types";
 import * as definitionsStore from "../db/definitions.js";
 import * as dutiesStore from "../db/duties.js";
 import * as templatesStore from "../db/kindTemplates.js";
@@ -218,6 +218,9 @@ export function createPublicationActions(
         // document follows the view's own screen.
         showWeekday: view.layoutParams?.["showWeekday"] !== false,
         weekendColor: view.layoutParams?.["weekendColor"] !== false,
+        // The school's span drawing (Issue #267, 論点6): paper
+        // draws a multi-day entry the way the screen does.
+        spanStyle: parseSpanStyle(definitionSet.settings?.spanStyle),
       };
       const printSettings = resolvePrintSettings(
         view.printSettings,

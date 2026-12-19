@@ -1785,6 +1785,7 @@ export function App({
               bootstrap={bootstrap}
               range={range}
               editor={editor}
+              drag={drag}
               periodNav={periodNav}
             />
           )}

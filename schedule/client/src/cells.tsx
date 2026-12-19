@@ -4,14 +4,20 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import {
   applyEntryOrder,
   clockStartMinutes,
   isValidTimeString,
+  spanColor,
+  spanLabel,
+  spanLinesFirst,
   timeToMinutes,
   type EntryRef,
+  type SpanPiece,
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
@@ -22,6 +28,7 @@ import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
 import { BadgeSelect, EntryStyleSwatches } from "./detail/EntryStyleFields";
 import { eventValueInputOf, QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
+import { SpanSegment, entryColorHex, spanKeyOfLine, spanMarks, type SpanCellModel } from "./spans";
 import {
   RequestForm,
   RequestMark,
@@ -169,6 +176,11 @@ interface CellProps {
    *  Undefined — a caller that does not speak for a view — keeps
    *  the times, as every view that never said does. */
   showEventTime?: boolean;
+  /** The cell's share of the span drawing (Issue #267), given by
+   *  the rows tables: its spanning lines stand first, drawn as
+   *  the school chose. Undefined keeps every line as a line —
+   *  the year table, the two-column table and the day detail. */
+  spanCell?: SpanCellModel | undefined;
 }
 
 /**
@@ -592,6 +604,70 @@ export function buildRoleEntry(
   };
 }
 
+/** One line of an entry cell (Issues #178, #204, #228). */
+export type CellEntry = {
+  kind: "event" | "absence";
+  record: Record<string, unknown>;
+  text: string;
+  /** For an absence line: the records the line stands for —
+   *  one, or a group entered together under one role, which
+   *  the table gathers into this one line (Issue #204,
+   *  decision F). The record is the group's first member. */
+  members?: Record<string, unknown>[];
+};
+
+/**
+ * An entry cell's lines in their reading order (Issues #178
+ * and #228): the column plan's events and absences together,
+ * arranged by the shared rule every table, the public view and
+ * the printed publications apply alike — clock-timed lines
+ * first in start-time order, the rest by the day's saved entry
+ * order. Empty for a column that is no entry column. Shared by
+ * the cell itself and the rows tables' span plan (Issue #267),
+ * which reads the same lines over every day of the table.
+ */
+export function entryCellLines(
+  day: RangeDayData,
+  column: ViewColumnData,
+  bootstrap: BootstrapData,
+  showEventTime: boolean | undefined,
+  splitByPeriod = false,
+): CellEntry[] {
+  const plan = entryPlan(day, column, bootstrap);
+  if (plan === null) return [];
+  return applyEntryOrder(
+    [
+      ...plan.events.map((event): CellEntry => ({
+        kind: "event",
+        record: event,
+        text: `${eventTimeText(event, showEventTime !== false)}${
+          plan.absenceFamily && provisionalTemplateOf(event, bootstrap)
+            ? provisionalLineText(event, bootstrap)
+            : eventTitle(event)
+        }`,
+      })),
+      ...absenceDisplayEntries(
+        plan.absences,
+        bootstrap,
+        day.date,
+        showEventTime !== false,
+        splitByPeriod,
+      ).map((entry): CellEntry => ({
+        kind: "absence",
+        record: entry.record,
+        text: entry.text,
+        members: entry.members,
+      })),
+    ],
+    (entry) => ({
+      kind: entry.kind,
+      id: stringField(entry.record, "id") ?? "",
+    }),
+    day.entryOrder,
+    (entry) => clockStartMinutes(entry.record["time"]),
+  );
+}
+
 export function EntryCell({
   day,
   column,
@@ -602,57 +678,18 @@ export function EntryCell({
   seedText,
   onDeactivate,
   showEventTime,
+  spanCell,
 }: CellProps) {
   const plan = entryPlan(day, column, bootstrap);
-  // The cell's lines in their reading order (Issues #178 and
-  // #228): the plan's events and absences together, arranged by
-  // the shared rule every table, the public view and the
-  // printed publications apply alike — clock-timed lines first
-  // in start-time order, the rest by the day's saved entry
-  // order.
-  type CellEntry = {
-    kind: "event" | "absence";
-    record: Record<string, unknown>;
-    text: string;
-    /** For an absence line: the records the line stands for —
-     *  one, or a group entered together under one role, which
-     *  the table gathers into this one line (Issue #204,
-     *  decision F). The record is the group's first member. */
-    members?: Record<string, unknown>[];
-  };
-  const cellEntries: CellEntry[] =
-    plan === null
-      ? []
-      : applyEntryOrder(
-          [
-            ...plan.events.map((event): CellEntry => ({
-              kind: "event",
-              record: event,
-              text: `${eventTimeText(event, showEventTime !== false)}${
-                plan.absenceFamily && provisionalTemplateOf(event, bootstrap)
-                  ? provisionalLineText(event, bootstrap)
-                  : eventTitle(event)
-              }`,
-            })),
-            ...absenceDisplayEntries(
-              plan.absences,
-              bootstrap,
-              day.date,
-              showEventTime !== false,
-            ).map((entry): CellEntry => ({
-              kind: "absence",
-              record: entry.record,
-              text: entry.text,
-              members: entry.members,
-            })),
-          ],
-          (entry) => ({
-            kind: entry.kind,
-            id: stringField(entry.record, "id") ?? "",
-          }),
-          day.entryOrder,
-          (entry) => clockStartMinutes(entry.record["time"]),
-        );
+  // A cell of a span column gathers absences per period too
+  // (Issue #267), exactly as the column's span plan reads them.
+  const cellEntries: CellEntry[] = entryCellLines(
+    day,
+    column,
+    bootstrap,
+    showEventTime,
+    spanCell !== undefined,
+  );
   // The day's whole entry sequence, in its current reading
   // order: a reorder in this cell replaces this cell's entries
   // in their slots of this sequence, and the whole sequence is
@@ -1030,6 +1067,10 @@ export function EntryCell({
     record: Record<string, unknown>,
     text: string,
     entry?: CellEntry,
+    /** A span drawing's label (Issue #267): the line stands as
+     *  the label of its spanning entry — quiet on 案C's later
+     *  days — and opens the same entry. */
+    spanLabelOf?: { quiet: boolean; color: string },
   ) => {
     // A gathered group line (Issue #204, decision F) opens the
     // participant list first; a member in it opens their own
@@ -1056,6 +1097,10 @@ export function EntryCell({
     // that trails a real drag is suppressed, so a drop never
     // also opens the modal.
     const grabbable = subjectKind === "event" && changeable && drag !== undefined;
+    // A spanning absence line's label grabs its period as its
+    // piece does (Issue #267, 論点5).
+    const spanAbsenceGrab =
+      spanLabelOf && entry && subjectKind === "absence" ? spanGrab(entry) : undefined;
     // The entry's own text style (Issue #250): the line draws
     // in the record's colour and weight — a gathered absence
     // line's members all share the first member's style, the
@@ -1075,19 +1120,31 @@ export function EntryCell({
     // definitions give it its word and colour. A record shaped
     // without the field (a hidden leave's restricted shape)
     // names none, so no badge stands.
-    const badge = badgeDefinitionOf(bootstrap, entryBadgeIdOf(record));
+    const badge = spanLabelOf?.quiet ? null : badgeDefinitionOf(bootstrap, entryBadgeIdOf(record));
     return (
-      <li key={id} className="entry-line" ref={entryNarrowRef}>
+      <li
+        key={spanLabelOf ? `span:${id}` : id}
+        style={spanLabelOf ? ({ "--span-color": spanLabelOf.color } as CSSProperties) : undefined}
+        className={
+          spanLabelOf
+            ? `entry-line span-label${spanLabelOf.quiet ? " span-label-quiet" : ""}`
+            : "entry-line"
+        }
+        ref={entryNarrowRef}
+      >
         {editable ? (
           // Clicking an existing entry opens the detail modal
           // (6.2-5); the click does not also activate the cell
           // behind it, so no new-entry input starts.
           <button
             type="button"
-            className={`entry-text entry-open${grabbable ? " drag-grabbable" : ""}${
+            className={`entry-text entry-open${grabbable || spanAbsenceGrab ? " drag-grabbable" : ""}${
               drag?.draggingId === id ? " dragging-source" : ""
             }${drag?.justMovedId === id ? " just-moved" : ""}${styleClass ? ` ${styleClass}` : ""}`}
-            onPointerDown={grabbable ? (e) => drag.startDrag(record, day.date, text, e) : undefined}
+            onPointerDown={
+              spanAbsenceGrab ??
+              (grabbable ? (e) => drag.startDrag(record, day.date, text, e) : undefined)
+            }
             onClick={(e) => {
               e.stopPropagation();
               if (drag?.shouldSuppressClick()) return;
@@ -1111,6 +1168,57 @@ export function EntryCell({
     );
   };
 
+  // The span drawing (Issue #267): the cell's spanning lines
+  // stand first, in their lanes, each drawn as a piece on the
+  // cell's left edge and — where the drawing writes one — a
+  // label at the head of the list; the day's other lines follow
+  // in their own order (論点4). A piece opens and grabs the same
+  // entry its line does (論点5).
+  const pieceOf = (entry: CellEntry): SpanPiece | undefined => {
+    if (!spanCell) return undefined;
+    const key = spanKeyOfLine({
+      kind: entry.kind,
+      members: entry.members ?? [entry.record],
+      text: entry.text,
+    });
+    return key ? spanCell.pieces.find((p) => p.key === key) : undefined;
+  };
+  const { spans: spanEntries, rest: restEntries } = spanCell
+    ? spanLinesFirst(cellEntries, (entry) => pieceOf(entry)?.lane)
+    : { spans: [] as CellEntry[], rest: cellEntries };
+  const spanOpen = (entry: CellEntry): (() => void) | undefined => {
+    const editableEntry =
+      canChange(entry.kind, entry.record) && (entry.kind === "event" || "purpose" in entry.record);
+    if (!editableEntry) return undefined;
+    return () => {
+      if (drag?.shouldSuppressClick()) return;
+      if ((entry.members?.length ?? 0) > 1) {
+        setGroupPick(entry);
+        return;
+      }
+      openDetail(entry.kind, entry.record);
+    };
+  };
+  // A spanning entry's piece grabs its whole period for a drag
+  // (論点5): an event the caller may change, and — the period
+  // drawn as one across its days — an absence line too, when
+  // the caller may change every member it stands for, by the
+  // same rule that lets the member's detail open for editing.
+  const spanGrab = (
+    entry: CellEntry,
+  ): ((e: ReactPointerEvent<HTMLElement>) => void) | undefined => {
+    if (drag === undefined) return undefined;
+    if (entry.kind === "event") {
+      return canChange("event", entry.record)
+        ? (e) => drag.startDrag(entry.record, day.date, entry.text, e)
+        : undefined;
+    }
+    const members = entry.members ?? [entry.record];
+    const movable = members.every((m) => canChange("absence", m) && "purpose" in m);
+    return movable
+      ? (e) => drag.startDrag(entry.record, day.date, entry.text, e, { members })
+      : undefined;
+  };
   // The waiting requests on this cell (Issue #266 論点1): a
   // request is never one of the cell's lines — only the mark
   // says it is there, for the readers the server sent it to.
@@ -1121,398 +1229,434 @@ export function EntryCell({
   const canRequest = isViewer && plan.templates.length > 0 && Boolean(editor.api.submitRequest);
 
   return (
-    <div className="entry-cell">
-      {/* A column in vertical writing (Issue #241) stands its
+    <>
+      {spanCell &&
+        spanEntries.map((entry) => {
+          const piece = pieceOf(entry) as SpanPiece;
+          return (
+            <SpanSegment
+              key={`seg:${piece.key}`}
+              model={spanCell}
+              piece={piece}
+              text={entry.text}
+              record={entry.record}
+              focusable={
+                spanLabel(spanCell.style, piece, entry.text) === null && piece.shownIndex === 0
+              }
+              marks={spanMarks(bootstrap, entry.record, entry.members ?? [entry.record]).node}
+              onOpen={spanOpen(entry)}
+              onPointerDown={spanGrab(entry)}
+            />
+          );
+        })}
+      <div className="entry-cell">
+        {/* A column in vertical writing (Issue #241) stands its
           lines as upright strips side by side; the lines stay
           the same buttons, only their text turns. */}
-      <ul className={`entry-list${column.verticalWriting ? " entry-list-vertical" : ""}`}>
-        {cellEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text, entry))}
-      </ul>
-      <RequestMark requests={cellRequests} onOpen={() => setRequestsOpen(true)} />
-      {active && canRequest && (
-        <div className="entry-request-open">
-          <button
-            type="button"
-            className="btn btn-small"
-            onClick={(e) => {
-              e.stopPropagation();
-              setRequestNotice(null);
-              setRequestForm({
-                kind: "submit",
-                templates: plan.templates,
-                date: day.date,
-                dayScheduleId,
-                dayType: stringField(day.day, "dayType"),
-              });
-            }}
-          >
-            要望を出す
-          </button>
-        </div>
-      )}
-      {requestNotice && (
-        <p className="cell-notice cell-notice-done" role="status">
-          {requestNotice}
-        </p>
-      )}
-      {requestForm && (
-        <RequestForm
-          target={requestForm}
-          bootstrap={bootstrap}
-          api={editor.api}
-          onUnauthorizedError={editor.onUnauthorizedError}
-          onClose={() => setRequestForm(null)}
-          onDone={(message) => {
-            setRequestForm(null);
-            setRequestNotice(message);
-            editor.onSaved();
-          }}
-        />
-      )}
-      {requestsOpen && (
-        <RequestsDialog
-          requests={cellRequests}
-          bootstrap={bootstrap}
-          api={editor.api}
-          heading={`${dayLabel(day.date)}の要望`}
-          onClose={() => setRequestsOpen(false)}
-          onChanged={editor.onSaved}
-          onUnauthorizedError={editor.onUnauthorizedError}
-        />
-      )}
-      {active && template && (
-        <div className="entry-editor" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
-          {templates.length > 1 && (
-            <div className="kind-chips" role="group" aria-label="種別">
-              {templates.map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  aria-pressed={t.key === template.key}
-                  className={t.key === template.key ? "chip selected" : "chip"}
-                  onClick={() => {
-                    setKindKey(t.key);
-                    setInputMode("person");
-                  }}
-                >
-                  {t.name}
-                </button>
-              ))}
-            </div>
-          )}
-          {template.subjectKind === "absence" && (
-            <div className="kind-chips" role="group" aria-label="入力の種類">
-              <button
-                type="button"
-                aria-pressed={inputMode === "person"}
-                className={inputMode === "person" ? "chip selected" : "chip"}
-                onClick={() => setInputMode("person")}
-              >
-                {template.personLabel}の名前
-              </button>
-              <button
-                type="button"
-                aria-pressed={inputMode === "title"}
-                className={inputMode === "title" ? "chip selected" : "chip"}
-                onClick={() => setInputMode("title")}
-              >
-                件名のみ
-              </button>
-            </div>
-          )}
-          <input
-            aria-label={`${columnLabel(column, bootstrap)}の入力（${day.date}）`}
-            value={draft}
-            disabled={busy}
-            autoFocus
-            placeholder={
-              template.subjectKind === "absence"
-                ? inputMode === "title"
-                  ? "件名"
-                  : `${template.personLabel}の名前`
-                : "件名"
-            }
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (isCommitEnter(e)) {
-                e.preventDefault();
-                void submitNew();
-              }
+        <ul className={`entry-list${column.verticalWriting ? " entry-list-vertical" : ""}`}>
+          {spanCell &&
+            spanEntries.map((entry) => {
+              const piece = pieceOf(entry) as SpanPiece;
+              const label = spanLabel(spanCell.style, piece, entry.text);
+              return label
+                ? renderLine(entry.kind, entry.record, label.text, entry, {
+                    quiet: label.quiet,
+                    color: spanColor(piece.lane, entryColorHex(entry.record)),
+                  })
+                : null;
+            })}
+          {restEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text, entry))}
+        </ul>
+        <RequestMark requests={cellRequests} onOpen={() => setRequestsOpen(true)} />
+        {active && canRequest && (
+          <div className="entry-request-open">
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={(e) => {
+                e.stopPropagation();
+                setRequestNotice(null);
+                setRequestForm({
+                  kind: "submit",
+                  templates: plan.templates,
+                  date: day.date,
+                  dayScheduleId,
+                  dayType: stringField(day.day, "dayType"),
+                });
+              }}
+            >
+              要望を出す
+            </button>
+          </div>
+        )}
+        {requestNotice && (
+          <p className="cell-notice cell-notice-done" role="status">
+            {requestNotice}
+          </p>
+        )}
+        {requestForm && (
+          <RequestForm
+            target={requestForm}
+            bootstrap={bootstrap}
+            api={editor.api}
+            onUnauthorizedError={editor.onUnauthorizedError}
+            onClose={() => setRequestForm(null)}
+            onDone={(message) => {
+              setRequestForm(null);
+              setRequestNotice(message);
+              editor.onSaved();
             }}
           />
-        </div>
-      )}
-      {active && rolePick && (
-        <div className="role-pick" role="group" aria-label="参加する人の選択">
-          <p className="role-pick-head">
-            役職「{rolePick.role.name}」で登録します。参加する人を選んでください。
-          </p>
-          <div className="role-pick-list">
-            {participantCandidates(bootstrap, rolePick.role.id, day.date).map((c) => (
-              <label key={c.staffId} className="role-pick-person">
-                <input
-                  type="checkbox"
-                  checked={rolePick.picks.includes(c.staffId)}
-                  onChange={(e) =>
-                    setRolePick({
-                      role: rolePick.role,
-                      picks: e.target.checked
-                        ? [...rolePick.picks, c.staffId]
-                        : rolePick.picks.filter((id) => id !== c.staffId),
-                    })
-                  }
-                />
-                {c.name}
-                {c.isHolder ? "（担当）" : ""}
-              </label>
-            ))}
-          </div>
-          <div className="role-pick-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-small"
-              disabled={busy || rolePick.picks.length === 0}
-              onClick={() => void confirmRolePick(true)}
-            >
-              参加者で登録する
-            </button>
-            <button
-              type="button"
-              className="btn btn-small"
-              disabled={busy}
-              onClick={() => void confirmRolePick(false)}
-            >
-              まだ決めない
-            </button>
-            <button
-              type="button"
-              className="btn btn-small"
-              disabled={busy}
-              onClick={() => setRolePick(null)}
-            >
-              やめる
-            </button>
-          </div>
-        </div>
-      )}
-      {active && !isViewer && cellEntries.length >= 2 && (
-        <div className="entry-order-open">
-          <button
-            type="button"
-            className="btn btn-small"
-            onClick={() => setReorderList([...cellEntries])}
-          >
-            並べ替え
-          </button>
-        </div>
-      )}
-      {notice && (
-        <p className="cell-notice" role="alert">
-          {notice}
-        </p>
-      )}
-      {popover && (
-        <QuickPopover
-          target={popover}
-          bootstrap={bootstrap}
-          api={editor.api}
-          onSaved={editor.onSaved}
-          onUnauthorizedError={editor.onUnauthorizedError}
-          onClose={() => {
-            setPopover(null);
-            // The popover was this cell's turn continuing past
-            // the Enter; closing it ends the turn (Issue #173).
-            onDeactivate();
-          }}
-          onOpenDetail={(record) => {
-            setDetail({
-              subjectKind: popover.subjectKind,
-              template: popover.template,
-              record,
-              date: day.date,
-              dayScheduleId,
-              dayType: popover.dayType ?? stringField(day.day, "dayType"),
-              groupMembers: popover.groupMembers,
-            });
-            setPopover(null);
-          }}
-        />
-      )}
-      {groupPick && (
-        <div
-          className="duty-panel-overlay"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setGroupPick(null);
-          }}
-        >
-          <section className="duty-panel entry-order-panel" role="dialog" aria-label="参加者一覧">
-            <div className="duty-panel-head">
-              <h2>参加者</h2>
-              <button type="button" className="btn btn-quiet" onClick={() => setGroupPick(null)}>
-                閉じる
-              </button>
-            </div>
-            <ul className="entry-list">
-              {(groupPick.members ?? []).map((member) => (
-                <li key={stringField(member, "id") ?? ""} className="entry-line">
+        )}
+        {requestsOpen && (
+          <RequestsDialog
+            requests={cellRequests}
+            bootstrap={bootstrap}
+            api={editor.api}
+            heading={`${dayLabel(day.date)}の要望`}
+            onClose={() => setRequestsOpen(false)}
+            onChanged={editor.onSaved}
+            onUnauthorizedError={editor.onUnauthorizedError}
+          />
+        )}
+        {active && template && (
+          <div className="entry-editor" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
+            {templates.length > 1 && (
+              <div className="kind-chips" role="group" aria-label="種別">
+                {templates.map((t) => (
                   <button
+                    key={t.key}
                     type="button"
-                    className={`entry-text entry-open ${entryStyleClassName(entryStyleOf(member))}`}
+                    aria-pressed={t.key === template.key}
+                    className={t.key === template.key ? "chip selected" : "chip"}
                     onClick={() => {
-                      setGroupPick(null);
-                      openDetail("absence", member);
+                      setKindKey(t.key);
+                      setInputMode("person");
                     }}
                   >
-                    <EntryText
-                      text={absenceLineText(member, bootstrap, showEventTime !== false)}
-                      badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(member))}
-                    />
+                    {t.name}
                   </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-      )}
-      {reorderList && (
-        <div
-          className="duty-panel-overlay"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setReorderList(null);
-          }}
-        >
-          <section className="duty-panel entry-order-panel" role="dialog" aria-label="行の並び順">
-            <div className="duty-panel-head">
-              <h2>行の並び順</h2>
-              <button type="button" className="btn btn-quiet" onClick={() => setReorderList(null)}>
-                閉じる
-              </button>
-            </div>
-            <p className="sidebar-order-note">
-              ドラッグか「上へ」「下へ」で入れ替えます。並びはこの日のすべての表で共通です。時刻つきの予定は、時刻の順に並びます。
+                ))}
+              </div>
+            )}
+            {template.subjectKind === "absence" && (
+              <div className="kind-chips" role="group" aria-label="入力の種類">
+                <button
+                  type="button"
+                  aria-pressed={inputMode === "person"}
+                  className={inputMode === "person" ? "chip selected" : "chip"}
+                  onClick={() => setInputMode("person")}
+                >
+                  {template.personLabel}の名前
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={inputMode === "title"}
+                  className={inputMode === "title" ? "chip selected" : "chip"}
+                  onClick={() => setInputMode("title")}
+                >
+                  件名のみ
+                </button>
+              </div>
+            )}
+            <input
+              aria-label={`${columnLabel(column, bootstrap)}の入力（${day.date}）`}
+              value={draft}
+              disabled={busy}
+              autoFocus
+              placeholder={
+                template.subjectKind === "absence"
+                  ? inputMode === "title"
+                    ? "件名"
+                    : `${template.personLabel}の名前`
+                  : "件名"
+              }
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (isCommitEnter(e)) {
+                  e.preventDefault();
+                  void submitNew();
+                }
+              }}
+            />
+          </div>
+        )}
+        {active && rolePick && (
+          <div className="role-pick" role="group" aria-label="参加する人の選択">
+            <p className="role-pick-head">
+              役職「{rolePick.role.name}」で登録します。参加する人を選んでください。
             </p>
-            <ul className="sidebar-order-list">
-              {reorderList.map((entry, i) => {
-                // A clock-timed line stands in start-time order
-                // and cannot be moved by hand (Issue #228): the
-                // timed lines form the list's head, dimmed, with
-                // no drag and no working move buttons, and an
-                // untimed line cannot be moved up into them.
-                const timed = clockStartMinutes(entry.record["time"]) !== null;
-                const timedCount = reorderList.filter(
-                  (e) => clockStartMinutes(e.record["time"]) !== null,
-                ).length;
-                const move = (delta: number) => {
-                  const next = [...reorderList];
-                  const [taken] = next.splice(i, 1);
-                  if (!taken) return;
-                  next.splice(i + delta, 0, taken);
-                  setReorderList(next);
-                };
-                return (
-                  <li
-                    key={`${entry.kind}:${stringField(entry.record, "id") ?? entry.text}`}
-                    className={`sidebar-order-row${reorderDragIndex === i ? " dragging" : ""}${timed ? " timed" : ""}`}
-                    draggable={!timed}
-                    onDragStart={
-                      timed
-                        ? undefined
-                        : (e) => {
-                            setReorderDragIndex(i);
-                            e.dataTransfer?.setData("text/plain", entry.text);
-                            if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-                          }
+            <div className="role-pick-list">
+              {participantCandidates(bootstrap, rolePick.role.id, day.date).map((c) => (
+                <label key={c.staffId} className="role-pick-person">
+                  <input
+                    type="checkbox"
+                    checked={rolePick.picks.includes(c.staffId)}
+                    onChange={(e) =>
+                      setRolePick({
+                        role: rolePick.role,
+                        picks: e.target.checked
+                          ? [...rolePick.picks, c.staffId]
+                          : rolePick.picks.filter((id) => id !== c.staffId),
+                      })
                     }
-                    onDragEnd={() => setReorderDragIndex(null)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const moved =
-                        reorderDragIndex !== null ? reorderList[reorderDragIndex] : undefined;
-                      if (
-                        reorderDragIndex !== null &&
-                        reorderDragIndex !== i &&
-                        moved !== undefined &&
-                        !timed &&
-                        reorderDragIndex >= timedCount
-                      ) {
-                        const next = [...reorderList];
-                        next.splice(reorderDragIndex, 1);
-                        next.splice(i, 0, moved);
-                        setReorderList(next);
-                      }
-                      setReorderDragIndex(null);
-                    }}
-                  >
-                    <span
-                      className="settings-drag-handle"
-                      aria-hidden="true"
-                      title={timed ? undefined : "ドラッグで並び替え"}
-                    >
-                      ⠿
-                    </span>
-                    <span className="sidebar-order-label">{entry.text}</span>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      aria-label={`${entry.text}を上へ`}
-                      disabled={timed || i <= timedCount}
-                      onClick={() => move(-1)}
-                    >
-                      ↑ 上へ
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      aria-label={`${entry.text}を下へ`}
-                      disabled={timed || i === reorderList.length - 1}
-                      onClick={() => move(1)}
-                    >
-                      ↓ 下へ
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="entry-order-actions">
+                  />
+                  {c.name}
+                  {c.isHolder ? "（担当）" : ""}
+                </label>
+              ))}
+            </div>
+            <div className="role-pick-actions">
               <button
                 type="button"
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() => {
-                  setBusy(true);
-                  saveCellOrder(reorderList)
-                    .then(() => setReorderList(null))
-                    .catch((cause: unknown) => {
-                      setReorderList(null);
-                      fail(cause);
-                    })
-                    .finally(() => setBusy(false));
-                }}
+                className="btn btn-primary btn-small"
+                disabled={busy || rolePick.picks.length === 0}
+                onClick={() => void confirmRolePick(true)}
               >
-                保存する
+                参加者で登録する
               </button>
-              <button type="button" className="btn" onClick={() => setReorderList(null)}>
-                キャンセル
+              <button
+                type="button"
+                className="btn btn-small"
+                disabled={busy}
+                onClick={() => void confirmRolePick(false)}
+              >
+                まだ決めない
+              </button>
+              <button
+                type="button"
+                className="btn btn-small"
+                disabled={busy}
+                onClick={() => setRolePick(null)}
+              >
+                やめる
               </button>
             </div>
-          </section>
-        </div>
-      )}
-      {detail && (
-        <DetailModal
-          target={detail}
-          bootstrap={bootstrap}
-          api={editor.api}
-          onSaved={editor.onSaved}
-          onUnauthorizedError={editor.onUnauthorizedError}
-          onClose={() => {
-            setDetail(null);
-            onDeactivate();
-          }}
-        />
-      )}
-    </div>
+          </div>
+        )}
+        {active && !isViewer && cellEntries.length >= 2 && (
+          <div className="entry-order-open">
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={() => setReorderList([...cellEntries])}
+            >
+              並べ替え
+            </button>
+          </div>
+        )}
+        {notice && (
+          <p className="cell-notice" role="alert">
+            {notice}
+          </p>
+        )}
+        {popover && (
+          <QuickPopover
+            target={popover}
+            bootstrap={bootstrap}
+            api={editor.api}
+            onSaved={editor.onSaved}
+            onUnauthorizedError={editor.onUnauthorizedError}
+            onClose={() => {
+              setPopover(null);
+              // The popover was this cell's turn continuing past
+              // the Enter; closing it ends the turn (Issue #173).
+              onDeactivate();
+            }}
+            onOpenDetail={(record) => {
+              setDetail({
+                subjectKind: popover.subjectKind,
+                template: popover.template,
+                record,
+                date: day.date,
+                dayScheduleId,
+                dayType: popover.dayType ?? stringField(day.day, "dayType"),
+                groupMembers: popover.groupMembers,
+              });
+              setPopover(null);
+            }}
+          />
+        )}
+        {groupPick && (
+          <div
+            className="duty-panel-overlay"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setGroupPick(null);
+            }}
+          >
+            <section className="duty-panel entry-order-panel" role="dialog" aria-label="参加者一覧">
+              <div className="duty-panel-head">
+                <h2>参加者</h2>
+                <button type="button" className="btn btn-quiet" onClick={() => setGroupPick(null)}>
+                  閉じる
+                </button>
+              </div>
+              <ul className="entry-list">
+                {(groupPick.members ?? []).map((member) => (
+                  <li key={stringField(member, "id") ?? ""} className="entry-line">
+                    <button
+                      type="button"
+                      className={`entry-text entry-open ${entryStyleClassName(entryStyleOf(member))}`}
+                      onClick={() => {
+                        setGroupPick(null);
+                        openDetail("absence", member);
+                      }}
+                    >
+                      <EntryText
+                        text={absenceLineText(member, bootstrap, showEventTime !== false)}
+                        badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(member))}
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        )}
+        {reorderList && (
+          <div
+            className="duty-panel-overlay"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setReorderList(null);
+            }}
+          >
+            <section className="duty-panel entry-order-panel" role="dialog" aria-label="行の並び順">
+              <div className="duty-panel-head">
+                <h2>行の並び順</h2>
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  onClick={() => setReorderList(null)}
+                >
+                  閉じる
+                </button>
+              </div>
+              <p className="sidebar-order-note">
+                ドラッグか「上へ」「下へ」で入れ替えます。並びはこの日のすべての表で共通です。時刻つきの予定は、時刻の順に並びます。
+              </p>
+              <ul className="sidebar-order-list">
+                {reorderList.map((entry, i) => {
+                  // A clock-timed line stands in start-time order
+                  // and cannot be moved by hand (Issue #228): the
+                  // timed lines form the list's head, dimmed, with
+                  // no drag and no working move buttons, and an
+                  // untimed line cannot be moved up into them.
+                  const timed = clockStartMinutes(entry.record["time"]) !== null;
+                  const timedCount = reorderList.filter(
+                    (e) => clockStartMinutes(e.record["time"]) !== null,
+                  ).length;
+                  const move = (delta: number) => {
+                    const next = [...reorderList];
+                    const [taken] = next.splice(i, 1);
+                    if (!taken) return;
+                    next.splice(i + delta, 0, taken);
+                    setReorderList(next);
+                  };
+                  return (
+                    <li
+                      key={`${entry.kind}:${stringField(entry.record, "id") ?? entry.text}`}
+                      className={`sidebar-order-row${reorderDragIndex === i ? " dragging" : ""}${timed ? " timed" : ""}`}
+                      draggable={!timed}
+                      onDragStart={
+                        timed
+                          ? undefined
+                          : (e) => {
+                              setReorderDragIndex(i);
+                              e.dataTransfer?.setData("text/plain", entry.text);
+                              if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                            }
+                      }
+                      onDragEnd={() => setReorderDragIndex(null)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const moved =
+                          reorderDragIndex !== null ? reorderList[reorderDragIndex] : undefined;
+                        if (
+                          reorderDragIndex !== null &&
+                          reorderDragIndex !== i &&
+                          moved !== undefined &&
+                          !timed &&
+                          reorderDragIndex >= timedCount
+                        ) {
+                          const next = [...reorderList];
+                          next.splice(reorderDragIndex, 1);
+                          next.splice(i, 0, moved);
+                          setReorderList(next);
+                        }
+                        setReorderDragIndex(null);
+                      }}
+                    >
+                      <span
+                        className="settings-drag-handle"
+                        aria-hidden="true"
+                        title={timed ? undefined : "ドラッグで並び替え"}
+                      >
+                        ⠿
+                      </span>
+                      <span className="sidebar-order-label">{entry.text}</span>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        aria-label={`${entry.text}を上へ`}
+                        disabled={timed || i <= timedCount}
+                        onClick={() => move(-1)}
+                      >
+                        ↑ 上へ
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        aria-label={`${entry.text}を下へ`}
+                        disabled={timed || i === reorderList.length - 1}
+                        onClick={() => move(1)}
+                      >
+                        ↓ 下へ
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="entry-order-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    saveCellOrder(reorderList)
+                      .then(() => setReorderList(null))
+                      .catch((cause: unknown) => {
+                        setReorderList(null);
+                        fail(cause);
+                      })
+                      .finally(() => setBusy(false));
+                  }}
+                >
+                  保存する
+                </button>
+                <button type="button" className="btn" onClick={() => setReorderList(null)}>
+                  キャンセル
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+        {detail && (
+          <DetailModal
+            target={detail}
+            bootstrap={bootstrap}
+            api={editor.api}
+            onSaved={editor.onSaved}
+            onUnauthorizedError={editor.onUnauthorizedError}
+            onClose={() => {
+              setDetail(null);
+              onDeactivate();
+            }}
+          />
+        )}
+      </div>
+    </>
   );
 }
 

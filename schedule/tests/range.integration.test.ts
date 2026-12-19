@@ -698,6 +698,9 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     expect(result.locations.map((l) => l.id)).toEqual(["loc-gym"]);
     expect(result.absenceSubdivisions.map((s) => s.key)).toEqual(["annual", "sick"]);
     expect(result.inputOpener).toBe("popover");
+    // The span drawing (Issue #267): 案C for a school with no
+    // settings row yet.
+    expect(result.spanStyle).toBe("line");
   });
 
   it("bootstrap's first school year follows the platform's oldest record (Issue #252 review)", async () => {
@@ -754,6 +757,15 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
       cookie: COOKIE,
     });
     expect(result.inputOpener).toBe("modal");
+  });
+
+  it("bootstrap reports the school's span drawing (Issue #267)", async () => {
+    const defs = createDefinitionActions(dbHandle);
+    await defs.saveSettings.run(auth(B, "Admin"), { inputOpener: "modal", spanStyle: "arrow" });
+    const result = await range.getBootstrap.run(auth(B, "Editor", "teacher-a1"), {
+      cookie: COOKIE,
+    });
+    expect(result.spanStyle).toBe("arrow");
   });
 
   it("bootstrap passes a day pattern with no periods through (Issue #104)", async () => {

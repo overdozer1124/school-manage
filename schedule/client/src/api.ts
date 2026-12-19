@@ -1,3 +1,4 @@
+import type { SpanStyle } from "@school-manage/calendar-types";
 import type {
   AbsenceSubdivisionData,
   ApplyRotationResultData,
@@ -246,6 +247,9 @@ export interface ScheduleApi {
   saveSettings(input: {
     inputOpener: "popover" | "modal";
     dutyConflictAbsenceKinds?: string[] | null;
+    /** The span drawing (Issue #267); left out, the stored one
+     *  stands. */
+    spanStyle?: SpanStyle;
     requestVisibility?: RequestVisibilityData;
   }): Promise<unknown>;
   applyPreset(input: {

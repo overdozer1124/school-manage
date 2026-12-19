@@ -176,6 +176,13 @@
       "when": 1797648530361,
       "tag": "0024_entry_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797648590361,
+      "tag": "0025_span_style",
+      "breakpoints": true
     }
   ]
 }

@@ -46,12 +46,14 @@ export function TwoColumnTable({
       {periodNav && <PeriodNav nav={periodNav} bar />}
       <div className="two-column">
         <RowsTable
+          drawSpans={false}
           bootstrap={bootstrap}
           range={{ ...range, days: range.days.slice(0, half) }}
           {...editorProps}
           {...dragProps}
         />
         <RowsTable
+          drawSpans={false}
           bootstrap={bootstrap}
           range={{ ...range, days: range.days.slice(half) }}
           {...editorProps}

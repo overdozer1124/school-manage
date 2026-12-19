@@ -8,6 +8,7 @@ import {
 } from "../columnWidth";
 import { NavIcon } from "../NavIcon";
 import { EmptyState, Panel, ScreenHead, Switch, useListReturn } from "./ui";
+import { SpanStyleSection } from "./PresetSection";
 import { VerticalParts } from "../cellText";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
@@ -972,6 +973,9 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
           )}
         </div>
       )}
+      {/* The school's span drawing (Issue #267): one choice for
+          every table, an Admin's to change. */}
+      {bootstrap.isSchoolAdmin === true && <SpanStyleSection ctx={ctx} />}
     </div>
   );
 }

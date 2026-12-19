@@ -53,6 +53,9 @@ function asTableBootstrap(boot: PublicBootstrapData): BootstrapData {
     absenceSubdivisions: [],
     leaveSlots: [],
     inputOpener: "popover",
+    // The school's span drawing (Issue #267), as the public
+    // bootstrap names it.
+    ...(boot.spanStyle ? { spanStyle: boot.spanStyle } : {}),
     masters: { staff: [], grades: boot.grades, dayPatterns: [] },
   };
 }

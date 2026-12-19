@@ -573,6 +573,9 @@ describe.skipIf(!url)("public viewing (Issue #41)", () => {
     expect(grades.map((g) => g["name"])).toEqual(["1年", "2年", "3年"]);
     const holidays = boot["holidays"] as Record_[];
     expect(holidays.some((h) => h["name"] === "文化の日")).toBe(true);
+    // The school's span drawing (Issue #267): 案C, the default,
+    // for a school that never chose.
+    expect(boot["spanStyle"]).toBe("line");
     const text = JSON.stringify(boot);
     expect(text).not.toContain("先生A");
     expect(text).not.toContain("teacher-a1");

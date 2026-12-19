@@ -1,5 +1,18 @@
-import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import {
+  applyEntryOrder,
+  clockStartMinutes,
+  spanColor,
+  spanLabel,
+  spanLinesFirst,
+  type SpanPiece,
+} from "@school-manage/calendar-types";
 import { AttachmentMark } from "./AttachmentMark";
 import { BadgeMark, EntryText } from "./cellText";
 import { entryNarrowRef } from "./entryNarrow";
@@ -12,7 +25,18 @@ import {
   type CellEditorContext,
 } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
+import type { EventDragContext } from "./drag";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
+import {
+  SpanSegment,
+  entryColorHex,
+  spanCellModels,
+  spanCellProps,
+  spanKeyOfLine,
+  spanMarks,
+  spanStyleOf,
+  type SpanCellModel,
+} from "./spans";
 import {
   badgeDefinitionOf,
   dailyValueBadgeIdOf,
@@ -71,11 +95,17 @@ export function TransposedTable({
   bootstrap,
   range,
   editor,
+  drag,
   periodNav,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
   editor?: CellEditorContext;
+  /** The drag & drop move (Issue #50, #222): an event drawn
+   *  across its days here moves as a whole from its piece or its
+   *  label (Issue #267, 論点5), each day cell being a drop
+   *  target, as in the rows tables. */
+  drag?: EventDragContext;
   /** The period move (Issue #242): the head's left cell is the
    *  axis name's; the move stands in it, with the axis name
    *  kept small under it so the column still names itself. */
@@ -121,6 +151,7 @@ export function TransposedTable({
 
   const columns = [...range.view.columns].sort((a, b) => a.sort - b.sort);
   const model = transposedModel(bootstrap, columns);
+  const spanStyle = spanStyleOf(bootstrap);
 
   if (!model) {
     return (
@@ -300,78 +331,175 @@ export function TransposedTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={row.targetId ?? "none"} data-target={row.targetId ?? ""}>
-              <th scope="row" className="target-cell">
-                {row.name}
-              </th>
-              {range.days.map((day) => {
-                // The target's own event lines under the day's
-                // cells read in the shared entry order, like
-                // every other listing of a day's entries
-                // (Issues #178 and #228).
-                const targetEvents =
-                  row.targetId !== null
-                    ? applyEntryOrder(
-                        day.events.filter((e) =>
-                          eventTargetIds(e).includes(row.targetId as string),
-                        ),
-                        (event) => ({
-                          kind: "event" as const,
-                          id: stringField(event, "id") ?? "",
-                        }),
-                        day.entryOrder,
-                        (event) => clockStartMinutes(event["time"]),
-                      )
-                    : [];
-                return (
-                  <td
-                    key={day.date}
-                    className={`kind-${marks.get(day.date)?.kind || "plain"}${marks.get(day.date)?.closed ? " closed" : ""}`}
-                  >
-                    {model.shown.map(({ column, item }) =>
-                      cellShell(day, column, row.targetId, item),
-                    )}
-                    {targetEvents.map((event) => {
-                      // The event lines carry their times the
-                      // rows tables' way (Issue #191): the same
-                      // EntryText split, in the same fixed time
-                      // column, and the view's showEventTime.
-                      const text = `${eventTimeText(event, showEventTimeOf(range.view))}${eventTitle(event)}`;
-                      const id = stringField(event, "id") ?? text;
-                      return editor && typeof event["revision"] === "number" ? (
-                        <button
-                          key={id}
-                          type="button"
-                          className={`transposed-event ${entryStyleClassName(entryStyleOf(event))}`}
-                          ref={entryNarrowRef}
-                          onClick={() => openEventDetail(event, day)}
-                        >
-                          <EntryText
-                            text={text}
-                            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
-                          />
-                          <AttachmentMark record={event} />
-                        </button>
-                      ) : (
-                        <span
-                          key={id}
-                          className={`transposed-event ${entryStyleClassName(entryStyleOf(event))}`}
-                          ref={entryNarrowRef}
-                        >
-                          <EntryText
-                            text={text}
-                            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
-                          />
-                          <AttachmentMark record={event} />
-                        </span>
-                      );
-                    })}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
+          {rows.map((row) => {
+            // The target's own event lines under the day's
+            // cells read in the shared entry order, like
+            // every other listing of a day's entries
+            // (Issues #178 and #228).
+            const eventsByDay = range.days.map((day) =>
+              row.targetId !== null
+                ? applyEntryOrder(
+                    day.events.filter((e) => eventTargetIds(e).includes(row.targetId as string)),
+                    (event) => ({
+                      kind: "event" as const,
+                      id: stringField(event, "id") ?? "",
+                    }),
+                    day.entryOrder,
+                    (event) => clockStartMinutes(event["time"]),
+                  )
+                : [],
+            );
+            const textOf = (event: Record<string, unknown>) =>
+              `${eventTimeText(event, showEventTimeOf(range.view))}${eventTitle(event)}`;
+            // The span drawing across the row (Issue #267, 論点2):
+            // the days run across here, so an event covering
+            // several days draws along the cells' top edge, in
+            // the row's lanes.
+            const spanModels = spanCellModels(
+              spanStyle,
+              "across",
+              range.days.map((d) => d.date),
+              eventsByDay.map((events) =>
+                events.map((event) => ({
+                  kind: "event" as const,
+                  members: [event],
+                  text: textOf(event),
+                  markChars: spanStyle === "frame" ? spanMarks(bootstrap, event, [event]).chars : 0,
+                })),
+              ),
+            );
+            return (
+              <tr key={row.targetId ?? "none"} data-target={row.targetId ?? ""}>
+                <th scope="row" className="target-cell">
+                  {row.name}
+                </th>
+                {range.days.map((day, dayIndex) => {
+                  const spanModel: SpanCellModel | undefined = spanModels[dayIndex];
+                  const pieceOf = (event: Record<string, unknown>): SpanPiece | undefined => {
+                    const key = spanKeyOfLine({ kind: "event", members: [event], text: "" });
+                    return key ? spanModel?.pieces.find((p) => p.key === key) : undefined;
+                  };
+                  const { spans: spanEvents, rest: targetEvents } = spanLinesFirst(
+                    eventsByDay[dayIndex] ?? [],
+                    (event) => pieceOf(event)?.lane,
+                  );
+                  const spanProps = spanCellProps(spanModel, "5px");
+                  const openable = (event: Record<string, unknown>) =>
+                    editor !== undefined && typeof event["revision"] === "number";
+                  // A spanning event grabs from its piece and its
+                  // label for a whole-period move (論点5), by the
+                  // rows tables' rule: a writer's, never a
+                  // viewer's, and only a record with a revision.
+                  const grabOf = (event: Record<string, unknown>) =>
+                    drag !== undefined && openable(event) && bootstrap.role !== "Viewer"
+                      ? (e: ReactPointerEvent<HTMLElement>) =>
+                          drag.startDrag(event, day.date, textOf(event), e)
+                      : undefined;
+                  const openOf = (event: Record<string, unknown>) => () => {
+                    if (drag?.shouldSuppressClick()) return;
+                    openEventDetail(event, day);
+                  };
+                  return (
+                    <td
+                      key={day.date}
+                      className={`kind-${marks.get(day.date)?.kind || "plain"}${marks.get(day.date)?.closed ? " closed" : ""}${spanProps ? ` ${spanProps.className}` : ""}${drag !== undefined && drag.dropDate === day.date ? " drop-target" : ""}`}
+                      style={spanProps?.style}
+                      {...(drag ? drag.dropTargetProps(day.date) : {})}
+                    >
+                      {spanModel &&
+                        spanEvents.map((event) => {
+                          const piece = pieceOf(event) as SpanPiece;
+                          return (
+                            <SpanSegment
+                              key={`seg:${piece.key}`}
+                              model={spanModel}
+                              piece={piece}
+                              text={textOf(event)}
+                              record={event}
+                              focusable={
+                                spanLabel(spanModel.style, piece, textOf(event)) === null &&
+                                piece.shownIndex === 0
+                              }
+                              marks={spanMarks(bootstrap, event, [event]).node}
+                              onOpen={openable(event) ? openOf(event) : undefined}
+                              onPointerDown={grabOf(event)}
+                            />
+                          );
+                        })}
+                      {spanModel &&
+                        spanEvents.map((event) => {
+                          const piece = pieceOf(event) as SpanPiece;
+                          const label = spanLabel(spanModel.style, piece, textOf(event));
+                          if (!label) return null;
+                          const labelStyle = {
+                            "--span-color": spanColor(piece.lane, entryColorHex(event)),
+                          } as CSSProperties;
+                          const className = `transposed-event span-label${label.quiet ? " span-label-quiet" : ""} ${entryStyleClassName(entryStyleOf(event))}`;
+                          return openable(event) ? (
+                            <button
+                              key={`label:${piece.key}`}
+                              type="button"
+                              className={`${className}${grabOf(event) ? " drag-grabbable" : ""}`}
+                              style={labelStyle}
+                              onPointerDown={grabOf(event)}
+                              onClick={openOf(event)}
+                            >
+                              <EntryText text={label.text} badge={null} />
+                            </button>
+                          ) : (
+                            <span
+                              key={`label:${piece.key}`}
+                              className={className}
+                              style={labelStyle}
+                            >
+                              <EntryText text={label.text} badge={null} />
+                            </span>
+                          );
+                        })}
+                      {model.shown.map(({ column, item }) =>
+                        cellShell(day, column, row.targetId, item),
+                      )}
+                      {targetEvents.map((event) => {
+                        // The event lines carry their times the
+                        // rows tables' way (Issue #191): the same
+                        // EntryText split, in the same fixed time
+                        // column, and the view's showEventTime.
+                        const text = `${eventTimeText(event, showEventTimeOf(range.view))}${eventTitle(event)}`;
+                        const id = stringField(event, "id") ?? text;
+                        return editor && typeof event["revision"] === "number" ? (
+                          <button
+                            key={id}
+                            type="button"
+                            className={`transposed-event ${entryStyleClassName(entryStyleOf(event))}`}
+                            ref={entryNarrowRef}
+                            onClick={() => openEventDetail(event, day)}
+                          >
+                            <EntryText
+                              text={text}
+                              badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
+                            />
+                            <AttachmentMark record={event} />
+                          </button>
+                        ) : (
+                          <span
+                            key={id}
+                            className={`transposed-event ${entryStyleClassName(entryStyleOf(event))}`}
+                            ref={entryNarrowRef}
+                          >
+                            <EntryText
+                              text={text}
+                              badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
+                            />
+                            <AttachmentMark record={event} />
+                          </span>
+                        );
+                      })}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       {model.others.length > 0 && (
