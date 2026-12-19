@@ -190,6 +190,17 @@ describe("the way back to the table (Issue #265)", () => {
     // Ahead of the index in the Tab order (the document order).
     const search = inPage.getByRole("searchbox", { name: "設定を探す" });
     expect(back.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The page opens with the focus on its heading, which stands
+    // after the button: one step back (Shift+Tab) reaches it.
+    const heading = inPage.getByRole("heading", { name: "設定" });
+    expect(heading).toHaveFocus();
+    const focusables = [
+      ...document.querySelectorAll<HTMLElement>("button, input, [tabindex]:not([tabindex='-1'])"),
+    ].filter((el) => !el.hasAttribute("disabled"));
+    const before = focusables.filter(
+      (el) => el.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(before.at(-1)).toBe(back);
     // It still leads back to the table.
     fireEvent.click(back);
     await waitFor(() => expect(document.querySelector(".settings-page")).toBeNull());

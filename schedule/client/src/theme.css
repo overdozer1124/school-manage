@@ -1079,7 +1079,8 @@ button.transposed-event:focus-visible,
   }
 
   .rows-table thead .date-weekday,
-  .rows-table thead .date-sub {
+  .rows-table thead .date-sub,
+  .rows-table thead .period-head-nav .period-year-word {
     color: var(--dim);
   }
 
