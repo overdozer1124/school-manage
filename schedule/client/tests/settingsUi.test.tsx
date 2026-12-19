@@ -1,8 +1,8 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Field, Notice, SaveBar, Switch } from "../src/settings/ui";
+import { Field, Notice, SaveBar, Switch, useListReturn } from "../src/settings/ui";
 
 /**
  * The settings screens' shared parts (Issue #249): the wiring
@@ -52,6 +52,62 @@ describe("the settings' shared parts (Issue #249)", () => {
     expect(save).toHaveClass("btn-primary");
     fireEvent.click(save);
     expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it("waits to return focus until the button it returns to can be pressed (Issue #249 review)", async () => {
+    // A delete closes its editor while the delete is still
+    // running, so the list stands again with its add button
+    // disabled. A browser ignores focus() on a disabled
+    // button — the focus lands nowhere — so spending the one
+    // focus call at that moment loses it for good: the return
+    // must wait while the button cannot be pressed, and place
+    // the focus once it can. With the old one-shot call, the
+    // last expectation never holds.
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      const [busy, setBusy] = useState(false);
+      const { listRef, leaveList } = useListReturn(open);
+      return (
+        <div ref={listRef}>
+          {open ? (
+            <p>編集画面</p>
+          ) : (
+            <button type="button" data-focus-key="add" disabled={busy}>
+              追加
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              leaveList("add");
+              setOpen(true);
+            }}
+          >
+            編集を開く
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setBusy(true);
+              setOpen(false);
+            }}
+          >
+            削除して戻る
+          </button>
+          <button type="button" onClick={() => setBusy(false)}>
+            処理を終える
+          </button>
+        </div>
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "編集を開く" }));
+    fireEvent.click(screen.getByRole("button", { name: "削除して戻る" }));
+    const add = screen.getByRole("button", { name: "追加" });
+    expect(add).toBeDisabled();
+    expect(add).not.toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "処理を終える" }));
+    await waitFor(() => expect(add).toHaveFocus());
   });
 
   it("reads an error out at once and a saved notice politely", () => {

@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { NavIcon, type NavIconName } from "../NavIcon";
 
 /**
@@ -27,13 +27,26 @@ import { NavIcon, type NavIconName } from "../NavIcon";
  *  scroll the page again.
  *  - leaveList(key) when the list opens the editor: the scroll
  *    is remembered and the key is where focus returns.
- *  - returnTo(key) to change where focus returns. */
+ *  - returnTo(key) to change where focus returns.
+ *  The button focus returns to can still be disabled when the
+ *  list stands again — a delete closes its editor while the
+ *  delete itself is still running — and a browser ignores
+ *  focus() on a disabled button, so the focus would land
+ *  nowhere. While the button cannot be pressed, the return
+ *  waits, looking again each frame, and focuses it once it
+ *  can be pressed. */
 export function useListReturn(editorOpen: boolean) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const focusKey = useRef<string | null>(null);
   const scrollTop = useRef<number | null>(null);
+  const focusFrame = useRef<number | null>(null);
   const scroller = () => document.scrollingElement ?? document.documentElement;
+  const stopWaitingForFocus = () => {
+    if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
+    focusFrame.current = null;
+  };
   useLayoutEffect(() => {
+    stopWaitingForFocus();
     if (editorOpen) {
       if (scrollTop.current !== null) scroller().scrollTop = 0;
       return;
@@ -41,12 +54,30 @@ export function useListReturn(editorOpen: boolean) {
     if (scrollTop.current !== null) scroller().scrollTop = scrollTop.current;
     scrollTop.current = null;
     if (!focusKey.current) return;
-    const target = listRef.current?.querySelector<HTMLElement>(
-      `[data-focus-key="${CSS.escape(focusKey.current)}"]`,
-    );
+    const key = focusKey.current;
     focusKey.current = null;
-    target?.focus({ preventScroll: true });
+    let frames = 0;
+    const focusWhenPressable = () => {
+      focusFrame.current = null;
+      const target = listRef.current?.querySelector<HTMLElement>(
+        `[data-focus-key="${CSS.escape(key)}"]`,
+      );
+      if (!target) return;
+      if ((target as HTMLButtonElement).disabled) {
+        // Still at work (a delete finishing): wait for the
+        // button to stand pressable, a generous while, rather
+        // than spend the focus where the browser drops it.
+        if (frames < 600) {
+          frames += 1;
+          focusFrame.current = requestAnimationFrame(focusWhenPressable);
+        }
+        return;
+      }
+      target.focus({ preventScroll: true });
+    };
+    focusWhenPressable();
   }, [editorOpen]);
+  useEffect(() => stopWaitingForFocus, []);
   return {
     listRef,
     leaveList: (key: string) => {
@@ -252,6 +283,7 @@ export function SaveBar({
   onSave,
   saveLabel = "保存",
   status,
+  alwaysSave = false,
 }: {
   dirty: boolean;
   busy: boolean;
@@ -259,6 +291,12 @@ export function SaveBar({
   onSave: () => void;
   saveLabel?: string | undefined;
   status?: string | undefined;
+  /** Some forms keep the save pressable even with no
+   *  change standing — the duty editor's decided shape
+   *  (Issue #239, point 4): pressing it writes the form
+   *  back exactly as it stands. The button still takes
+   *  the primary colour only while a change stands. */
+  alwaysSave?: boolean;
 }) {
   return (
     <div className="sx-savebar">
@@ -271,7 +309,7 @@ export function SaveBar({
       <button
         type="button"
         className={dirty ? "btn btn-primary" : "btn"}
-        disabled={busy || !dirty}
+        disabled={busy || (!dirty && !alwaysSave)}
         onClick={onSave}
       >
         {saveLabel}

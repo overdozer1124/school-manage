@@ -385,12 +385,7 @@ export function SettingsPage({
       case "conflict":
         return <DutyConflictKindsEditor ctx={ctx} />;
       case "standard":
-        return (
-          <div>
-            <h2>標準の構成</h2>
-            <StandardSetupSection ctx={ctx} />
-          </div>
-        );
+        return <StandardSetupSection ctx={ctx} />;
     }
   };
 

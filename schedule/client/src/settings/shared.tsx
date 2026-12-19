@@ -273,14 +273,16 @@ export function OrderButtons({
  *  masters belong to the platform, so what is changed here
  *  is shared with the school's other apps. The everyday face
  *  is only the small 共有 mark; the whole sentence stands
- *  behind くわしく. */
+ *  behind くわしく. Issue #249 puts the note in the shared
+ *  parts' note shape (the .sx-note line under a screen's
+ *  head); the words are Issue #236's, unchanged. */
 export function SharedMasterNote() {
   return (
-    <div className="settings-shared-note">
+    <div className="sx-note settings-shared-note">
       <span className="shared-badge">共有</span>
       <details className="settings-more">
         <summary>くわしく</summary>
-        <p className="dim">
+        <p>
           この画面の内容は学校の情報で、ほかのアプリと共有しています。ここでの変更は、ほかのアプリにも届きます。
         </p>
       </details>
@@ -291,14 +293,15 @@ export function SharedMasterNote() {
 /** A screen's explanation in the shape Issue #236 settled:
  *  a summary of at most two lines stands open, and the rest
  *  waits behind くわしく, so a screen's head stays short and
- *  every screen explains itself the same way. */
+ *  every screen explains itself the same way. Issue #249
+ *  puts the note in the shared parts' note shape. */
 export function DetailsNote({ summary, children }: { summary: string; children: React.ReactNode }) {
   return (
-    <div>
-      <p className="dim">{summary}</p>
+    <div className="sx-note">
+      <p>{summary}</p>
       <details className="settings-more">
         <summary>くわしく</summary>
-        <p className="dim">{children}</p>
+        <p>{children}</p>
       </details>
     </div>
   );
@@ -323,15 +326,6 @@ export function autoKey(name: string, taken: Iterable<string>, fallback: string)
     const candidate = `${base}_${n}`;
     if (!used.has(candidate)) return candidate;
   }
-}
-
-export function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="settings-section">
-      <h3>{title}</h3>
-      {children}
-    </section>
-  );
 }
 
 /** 「見せる相手」as three buttons (Issue #166): the item's

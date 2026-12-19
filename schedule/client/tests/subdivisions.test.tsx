@@ -133,6 +133,9 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
         ).toBeInTheDocument(),
       { timeout: 5000 },
     );
+    // The editor is a screen of its own (Issue #249): back on
+    // the list, the refused classification's row still stands.
+    fireEvent.click(inDialog.getByRole("button", { name: "一覧へ戻る" }));
     expect(inDialog.queryByText("年休")).toBeInTheDocument();
   }, 20000);
 
@@ -141,15 +144,17 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
     const { inDialog } = await openSettings(api);
 
     fireEvent.click(within(rowOf(inDialog, "年休")).getByRole("button", { name: "編集" }));
-    const toggle = inDialog.getByLabelText("ほかの職員にもこの分類を見せる") as HTMLInputElement;
+    // The toggle is the shared parts' switch (Issue #249):
+    // its state stands in aria-checked.
+    const toggle = inDialog.getByLabelText("ほかの職員にもこの分類を見せる");
     // The shipped classifications start hidden.
-    expect(toggle.checked).toBe(false);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(
       inDialog.queryByText("切り替えると、この分類ですでにある休暇の見え方も変わります。"),
     ).not.toBeInTheDocument();
 
     fireEvent.click(toggle);
-    expect(toggle.checked).toBe(true);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
     // Flipping it says what it reaches: the absences already
     // taken under this classification change their showing too.
     expect(
@@ -164,9 +169,10 @@ describe("absence subdivisions in the settings (Issue #84)", () => {
 
     // Reopening the editor shows the stored setting.
     fireEvent.click(within(rowOf(inDialog, "年休")).getByRole("button", { name: "編集" }));
-    expect(
-      (inDialog.getByLabelText("ほかの職員にもこの分類を見せる") as HTMLInputElement).checked,
-    ).toBe(true);
+    expect(inDialog.getByLabelText("ほかの職員にもこの分類を見せる")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
 
     // A classification added without the toggle starts hidden.
     const { items } = await api.getSubdivisions();

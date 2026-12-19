@@ -256,4 +256,64 @@ describe("the badges settings screen (Issue #251)", () => {
       ).not.toContain("重要！"),
     );
   }, 20000);
+
+  it("reopening a badge reads its count again, and the delete starts over (Issue #249 review)", async () => {
+    const base = createDevApi();
+    const usageCalls: string[] = [];
+    const api: ScheduleApi = {
+      ...base,
+      getBadgeUsage: async (input) => {
+        usageCalls.push(input.id);
+        return base.getBadgeUsage(input);
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    const page = (await screen.findByRole("heading", { name: "設定" })).closest(
+      ".settings-page",
+    ) as HTMLElement;
+    const inPage = within(page);
+    fireEvent.click(inPage.getByRole("button", { name: "バッジ" }));
+
+    const openImportant = () => {
+      const row = [...page.querySelectorAll(".settings-table tbody tr")].find((tr) =>
+        tr.textContent?.includes("重要！"),
+      );
+      if (!row) throw new Error("the 重要！ row was not found");
+      fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "編集" }));
+    };
+    const readsOfImportant = () => usageCalls.filter((id) => id === "badge-important").length;
+
+    // The first opening reads the count, and arming the
+    // delete stands the count's note beside the button.
+    openImportant();
+    await waitFor(() => expect(readsOfImportant()).toBe(1));
+    fireEvent.click(inPage.getByRole("button", { name: "削除" }));
+    expect(await inPage.findByText(/行事1件/)).toBeInTheDocument();
+
+    // Back to the list and in again: the count is read
+    // afresh, and the delete stands unarmed — the armed
+    // 本当に削除 of the last visit is gone, so no one-press
+    // delete waits without its warning.
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
+    openImportant();
+    await waitFor(() => expect(readsOfImportant()).toBe(2));
+    expect(inPage.getByRole("button", { name: "削除" })).toBeInTheDocument();
+    expect(inPage.queryByRole("button", { name: "本当に削除" })).not.toBeInTheDocument();
+    fireEvent.click(inPage.getByRole("button", { name: "削除" }));
+    expect(await inPage.findByText(/行事1件/)).toBeInTheDocument();
+
+    // 変更をやめる keeps the count as well: reopen, change
+    // the word, give the change up, and arming the delete
+    // still stands the note — with no further read.
+    fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
+    openImportant();
+    await waitFor(() => expect(readsOfImportant()).toBe(3));
+    fireEvent.change(inPage.getByLabelText("バッジの言葉"), { target: { value: "重要" } });
+    fireEvent.click(inPage.getByRole("button", { name: "変更をやめる" }));
+    fireEvent.click(inPage.getByRole("button", { name: "削除" }));
+    expect(await inPage.findByText(/行事1件/)).toBeInTheDocument();
+    expect(readsOfImportant()).toBe(3);
+  }, 20000);
 });
