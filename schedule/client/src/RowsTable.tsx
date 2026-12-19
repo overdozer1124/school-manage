@@ -660,6 +660,9 @@ export function TableBodyCell({
               const piece = pieceOf(entry) as SpanPiece;
               const label = spanLabel(model.style, piece, entry.text);
               if (!label) return null;
+              const badge = label.quiet
+                ? null
+                : badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record));
               return (
                 <span
                   key={`label:${piece.key}`}
@@ -670,6 +673,11 @@ export function TableBodyCell({
                   }
                   className={`v-strip span-label${label.quiet ? " span-label-quiet" : ""} ${entryStyleClassName(entryStyleOf(entry.record))}`}
                 >
+                  {badge ? (
+                    <>
+                      <BadgeMark badge={badge} />{" "}
+                    </>
+                  ) : null}
                   {label.text}
                 </span>
               );

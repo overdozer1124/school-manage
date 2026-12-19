@@ -318,9 +318,8 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
   const moveEventRef = useRef(moveEvent);
   moveEventRef.current = moveEvent;
 
-  // An absence line's move (Issue #267): each member through its
-  // own update, against its own revision; a failure part way
-  // re-reads the range, so the table shows what the server holds.
+  // 併記した出張は1人ずつ保存する。途中で失敗したら、保存後の
+  // revision で書き戻し、その後に他の人が加えた変更は上書きしない。
   const moveAbsences = useCallback(
     async (
       members: Record<string, unknown>[],
@@ -333,13 +332,15 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
       if (!first) return;
       const span = absenceSpan(first);
       const firstNext = movedAbsenceRecord(first, grabDate, targetDate);
+      const saved: { id: string; revision: number; absence: Record<string, unknown> }[] = [];
       try {
         for (const member of members) {
           const id = stringField(member, "id");
           const revision = revisionOf(member);
           const next = movedAbsenceRecord(member, grabDate, targetDate);
-          if (!next || !id || revision === null) continue;
-          await ed.api.updateAbsence({ id, revision, absence: next });
+          if (!next || !id || revision === null) throw new Error("出張の情報が不足しています");
+          const { record } = await ed.api.updateAbsence({ id, revision, absence: next });
+          saved.push({ id, revision: revisionOf(record) ?? revision + 1, absence: member });
         }
         if (!mountedRef.current) return;
         ed.onSaved();
@@ -359,6 +360,14 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
           setJustMovedId(null);
         }, MOVED_MARK_MS);
       } catch (cause) {
+        let restoreFailed = false;
+        for (const original of saved.reverse()) {
+          try {
+            await ed.api.updateAbsence(original);
+          } catch {
+            restoreFailed = true;
+          }
+        }
         if (!mountedRef.current) return;
         if (cause instanceof UnauthorizedError) {
           ed.onUnauthorizedError();
@@ -366,7 +375,9 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
         }
         ed.onSaved();
         setMovedNotice(null);
-        if (cause instanceof ApiError && cause.status === 409) {
+        if (restoreFailed) {
+          setNotice("一部の出張を元に戻せませんでした。参加者ごとの日程を確認してください。");
+        } else if (cause instanceof ApiError && cause.status === 409) {
           setNotice(
             "他の人がこの予定を変更したため、移動できませんでした。最新の内容に戻しました。",
           );

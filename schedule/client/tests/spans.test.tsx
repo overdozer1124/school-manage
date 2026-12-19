@@ -1,6 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { ApiError } from "../src/api";
+import { RowsTable } from "../src/RowsTable";
 import { App } from "../src/App";
 import { createDevApi } from "../src/devAdapter";
 
@@ -268,6 +270,75 @@ describe("the review's fixes (Issue #267)", () => {
     expect(lanes).toBeGreaterThanOrEqual(2);
     expect(col.style.width).toBe(`${150 + lanes * 8}px`);
   }, 20000);
+
+  it.each(["arrow", "line"] as const)(
+    "公開画面の縦書き列では期間予定の表示初日だけバッジを付ける（%s）",
+    async (spanStyle) => {
+      const api = withEventColumn(createDevApi(), { verticalWriting: true });
+      const bootstrap = await api.getBootstrap();
+      const range = await api.getRange({
+        viewId: "view-month-staff",
+        from: "2026-11-04",
+        to: "2026-11-06",
+      });
+      for (const day of range.days) {
+        for (const event of day.events) {
+          if (event["title"] === "修学旅行") event["badgeId"] = "trip";
+        }
+      }
+      const badges = [{ id: "trip", label: "重要", color: "red", sort: 1 }];
+      render(<RowsTable bootstrap={{ ...bootstrap, spanStyle, badges }} range={range} />);
+      const first = cellWith("2026-11-04", "修学旅行");
+      expect(first.querySelector(".v-strip.span-label .entry-badge")).toHaveTextContent("重要");
+      expect(document.querySelectorAll(".v-strip.span-label .entry-badge")).toHaveLength(1);
+    },
+  );
+
+  it.each([false, true])(
+    "併記した出張の2人目が競合したら1人目を元に戻す（復元時の競合あり=%s）",
+    async (restoreConflict) => {
+      const base = createDevApi();
+      const input = { viewId: "view-month-staff", from: "2026-11-04", to: "2026-11-06" };
+      const trip = (await base.getRange(input)).days[0]?.absences.find(
+        (record) => record["id"] === "abs-span-1",
+      );
+      if (!trip) throw new Error("県外視察がありません");
+      await base.createAbsence({ absence: { ...trip, id: "abs-join", staffId: "teacher-3" } });
+      const calls: Parameters<Api["updateAbsence"]>[0][] = [];
+      await openApp({
+        ...base,
+        updateAbsence: async (change) => {
+          calls.push(change);
+          if (calls.length === 2 || (restoreConflict && calls.length === 3)) {
+            throw new ApiError(409, "revision conflict");
+          }
+          return base.updateAbsence(change);
+        },
+      });
+      const cell = cellWith("2026-11-05", "県外視察");
+      expect(cell).toHaveTextContent("・");
+      const seg = cell.querySelector(":scope > button.span-seg") as HTMLElement;
+      document.elementFromPoint = () => rowOf("2026-11-12").querySelector("td[data-drop-date]");
+      fireEvent.pointerDown(seg, { clientX: 10, clientY: 10, button: 0, pointerType: "mouse" });
+      fireEvent.pointerMove(window, { clientX: 90, clientY: 60 });
+      fireEvent.pointerUp(window);
+      fireEvent.click(screen.getByRole("button", { name: "移す" }));
+      await screen.findByText(
+        restoreConflict ? /一部の出張を元に戻せません/ : /他の人がこの予定を変更/,
+      );
+      expect(calls).toHaveLength(3);
+      expect(calls[1]?.id).not.toBe(calls[0]?.id);
+      expect(calls[2]).toMatchObject({
+        id: calls[0]?.id,
+        revision: (calls[0]?.revision ?? 0) + 1,
+        absence: { fromDate: input.from, toDate: input.to },
+      });
+      if (!restoreConflict) {
+        const records = (await base.getRange(input)).days[0]?.absences;
+        expect(records?.filter((a) => a["purpose"] === "県外視察")).toHaveLength(2);
+      }
+    },
+  );
 
   it("moves a trip drawn across its days from its line (必須6)", async () => {
     const base = createDevApi();
