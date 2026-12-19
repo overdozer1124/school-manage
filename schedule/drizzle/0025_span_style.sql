@@ -1,0 +1,2 @@
+ALTER TABLE "school_settings" ADD COLUMN "span_style" text DEFAULT 'line' NOT NULL;--> statement-breakpoint
+ALTER TABLE "school_settings" ADD CONSTRAINT "school_settings_span_style_check" CHECK ("school_settings"."span_style" in ('line', 'arrow', 'frame'));

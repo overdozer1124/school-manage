@@ -114,6 +114,7 @@ export function createDefinitionActions(db: Db) {
         auth.schoolId,
         input.inputOpener,
         input.dutyConflictAbsenceKinds,
+        input.spanStyle,
       );
     }),
 

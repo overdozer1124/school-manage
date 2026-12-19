@@ -586,6 +586,7 @@ export async function saveSettings(
   schoolId: string,
   inputOpener: "popover" | "modal",
   dutyConflictAbsenceKinds?: string[] | null,
+  spanStyle?: "line" | "arrow" | "frame",
 ): Promise<SchoolSettingsRow> {
   // The conflict-kinds setting (Issue #31) is only written when
   // the caller names it: saveSettings also serves callers that
@@ -596,6 +597,12 @@ export async function saveSettings(
   if (dutyConflictAbsenceKinds !== undefined) {
     set.dutyConflictAbsenceKinds = dutyConflictAbsenceKinds;
     values.dutyConflictAbsenceKinds = dutyConflictAbsenceKinds;
+  }
+  // The span drawing (Issue #267) likewise: written only when
+  // named, so a save from the input settings keeps it.
+  if (spanStyle !== undefined) {
+    set.spanStyle = spanStyle;
+    values.spanStyle = spanStyle;
   }
   const rows = await db
     .insert(schoolSettings)

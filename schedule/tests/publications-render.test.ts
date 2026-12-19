@@ -1805,3 +1805,124 @@ describe("entry badges in the issued document (Issue #251)", () => {
     );
   });
 });
+
+describe("entries covering several days in the issued document (Issue #267, 論点6)", () => {
+  const trip = {
+    id: "ev-trip",
+    kind: "event",
+    title: "修学旅行",
+    datePrecision: "range",
+    startsOn: "2026-05-13",
+    endsOn: "2026-05-15",
+    time: null,
+  };
+  const meeting = {
+    id: "ev-meeting",
+    kind: "event",
+    title: "職員会議",
+    datePrecision: "day",
+    startsOn: "2026-05-14",
+    endsOn: "2026-05-14",
+    time: { kind: "clock", startsAt: "09:00" },
+  };
+  const mayDays = (from: number, to: number): RangeDay[] =>
+    Array.from({ length: to - from + 1 }, (_, i) => {
+      const d = day(`2026-05-${String(from + i).padStart(2, "0")}`);
+      d.events = [trip, meeting].filter((e) => d.date >= e.startsOn && d.date <= e.endsOn) as never;
+      return d;
+    });
+  const docInput = (
+    spanStyle: PrintContext["spanStyle"],
+    days: RangeDay[] = mayDays(12, 16),
+    layout = "month_rows",
+  ): RenderPublicationInput => {
+    const base = input(layout, days);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-events",
+          sourceKind: "event_category",
+          itemDefinitionId: null,
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          widthHint: null,
+          sort: 1,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    if (spanStyle) base.context.spanStyle = spanStyle;
+    return base;
+  };
+  const rowOf = (html: string, dayNum: number): string => {
+    const rows = html.split("\n").filter((line) => line.startsWith("<tr"));
+    return rows.find((r) => r.includes(`<span class="date-num">${dayNum}</span>`)) ?? "";
+  };
+
+  it("keeps the repetition when no school drawing is given", () => {
+    const html = renderPublicationDocument(docInput(undefined));
+    expect(html).not.toContain('class="span-seg');
+    expect(rowOf(html, 14)).toContain("修学旅行");
+  });
+
+  it("案C: draws the line down the left edge, the period on the first day, the name quiet after", () => {
+    const html = renderPublicationDocument(docInput("line"));
+    expect(rowOf(html, 13)).toContain('class="span-cell span-line"');
+    expect(rowOf(html, 13)).toContain("span-seg span-seg-line span-head");
+    expect(rowOf(html, 13)).toContain("修学旅行 13日〜15日");
+    expect(rowOf(html, 14)).toContain('<div class="span-label span-label-quiet">修学旅行</div>');
+    expect(rowOf(html, 15)).toContain("span-seg-line span-tail");
+    expect(rowOf(html, 12)).not.toContain("span-seg");
+    expect(rowOf(html, 16)).not.toContain("span-seg");
+  });
+
+  it("puts the spanning entry first and the day's other lines under it, right of the drawing", () => {
+    const row = rowOf(renderPublicationDocument(docInput("line")), 14);
+    // The timed meeting would lead by the time order (#228); the
+    // spanning trip stands first now, and the meeting after it.
+    expect(row.indexOf("span-label")).toBeLessThan(row.indexOf("職員会議"));
+    expect(row).toMatch(/padding-left:12px/);
+  });
+
+  it("案A: the name on the first day, an arrow running to the last", () => {
+    const html = renderPublicationDocument(docInput("arrow"));
+    expect(rowOf(html, 13)).toContain("span-seg-arrow span-head");
+    expect(rowOf(html, 13)).toContain('<div class="span-label">修学旅行</div>');
+    expect(rowOf(html, 14)).not.toContain("span-label");
+    expect(rowOf(html, 15)).toContain("span-seg-arrow span-tail");
+  });
+
+  it("案B: a frame over the days, the name shared out in vertical writing", () => {
+    const html = renderPublicationDocument(docInput("frame"));
+    expect(rowOf(html, 13)).toContain('<span class="span-frame-text">修学</span>');
+    expect(rowOf(html, 14)).toContain('<span class="span-frame-text">旅行</span>');
+    expect(rowOf(html, 13)).not.toContain("span-label");
+    expect(html).toMatch(/\.span-frame-text\s*\{[^}]*writing-mode:\s*vertical-rl/);
+  });
+
+  it("marks a period the issued month cuts", () => {
+    const html = renderPublicationDocument(docInput("line", mayDays(14, 20)));
+    expect(rowOf(html, 14)).toContain("span-cut-head");
+    expect(rowOf(html, 14)).toContain("修学旅行 13日〜15日");
+    const early = renderPublicationDocument(docInput("arrow", mayDays(10, 14)));
+    expect(rowOf(early, 14)).toContain("span-cut-tail");
+    expect(rowOf(early, 14)).toContain("（5月15日まで続く）");
+  });
+
+  it("leaves the two-column student table repeating, as its screen does", () => {
+    const html = renderPublicationDocument(docInput("line", mayDays(12, 16), "two_column"));
+    expect(html).not.toContain('class="span-cell');
+  });
+
+  it("keeps the snapshot's cell text the same on every day", () => {
+    const base = docInput("line");
+    const text = cellText(
+      base.range.days[2] as RangeDay,
+      base.range.view.columns[0] as never,
+      base.range.view.columns as never,
+      base.context,
+    );
+    expect(text).toContain("修学旅行");
+  });
+});

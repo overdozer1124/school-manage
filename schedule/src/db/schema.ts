@@ -60,10 +60,18 @@ export const schoolSettings = pgTable(
      * seeds are never put back under an admin who cleared them.
      */
     badgesSeededAt: timestamp("badges_seeded_at", { withTimezone: true }),
+    /**
+     * How an entry covering several days stands in the rows
+     * tables and the transposed table, and on their printed
+     * documents (Issue #267): "line" （案C, the default),
+     * "arrow" （案A） or "frame" （案B）. The school picks one.
+     */
+    spanStyle: text("span_style").default("line").notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     check("school_settings_input_opener_check", sql`${t.inputOpener} in ('popover', 'modal')`),
+    check("school_settings_span_style_check", sql`${t.spanStyle} in ('line', 'arrow', 'frame')`),
   ],
 );
 

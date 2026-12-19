@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { absenceKindSchema } from "@school-manage/calendar-types";
+import { absenceKindSchema, spanStyleSchema } from "@school-manage/calendar-types";
 
 /**
  * Payload shapes for the definition actions (Issue #27). The enums
@@ -139,6 +139,12 @@ export const saveSettingsInputSchema = z.object({
    * null counts every kind, a list counts only those kinds.
    */
   dutyConflictAbsenceKinds: z.array(absenceKindSchema).nullable().optional(),
+  /**
+   * How an entry covering several days stands in the tables
+   * (Issue #267). Optional like the kinds above: leaving it out
+   * keeps the stored drawing.
+   */
+  spanStyle: spanStyleSchema.optional(),
 });
 export type SaveSettingsInput = z.infer<typeof saveSettingsInputSchema>;
 
