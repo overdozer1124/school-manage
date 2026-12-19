@@ -246,19 +246,47 @@ export function fixedTableMinWidth(
   showEventTime: boolean,
   items: ItemDefinitionData[],
   dateWidth: number = DATE_COLUMN_WIDTH,
+  roomOf: (column: ViewColumnData) => number = () => 0,
 ): number {
   let total = dateWidth;
   for (const column of columns) {
-    const width = widthOf(column);
-    // A handed width stands inside its column's bounds, as
-    // on every other read (effectiveColumnWidth above): a
-    // stored width under the floor counts at the floor.
-    total +=
-      width == null
-        ? minColumnWidth(column, showEventTime, items)
-        : clampColumnWidth(column, width, showEventTime, items);
+    total += shownColumnWidth(column, widthOf(column), showEventTime, items, roomOf);
   }
   return total;
+}
+
+/** A column's least width as the table shows it: its floor,
+ *  plus the room its cells keep for the span drawing (Issue
+ *  #267 — the lanes on the cell's left edge, which the floor's
+ *  time column and title floor still need beside them). */
+function shownColumnFloor(
+  column: ViewColumnData,
+  showEventTime: boolean,
+  items: ItemDefinitionData[],
+  roomOf: (column: ViewColumnData) => number,
+): number {
+  return minColumnWidth(column, showEventTime, items) + Math.max(0, Math.ceil(roomOf(column)));
+}
+
+/** A column's width as the fixed table shows it: a handed
+ *  width inside its column's bounds, as on every other read
+ *  (effectiveColumnWidth above) — a stored width under the
+ *  floor counts at the floor — and never under the floor plus
+ *  the span drawing's room (Issue #267): a width stored before
+ *  the drawing needed the room still shows the lines whole,
+ *  the table scrolling sideways instead. The stored width is
+ *  not rewritten. An unsized column counts at that floor. */
+function shownColumnWidth(
+  column: ViewColumnData,
+  width: number | null,
+  showEventTime: boolean,
+  items: ItemDefinitionData[],
+  roomOf: (column: ViewColumnData) => number,
+): number {
+  const floor = shownColumnFloor(column, showEventTime, items, roomOf);
+  return width == null
+    ? floor
+    : Math.max(floor, clampColumnWidth(column, width, showEventTime, items));
 }
 
 /** The width each column of a fixed-layout table stands at,
@@ -282,16 +310,18 @@ export function fixedColumnWidths(
   availableWidth: number | null,
   items: ItemDefinitionData[],
   dateWidth: number = DATE_COLUMN_WIDTH,
+  roomOf: (column: ViewColumnData) => number = () => 0,
 ): number[] {
   // A handed width stands inside its column's bounds, as on
-  // every other read (effectiveColumnWidth above).
+  // every other read (effectiveColumnWidth above), and over the
+  // span drawing's room (shownColumnWidth).
   const widths = columns.map((column) => {
     const width = widthOf(column);
-    return width == null ? null : clampColumnWidth(column, width, showEventTime, items);
+    return width == null ? null : shownColumnWidth(column, width, showEventTime, items, roomOf);
   });
   const unsizedCount = widths.filter((w) => w == null).length;
   if (unsizedCount === 0) return widths as number[];
-  const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime, items, dateWidth);
+  const minTotal = fixedTableMinWidth(columns, widthOf, showEventTime, items, dateWidth, roomOf);
   const target = availableWidth == null ? minTotal : Math.max(minTotal, Math.round(availableWidth));
   const extra = target - minTotal;
   const share = Math.floor(extra / unsizedCount);
@@ -301,7 +331,7 @@ export function fixedColumnWidths(
     if (sized != null) return sized;
     const bonus = remainder > 0 ? 1 : 0;
     if (remainder > 0) remainder -= 1;
-    return minColumnWidth(column, showEventTime, items) + share + bonus;
+    return shownColumnFloor(column, showEventTime, items, roomOf) + share + bonus;
   });
 }
 

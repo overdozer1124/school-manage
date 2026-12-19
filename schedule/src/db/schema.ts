@@ -61,6 +61,13 @@ export const schoolSettings = pgTable(
      */
     badgesSeededAt: timestamp("badges_seeded_at", { withTimezone: true }),
     /**
+     * How an entry covering several days stands in the rows
+     * tables and the transposed table, and on their printed
+     * documents (Issue #267): "line" （案C, the default),
+     * "arrow" （案A） or "frame" （案B）. The school picks one.
+     */
+    spanStyle: text("span_style").default("line").notNull(),
+    /**
      * Who may see the staff's requests (Issue #266 論点4, ODN's
      * decision 2026-12-19: 「公開範囲は設定で変えられるように」):
      * "requester_and_editors" — the person who sent it, the
@@ -73,6 +80,7 @@ export const schoolSettings = pgTable(
   },
   (t) => [
     check("school_settings_input_opener_check", sql`${t.inputOpener} in ('popover', 'modal')`),
+    check("school_settings_span_style_check", sql`${t.spanStyle} in ('line', 'arrow', 'frame')`),
     check(
       "school_settings_request_visibility_check",
       sql`${t.requestVisibility} in ('requester_and_editors', 'all_staff')`,

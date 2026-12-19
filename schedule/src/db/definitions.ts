@@ -586,6 +586,7 @@ export async function saveSettings(
   schoolId: string,
   inputOpener: "popover" | "modal",
   dutyConflictAbsenceKinds?: string[] | null,
+  spanStyle?: "line" | "arrow" | "frame",
   requestVisibility?: "requester_and_editors" | "all_staff",
 ): Promise<SchoolSettingsRow> {
   // The conflict-kinds setting (Issue #31) is only written when
@@ -597,6 +598,12 @@ export async function saveSettings(
   if (dutyConflictAbsenceKinds !== undefined) {
     set.dutyConflictAbsenceKinds = dutyConflictAbsenceKinds;
     values.dutyConflictAbsenceKinds = dutyConflictAbsenceKinds;
+  }
+  // The span drawing (Issue #267) likewise: written only when
+  // named, so a save from the input settings keeps it.
+  if (spanStyle !== undefined) {
+    set.spanStyle = spanStyle;
+    values.spanStyle = spanStyle;
   }
   // The request visibility (Issue #266) follows the same rule:
   // only a caller who names it changes it.

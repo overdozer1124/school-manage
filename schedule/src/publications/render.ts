@@ -6,11 +6,23 @@ import {
   formatGroupedValues,
   groupSameValues,
   leaveSlotsDisplayText,
+  lineSpanKey,
+  lineSpanPeriod,
+  spanColor,
+  spanFrameChunk,
+  spanLabel,
+  spanLaneCount,
+  spanLinesFirst,
+  spanPiecesForDates,
+  spanAccessibleText,
   weekStartOf,
   weekdayOf,
   type EntryTextColor,
   type LeaveSlot,
   type LeaveSlotsTime,
+  type SpanItem,
+  type SpanPiece,
+  type SpanStyle,
   type Weekday,
 } from "@school-manage/calendar-types";
 import type { DefinitionSet } from "../db/definitions.js";
@@ -111,6 +123,12 @@ export interface PrintContext {
    *  prints plain Saturdays and Sundays without their colour;
    *  a holiday keeps its own. Undefined colours them. */
   weekendColor?: boolean;
+  /** The school's drawing for an entry covering several days
+   *  (Issue #267): the rows tables draw it across its days the
+   *  way the screen does. Undefined — a caller that does not
+   *  speak for a school — keeps the long-standing repetition on
+   *  every day. */
+  spanStyle?: SpanStyle;
 }
 
 export interface RenderPublicationInput {
@@ -653,7 +671,17 @@ function absenceLineEntries(
   absences: Record_[],
   ctx: PrintContext,
   date: string,
-): { record: Record_; text: string }[] {
+  splitByPeriod = false,
+): { record: Record_; text: string; members: Record_[] }[] {
+  // A span column (Issue #267) gathers only absences that also
+  // share their period, as the screen's span tables do, so a
+  // colleague joining part of a trip never breaks the trip's
+  // line across its days.
+  const keyOf = (absence: Record_): string | null => {
+    const key = absenceGroupKey(absence);
+    if (key === null || !splitByPeriod) return key;
+    return `${key}\n${stringField(absence, "fromDate") ?? ""}~${stringField(absence, "toDate") ?? ""}`;
+  };
   const staffOrder = new Map(ctx.staff.map((s, i) => [s["id"] as string, i]));
   const memberOrder = (absence: Record_): number => {
     const roleId = stringField(absence, "roleId");
@@ -665,19 +693,19 @@ function absenceLineEntries(
   };
   const groups = new Map<string, Record_[]>();
   for (const absence of absences) {
-    const key = absenceGroupKey(absence);
+    const key = keyOf(absence);
     if (key === null) continue;
     const members = groups.get(key) ?? [];
     members.push(absence);
     groups.set(key, members);
   }
-  const entries: { record: Record_; text: string }[] = [];
+  const entries: { record: Record_; text: string; members: Record_[] }[] = [];
   const emitted = new Set<string>();
   for (const absence of absences) {
-    const key = absenceGroupKey(absence);
+    const key = keyOf(absence);
     const members = key === null ? undefined : groups.get(key);
     if (!members || members.length < 2) {
-      entries.push({ record: absence, text: absenceLineText(absence, ctx) });
+      entries.push({ record: absence, text: absenceLineText(absence, ctx), members: [absence] });
       continue;
     }
     if (emitted.has(key as string)) continue;
@@ -685,7 +713,11 @@ function absenceLineEntries(
     const ordered = [...members].sort((a, b) => memberOrder(a) - memberOrder(b));
     const first = ordered[0] as Record_;
     const names = ordered.map((m) => staffName(ctx, stringField(m, "staffId"))).join("・");
-    entries.push({ record: first, text: absenceLineTextWithName(first, ctx, names) });
+    entries.push({
+      record: first,
+      text: absenceLineTextWithName(first, ctx, names),
+      members: ordered,
+    });
   }
   return entries;
 }
@@ -718,6 +750,31 @@ function entryStyledLines(
   columns: ViewColumnRow[],
   ctx: PrintContext,
 ): StyledPrintLine[] {
+  return entryRichLines(day, column, columns, ctx).map((line) => ({
+    text: line.text,
+    style: line.style,
+    badge: line.badge,
+  }));
+}
+
+/** One entry line with what it stands for: the kind and the
+ *  records behind it (a gathered absence line's members), so
+ *  the span drawing (Issue #267) can tell a line that covers
+ *  several days. */
+interface RichPrintLine extends StyledPrintLine {
+  badge: PrintBadge | null;
+  kind: "event" | "absence";
+  record: Record_;
+  members: Record_[];
+}
+
+function entryRichLines(
+  day: RangeDay,
+  column: ViewColumnRow,
+  columns: ViewColumnRow[],
+  ctx: PrintContext,
+  splitByPeriod = false,
+): RichPrintLine[] {
   // The shared entry order (Issues #178 and #228) arranges
   // the lines here exactly as on screen: clock-timed lines
   // first in start-time order, the rest by the day's saved
@@ -726,16 +783,18 @@ function entryStyledLines(
     events: Record_[],
     absences: Record_[],
     absenceFamily: boolean,
-  ): StyledPrintLine[] => {
+  ): RichPrintLine[] => {
     const entries = [
       ...events.map((e) => ({
         kind: "event" as const,
         record: e,
+        members: [e],
         text: `${printedEventTimeText(e, ctx)}${absenceFamily && provisionalTemplateOf(e, ctx) ? provisionalLineText(e, ctx) : eventTitle(e)}`,
       })),
-      ...absenceLineEntries(absences, ctx, day.date).map((a) => ({
+      ...absenceLineEntries(absences, ctx, day.date, splitByPeriod).map((a) => ({
         kind: "absence" as const,
         record: a.record,
+        members: a.members,
         text: a.text,
       })),
     ];
@@ -745,6 +804,9 @@ function entryStyledLines(
       day.entryOrder,
       (entry) => clockStartMinutes(entry.record["time"]),
     ).map((entry) => ({
+      kind: entry.kind,
+      record: entry.record,
+      members: entry.members,
       text: entry.text,
       style: recordStyle(entry.record),
       badge: recordBadge(entry.record, ctx),
@@ -1166,6 +1228,150 @@ function cellHtml(
   return esc(dayAttributeText(day));
 }
 
+/** Whether a column's cells draw an entry covering several days
+ *  across its days (Issue #267): an entry column — the event
+ *  column, or an event-list item's — in either writing. A column
+ *  in vertical writing draws the same pieces on its left edge,
+ *  its labels and other lines standing as upright strips beside
+ *  them. */
+function isSpanColumn(column: ViewColumnRow, ctx: PrintContext): boolean {
+  if (column.sourceKind === "event_category") return true;
+  if (column.sourceKind !== "daily_item") return false;
+  const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  return item?.valueType === "event_list";
+}
+
+/** One span column's days: each day's entry lines, the spanning
+ *  lines' keys, and each day's pieces from the shared model. */
+interface SpanColumnPlan {
+  lines: RichPrintLine[][];
+  keys: (string | null)[][];
+  pieces: SpanPiece[][];
+}
+
+function spanColumnPlan(
+  days: RangeDay[],
+  column: ViewColumnRow,
+  columns: ViewColumnRow[],
+  ctx: PrintContext,
+): SpanColumnPlan {
+  const lines = days.map((day) => entryRichLines(day, column, columns, ctx, true));
+  const keys = lines.map((dayLines) =>
+    dayLines.map((line) =>
+      lineSpanPeriod(line.kind, line.members) ? lineSpanKey(line.kind, line.members) : null,
+    ),
+  );
+  const items: SpanItem[][] = lines.map((dayLines) =>
+    dayLines.flatMap((line) => {
+      const period = lineSpanPeriod(line.kind, line.members);
+      return period ? [{ key: lineSpanKey(line.kind, line.members), period }] : [];
+    }),
+  );
+  return {
+    lines,
+    keys,
+    pieces: spanPiecesForDates(
+      days.map((d) => d.date),
+      items,
+    ),
+  };
+}
+
+/** A lane's step across the cell's left edge: 8px for the line
+ *  and the arrow, a frame's width for the frame. */
+function spanLaneLeft(style: SpanStyle, lane: number): string {
+  return style === "frame" ? `calc(2px + ${lane} * 1.7em)` : `${2 + lane * 8}px`;
+}
+
+function spanGutter(style: SpanStyle, lanes: number): string {
+  return style === "frame" ? `calc(4px + ${lanes} * 1.7em)` : `${4 + lanes * 8}px`;
+}
+
+/** The classes that say where a piece stands in its period. */
+function spanPieceClasses(piece: SpanPiece): string {
+  const last = piece.shownIndex === piece.shownCount - 1;
+  return [
+    piece.isStart ? " span-head" : "",
+    piece.isEnd ? " span-tail" : "",
+    piece.shownIndex === 0 && piece.startsBefore ? " span-cut-head" : "",
+    last && piece.endsAfter ? " span-cut-tail" : "",
+  ].join("");
+}
+
+/**
+ * One span cell as printed (Issue #267, 論点6): the day's pieces
+ * of the spanning lines drawn down the cell's left edge in their
+ * lanes — the line, the arrow or the frame the school chose, the
+ * frame standing its share of the name in vertical writing — the
+ * labels the drawing writes (the period on the first day, …) at
+ * the head of the cell, and the day's other lines under them, so
+ * nothing the drawing carries covers another line. The cell
+ * keeps room for its lanes on the left.
+ */
+function spanCellHtml(
+  style: SpanStyle,
+  dayLines: RichPrintLine[],
+  dayKeys: (string | null)[],
+  pieces: SpanPiece[],
+  lineClass: string,
+  vertical = false,
+): { attrs: string; inner: string } {
+  const pieceByKey = new Map(pieces.map((p) => [p.key, p]));
+  const indexed = dayLines.map((line, i) => ({ line, key: dayKeys[i] ?? null }));
+  const { spans, rest } = spanLinesFirst(indexed, (entry) =>
+    entry.key !== null ? pieceByKey.get(entry.key)?.lane : undefined,
+  );
+  const lanes = spanLaneCount(pieces);
+  let frameHeight = 0;
+  const segments = spans
+    .map(({ line, key }) => {
+      const piece = pieceByKey.get(key as string) as SpanPiece;
+      const own = line.style.textColor ? ENTRY_TEXT_COLOR_HEX[line.style.textColor] : null;
+      const color = spanColor(piece.lane, own);
+      const chunk = style === "frame" ? spanFrameChunk(piece, line.text) : "";
+      // 案B writes no label: the line's badge stands in the frame
+      // on its first shown day, before the name (Issue #267
+      // review), so the frame keeps room for it too.
+      const badge = chunk && piece.shownIndex === 0 && line.badge ? line.badge : null;
+      const badgeChars = badge ? Array.from(badge.label).length + 1 : 0;
+      frameHeight = Math.max(frameHeight, Array.from(chunk).length + badgeChars);
+      return `<div class="span-seg span-seg-${style}${spanPieceClasses(piece)}" style="left:${spanLaneLeft(style, piece.lane)};color:${color}" title="${esc(spanAccessibleText(piece, line.text))}">${
+        chunk
+          ? `<span class="span-frame-text">${badge ? badgeHtml(badge) : ""}${esc(chunk)}</span>`
+          : ""
+      }</div>`;
+    })
+    .join("");
+  const labels = spans
+    .map(({ line, key }) => {
+      const piece = pieceByKey.get(key as string) as SpanPiece;
+      const label = spanLabel(style, piece, line.text);
+      if (!label) return "";
+      const own = line.style.textColor ? ENTRY_TEXT_COLOR_HEX[line.style.textColor] : null;
+      const tag = vertical ? "span" : "div";
+      return `<${tag} class="${vertical ? "v-strip " : ""}span-label${label.quiet ? " span-label-quiet" : ""}${styleSuffix(line.style)}"><span class="span-dot" style="color:${spanColor(piece.lane, own)}"></span>${entryLineHtml(label.text, label.quiet ? null : line.badge)}</${tag}>`;
+    })
+    .join("");
+  const restHtml = rest
+    .map(({ line }) =>
+      vertical
+        ? `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</span>`
+        : `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge)}</div>`,
+    )
+    .join("");
+  // A column in vertical writing (Issue #241) stands the labels
+  // and the other lines as upright strips side by side, the
+  // labels first, as its cells always stand their lines.
+  const wrap = (html: string): string =>
+    vertical && html !== "" ? `<span class="cell-vertical">${html}</span>` : html;
+  if (lanes === 0) return { attrs: "", inner: wrap(restHtml) };
+  const height = frameHeight > 0 ? `;height:calc(${frameHeight} * 0.9em + 10px)` : "";
+  return {
+    attrs: ` class="span-cell span-${style}" style="padding-left:${spanGutter(style, lanes)}${height}"`,
+    inner: `${segments}${wrap(`${labels}${restHtml}`)}`,
+  };
+}
+
 /** One daily_item cell's joined value as printed — the
  *  screen's SegmentedText (client/src/cellText.tsx) drawn the
  *  same way: the value split at its "／"s, each part in a span
@@ -1488,12 +1694,40 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
       }</th>`;
     })
     .join("");
-  const tableHtml = (days: RangeDay[]): string => {
+  // The span drawing (Issue #267, 論点6): the rows tables — the
+  // month and week rows — draw an entry covering several days
+  // across its days, as the school chose. The two-column
+  // student table and the year table keep the repetition, as
+  // their screens do (論点2).
+  const spanStyle = ctx.spanStyle;
+  const tableHtml = (days: RangeDay[], drawSpans = false): string => {
+    const plans = new Map<string, SpanColumnPlan>();
+    if (drawSpans && spanStyle) {
+      for (const column of columns) {
+        if (isSpanColumn(column, ctx)) {
+          plans.set(column.id, spanColumnPlan(days, column, columns, ctx));
+        }
+      }
+    }
     const rows = days
-      .map((day) => {
+      .map((day, dayIndex) => {
         const mark = dayMark(day, ctx);
         const cells = columns
-          .map((column) => `<td>${cellHtml(day, column, columns, ctx, narrowColumns)}</td>`)
+          .map((column) => {
+            const plan = plans.get(column.id);
+            if (plan && spanStyle) {
+              const cell = spanCellHtml(
+                spanStyle,
+                plan.lines[dayIndex] ?? [],
+                plan.keys[dayIndex] ?? [],
+                plan.pieces[dayIndex] ?? [],
+                narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line",
+                column.verticalWriting === true,
+              );
+              return `<td${cell.attrs}>${cell.inner}</td>`;
+            }
+            return `<td>${cellHtml(day, column, columns, ctx, narrowColumns)}</td>`;
+          })
           .join("");
         return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span>${weekdaySpan(day.date, ctx)}${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
       })
@@ -1621,7 +1855,7 @@ ${rows}
   } else if (layout === "calendar_grid") {
     tableSection = calendarGridHtml();
   } else {
-    tableSection = tableHtml(range.days);
+    tableSection = tableHtml(range.days, true);
   }
 
   // The undecided section names the issued period's own
@@ -1719,6 +1953,32 @@ td.cal-cell.outside .cal-date { color: #aaa; font-weight: 400; }
 .cal-sub { font-size: 0.85em; color: #555; }
 .cal-weekday.wd-sat { color: #2563eb; }
 .cal-weekday.wd-sun { color: #b91c1c; }
+td.span-cell { position: relative; }
+.span-seg { position: absolute; top: 0; bottom: 0; box-sizing: border-box; }
+.span-seg.span-head { top: 3px; }
+.span-seg.span-tail { bottom: 3px; }
+.span-seg-line { width: 0; border-left: 4px solid currentColor; }
+.span-seg-line.span-head { border-top-left-radius: 2px; border-top-right-radius: 2px; }
+.span-seg-line.span-tail { border-bottom-left-radius: 2px; border-bottom-right-radius: 2px; }
+.span-seg-arrow { width: 0; margin-left: 1px; border-left: 2px solid currentColor; }
+.span-seg-arrow.span-head::before { content: ""; position: absolute; top: -2px; left: -4px; width: 0; height: 0; border: 3px solid currentColor; border-radius: 50%; }
+.span-seg-arrow.span-tail::after { content: ""; position: absolute; bottom: -1px; left: -6px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid currentColor; }
+.span-seg-line.span-cut-head, .span-seg-arrow.span-cut-head { top: 10px; }
+.span-seg-line.span-cut-tail, .span-seg-arrow.span-cut-tail { bottom: 10px; }
+.span-seg-line.span-cut-head::before, .span-seg-line.span-cut-tail::after, .span-seg-arrow.span-cut-head::before, .span-seg-arrow.span-cut-tail::after { content: ""; position: absolute; height: 10px; border-left-style: dotted; border-left-color: currentColor; }
+.span-seg-line.span-cut-head::before, .span-seg-line.span-cut-tail::after { left: -4px; border-left-width: 4px; }
+.span-seg-arrow.span-cut-head::before, .span-seg-arrow.span-cut-tail::after { left: -2px; border-left-width: 2px; }
+.span-seg-line.span-cut-head::before, .span-seg-arrow.span-cut-head::before { top: -10px; }
+.span-seg-line.span-cut-tail::after, .span-seg-arrow.span-cut-tail::after { bottom: -10px; }
+.span-seg-frame { width: 1.5em; border-left: 1.5px solid currentColor; border-right: 1.5px solid currentColor; display: flex; justify-content: center; }
+.span-seg-frame.span-head { border-top: 1.5px solid currentColor; border-top-left-radius: 4px; border-top-right-radius: 4px; }
+.span-seg-frame.span-tail { border-bottom: 1.5px solid currentColor; border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
+.span-seg-frame.span-cut-head { border-top: 1.5px dashed currentColor; }
+.span-seg-frame.span-cut-tail { border-bottom: 1.5px dashed currentColor; }
+.span-frame-text { writing-mode: vertical-rl; font-size: 0.85em; line-height: 1.1; padding-top: 4px; color: #111; }
+.span-frame-text .entry-badge { padding: 2px 0; margin-bottom: 2px; }
+.span-label-quiet { font-size: 0.85em; color: #666; }
+.span-dot { display: inline-block; width: 0; height: 0; margin-right: 3px; border: 2.5px solid currentColor; border-radius: 50%; vertical-align: 0.15em; }
 section.undecided { margin-top: 10px; }
 section.undecided h2 { font-size: 1.1em; margin: 0 0 4px; }
 section.undecided ul { margin: 0; padding-left: 18px; }

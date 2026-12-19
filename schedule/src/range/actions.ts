@@ -25,7 +25,7 @@ import { deriveDutyConflictsForRange, deriveDutyWarningsForRange } from "../duti
 import type { DutyPlatformSource } from "../duties/platformSource.js";
 import { scheduleAction, schedulePermissions } from "../permissions.js";
 import { maybeAutoApplyStandardSetup } from "../standardSetup.js";
-import { STANDARD_OPENING_VIEW_NAME } from "@school-manage/calendar-types";
+import { STANDARD_OPENING_VIEW_NAME, parseSpanStyle } from "@school-manage/calendar-types";
 import { unwrapPlatformResult, type PlatformApiClient } from "../platformClient.js";
 import {
   MAX_RANGE_DAYS,
@@ -630,6 +630,10 @@ export function createRangeActions(
         roles,
         roleAssignments,
         inputOpener: definitionSet.settings?.inputOpener ?? "popover",
+        // How an entry covering several days stands in the
+        // tables (Issue #267): the school's choice, or 案C for a
+        // school with no settings row yet.
+        spanStyle: parseSpanStyle(definitionSet.settings?.spanStyle),
         masters: { staff, grades, dayPatterns },
         // The oldest school year with a dated record anywhere
         // (Issue #252 論点3): the year list in the period move

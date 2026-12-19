@@ -493,4 +493,31 @@ describe.skipIf(!url)("schedule definitions", () => {
     expect(set.settings?.inputOpener).toBe("modal");
     expect(set.settings?.presetKey).toBe("junior_high");
   });
+
+  it("saves the span drawing, defaults to 案C, and keeps it when a save leaves it out (Issue #267)", async () => {
+    const school = "school-span";
+    const admin = auth(school, "Admin");
+    const first = await actions.saveSettings.run(admin, { inputOpener: "popover" });
+    expect(first.spanStyle).toBe("line");
+    const saved = await actions.saveSettings.run(admin, {
+      inputOpener: "popover",
+      spanStyle: "frame",
+    });
+    expect(saved.spanStyle).toBe("frame");
+    // A save from the input settings names no drawing: the
+    // stored one stands.
+    await actions.saveSettings.run(admin, { inputOpener: "modal" });
+    const set = await actions.getDefinitions.run(admin, null);
+    expect(set.settings?.spanStyle).toBe("frame");
+    expect(set.settings?.inputOpener).toBe("modal");
+    await expect(
+      actions.saveSettings.run(admin, { inputOpener: "popover", spanStyle: "bar" }),
+    ).rejects.toThrow();
+    await expect(
+      actions.saveSettings.run(auth(school, "Editor"), {
+        inputOpener: "popover",
+        spanStyle: "arrow",
+      }),
+    ).rejects.toBeTruthy();
+  });
 });

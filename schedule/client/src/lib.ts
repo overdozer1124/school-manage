@@ -1195,6 +1195,23 @@ export function absenceSpan(
   return { start, end };
 }
 
+/** The record of an absence moved by drag & drop (Issue #267,
+ *  論点5 — a period drawn across its days moves as a whole, the
+ *  absence's like the event's): the same record with its
+ *  fromDate / toDate shifted so the grabbed day lands on the
+ *  drop day. Null when there is nothing to move. */
+export function movedAbsenceRecord(
+  absence: Record<string, unknown>,
+  grabDate: string,
+  dropDate: string,
+): Record<string, unknown> | null {
+  const span = absenceSpan(absence);
+  if (!span) return null;
+  const delta = dayDiff(grabDate, dropDate);
+  if (delta === 0) return null;
+  return { ...absence, fromDate: addDays(span.start, delta), toDate: addDays(span.end, delta) };
+}
+
 /**
  * Lane assignment for one week's period bars (Issue #43): bars
  * that overlap in time may not share a lane, so each bar takes
@@ -1986,7 +2003,19 @@ export function absenceDisplayEntries(
   bootstrap: BootstrapData,
   date: string,
   showTime = true,
+  splitByPeriod = false,
 ): AbsenceDisplayEntry[] {
+  // The span drawing (Issue #267) reads a gathered line across
+  // its days, so a table that draws it gathers only absences
+  // that also share their period: a colleague joining for part
+  // of a trip stands on a line of their own those days, and the
+  // trip's own line runs on unbroken. Every other table keeps
+  // the per-day gathering as decided (Issue #226).
+  const keyOf = (absence: Record<string, unknown>): string | null => {
+    const key = absenceGroupKey(absence);
+    if (key === null || !splitByPeriod) return key;
+    return `${key}\n${stringField(absence, "fromDate") ?? ""}~${stringField(absence, "toDate") ?? ""}`;
+  };
   const staffOrder = new Map(bootstrap.masters.staff.map((s, i) => [s.id, i]));
   const memberOrder = (absence: Record<string, unknown>): number => {
     const roleId = stringField(absence, "roleId");
@@ -1998,7 +2027,7 @@ export function absenceDisplayEntries(
   };
   const groups = new Map<string, Record<string, unknown>[]>();
   for (const absence of absences) {
-    const key = absenceGroupKey(absence);
+    const key = keyOf(absence);
     if (key === null) continue;
     const members = groups.get(key) ?? [];
     members.push(absence);
@@ -2007,7 +2036,7 @@ export function absenceDisplayEntries(
   const entries: AbsenceDisplayEntry[] = [];
   const emitted = new Set<string>();
   for (const absence of absences) {
-    const key = absenceGroupKey(absence);
+    const key = keyOf(absence);
     const members = key === null ? undefined : groups.get(key);
     if (!members || members.length < 2) {
       entries.push({
