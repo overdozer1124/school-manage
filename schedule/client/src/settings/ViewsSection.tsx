@@ -1,10 +1,12 @@
-import { useEffect, useState, type DragEvent as ReactDragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "react";
+import { COL_HEAD_CLASS, COL_HEAD_LABEL_CLASS, useHeadingFit } from "../headingFit";
 import {
   COLUMN_WIDTH_MAX,
   DATE_COLUMN_WIDTH,
   clampColumnWidth,
   headingStandsVertical,
   minColumnWidth,
+  columnMayStandNarrow,
 } from "../columnWidth";
 import { NavIcon } from "../NavIcon";
 import { EmptyState, Panel, ScreenHead, Switch, useListReturn } from "./ui";
@@ -90,6 +92,10 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   const [addRef, setAddRef] = useState("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  // The preview's column headings follow the tables' size rule
+  // (Issue #271 論点1): 18px where the column carries it.
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  useHeadingFit(previewRef);
 
   const selected = views.find((v) => v.id === selectedId) ?? null;
 
@@ -686,7 +692,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
               </fieldset>
             </Panel>
             <Panel title="仕上がりの見本">
-              <div className="sx-preview">
+              <div ref={previewRef} className="sx-preview">
                 <table
                   className={`rows-table settings-preview${
                     form.columns.some((c) => c.widthHint != null) ? " cols-fixed" : ""
@@ -720,9 +726,12 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                       {form.columns.map((column, i) => (
                         <th
                           key={column.id}
-                          className={`settings-preview-head${dragClass(i)}${
-                            column.verticalWriting ? " col-vertical" : ""
-                          }`}
+                          className={`${COL_HEAD_CLASS} settings-preview-head${dragClass(i)}${
+                            // The same side padding as the tables' own
+                            // heading (Issue #271 review, MUST 3), so the
+                            // preview's heading has the same room.
+                            columnMayStandNarrow(column, items) ? " col-narrow" : ""
+                          }${column.verticalWriting ? " col-vertical" : ""}`}
                           title="ドラッグで並び替え"
                           {...columnDragProps(i)}
                         >
@@ -748,7 +757,9 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                           ) ? (
                             <span className="v-head">{columnLabel(column, previewBootstrap)}</span>
                           ) : (
-                            columnLabel(column, previewBootstrap)
+                            <span className={COL_HEAD_LABEL_CLASS}>
+                              {columnLabel(column, previewBootstrap)}
+                            </span>
                           )}
                         </th>
                       ))}

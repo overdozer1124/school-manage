@@ -1,4 +1,5 @@
-import { Fragment } from "react";
+import { Fragment, useRef } from "react";
+import { COL_HEAD_CLASS, COL_HEAD_LABEL_CLASS, useHeadingFit } from "./headingFit";
 import type { CellEditorContext } from "./cells";
 import {
   DATE_COLUMN_WIDTH,
@@ -106,11 +107,14 @@ export function YearTable({
         bootstrap.itemDefinitions,
       )
     : null;
+  // The column headings' size (Issue #271).
+  const headRef = useRef<HTMLDivElement | null>(null);
+  useHeadingFit(headRef);
 
   return (
     <>
       {periodNav && <PeriodNav nav={periodNav} bar />}
-      <div className="rows-table-wrap year-table-wrap">
+      <div ref={headRef} className="rows-table-wrap year-table-wrap">
         <table
           className={`rows-table year-table${fixed ? " cols-fixed" : ""}`}
           style={
@@ -162,6 +166,7 @@ export function YearTable({
                         scope="col"
                         className={
                           [
+                            COL_HEAD_CLASS,
                             columnMayStandNarrow(column, bootstrap.itemDefinitions)
                               ? "col-narrow"
                               : "",
@@ -183,7 +188,9 @@ export function YearTable({
                         ) ? (
                           <span className="v-head">{columnLabel(column, bootstrap)}</span>
                         ) : (
-                          columnLabel(column, bootstrap)
+                          <span className={COL_HEAD_LABEL_CLASS}>
+                            {columnLabel(column, bootstrap)}
+                          </span>
                         )}
                       </th>
                     );

@@ -14,6 +14,7 @@ import {
   type SpanPiece,
 } from "@school-manage/calendar-types";
 import { AttachmentMark } from "./AttachmentMark";
+import { COL_HEAD_CLASS, useHeadingFit } from "./headingFit";
 import { BadgeMark, EntryText } from "./cellText";
 import { entryNarrowRef } from "./entryNarrow";
 import {
@@ -291,9 +292,13 @@ export function TransposedTable({
   // where it changes, so a column's day number never stands
   // alone; a single month needs no such label.
   const multiMonth = range.from.slice(0, 7) !== range.to.slice(0, 7);
+  // The day columns' headings follow the rows tables' rule by
+  // the width each stands at (Issue #271 論点2): most stay small.
+  const headRef = useRef<HTMLDivElement | null>(null);
+  useHeadingFit(headRef);
 
   return (
-    <div className="rows-table-wrap transposed-wrap">
+    <div ref={headRef} className="rows-table-wrap transposed-wrap">
       <table className="rows-table transposed-table">
         <thead>
           <tr>
@@ -315,7 +320,7 @@ export function TransposedTable({
                   key={day.date}
                   scope="col"
                   data-date={day.date}
-                  className={`day-col kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
+                  className={`${COL_HEAD_CLASS} day-col kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
                 >
                   {monthStart && (
                     <span className="date-month">{Number(day.date.slice(5, 7))}月</span>

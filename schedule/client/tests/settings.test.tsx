@@ -700,6 +700,31 @@ describe("settings page", () => {
     expect(new Set(copiedColumns.map((c) => c.id)).size).toBe(copiedColumns.length);
   }, 20000);
 
+  it("gives the sample's headings the table's narrow padding where the table does (Issue #271)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    // The table's own headings: which columns stand narrow.
+    const narrowIn = (selector: string) =>
+      new Map(
+        [...document.querySelectorAll<HTMLElement>(selector)].map((th) => [
+          th.textContent ?? "",
+          th.classList.contains("col-narrow"),
+        ]),
+      );
+    await waitFor(() =>
+      expect(document.querySelectorAll(".rows-table thead th.col-head").length).toBeGreaterThan(2),
+    );
+    const table = narrowIn(".rows-table thead th.col-head");
+    expect([...table.values()]).toContain(true);
+    expect([...table.values()]).toContain(false);
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    // The sample's headings match them, column by column, so a
+    // heading has the same room in both (review MUST 3).
+    expect(narrowIn(".settings-preview thead th.col-head")).toEqual(table);
+  }, 20000);
+
   it("reorders a view's columns by dragging the column rows and the sample headings", async () => {
     const base = createDevApi();
     const savedInputs: Record<string, unknown>[] = [];
