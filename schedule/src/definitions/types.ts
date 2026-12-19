@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { absenceKindSchema } from "@school-manage/calendar-types";
+import { absenceKindSchema, requestVisibilitySchema } from "@school-manage/calendar-types";
 
 /**
  * Payload shapes for the definition actions (Issue #27). The enums
@@ -139,6 +139,12 @@ export const saveSettingsInputSchema = z.object({
    * null counts every kind, a list counts only those kinds.
    */
   dutyConflictAbsenceKinds: z.array(absenceKindSchema).nullable().optional(),
+  /**
+   * Who may see the staff's requests (Issue #266 論点4).
+   * Optional like the conflict kinds: leaving it out keeps the
+   * stored value.
+   */
+  requestVisibility: requestVisibilitySchema.optional(),
 });
 export type SaveSettingsInput = z.infer<typeof saveSettingsInputSchema>;
 

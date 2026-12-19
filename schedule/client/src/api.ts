@@ -7,6 +7,7 @@ import type {
   DutyChangeData,
   DutyConflictData,
   DutyDefinitionData,
+  EntryRequestData,
   EventValueData,
   ItemDefinitionData,
   KindTemplateData,
@@ -24,6 +25,8 @@ import type {
   PublicTokenCreatedData,
   PublicViewTokenData,
   RangeData,
+  RequestListData,
+  RequestVisibilityData,
   RoleReassignmentCandidateData,
   RebuildDutyResultData,
   RotationPlanCellData,
@@ -242,6 +245,7 @@ export interface ScheduleApi {
   saveSettings(input: {
     inputOpener: "popover" | "modal";
     dutyConflictAbsenceKinds?: string[] | null;
+    requestVisibility?: RequestVisibilityData;
   }): Promise<unknown>;
   applyPreset(input: {
     preset: "elementary_no_bus" | "elementary_bus" | "junior_high" | "compulsory";
@@ -404,6 +408,38 @@ export interface ScheduleApi {
   applyRoleReassignments(input: {
     changes: { absenceId: string; revision: number; toStaffId: string }[];
   }): Promise<{ applied: string[]; failed: { absenceId: string; message: string }[] }>;
+  // Issue #266: the staff's requests. Sending one and reading
+  // one's own are every member's; deciding is an Editor's or an
+  // Admin's (a leave the Admin's alone) — the server judges each
+  // call. Optional like the attachment calls: an adapter without
+  // them (a test fake) simply offers no requests.
+  submitRequest?(input: {
+    subjectKind: "event" | "absence";
+    templateKey: string | null;
+    record: Record<string, unknown>;
+    values: EntryRequestData["values"];
+    memo: string | null;
+  }): Promise<EntryRequestData>;
+  getRequests?(input: {
+    from?: string;
+    to?: string;
+    status?: "pending" | "approved" | "rejected";
+    withDuplicates?: boolean;
+  }): Promise<RequestListData>;
+  getMyRequests?(): Promise<{ items: EntryRequestData[] }>;
+  withdrawRequest?(input: { id: string }): Promise<{ withdrawn: true }>;
+  approveRequest?(input: {
+    id: string;
+    revision: number;
+    record?: Record<string, unknown>;
+    values?: EntryRequestData["values"];
+  }): Promise<{ request: EntryRequestData; created: unknown }>;
+  rejectRequest?(input: {
+    id: string;
+    revision: number;
+    reason: string | null;
+  }): Promise<EntryRequestData>;
+  revertRequestDecision?(input: { id: string; revision: number }): Promise<EntryRequestData>;
 }
 
 export interface ScheduleApiOptions {
@@ -656,6 +692,14 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
         "applyRoleReassignments",
         input,
       ),
+    submitRequest: (input) => call<EntryRequestData>("submitRequest", input),
+    getRequests: (input) => call<RequestListData>("getRequests", input),
+    getMyRequests: () => call<{ items: EntryRequestData[] }>("getMyRequests", {}),
+    withdrawRequest: (input) => call<{ withdrawn: true }>("withdrawRequest", input),
+    approveRequest: (input) =>
+      call<{ request: EntryRequestData; created: unknown }>("approveRequest", input),
+    rejectRequest: (input) => call<EntryRequestData>("rejectRequest", input),
+    revertRequestDecision: (input) => call<EntryRequestData>("revertRequestDecision", input),
   };
 }
 

@@ -60,10 +60,23 @@ export const schoolSettings = pgTable(
      * seeds are never put back under an admin who cleared them.
      */
     badgesSeededAt: timestamp("badges_seeded_at", { withTimezone: true }),
+    /**
+     * Who may see the staff's requests (Issue #266 論点4, ODN's
+     * decision 2026-12-19: 「公開範囲は設定で変えられるように」):
+     * "requester_and_editors" — the person who sent it, the
+     * Editors and the Admins (the default) — or "all_staff",
+     * every member of the school. A leave request's contents
+     * stay with the Admin and the person whatever this says.
+     */
+    requestVisibility: text("request_visibility").default("requester_and_editors").notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     check("school_settings_input_opener_check", sql`${t.inputOpener} in ('popover', 'modal')`),
+    check(
+      "school_settings_request_visibility_check",
+      sql`${t.requestVisibility} in ('requester_and_editors', 'all_staff')`,
+    ),
   ],
 );
 
@@ -1125,3 +1138,66 @@ export const dayEntryOrders = pgTable(
 );
 
 export type DayEntryOrderRow = typeof dayEntryOrders.$inferSelect;
+
+/**
+ * A staff member's request for an entry (Issue #266, ODN's
+ * decisions of 2026-12-19): a member who may not write the
+ * table — a Viewer — asks for an event, a business trip or a
+ * leave, with the same fields an entry is made of and a short
+ * memo to whoever decides. The request is not an entry: the
+ * tables never draw it as one, only as a small mark on its
+ * cell. An Editor or an Admin approves it (after correcting it,
+ * if need be), and the approval makes the entry on the
+ * platform under the approver's own session — or rejects it,
+ * with a reason. A leave request is the Admin's alone to
+ * decide, and its contents stay with the Admin and the person
+ * (the leave privacy rule).
+ *
+ * `payload` is the entry as the platform will be sent it (the
+ * event or absence input, without style or badge), `values` its
+ * additional items (event_values inputs). `fromDate` / `toDate`
+ * place the request on the table, `staffId` names the absence's
+ * person. Once approved, `createdSubjectId` is the entry the
+ * approval made: the approver's undo removes it and puts the
+ * request back to pending.
+ */
+export const entryRequests = pgTable(
+  "entry_requests",
+  {
+    schoolId: text("school_id").notNull(),
+    id: text("id").notNull(),
+    /** "event" or "absence": which platform record it asks for. */
+    subjectKind: text("subject_kind").notNull(),
+    /** The event kind or absence kind code of the record. */
+    kind: text("kind").notNull(),
+    /** The kind template the request was made under, if any:
+     *  the column it marks and the form it reopens in. */
+    templateKey: text("template_key"),
+    fromDate: date("from_date", { mode: "string" }).notNull(),
+    toDate: date("to_date", { mode: "string" }).notNull(),
+    staffId: text("staff_id"),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    values: jsonb("values").$type<unknown[]>().default([]).notNull(),
+    memo: text("memo"),
+    status: text("status").default("pending").notNull(),
+    requestedBy: text("requested_by").notNull(),
+    /** The sender's staff id (their membership's teacher_id),
+     *  when they have one: the screens name the sender by it. */
+    requesterTeacherId: text("requester_teacher_id"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).defaultNow().notNull(),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    rejectReason: text("reject_reason"),
+    createdSubjectId: text("created_subject_id"),
+    revision: integer("revision").default(1).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.id] }),
+    check("entry_requests_subject_kind_check", sql`${t.subjectKind} in ('event', 'absence')`),
+    check("entry_requests_status_check", sql`${t.status} in ('pending', 'approved', 'rejected')`),
+    check("entry_requests_dates_check", sql`${t.toDate} >= ${t.fromDate}`),
+  ],
+);
+
+export type EntryRequestRow = typeof entryRequests.$inferSelect;

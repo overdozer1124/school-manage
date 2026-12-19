@@ -8,8 +8,9 @@ import {
   provisionalTemplateOf,
   staffName,
 } from "./lib";
+import { RequestCard, RequestForm } from "./requests";
 import { useDialogFocus } from "./useDialogFocus";
-import type { BootstrapData, PendingRecord } from "./types";
+import type { BootstrapData, EntryRequestData, PendingRecord, RequestListData } from "./types";
 
 /**
  * The confirmation queue (Issue #39, DESIGN-AUTH-TENANCY 4.6):
@@ -30,18 +31,28 @@ import type { BootstrapData, PendingRecord } from "./types";
  * offers the button by role); the guard that matters is the
  * server's — the platform refuses the pending list and the
  * confirms to anyone who is not a writer in either product.
+ *
+ * The staff's requests stand here too (Issue #266 論点1 (a)),
+ * first: the ones this reader may see, each approved as sent,
+ * corrected and approved, or rejected with a reason. A leave
+ * request is the Admin's alone; an Editor is told only how many
+ * wait (論点4付随). A request an entry like which already
+ * stands says so (論点5付随).
  */
 export function PendingPanel({
   bootstrap,
   api,
   onClose,
   onChanged,
+  onUnauthorizedError = () => undefined,
 }: {
   bootstrap: BootstrapData;
   api: ScheduleApi;
   onClose: () => void;
   /** A settled entry changed the table behind the panel. */
   onChanged: () => void;
+  /** A request answered 401 (Issue #266). */
+  onUnauthorizedError?: () => void;
 }) {
   // The shared dialog discipline (Issue #89): initial focus,
   // the Tab trap, Esc to close and focus restoration on close
@@ -53,15 +64,30 @@ export function PendingPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [requests, setRequests] = useState<RequestListData | null>(null);
+  const [editingRequest, setEditingRequest] = useState<EntryRequestData | null>(null);
 
   const load = useCallback(async () => {
-    const [absenceResult, eventResult] = await Promise.all([
+    const [absenceResult, eventResult, requestResult] = await Promise.all([
       api.getPendingAbsences(),
       api.getPendingEvents(pendingRange(todayText())),
+      api.getRequests
+        ? api.getRequests({ status: "pending", withDuplicates: true })
+        : Promise.resolve(null),
     ]);
     setAbsences(absenceResult.items);
     setEvents(eventResult.items);
+    setRequests(requestResult);
   }, [api]);
+
+  /** A request moved on: the queue and the table are read again. */
+  const requestChanged = (message: string) => {
+    setNotice(message);
+    onChanged();
+    void load().catch(() => undefined);
+  };
+  const requestItems = requests?.items ?? [];
+  const hiddenLeaveCount = requests?.hiddenLeaveCount ?? 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -117,7 +143,7 @@ export function PendingPanel({
           </button>
         </div>
         <p className="dim">
-          仮のまま登録されている不在と予定です。内容が正しければ「確定」、誤りなら「削除」のどちらかで処理します。
+          教職員からの要望と、仮のまま登録されている不在と予定です。要望は「承認する」と表に入ります。仮の予定は、内容が正しければ「確定」、誤りなら「削除」で処理します。
         </p>
         {error && (
           <p className="duty-panel-error" role="alert">
@@ -127,10 +153,39 @@ export function PendingPanel({
         {notice && <p className="cell-notice">{notice}</p>}
         {absences === null || events === null ? (
           <p>読み込み中…</p>
-        ) : absences.length === 0 && events.length === 0 ? (
+        ) : absences.length === 0 &&
+          events.length === 0 &&
+          requestItems.length === 0 &&
+          hiddenLeaveCount === 0 ? (
           <p>確認待ちはありません。</p>
         ) : (
           <>
+            {(requestItems.length > 0 || hiddenLeaveCount > 0) && (
+              <section>
+                <h3>要望（{requestItems.length}件）</h3>
+                {hiddenLeaveCount > 0 && (
+                  <p className="request-hidden-count" role="note">
+                    このほかに、休暇の要望が {hiddenLeaveCount}{" "}
+                    件あります。休暇の要望は管理者が処理します。
+                  </p>
+                )}
+                {requestItems.length > 0 && (
+                  <ul className="request-list">
+                    {requestItems.map((request) => (
+                      <RequestCard
+                        key={request.id}
+                        request={request}
+                        bootstrap={bootstrap}
+                        api={api}
+                        onEdit={setEditingRequest}
+                        onChanged={requestChanged}
+                        onUnauthorizedError={onUnauthorizedError}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
             {absences.length > 0 && (
               <section>
                 <h3>不在（{absences.length}件）</h3>
@@ -240,6 +295,19 @@ export function PendingPanel({
               </section>
             )}
           </>
+        )}
+        {editingRequest && (
+          <RequestForm
+            target={{ kind: "approve", request: editingRequest }}
+            bootstrap={bootstrap}
+            api={api}
+            onUnauthorizedError={onUnauthorizedError}
+            onClose={() => setEditingRequest(null)}
+            onDone={(message) => {
+              setEditingRequest(null);
+              requestChanged(message);
+            }}
+          />
         )}
       </div>
     </div>

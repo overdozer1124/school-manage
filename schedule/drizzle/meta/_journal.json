@@ -169,6 +169,13 @@
       "when": 1797588879389,
       "tag": "0023_item_input_hint",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797645904077,
+      "tag": "0024_entry_requests",
+      "breakpoints": true
     }
   ]
 }

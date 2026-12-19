@@ -245,6 +245,16 @@ const ACTION_NAMES = [
   // re-pointings (school.admin, the roles relay).
   "getRoleReassignments",
   "applyRoleReassignments",
+  // Issue #266: the staff's requests — sending, reading (the
+  // table's marks, the confirmation queue, one's own list),
+  // taking back, and the decisions with their undo.
+  "submitRequest",
+  "getRequests",
+  "getMyRequests",
+  "withdrawRequest",
+  "approveRequest",
+  "rejectRequest",
+  "revertRequestDecision",
 ] as const;
 
 /** The public viewing reads (Issue #41): the whole allowlist of

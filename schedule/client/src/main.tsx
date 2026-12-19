@@ -44,7 +44,14 @@ async function start(root: HTMLElement): Promise<void> {
   let publicApi: PublicApi | null = null;
   if (useDev && (import.meta.env.DEV || import.meta.env.VITE_SCHEDULE_DEV_ADAPTER === "1")) {
     const dev = await import("./devAdapter");
-    api = dev.createDevApi();
+    // `?devRole=Viewer` (or Editor) signs the fixture person in
+    // under that role (Issue #266), for walking the requests'
+    // screens from the staff's side.
+    const devRole = new URLSearchParams(window.location.search).get("devRole");
+    api = dev.createDevApi({
+      ...(devRole === "Viewer" || devRole === "Editor" ? { role: devRole } : {}),
+      seedRequests: true,
+    });
     if (publicMatch) {
       publicApi = dev.createDevPublicApi(decodeURIComponent(publicMatch[1] as string));
     }

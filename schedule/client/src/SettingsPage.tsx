@@ -18,6 +18,7 @@ import { BadgesSection } from "./settings/BadgesSection";
 import { LocationsSection } from "./settings/LocationsSection";
 import { DayPatternsSection, GradesClassesSection, StaffSection } from "./settings/MastersSection";
 import { DutyConflictKindsEditor, StandardSetupSection } from "./settings/PresetSection";
+import { RequestsSection } from "./settings/RequestsSection";
 import { SubdivisionsSection } from "./settings/SubdivisionsSection";
 import { TargetsSection } from "./settings/TargetsSection";
 import { TemplatesSection } from "./settings/TemplatesSection";
@@ -100,6 +101,10 @@ const INDEX: { group: string | null; items: { id: SettingsScreenId; label: strin
     ],
   },
   {
+    group: "要望",
+    items: [{ id: "requests", label: "要望の見える範囲" }],
+  },
+  {
     group: "最初の用意",
     items: [{ id: "standard", label: "標準の構成" }],
   },
@@ -124,6 +129,7 @@ const SEARCH_KEYWORDS: Partial<Record<SettingsScreenId, string[]>> = {
   targets: ["スクールバス便", "課程"],
   badges: ["確認", "重要", "目印", "バッジの言葉"],
   standard: ["プリセット", "既定のひな形", "既定の休暇分類"],
+  requests: ["公開範囲", "承認", "要望"],
 };
 
 /** Whether the page opens on a narrow screen, where the index
@@ -384,6 +390,8 @@ export function SettingsPage({
         return <RolesSection ctx={ctx} />;
       case "conflict":
         return <DutyConflictKindsEditor ctx={ctx} />;
+      case "requests":
+        return <RequestsSection ctx={ctx} />;
       case "standard":
         return <StandardSetupSection ctx={ctx} />;
     }

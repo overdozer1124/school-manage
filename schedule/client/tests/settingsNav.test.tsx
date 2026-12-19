@@ -38,7 +38,8 @@ describe("settings index (Issue #237)", () => {
     const inPage = await openSettings();
     const nav = inPage.getByRole("navigation", { name: "設定の目次" });
     const groups = [...nav.querySelectorAll(".settings-index-group")].map((g) => g.textContent);
-    expect(groups).toEqual(["表と印刷", "当番", "休暇と不在", "学校の基本", "最初の用意"]);
+    // 要望 (Issue #266) holds who may see the staff's requests.
+    expect(groups).toEqual(["表と印刷", "当番", "休暇と不在", "学校の基本", "要望", "最初の用意"]);
 
     // The roles stand in the 当番 group, after 当番と順番.
     const labels = [...nav.querySelectorAll(".settings-index-item")].map((b) => b.textContent);

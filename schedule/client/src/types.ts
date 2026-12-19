@@ -439,6 +439,53 @@ export interface ApplyRotationResultData {
 export interface SchoolSettingsData {
   inputOpener: "popover" | "modal";
   dutyConflictAbsenceKinds: string[] | null;
+  /** Who may see the staff's requests (Issue #266 論点4). A
+   *  server that predates the setting leaves it out. */
+  requestVisibility?: RequestVisibilityData;
+}
+
+/** Who may see the staff's requests (Issue #266 論点4). */
+export type RequestVisibilityData = "requester_and_editors" | "all_staff";
+
+/**
+ * One staff request (Issue #266), as the server shows it to this
+ * reader: the entry it asks for (`record`, the platform's event or
+ * absence input, and `values`, its additional items), the memo to
+ * whoever decides, and where it stands. The server sends only the
+ * requests this reader may see.
+ */
+export interface EntryRequestData {
+  id: string;
+  subjectKind: "event" | "absence";
+  kind: string;
+  templateKey: string | null;
+  fromDate: string;
+  toDate: string;
+  staffId: string | null;
+  record: Record<string, unknown>;
+  values: { itemDefinitionId: string; target?: TargetRefData | null; value: unknown }[];
+  memo: string | null;
+  status: "pending" | "approved" | "rejected";
+  requestedBy: string;
+  requesterTeacherId: string | null;
+  requestedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  rejectReason: string | null;
+  createdSubjectId: string | null;
+  revision: number;
+  mine: boolean;
+  canDecide: boolean;
+  duplicate?: boolean;
+}
+
+/** The request read's answer: the requests this reader may see,
+ *  and — for an Editor — how many leave requests wait for the
+ *  Admin, the number alone (論点4付随). */
+export interface RequestListData {
+  items: EntryRequestData[];
+  hiddenLeaveCount: number;
+  visibility: RequestVisibilityData;
 }
 
 /**

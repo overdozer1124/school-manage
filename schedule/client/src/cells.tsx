@@ -23,12 +23,20 @@ import type { EventDragContext } from "./drag";
 import { BadgeSelect, EntryStyleSwatches } from "./detail/EntryStyleFields";
 import { eventValueInputOf, QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
 import {
+  RequestForm,
+  RequestMark,
+  RequestsDialog,
+  requestsForCell,
+  type RequestFormTarget,
+} from "./requests";
+import {
   absenceDisplayEntries,
   absenceLineText,
   axisEntries,
   badgeDefinitionOf,
   columnLabel,
   dailyCellStyledParts,
+  dayLabel,
   dailyValueBadgeIdOf,
   dailyValueForTarget,
   dailyValueStyleOf,
@@ -52,6 +60,7 @@ import {
 import type {
   BootstrapData,
   DailyValueData,
+  EntryRequestData,
   EventValueData,
   ItemDefinitionData,
   KindTemplateData,
@@ -127,6 +136,10 @@ export interface CellEditorContext {
   onSaved(): void;
   /** A write met a 401: the app sends the person to login. */
   onUnauthorizedError(): void;
+  /** The waiting staff requests this reader may see (Issue
+   *  #266): their cells wear the request mark. Absent where the
+   *  screen reads none. */
+  requests?: EntryRequestData[];
 }
 
 interface CellProps {
@@ -719,6 +732,11 @@ export function EntryCell({
   // member in it opens that member's own detail.
   const [groupPick, setGroupPick] = useState<CellEntry | null>(null);
   const [reorderDragIndex, setReorderDragIndex] = useState<number | null>(null);
+  // The staff requests of this cell (Issue #266): the form a
+  // Viewer sends one from, and the list the cell's mark opens.
+  const [requestForm, setRequestForm] = useState<RequestFormTarget | null>(null);
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const [requestNotice, setRequestNotice] = useState<string | null>(null);
 
   const dayScheduleId =
     typeof day.day["dayScheduleId"] === "string" ? (day.day["dayScheduleId"] as string) : null;
@@ -771,6 +789,7 @@ export function EntryCell({
     if (!active) {
       setPopover(null);
       setDraft("");
+      setRequestNotice(null);
     }
   }, [active]);
 
@@ -1092,6 +1111,15 @@ export function EntryCell({
     );
   };
 
+  // The waiting requests on this cell (Issue #266 論点1): a
+  // request is never one of the cell's lines — only the mark
+  // says it is there, for the readers the server sent it to.
+  const cellRequests = requestsForCell(editor.requests, day.date, plan.templates);
+  // A Viewer sends a request from the cell (論点2 (a)): every
+  // kind the column offers — an event, or anyone's trip or
+  // leave — not only the own absences they may enter directly.
+  const canRequest = isViewer && plan.templates.length > 0 && Boolean(editor.api.submitRequest);
+
   return (
     <div className="entry-cell">
       {/* A column in vertical writing (Issue #241) stands its
@@ -1100,6 +1128,58 @@ export function EntryCell({
       <ul className={`entry-list${column.verticalWriting ? " entry-list-vertical" : ""}`}>
         {cellEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text, entry))}
       </ul>
+      <RequestMark requests={cellRequests} onOpen={() => setRequestsOpen(true)} />
+      {active && canRequest && (
+        <div className="entry-request-open">
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={(e) => {
+              e.stopPropagation();
+              setRequestNotice(null);
+              setRequestForm({
+                kind: "submit",
+                templates: plan.templates,
+                date: day.date,
+                dayScheduleId,
+                dayType: stringField(day.day, "dayType"),
+              });
+            }}
+          >
+            要望を出す
+          </button>
+        </div>
+      )}
+      {requestNotice && (
+        <p className="cell-notice cell-notice-done" role="status">
+          {requestNotice}
+        </p>
+      )}
+      {requestForm && (
+        <RequestForm
+          target={requestForm}
+          bootstrap={bootstrap}
+          api={editor.api}
+          onUnauthorizedError={editor.onUnauthorizedError}
+          onClose={() => setRequestForm(null)}
+          onDone={(message) => {
+            setRequestForm(null);
+            setRequestNotice(message);
+            editor.onSaved();
+          }}
+        />
+      )}
+      {requestsOpen && (
+        <RequestsDialog
+          requests={cellRequests}
+          bootstrap={bootstrap}
+          api={editor.api}
+          heading={`${dayLabel(day.date)}の要望`}
+          onClose={() => setRequestsOpen(false)}
+          onChanged={editor.onSaved}
+          onUnauthorizedError={editor.onUnauthorizedError}
+        />
+      )}
       {active && template && (
         <div className="entry-editor" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
           {templates.length > 1 && (

@@ -32,6 +32,7 @@ import { NavIcon } from "./NavIcon";
 import { PendingPanel } from "./PendingPanel";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import { PublishPanel } from "./PublishPanel";
+import { MyRequestsPanel } from "./requests";
 import { RowsTable, UndecidedSection } from "./RowsTable";
 import { SettingsPage } from "./SettingsPage";
 import { SummaryFailure, SummarySection, SummaryTable } from "./Summary";
@@ -40,7 +41,7 @@ import { TwoColumnTable } from "./TwoColumnTable";
 import { createUndoableApi } from "./undo";
 import { WeekTimeline } from "./WeekTimeline";
 import { YearTable } from "./YearTable";
-import type { BootstrapData, RangeData, SummaryData } from "./types";
+import type { BootstrapData, RangeData, RequestListData, SummaryData } from "./types";
 
 /**
  * The schedule screen (Issue #34): pick a view, move through its
@@ -202,6 +203,12 @@ export function App({
   const [forbiddenMessage, setForbiddenMessage] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [pendingOpen, setPendingOpen] = useState(false);
+  // The staff requests (Issue #266): the waiting ones this
+  // reader may see — their cells wear the mark, and the ones
+  // this reader may decide count on the 確認待ち button — and
+  // the sender's own list.
+  const [requestList, setRequestList] = useState<RequestListData | null>(null);
+  const [myRequestsOpen, setMyRequestsOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The button that opened the settings page (Issue #166): the
@@ -569,14 +576,42 @@ export function App({
     };
   }, [screenApi, bootstrap, view, anchor, reloadTick, handleError]);
 
+  // The waiting staff requests (Issue #266), read with the
+  // table and again after every saved write — an approval, a
+  // rejection or a new request bumps the same tick. A failed
+  // read only leaves the marks off: the table stands.
+  useEffect(() => {
+    if (!bootstrap || !screenApi.getRequests) return;
+    let cancelled = false;
+    screenApi
+      .getRequests({ status: "pending" })
+      .then((result) => {
+        if (!cancelled) setRequestList(result);
+      })
+      .catch(() => {
+        if (!cancelled) setRequestList(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [screenApi, bootstrap, reloadTick]);
+
   const editor = useMemo<CellEditorContext>(
     () => ({
       api: screenApi,
       onSaved: () => setReloadTick((t) => t + 1),
       onUnauthorizedError: () => handleError(new UnauthorizedError()),
+      ...(requestList ? { requests: requestList.items } : {}),
     }),
-    [screenApi, handleError],
+    [screenApi, handleError, requestList],
   );
+  // The requests this reader may decide, for the 確認待ち
+  // count (論点6 (a)): an Editor's count leaves the leave
+  // requests out — they are the Admin's, and the Editor is
+  // told only how many there are, inside the queue.
+  const decidableRequestCount = (requestList?.items ?? []).filter(
+    (r) => r.status === "pending" && r.canDecide,
+  ).length;
 
   // Drag & drop moving of events (Issue #50): one drag context
   // for the whole screen, shared by every layout — a move is an
@@ -923,7 +958,14 @@ export function App({
     // who only views never makes a change to walk back.
     undo: bootstrap.role === "Editor" || bootstrap.role === "Admin",
     duties: Boolean(rowsLayout && range && view.audience === "staff"),
-    pending: bootstrap.role === "Editor" || bootstrap.role === "Admin",
+    // The confirmation queue is the editors' work list; the
+    // same place in the sidebar is a Viewer's own requests
+    // (Issue #266 論点6) — the members who send requests are
+    // the ones who cannot write the table.
+    pending:
+      bootstrap.role === "Editor" ||
+      bootstrap.role === "Admin" ||
+      (bootstrap.role === "Viewer" && Boolean(screenApi.getMyRequests)),
     publish: Boolean(
       rowsLayout ||
       view.layout === "two_column" ||
@@ -934,6 +976,10 @@ export function App({
     members: Boolean(bootstrap.isSchoolAdmin),
   };
   const visibleOrder = sidebarOrder.filter((id) => availableItems[id]);
+  /** An item's name in the order panel: the queue's place is a
+   *  Viewer's own requests (Issue #266). */
+  const sidebarItemLabel = (id: SidebarItemId): string =>
+    id === "pending" && bootstrap.role === "Viewer" ? "自分の要望" : SIDEBAR_ITEM_LABELS[id];
   /** A new order for the visible items, merged back into the
    * full saved order so hidden items keep their places. */
   const applyVisibleOrder = (nextVisible: SidebarItemId[]) => {
@@ -1045,6 +1091,22 @@ export function App({
           </button>
         );
       case "pending":
+        if (bootstrap.role === "Viewer") {
+          // A Viewer's place for the queue is their own
+          // requests (Issue #266 論点6): what they sent, and
+          // what became of it.
+          return (
+            <button
+              key={id}
+              type="button"
+              className="btn sidebar-action"
+              onClick={() => setMyRequestsOpen(true)}
+            >
+              <NavIcon name="message" />
+              <span>自分の要望</span>
+            </button>
+          );
+        }
         // The confirmation queue is the editors' work list
         // (DESIGN-AUTH-TENANCY 4.6): offered to Editor and
         // Admin, never to Viewer. The settings screens are
@@ -1059,6 +1121,15 @@ export function App({
           >
             <NavIcon name="check" />
             <span>確認待ち</span>
+            {/* The requests waiting for this reader (Issue #266
+                論点6), counted like the duty warnings. */}
+            {decidableRequestCount > 0 && (
+              <span className="count-badge">
+                <span className="visually-hidden">（要望</span>
+                {decidableRequestCount}
+                <span className="visually-hidden">件）</span>
+              </span>
+            )}
           </button>
         );
       case "publish":
@@ -1242,16 +1313,37 @@ export function App({
           </button>
         );
       case "pending":
+        if (bootstrap.role === "Viewer") {
+          return (
+            <button
+              key={id}
+              type="button"
+              className="btn rail-btn"
+              aria-label="自分の要望"
+              onClick={() => setMyRequestsOpen(true)}
+              {...railTipProps("自分の要望")}
+            >
+              <NavIcon name="message" />
+            </button>
+          );
+        }
         return (
           <button
             key={id}
             type="button"
             className="btn rail-btn"
-            aria-label="確認待ち"
+            aria-label={
+              decidableRequestCount > 0 ? `確認待ち（要望${decidableRequestCount}件）` : "確認待ち"
+            }
             onClick={() => setPendingOpen(true)}
             {...railTipProps("確認待ち")}
           >
             <NavIcon name="check" />
+            {decidableRequestCount > 0 && (
+              <span className="count-badge rail-count" aria-hidden="true">
+                {decidableRequestCount}
+              </span>
+            )}
           </button>
         );
       case "publish":
@@ -1708,6 +1800,16 @@ export function App({
           api={screenApi}
           onClose={() => setPendingOpen(false)}
           onChanged={() => setReloadTick((t) => t + 1)}
+          onUnauthorizedError={() => handleError(new UnauthorizedError())}
+        />
+      )}
+      {myRequestsOpen && (
+        <MyRequestsPanel
+          bootstrap={bootstrap}
+          api={screenApi}
+          onClose={() => setMyRequestsOpen(false)}
+          onChanged={() => setReloadTick((t) => t + 1)}
+          onUnauthorizedError={() => handleError(new UnauthorizedError())}
         />
       )}
       {publishOpen && (
@@ -1749,7 +1851,7 @@ export function App({
                   draggable
                   onDragStart={(e) => {
                     setOrderDragIndex(i);
-                    e.dataTransfer?.setData("text/plain", SIDEBAR_ITEM_LABELS[id]);
+                    e.dataTransfer?.setData("text/plain", sidebarItemLabel(id));
                     if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
                   }}
                   onDragEnd={() => setOrderDragIndex(null)}
@@ -1774,11 +1876,11 @@ export function App({
                   >
                     ⠿
                   </span>
-                  <span className="sidebar-order-label">{SIDEBAR_ITEM_LABELS[id]}</span>
+                  <span className="sidebar-order-label">{sidebarItemLabel(id)}</span>
                   <button
                     type="button"
                     className="btn btn-small"
-                    aria-label={`${SIDEBAR_ITEM_LABELS[id]}を上へ`}
+                    aria-label={`${sidebarItemLabel(id)}を上へ`}
                     disabled={i === 0}
                     onClick={() => moveVisibleItem(i, -1)}
                   >
@@ -1787,7 +1889,7 @@ export function App({
                   <button
                     type="button"
                     className="btn btn-small"
-                    aria-label={`${SIDEBAR_ITEM_LABELS[id]}を下へ`}
+                    aria-label={`${sidebarItemLabel(id)}を下へ`}
                     disabled={i === visibleOrder.length - 1}
                     onClick={() => moveVisibleItem(i, 1)}
                   >
