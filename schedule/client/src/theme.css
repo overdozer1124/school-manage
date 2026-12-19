@@ -64,6 +64,9 @@
   --warn-bg: #fff4e5;
   --warn-text: #9a3412;
   --radius: 12px;
+  /* The tables' cards wear a smaller corner than the rest of
+     the screen (Issue #264): 6px reads as a table's frame. */
+  --radius-table: 6px;
   --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
   --shadow-md: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px rgb(15 23 42 / 0.06);
   font-family:
@@ -962,7 +965,7 @@ button.transposed-event:focus-visible,
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
 }
 
@@ -1006,11 +1009,31 @@ button.transposed-event:focus-visible,
   background: var(--head-bg);
   color: var(--head-text);
   border-color: var(--head-line);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.04em;
   padding-top: 8px;
   padding-bottom: 8px;
+  /* The headings stand in the middle of the head row (Issue
+     #263): the dated cell's two lines set the row's height,
+     and a one-line heading pinned to its top left a gap under
+     it that read as the head falling out of balance. The
+     headings speak at the body's own size, 14px. */
+  vertical-align: middle;
+}
+
+/* The period move's two lines in a table head — the dated
+   cell, or the transposed table's corner — have a clear lead
+   (Issue #263): the school year stands small and quiet over
+   the step line, whose month word is the one to read. */
+.rows-table thead .period-head-nav .period-year-word {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--head-dim);
+}
+
+.rows-table thead .period-head-nav .period-word {
+  font-size: 15px;
 }
 
 /* The dated head cell carries the period move (Issue #242):
@@ -1670,7 +1693,7 @@ span.transposed-event {
 .calendar-grid-wrap {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
   overflow-x: auto;
 }
@@ -1850,7 +1873,7 @@ span.grid-entry {
 .timeline-wrap {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
   overflow-x: auto;
   font-size: 13px;
@@ -3622,7 +3645,7 @@ button.transposed-event.entry-bold {
 .settings-topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 16px;
   min-height: 72px;
   padding: 12px 30px;
@@ -4188,6 +4211,10 @@ button.transposed-event.entry-bold {
 .settings-page .btn.btn-quiet {
   border-color: transparent;
   background: transparent;
+}
+
+.sx-back {
+  flex: none;
 }
 
 .sx-back .nav-icon {

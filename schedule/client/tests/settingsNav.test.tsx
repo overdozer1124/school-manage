@@ -178,6 +178,24 @@ describe("settings index (Issue #237)", () => {
   }, 20000);
 });
 
+describe("the way back to the table (Issue #265)", () => {
+  it("stands at the band's left end, before the school mark and ahead of the index", async () => {
+    const inPage = await openSettings();
+    const back = inPage.getByRole("button", { name: "表に戻る" });
+    const band = back.closest(".settings-topbar") as HTMLElement;
+    // The band's first element, ahead of the school mark.
+    expect(band.firstElementChild).toBe(back);
+    const mark = band.querySelector(".sx-brand") as HTMLElement;
+    expect(back.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Ahead of the index in the Tab order (the document order).
+    const search = inPage.getByRole("searchbox", { name: "設定を探す" });
+    expect(back.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // It still leads back to the table.
+    fireEvent.click(back);
+    await waitFor(() => expect(document.querySelector(".settings-page")).toBeNull());
+  }, 20000);
+});
+
 describe("the settings index fold follows the width (Issue #249 review)", () => {
   // A stand-in for the 760px query whose answer the test can
   // turn while the page stands, the way turning a phone or
