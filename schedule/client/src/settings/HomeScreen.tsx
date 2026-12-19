@@ -41,6 +41,7 @@ export type SettingsScreenId =
   | "leave-slots"
   | "roles"
   | "conflict"
+  | "requests"
   | "standard";
 
 export interface SettingsHint {

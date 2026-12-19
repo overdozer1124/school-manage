@@ -30,7 +30,9 @@ export type NavIconName =
   | "link"
   | "plus"
   | "eye"
-  | "search";
+  | "search"
+  // Issue #266: the staff's requests (a speech bubble).
+  | "message";
 
 export function NavIcon({ name }: { name: NavIconName }) {
   const shapes = {
@@ -176,6 +178,7 @@ export function NavIcon({ name }: { name: NavIconName }) {
         <path d="m20 20-4-4" />
       </>
     ),
+    message: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   };
   return (
     <svg

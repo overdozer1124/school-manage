@@ -1,5 +1,10 @@
 import {
   audienceColumns,
+  canDecideEntryRequest,
+  canViewEntryRequest,
+  canViewLeaveRequestPrivate,
+  isLeaveRequest,
+  withoutLeavePrivateFields,
   audienceItems,
   datesInRange,
   isVisibleTo,
@@ -9,6 +14,8 @@ import {
   weekdayOf,
   type Audience,
   type DayType,
+  type EntryRequestReader,
+  type RequestVisibility,
   type StandardViewDef,
   type Visibility,
 } from "@school-manage/calendar-types";
@@ -53,6 +60,7 @@ import type {
   DutyChangeData,
   DutyConflictData,
   DutyPeriodData,
+  EntryRequestData,
   EventValueData,
   ItemDefinitionData,
   LocationData,
@@ -1629,7 +1637,14 @@ function diffDevSnapshots(
   return changes;
 }
 
-export function createDevApi(): ScheduleApi {
+export function createDevApi(
+  options: { role?: "Admin" | "Editor" | "Viewer"; seedRequests?: boolean } = {},
+): ScheduleApi {
+  // The fixture person's role (Issue #266): Admin by default, as
+  // before; `?devRole=Viewer` (or Editor) on a development page
+  // signs the same person in under that role, so the requests'
+  // screens can be walked from either side.
+  const devRole = options.role ?? "Admin";
   // The definition state of this adapter instance (Issue #39):
   // the settings screens edit these copies, and getBootstrap /
   // getRange read them back, so a saved setting is what the
@@ -1652,6 +1667,7 @@ export function createDevApi(): ScheduleApi {
   let settingsState: SchoolSettingsData = {
     inputOpener: "popover",
     dutyConflictAbsenceKinds: null,
+    requestVisibility: "requester_and_editors",
   };
   const mastersState: MastersData = {
     staff: STAFF.map((s, i) => ({
@@ -1709,6 +1725,25 @@ export function createDevApi(): ScheduleApi {
   const bootstrapNow = (): BootstrapData =>
     structuredClone({
       ...boot,
+      ...(devRole === "Admin"
+        ? {}
+        : {
+            role: devRole,
+            isSchoolAdmin: false,
+            permissions:
+              devRole === "Editor"
+                ? [
+                    "view.read",
+                    "daily.write",
+                    "event.write",
+                    "duty.write",
+                    "publish",
+                    "view.layout",
+                    "master.write",
+                    "request.decide",
+                  ]
+                : ["view.read", "duty.write"],
+          }),
       badges: badgesState,
       leaveSlots: mastersState.leave_slot.map((slot) => ({
         id: String(slot["id"]),
@@ -2462,7 +2497,7 @@ export function createDevApi(): ScheduleApi {
     return { from: input.from, to: input.to, viewId: view.id, ...result };
   };
 
-  return {
+  const api: ScheduleApi = {
     async getBootstrap() {
       return bootstrapNow();
     },
@@ -3121,6 +3156,8 @@ export function createDevApi(): ScheduleApi {
           input.dutyConflictAbsenceKinds !== undefined
             ? input.dutyConflictAbsenceKinds
             : settingsState.dutyConflictAbsenceKinds,
+        requestVisibility:
+          input.requestVisibility ?? settingsState.requestVisibility ?? "requester_and_editors",
       };
       return structuredClone(settingsState);
     },
@@ -3823,6 +3860,18 @@ export function createDevApi(): ScheduleApi {
       return publicTokenRow(row);
     },
   };
+  // Issue #266: the staff's requests, over a store of this
+  // adapter instance (see createDevRequestMethods).
+  Object.assign(
+    api,
+    createDevRequestMethods({
+      api,
+      reader: { userId: "dev-user", teacherId: "teacher-1", role: devRole },
+      visibility: () => settingsState.requestVisibility ?? "requester_and_editors",
+      seed: options.seedRequests === true,
+    }),
+  );
+  return api;
 }
 
 // ---- public-view tokens (Issue #41, dev fixtures) ----------------
@@ -4092,3 +4141,340 @@ function resolveDevPrintSettings(
 // without bundling the fixtures; it is re-exported here for the
 // imports that already name this module.
 export { devAdapterEnabled } from "./devSwitch";
+
+// ---- staff requests (Issue #266, dev fixtures) -------------------
+
+/**
+ * The fixture side of the staff's requests: a store per adapter
+ * instance, seeded with a few requests from colleagues (one of
+ * them a leave, which an Editor sees only as a count) and three of
+ * the fixture person's own in each state, judged by the same
+ * shared rules the server applies (canViewEntryRequest /
+ * canDecideEntryRequest). An approval makes the entry through the
+ * adapter's own create, so the table shows it at once; its undo
+ * removes the entry again.
+ */
+function createDevRequestMethods(ctx: {
+  api: ScheduleApi;
+  reader: EntryRequestReader;
+  visibility: () => RequestVisibility;
+  /** Whether the store opens with the fixture requests: the
+   *  development page asks for them, the tests start empty. */
+  seed: boolean;
+}): Partial<ScheduleApi> {
+  const { api, reader } = ctx;
+  let seq = 0;
+  const now = () => new Date().toISOString();
+  type Stored = Omit<
+    EntryRequestData,
+    "mine" | "canDecide" | "duplicate" | "privateHidden" | "approvingStale"
+  >;
+  const event = (title: string, date: string, extra: Record<string, unknown> = {}) => ({
+    id: `req-record-${title}`,
+    title,
+    kind: "event",
+    kindLabel: null,
+    datePrecision: "day",
+    startsOn: date,
+    endsOn: date,
+    time: null,
+    locationId: null,
+    locationText: null,
+    purpose: null,
+    description: null,
+    textColor: null,
+    bold: false,
+    badgeId: null,
+    certainty: "confirmed",
+    visibility: "staff_only",
+    targets: [],
+    impacts: [],
+    assignees: [],
+    ...extra,
+  });
+  const absence = (
+    kind: string,
+    staffId: string,
+    date: string,
+    extra: Record<string, unknown>,
+  ) => ({
+    id: `req-record-${kind}-${staffId}-${date}`,
+    staffId,
+    fromDate: date,
+    toDate: date,
+    time: { kind: "all_day" },
+    kind,
+    certainty: "confirmed",
+    purpose: null,
+    note: null,
+    location: null,
+    subdivisionKey: null,
+    textColor: null,
+    bold: false,
+    badgeId: null,
+    ...extra,
+  });
+  const seed = (
+    id: string,
+    record: Record<string, unknown>,
+    requestedBy: string,
+    requesterTeacherId: string,
+    memo: string | null,
+    extra: Partial<Stored> = {},
+  ): Stored => {
+    const isEvent = record["kind"] === "event";
+    const from = (isEvent ? record["startsOn"] : record["fromDate"]) as string;
+    const to = (isEvent ? record["endsOn"] : record["toDate"]) as string;
+    return {
+      id,
+      subjectKind: isEvent ? "event" : "absence",
+      kind: String(record["kind"]),
+      templateKey: isEvent ? "event" : String(record["kind"]),
+      fromDate: from,
+      toDate: to,
+      staffId: isEvent ? null : String(record["staffId"]),
+      record,
+      values: [],
+      memo,
+      status: "pending",
+      requestedBy,
+      requesterTeacherId,
+      requestedAt: "2026-12-18T08:30:00.000Z",
+      decidedBy: null,
+      decidedAt: null,
+      rejectReason: null,
+      createdSubjectId: null,
+      revision: 1,
+      ...extra,
+    };
+  };
+  const store: Stored[] = !ctx.seed
+    ? []
+    : [
+        seed(
+          "req-seed-1",
+          event("2年 学年集会", "2026-12-22", { locationText: "体育館" }),
+          "user-sato",
+          "teacher-2",
+          "学年で相談済みです。5限に行いたいです。",
+        ),
+        seed(
+          "req-seed-2",
+          absence("business_trip", "teacher-3", "2026-12-23", {
+            purpose: "教育研究会",
+            location: "市教育センター",
+          }),
+          "user-sato",
+          "teacher-2",
+          "鈴木先生と一緒に行きます",
+        ),
+        seed(
+          "req-seed-3",
+          absence("leave", "teacher-2", "2026-12-24", {
+            note: "通院のため",
+            subdivisionKey: "annual",
+          }),
+          "user-sato",
+          "teacher-2",
+          null,
+        ),
+        seed(
+          "req-seed-4",
+          event("読み聞かせ", "2026-12-21"),
+          "dev-user",
+          "teacher-1",
+          "図書ボランティアの方が来ます",
+        ),
+        seed("req-seed-5", event("学級懇談会", "2026-12-16"), "dev-user", "teacher-1", null, {
+          status: "approved",
+          decidedBy: "user-admin",
+          decidedAt: "2026-12-17T09:00:00.000Z",
+          revision: 2,
+        }),
+        seed("req-seed-6", event("お楽しみ会", "2026-12-25"), "dev-user", "teacher-1", null, {
+          status: "rejected",
+          decidedBy: "user-admin",
+          decidedAt: "2026-12-17T09:05:00.000Z",
+          rejectReason: "終業式の日なので、前の日にしてください",
+          revision: 2,
+        }),
+      ];
+  const subject = (r: Stored) => ({
+    subjectKind: r.subjectKind,
+    kind: r.kind,
+    staffId: r.staffId,
+    requestedBy: r.requestedBy,
+  });
+  const view = (r: Stored): EntryRequestData => {
+    // The leave privacy rule as the server applies it: the
+    // request's status for its sender, its contents for the
+    // person and the Admin.
+    const seesPrivate = canViewLeaveRequestPrivate(r, reader);
+    return structuredClone({
+      ...r,
+      record: seesPrivate ? r.record : withoutLeavePrivateFields(r.record),
+      values: seesPrivate ? r.values : [],
+      mine: r.requestedBy === reader.userId,
+      canDecide: canDecideEntryRequest(r, reader),
+      privateHidden: !seesPrivate,
+      approvingStale: false,
+    });
+  };
+  const visible = (r: Stored) => canViewEntryRequest(subject(r), reader, ctx.visibility());
+  const find = (id: string, revision?: number): Stored => {
+    const r = store.find((x) => x.id === id);
+    if (!r || !visible(r)) throw new ApiError(404, "要望が見つかりません");
+    if (!canDecideEntryRequest(r, reader)) {
+      throw new ApiError(403, "休暇の要望は管理者だけが処理できます");
+    }
+    if (revision !== undefined && r.revision !== revision) {
+      throw new ApiError(409, "ほかの人が先にこの要望を処理しました");
+    }
+    return r;
+  };
+  const placement = (subjectKind: "event" | "absence", record: Record<string, unknown>) =>
+    subjectKind === "event"
+      ? {
+          kind: String(record["kind"]),
+          fromDate: String(record["startsOn"]),
+          toDate: String(record["endsOn"] ?? record["startsOn"]),
+          staffId: null,
+        }
+      : {
+          kind: String(record["kind"]),
+          fromDate: String(record["fromDate"]),
+          toDate: String(record["toDate"]),
+          staffId: String(record["staffId"]),
+        };
+  const clean = (record: Record<string, unknown>) => {
+    const rest: Record<string, unknown> = { ...record };
+    delete rest["revision"];
+    return { ...rest, textColor: null, bold: false, badgeId: null, certainty: "confirmed" };
+  };
+
+  return {
+    async submitRequest(input) {
+      seq += 1;
+      const record = clean(input.record);
+      const stored: Stored = {
+        id: `req-${seq}`,
+        subjectKind: input.subjectKind,
+        templateKey: input.templateKey,
+        ...placement(input.subjectKind, record),
+        record,
+        values: structuredClone(input.values),
+        memo: input.memo?.trim() || null,
+        status: "pending",
+        requestedBy: reader.userId,
+        requesterTeacherId: reader.teacherId ?? null,
+        requestedAt: now(),
+        decidedBy: null,
+        decidedAt: null,
+        rejectReason: null,
+        createdSubjectId: null,
+        revision: 1,
+      };
+      store.unshift(stored);
+      return view(stored);
+    },
+    async getRequests(input) {
+      const rows = store.filter(
+        (r) =>
+          (!input.status || r.status === input.status) &&
+          (!input.from || r.toDate >= input.from) &&
+          (!input.to || r.fromDate <= input.to),
+      );
+      const shown = rows.filter(visible);
+      return {
+        items: shown.map(view),
+        // The school's count, whatever the period, as the server.
+        hiddenLeaveCount:
+          reader.role === "Editor"
+            ? store.filter((r) => r.status === "pending" && isLeaveRequest(r) && !visible(r)).length
+            : 0,
+        visibility: ctx.visibility(),
+      };
+    },
+    async getMyRequests() {
+      return { items: store.filter((r) => r.requestedBy === reader.userId).map(view) };
+    },
+    async withdrawRequest(input) {
+      const at = store.findIndex(
+        (r) => r.id === input.id && r.requestedBy === reader.userId && r.status === "pending",
+      );
+      if (at < 0) throw new ApiError(409, "この要望はすでに処理されたか、取り下げられています");
+      store.splice(at, 1);
+      return { withdrawn: true as const };
+    },
+    async approveRequest(input) {
+      const r = find(input.id, input.revision);
+      if (r.status !== "pending") throw new ApiError(409, "ほかの人が先にこの要望を処理しました");
+      seq += 1;
+      const record = { ...clean(input.record ?? r.record), id: `req-made-${seq}` };
+      const created =
+        r.subjectKind === "event"
+          ? await api.createEvent({ event: record })
+          : await api.createAbsence({ absence: record });
+      Object.assign(r, {
+        ...placement(r.subjectKind, record),
+        record,
+        values: input.values ?? r.values,
+        status: "approved",
+        decidedBy: reader.userId,
+        decidedAt: now(),
+        rejectReason: null,
+        createdSubjectId: record.id,
+        revision: r.revision + 1,
+      });
+      return { request: view(r), created, valuesSaved: true };
+    },
+    async checkRequestDuplicate(input) {
+      const { kind, fromDate, toDate, staffId } = placement(input.subjectKind, input.record);
+      const bootstrap = await api.getBootstrap();
+      const viewId = bootstrap.views[0]?.id;
+      if (!viewId || fromDate === "undefined") return { duplicate: null };
+      const range = await api.getRange({ from: fromDate, to: toDate, viewId });
+      const norm = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, "") : "");
+      if (input.subjectKind === "event") {
+        const title = norm(input.record["title"]);
+        const found = range.days.some((d) => d.events.some((e) => norm(e["title"]) === title));
+        return { duplicate: found ? ("same_title" as const) : null };
+      }
+      const found = range.days.some((d) =>
+        d.absences.some((a) => a["staffId"] === staffId && a["kind"] === kind),
+      );
+      return { duplicate: found ? ("same_person" as const) : null };
+    },
+    async rejectRequest(input) {
+      const r = find(input.id, input.revision);
+      if (r.status !== "pending") throw new ApiError(409, "ほかの人が先にこの要望を処理しました");
+      Object.assign(r, {
+        status: "rejected",
+        decidedBy: reader.userId,
+        decidedAt: now(),
+        rejectReason: input.reason?.trim() || null,
+        revision: r.revision + 1,
+      });
+      return view(r);
+    },
+    async revertRequestDecision(input) {
+      const r = find(input.id, input.revision);
+      if (r.status === "approved" && r.createdSubjectId) {
+        if (r.subjectKind === "event") {
+          await api.deleteEvent({ id: r.createdSubjectId, revision: 1 });
+        } else {
+          await api.deleteAbsence({ id: r.createdSubjectId, revision: 1 });
+        }
+      }
+      Object.assign(r, {
+        status: "pending",
+        decidedBy: null,
+        decidedAt: null,
+        rejectReason: null,
+        createdSubjectId: null,
+        revision: r.revision + 1,
+      });
+      return view(r);
+    },
+  };
+}

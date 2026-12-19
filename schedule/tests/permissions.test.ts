@@ -25,6 +25,7 @@ describe("schedule permission table", () => {
       "master.write": ["Admin", "Editor"],
       "definition.write": ["Admin"],
       "school.admin": ["Admin"],
+      "request.decide": ["Admin", "Editor"],
     });
   });
 

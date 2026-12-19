@@ -12,3 +12,4 @@ export * from "./events.js";
 export * from "./school.js";
 export * from "./standardSetup.js";
 export * from "./entryOrder.js";
+export * from "./requests.js";
