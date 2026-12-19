@@ -109,6 +109,7 @@ export async function transitionEntryRequest(
       | "rejectReason"
       | "createdSubjectId"
       | "createdSubjectRevision"
+      | "createdValuesDigest"
       | "reservedSubjectId"
     >
   >,

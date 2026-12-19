@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { AuthAccessError, defineActions, type AuthContext } from "@school-manage/platform-client";
 import {
   absenceInputSchema,
@@ -13,6 +13,7 @@ import {
 } from "@school-manage/calendar-types";
 import type { ValueType } from "../definitions/types.js";
 import * as store from "../db/entryRequests.js";
+import * as valuesStore from "../db/eventValues.js";
 import type { EntryRequestRow } from "../db/schema.js";
 import type { tenantDb } from "../db/tenant.js";
 import { createTargetResolver, loadItemWithOptions } from "../dailyValues/target.js";
@@ -366,6 +367,32 @@ export function createRequestActions(
     return (result.body ?? {}) as Record<string, unknown>;
   }
 
+  /** A digest of an entry's item values — what they say, not the
+   *  rows that hold them, so a save that rewrites the same values
+   *  reads as no change. */
+  async function valuesDigest(
+    schoolId: string,
+    subjectKind: SubjectKind,
+    subjectId: string,
+  ): Promise<string> {
+    const rows = await valuesStore.getEventValues(db, schoolId, subjectKind, subjectId);
+    const contents = rows.map((r) => [
+      r.itemDefinitionId,
+      r.targetKey,
+      r.targetId,
+      r.targetRef,
+      r.valueText,
+      r.valueTime,
+      r.valueTimeEnd,
+      r.valueNumber,
+      r.valueBoolean,
+      r.valueOptionId,
+      r.valuePersonId,
+      r.valueJson,
+    ]);
+    return createHash("sha256").update(JSON.stringify(contents)).digest("hex");
+  }
+
   function revisionOf(record: unknown): number {
     const revision = (record as { revision?: unknown } | null)?.revision;
     return typeof revision === "number" ? revision : 1;
@@ -547,6 +574,7 @@ export function createRequestActions(
             rejectReason: null,
             createdSubjectId: null,
             createdSubjectRevision: null,
+            createdValuesDigest: null,
             reservedSubjectId: placed.payload["id"] as string,
           },
         );
@@ -584,6 +612,7 @@ export function createRequestActions(
             status: "approved",
             createdSubjectId: subjectId,
             createdSubjectRevision: revisionOf(record),
+            createdValuesDigest: await valuesDigest(auth.schoolId, subjectKind, subjectId),
           },
         );
         if (!done) throw refusal(409, "ほかの人が先にこの要望を処理しました");
@@ -655,6 +684,7 @@ export function createRequestActions(
               decidedAt: null,
               createdSubjectId: null,
               createdSubjectRevision: null,
+              createdValuesDigest: null,
               reservedSubjectId: subjectId,
             },
           );
@@ -720,6 +750,22 @@ export function createRequestActions(
               "承認のあとで、この予定は直されています。取り消すと直した内容も消えるため、取り消せません。予定を開いて確かめてください",
             );
           }
+          // A change to the entry's items alone leaves its own
+          // revision where it was (setEventValues), so the items
+          // are compared too: the delete would take them with it.
+          if (
+            row.createdValuesDigest != null &&
+            (await valuesDigest(
+              auth.schoolId,
+              row.subjectKind as SubjectKind,
+              row.createdSubjectId,
+            )) !== row.createdValuesDigest
+          ) {
+            throw refusal(
+              409,
+              "承認のあとで、この予定の項目が直されています。取り消すと直した内容も消えるため、取り消せません。予定を開いて確かめてください",
+            );
+          }
           const deleteInput = {
             cookie: input.cookie,
             id: row.createdSubjectId,
@@ -741,6 +787,7 @@ export function createRequestActions(
           rejectReason: null,
           createdSubjectId: null,
           createdSubjectRevision: null,
+          createdValuesDigest: null,
           // An approval made again starts a fresh entry: the undone
           // one's id may linger on the platform as removed.
           reservedSubjectId: null,

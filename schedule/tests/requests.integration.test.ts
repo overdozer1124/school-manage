@@ -859,5 +859,29 @@ describe.skipIf(!url)("staff requests and their approval", () => {
       const [still] = (await actions.getRequests.run(editor, { cookie: EDITOR_COOKIE })).items;
       expect(still?.status).toBe("approved");
     });
+
+    it("refuses to undo an approval whose items alone someone changed since", async () => {
+      // A save of the items alone (setEventValues) leaves the
+      // entry's own revision where it was: the undo compares the
+      // items too, or the delete would take the change with it.
+      const sent = await submitEvent();
+      const { request } = await actions.approveRequest.run(editor, {
+        cookie: EDITOR_COOKIE,
+        id: sent.id,
+        revision: sent.revision,
+      });
+      await queryClient.unsafe(
+        "update event_values set value_text = '体育館シューズ' where subject_id = $1",
+        [request.createdSubjectId as string],
+      );
+      const error = await actions.revertRequestDecision
+        .run(editor, { cookie: EDITOR_COOKIE, id: request.id, revision: request.revision })
+        .catch((e: unknown) => e);
+      expect(statusOf(error)).toBe(409);
+      expect(JSON.stringify((error as PlatformRelayError).body)).toContain("項目が直されています");
+      expect(fake.events.size).toBe(1);
+      const [still] = (await actions.getRequests.run(editor, { cookie: EDITOR_COOKIE })).items;
+      expect(still?.status).toBe("approved");
+    });
   });
 });

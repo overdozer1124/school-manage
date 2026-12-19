@@ -1037,6 +1037,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "created_values_digest": {
+          "name": "created_values_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "reserved_subject_id": {
           "name": "reserved_subject_id",
           "type": "text",

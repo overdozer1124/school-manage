@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { createDevApi } from "../src/devAdapter";
 import { duplicateText } from "../src/requests";
@@ -172,7 +172,10 @@ describe("requests (Issue #266)", () => {
     const inDialog = within(dialog);
     const card = (await inDialog.findByText(/読み聞かせ会/)).closest("li") as HTMLElement;
     expect(within(card).getByText("図書委員会で相談済みです")).toBeInTheDocument();
-    fireEvent.click(within(card).getByRole("button", { name: "承認する" }));
+    // The approval waits for the duplicate check's answer.
+    const approve = within(card).getByRole("button", { name: "承認する" });
+    await waitFor(() => expect(approve).toBeEnabled());
+    fireEvent.click(approve);
     await waitFor(() => expect(inDialog.queryByText(/読み聞かせ会/)).not.toBeInTheDocument());
 
     // On the table, as a confirmed entry.
@@ -309,6 +312,42 @@ describe("requests (Issue #266)", () => {
       await within(list).findByText(/同じ日に同じ件名の予定がすでにあります。/),
     ).toBeInTheDocument();
     expect(within(list).getByRole("button", { name: "承認する" })).toBeInTheDocument();
+  });
+
+  it("holds the approval from a cell until the duplicate check has answered", async () => {
+    const api = createDevApi();
+    await api.createEvent({
+      event: { ...eventRecordFor("読み聞かせ会", "2026-12-21"), id: "ev-standing" },
+    });
+    await sendEventRequest(api, "読み聞かせ会", "2026-12-21");
+    // The check answers only when the test lets it.
+    const check = api.checkRequestDuplicate!.bind(api);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    api.checkRequestDuplicate = async (input) => {
+      await gate;
+      return check(input);
+    };
+    const approve = vi.spyOn(api, "approveRequest");
+    await renderApp(api);
+
+    fireEvent.click(
+      await within(cell("2026-12-21", 0)).findByRole("button", { name: "要望（1件）を見る" }),
+    );
+    const list = await screen.findByRole("dialog", { name: /の要望$/ });
+    const button = within(list).getByRole("button", { name: "承認する" });
+    expect(button).toBeDisabled();
+    expect(within(list).getByText("同じような予定がないか確かめています…")).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(approve).not.toHaveBeenCalled();
+
+    release();
+    expect(
+      await within(list).findByText(/同じ日に同じ件名の予定がすでにあります。/),
+    ).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: "承認する" })).toBeEnabled();
   });
 
   it("checks the corrected record before approving it, and holds the approval once", async () => {

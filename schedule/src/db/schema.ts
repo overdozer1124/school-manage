@@ -1195,6 +1195,10 @@ export const entryRequests = pgTable(
      *  undo after someone else changed the entry is refused
      *  rather than deleting their change with it. */
     createdSubjectRevision: integer("created_subject_revision"),
+    /** The entry's item values as the approval left them (a digest),
+     *  so an undo can see a later change to the items alone — a
+     *  save that leaves the entry's own revision where it was. */
+    createdValuesDigest: text("created_values_digest"),
     /** The entry id an approval chose when it was accepted. Kept
      *  through a failed attempt, so a retry makes — or finds — the
      *  very same entry and never a second one; cleared by an undo,

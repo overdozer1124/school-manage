@@ -161,12 +161,19 @@ function useDuplicateCheck(
   useEffect(() => {
     if (!enabled || known !== undefined || !api.checkRequestDuplicate) return;
     let cancelled = false;
+    // A new record asks afresh: until its answer comes, the old
+    // answer does not stand for it.
+    setFound(undefined);
     api
       .checkRequestDuplicate({ subjectKind, record })
       .then((result) => {
         if (!cancelled) setFound(result.duplicate);
       })
-      .catch(() => undefined);
+      // A check that cannot be made does not hold the approval
+      // back for good: the decider sees no note, as before.
+      .catch(() => {
+        if (!cancelled) setFound(null);
+      });
     return () => {
       cancelled = true;
     };
@@ -174,6 +181,18 @@ function useDuplicateCheck(
     // object with the same contents asks nothing again.
   }, [api, subjectKind, key, enabled, known]);
   return known !== undefined ? known : found;
+}
+
+/** Whether a duplicate check is still on its way: the approval
+ *  waits for its answer, so the note is seen before the entry is
+ *  made (PR #269 re-review). */
+function duplicateCheckPending(
+  api: ScheduleApi,
+  enabled: boolean,
+  known: EntryRequestDuplicateData | null | undefined,
+  answer: EntryRequestDuplicateData | null | undefined,
+): boolean {
+  return enabled && known === undefined && !!api.checkRequestDuplicate && answer === undefined;
 }
 
 function errorText(cause: unknown, fallback: string): string {
@@ -253,6 +272,12 @@ export function RequestCard({
     request.record,
     pending && request.canDecide,
     request.duplicate,
+  );
+  const checking = duplicateCheckPending(
+    api,
+    pending && request.canDecide,
+    request.duplicate,
+    duplicate,
   );
 
   const run = async <T,>(action: () => Promise<T>, message: string | ((result: T) => string)) => {
@@ -368,12 +393,18 @@ export function RequestCard({
           {error}
         </p>
       )}
+      {pending && request.canDecide && !rejecting && checking && (
+        <p className="input-hint" id={`${reasonId}-checking`}>
+          同じような予定がないか確かめています…
+        </p>
+      )}
       {pending && request.canDecide && !rejecting && (
         <div className="request-actions">
           <button
             type="button"
             className="btn btn-primary btn-small"
-            disabled={busy || !api.approveRequest}
+            disabled={busy || checking || !api.approveRequest}
+            aria-describedby={checking ? `${reasonId}-checking` : undefined}
             onClick={() =>
               void run(
                 () =>

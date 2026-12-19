@@ -19,6 +19,7 @@ CREATE TABLE "entry_requests" (
 	"reject_reason" text,
 	"created_subject_id" text,
 	"created_subject_revision" integer,
+	"created_values_digest" text,
 	"reserved_subject_id" text,
 	"revision" integer DEFAULT 1 NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
