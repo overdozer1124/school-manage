@@ -62,7 +62,7 @@ export const SPAN_STYLE_LABELS: Record<SpanStyle, string> = {
 
 export const SPAN_STYLE_NOTES: Record<SpanStyle, string> = {
   line: "セルの左端に線を引き、初日に「修学旅行 13日〜15日」と書きます。2日目からは線の横に小さく名前を出します。",
-  arrow: "初日に名前を書き、その下から終わりの日まで矢印を伸ばします。",
+  arrow: "初日に名前を書き、セルの左端に終わりの日まで矢印を伸ばします。",
   frame: "期間のセルをまたぐ枠を描き、その中に名前を縦書きで出します。",
 };
 

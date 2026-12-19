@@ -1327,7 +1327,8 @@ function spanCellHtml(
       const piece = pieceByKey.get(key as string) as SpanPiece;
       const label = spanLabel(style, piece, line.text);
       if (!label) return "";
-      return `<div class="span-label${label.quiet ? " span-label-quiet" : ""}${styleSuffix(line.style)}">${entryLineHtml(label.text, label.quiet ? null : line.badge)}</div>`;
+      const own = line.style.textColor ? ENTRY_TEXT_COLOR_HEX[line.style.textColor] : null;
+      return `<div class="span-label${label.quiet ? " span-label-quiet" : ""}${styleSuffix(line.style)}"><span class="span-dot" style="color:${spanColor(piece.lane, own)}"></span>${entryLineHtml(label.text, label.quiet ? null : line.badge)}</div>`;
     })
     .join("");
   const restHtml = rest
@@ -1945,6 +1946,7 @@ td.span-cell { position: relative; }
 .span-seg-frame.span-cut-tail { border-bottom: 1.5px dashed currentColor; }
 .span-frame-text { writing-mode: vertical-rl; font-size: 0.85em; line-height: 1.1; padding-top: 4px; color: #111; }
 .span-label-quiet { font-size: 0.85em; color: #666; }
+.span-dot { display: inline-block; width: 5px; height: 5px; margin-right: 3px; border-radius: 50%; background: currentColor; vertical-align: 0.15em; }
 section.undecided { margin-top: 10px; }
 section.undecided h2 { font-size: 1.1em; margin: 0 0 4px; }
 section.undecided ul { margin: 0; padding-left: 18px; }

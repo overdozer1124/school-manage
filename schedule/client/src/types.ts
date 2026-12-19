@@ -1,3 +1,5 @@
+import type { SpanStyle } from "@school-manage/calendar-types";
+
 /**
  * The shapes the schedule screens read (Issue #34). These mirror the
  * results of the server actions of Issue #33 (getBootstrap /
@@ -317,6 +319,11 @@ export interface BootstrapData {
    *  after Enter, open the quick-entry popover, or — for schools
    *  that prefer it — the detail modal (Issue #37). */
   inputOpener: "popover" | "modal";
+  /** How an entry covering several days stands in the rows
+   *  tables and the transposed table (Issue #267): the school's
+   *  choice. Optional because older fixtures and the public
+   *  screen omit it; a missing one reads as 案C ("line"). */
+  spanStyle?: SpanStyle;
   masters: {
     staff: MasterEntry[];
     grades: MasterEntry[];
@@ -439,6 +446,9 @@ export interface ApplyRotationResultData {
 export interface SchoolSettingsData {
   inputOpener: "popover" | "modal";
   dutyConflictAbsenceKinds: string[] | null;
+  /** The span drawing (Issue #267); optional for older
+   *  fixtures, missing reads as 案C. */
+  spanStyle?: SpanStyle;
 }
 
 /**
@@ -765,4 +775,7 @@ export interface PublicBootstrapData {
    *  does. Optional because older fixtures omit them; the
    *  server always sends them. */
   badges?: BadgeDefinitionData[];
+  /** The school's span drawing (Issue #267); optional because
+   *  older fixtures omit it, missing reads as 案C. */
+  spanStyle?: SpanStyle;
 }

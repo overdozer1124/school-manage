@@ -882,6 +882,55 @@ function fixtureAbsences(): Record<string, unknown>[] {
       certainty: "tentative",
       confirmedBy: null,
     },
+    {
+      // A trip over several days (Issue #267): the 職員動静
+      // column draws it across its days, as the school chose.
+      ...base,
+      id: "abs-span-1",
+      staffId: "teacher-2",
+      fromDate: "2026-11-04",
+      toDate: "2026-11-06",
+      kind: "business_trip",
+      purpose: "県外視察",
+      subdivisionKey: null,
+    },
+  ];
+}
+
+/** Events over several days (Issue #267): two that overlap in
+ *  November (so the lanes show, the first beside the day's
+ *  授業参観), and one on each side of the month's edge (so the
+ *  cut ends show). */
+function fixtureSpanEvents(): Record<string, unknown>[] {
+  const span = (
+    id: string,
+    title: string,
+    startsOn: string,
+    endsOn: string,
+    clubs: string[] = [],
+  ) => ({
+    ...fixtureEvent(startsOn, title, 0),
+    id,
+    datePrecision: "range",
+    startsOn,
+    endsOn,
+    targets: clubs.map((club) => ({
+      axis: "app",
+      app: "schedule",
+      axisKey: "tg-club",
+      id: club,
+    })),
+  });
+  return [
+    span("ev-span-trip", "修学旅行", "2026-11-04", "2026-11-06"),
+    span("ev-span-week", "読書週間", "2026-11-05", "2026-11-09"),
+    span("ev-span-autumn", "秋の作品展", "2026-10-29", "2026-11-02"),
+    span("ev-span-winter", "個人面談", "2026-11-27", "2026-12-02"),
+    // Two club events over several days (the transposed 部活動表
+    // draws them across its row), the second overlapping the
+    // first so the row's lanes show.
+    span("ev-span-camp", "吹奏楽部 合宿", "2026-11-07", "2026-11-09", ["tgt-club-brass"]),
+    span("ev-span-concert", "定期演奏会準備", "2026-11-08", "2026-11-09", ["tgt-club-brass"]),
   ];
 }
 
@@ -1652,6 +1701,7 @@ export function createDevApi(): ScheduleApi {
   let settingsState: SchoolSettingsData = {
     inputOpener: "popover",
     dutyConflictAbsenceKinds: null,
+    spanStyle: "line",
   };
   const mastersState: MastersData = {
     staff: STAFF.map((s, i) => ({
@@ -1723,6 +1773,9 @@ export function createDevApi(): ScheduleApi {
         revision: typeof slot["revision"] === "number" ? slot["revision"] : 1,
       })),
       absenceSubdivisions: subdivisionsInOrder(),
+      // The school's span drawing (Issue #267), as the settings
+      // screen last saved it.
+      spanStyle: settingsState.spanStyle ?? "line",
       roles: mastersState.role.map((role) => ({
         id: String(role["id"]),
         name: String(role["name"] ?? ""),
@@ -2158,6 +2211,7 @@ export function createDevApi(): ScheduleApi {
       ),
       ...TIMED_EVENTS.map((e, i) => fixtureEvent(e.date, e.title, 100 + i, e.time, "family")),
       ...fixtureProvisionals(),
+      ...fixtureSpanEvents(),
     ],
     absences: fixtureAbsences(),
     daily: new Map<string, DailyValueData[]>(),
@@ -3121,6 +3175,9 @@ export function createDevApi(): ScheduleApi {
           input.dutyConflictAbsenceKinds !== undefined
             ? input.dutyConflictAbsenceKinds
             : settingsState.dutyConflictAbsenceKinds,
+        // Kept when the save leaves it out, as on the server
+        // (Issue #267).
+        spanStyle: input.spanStyle ?? settingsState.spanStyle ?? "line",
       };
       return structuredClone(settingsState);
     },

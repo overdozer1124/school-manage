@@ -1,4 +1,12 @@
 import { useEffect, useState } from "react";
+import {
+  DEFAULT_SPAN_STYLE,
+  SPAN_STYLES,
+  SPAN_STYLE_LABELS,
+  SPAN_STYLE_NOTES,
+  parseSpanStyle,
+  type SpanStyle,
+} from "@school-manage/calendar-types";
 import type { KindTemplateData } from "../types";
 import { ABSENCE_KINDS, DetailsNote, PRESETS, type SectionCtx } from "./shared";
 import { Field, Panel, SaveBar, ScreenHead } from "./ui";
@@ -262,6 +270,71 @@ export function InputSettingsSection({ ctx }: { ctx: SectionCtx }) {
           );
         }}
         saveLabel="入力のしかたを保存"
+      />
+    </>
+  );
+}
+
+/**
+ * The school's drawing for an entry covering several days
+ * (Issue #267): the rows tables (month and week), the
+ * transposed table and their printed documents draw it the one
+ * way chosen here — 案C the line (the default), 案A the arrow,
+ * 案B the frame. A school setting, so the save is an Admin's
+ * (school.admin), as the input settings' is; the settings
+ * screen offers it on the 表 screen, under the list of tables.
+ */
+export function SpanStyleSection({ ctx }: { ctx: SectionCtx }) {
+  const { defs, api, run, busy, reloadDefinitions, setNotice } = ctx;
+  const settings = defs?.settings ?? null;
+  const stored = parseSpanStyle(settings?.spanStyle ?? DEFAULT_SPAN_STYLE);
+  const [style, setStyle] = useState<SpanStyle>(stored);
+  useEffect(() => {
+    setStyle(stored);
+  }, [stored]);
+  const dirty = settings !== null && style !== stored;
+  return (
+    <>
+      <Panel title="日付をまたぐ予定の表し方">
+        <div className="sx-panelbody">
+          <fieldset className="settings-checks span-style-choice">
+            <legend>
+              修学旅行のように何日も続く予定を、行の表（月・週）と転置の表、その印刷でどう表すかを選びます。
+            </legend>
+            {SPAN_STYLES.map((option) => (
+              <label key={option}>
+                <input
+                  type="radio"
+                  name="span-style"
+                  value={option}
+                  checked={style === option}
+                  onChange={() => setStyle(option)}
+                />{" "}
+                {SPAN_STYLE_LABELS[option]}
+                <span className="dim span-style-note">{SPAN_STYLE_NOTES[option]}</span>
+              </label>
+            ))}
+          </fieldset>
+        </div>
+      </Panel>
+      <SaveBar
+        dirty={dirty}
+        busy={busy}
+        onCancel={() => setStyle(stored)}
+        onSave={() => {
+          void run(
+            async () => {
+              await api.saveSettings({
+                inputOpener: settings?.inputOpener ?? "popover",
+                dutyConflictAbsenceKinds: settings?.dutyConflictAbsenceKinds ?? null,
+                spanStyle: style,
+              });
+              await reloadDefinitions();
+            },
+            () => setNotice("日付をまたぐ予定の表し方を保存しました"),
+          );
+        }}
+        saveLabel="表し方を保存"
       />
     </>
   );

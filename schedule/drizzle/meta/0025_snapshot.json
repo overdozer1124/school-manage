@@ -101,10 +101,7 @@
       "compositePrimaryKeys": {
         "badge_definitions_school_id_id_pk": {
           "name": "badge_definitions_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -264,14 +261,8 @@
           "name": "daily_values_item_fk",
           "tableFrom": "daily_values",
           "tableTo": "item_definitions",
-          "columnsFrom": [
-            "school_id",
-            "item_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "item_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -279,14 +270,8 @@
           "name": "daily_values_target_fk",
           "tableFrom": "daily_values",
           "tableTo": "targets",
-          "columnsFrom": [
-            "school_id",
-            "target_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "target_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -294,14 +279,8 @@
           "name": "daily_values_badge_fk",
           "tableFrom": "daily_values",
           "tableTo": "badge_definitions",
-          "columnsFrom": [
-            "school_id",
-            "badge_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "badge_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -309,23 +288,14 @@
       "compositePrimaryKeys": {
         "daily_values_school_id_id_pk": {
           "name": "daily_values_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "daily_values_cell_unique": {
           "name": "daily_values_cell_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "date",
-            "item_definition_id",
-            "target_key",
-            "slot"
-          ]
+          "columns": ["school_id", "date", "item_definition_id", "target_key", "slot"]
         }
       },
       "policies": {},
@@ -385,12 +355,7 @@
       "compositePrimaryKeys": {
         "day_entry_orders_school_id_date_subject_kind_subject_id_pk": {
           "name": "day_entry_orders_school_id_date_subject_kind_subject_id_pk",
-          "columns": [
-            "school_id",
-            "date",
-            "subject_kind",
-            "subject_id"
-          ]
+          "columns": ["school_id", "date", "subject_kind", "subject_id"]
         }
       },
       "uniqueConstraints": {},
@@ -496,14 +461,8 @@
           "name": "duty_assignments_definition_fk",
           "tableFrom": "duty_assignments",
           "tableTo": "duty_definitions",
-          "columnsFrom": [
-            "school_id",
-            "duty_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "duty_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -511,14 +470,8 @@
           "name": "duty_assignments_target_fk",
           "tableFrom": "duty_assignments",
           "tableTo": "targets",
-          "columnsFrom": [
-            "school_id",
-            "target_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "target_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -526,22 +479,14 @@
       "compositePrimaryKeys": {
         "duty_assignments_school_id_id_pk": {
           "name": "duty_assignments_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "duty_assignments_cell_unique": {
           "name": "duty_assignments_cell_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "duty_definition_id",
-            "date",
-            "slot"
-          ]
+          "columns": ["school_id", "duty_definition_id", "date", "slot"]
         }
       },
       "policies": {},
@@ -659,14 +604,8 @@
           "name": "duty_changes_definition_fk",
           "tableFrom": "duty_changes",
           "tableTo": "duty_definitions",
-          "columnsFrom": [
-            "school_id",
-            "duty_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "duty_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -674,10 +613,7 @@
       "compositePrimaryKeys": {
         "duty_changes_school_id_id_pk": {
           "name": "duty_changes_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -756,14 +692,8 @@
           "name": "duty_conflict_waivers_assignment_fk",
           "tableFrom": "duty_conflict_waivers",
           "tableTo": "duty_assignments",
-          "columnsFrom": [
-            "school_id",
-            "assignment_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "assignment_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -771,21 +701,14 @@
       "compositePrimaryKeys": {
         "duty_conflict_waivers_school_id_id_pk": {
           "name": "duty_conflict_waivers_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "duty_conflict_waivers_pair_unique": {
           "name": "duty_conflict_waivers_pair_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "assignment_id",
-            "absence_id"
-          ]
+          "columns": ["school_id", "assignment_id", "absence_id"]
         }
       },
       "policies": {},
@@ -865,14 +788,8 @@
           "name": "duty_definitions_group_fk",
           "tableFrom": "duty_definitions",
           "tableTo": "target_groups",
-          "columnsFrom": [
-            "school_id",
-            "target_group_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "target_group_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -880,10 +797,7 @@
       "compositePrimaryKeys": {
         "duty_definitions_school_id_id_pk": {
           "name": "duty_definitions_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -970,14 +884,8 @@
           "name": "duty_periods_definition_fk",
           "tableFrom": "duty_periods",
           "tableTo": "duty_definitions",
-          "columnsFrom": [
-            "school_id",
-            "duty_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "duty_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -985,10 +893,7 @@
       "compositePrimaryKeys": {
         "duty_periods_school_id_id_pk": {
           "name": "duty_periods_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -1132,14 +1037,8 @@
           "name": "event_values_item_fk",
           "tableFrom": "event_values",
           "tableTo": "item_definitions",
-          "columnsFrom": [
-            "school_id",
-            "item_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "item_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1147,14 +1046,8 @@
           "name": "event_values_target_fk",
           "tableFrom": "event_values",
           "tableTo": "targets",
-          "columnsFrom": [
-            "school_id",
-            "target_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "target_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1162,23 +1055,14 @@
       "compositePrimaryKeys": {
         "event_values_school_id_id_pk": {
           "name": "event_values_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "event_values_subject_item_unique": {
           "name": "event_values_subject_item_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "subject_kind",
-            "subject_id",
-            "item_definition_id",
-            "target_key"
-          ]
+          "columns": ["school_id", "subject_kind", "subject_id", "item_definition_id", "target_key"]
         }
       },
       "policies": {},
@@ -1286,14 +1170,8 @@
           "name": "item_definitions_group_fk",
           "tableFrom": "item_definitions",
           "tableTo": "target_groups",
-          "columnsFrom": [
-            "school_id",
-            "target_group_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "target_group_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1301,20 +1179,14 @@
       "compositePrimaryKeys": {
         "item_definitions_school_id_id_pk": {
           "name": "item_definitions_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "item_definitions_school_id_key_unique": {
           "name": "item_definitions_school_id_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "key"
-          ]
+          "columns": ["school_id", "key"]
         }
       },
       "policies": {},
@@ -1408,14 +1280,8 @@
           "name": "item_options_definition_fk",
           "tableFrom": "item_options",
           "tableTo": "item_definitions",
-          "columnsFrom": [
-            "school_id",
-            "item_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "item_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1423,21 +1289,14 @@
       "compositePrimaryKeys": {
         "item_options_school_id_id_pk": {
           "name": "item_options_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "item_options_school_id_item_definition_id_code_unique": {
           "name": "item_options_school_id_item_definition_id_code_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "item_definition_id",
-            "code"
-          ]
+          "columns": ["school_id", "item_definition_id", "code"]
         }
       },
       "policies": {},
@@ -1522,20 +1381,14 @@
       "compositePrimaryKeys": {
         "kind_templates_school_id_id_pk": {
           "name": "kind_templates_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "kind_templates_school_key_unique": {
           "name": "kind_templates_school_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "key"
-          ]
+          "columns": ["school_id", "key"]
         }
       },
       "policies": {},
@@ -1603,10 +1456,7 @@
       "compositePrimaryKeys": {
         "locations_school_id_id_pk": {
           "name": "locations_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -1668,14 +1518,8 @@
           "name": "public_view_tokens_view_fk",
           "tableFrom": "public_view_tokens",
           "tableTo": "view_definitions",
-          "columnsFrom": [
-            "school_id",
-            "view_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "view_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1683,19 +1527,14 @@
       "compositePrimaryKeys": {
         "public_view_tokens_school_id_id_pk": {
           "name": "public_view_tokens_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "public_view_tokens_hash_unique": {
           "name": "public_view_tokens_hash_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
+          "columns": ["token_hash"]
         }
       },
       "policies": {},
@@ -1805,14 +1644,8 @@
           "name": "publications_view_fk",
           "tableFrom": "publications",
           "tableTo": "view_definitions",
-          "columnsFrom": [
-            "school_id",
-            "view_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "view_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1820,10 +1653,7 @@
       "compositePrimaryKeys": {
         "publications_school_id_id_pk": {
           "name": "publications_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -1881,14 +1711,8 @@
           "name": "rotation_rules_definition_fk",
           "tableFrom": "rotation_rules",
           "tableTo": "duty_definitions",
-          "columnsFrom": [
-            "school_id",
-            "duty_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "duty_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1896,20 +1720,14 @@
       "compositePrimaryKeys": {
         "rotation_rules_school_id_id_pk": {
           "name": "rotation_rules_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "rotation_rules_definition_unique": {
           "name": "rotation_rules_definition_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "duty_definition_id"
-          ]
+          "columns": ["school_id", "duty_definition_id"]
         }
       },
       "policies": {},
@@ -2068,20 +1886,14 @@
       "compositePrimaryKeys": {
         "target_groups_school_id_id_pk": {
           "name": "target_groups_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "target_groups_school_id_key_unique": {
           "name": "target_groups_school_id_key_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "key"
-          ]
+          "columns": ["school_id", "key"]
         }
       },
       "policies": {},
@@ -2142,14 +1954,8 @@
           "name": "targets_group_fk",
           "tableFrom": "targets",
           "tableTo": "target_groups",
-          "columnsFrom": [
-            "school_id",
-            "target_group_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "target_group_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2157,14 +1963,8 @@
           "name": "targets_parent_fk",
           "tableFrom": "targets",
           "tableTo": "targets",
-          "columnsFrom": [
-            "school_id",
-            "parent_target_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "parent_target_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2172,10 +1972,7 @@
       "compositePrimaryKeys": {
         "targets_school_id_id_pk": {
           "name": "targets_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -2270,14 +2067,8 @@
           "name": "view_columns_view_fk",
           "tableFrom": "view_columns",
           "tableTo": "view_definitions",
-          "columnsFrom": [
-            "school_id",
-            "view_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "view_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2285,14 +2076,8 @@
           "name": "view_columns_item_fk",
           "tableFrom": "view_columns",
           "tableTo": "item_definitions",
-          "columnsFrom": [
-            "school_id",
-            "item_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "item_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2300,14 +2085,8 @@
           "name": "view_columns_duty_fk",
           "tableFrom": "view_columns",
           "tableTo": "duty_definitions",
-          "columnsFrom": [
-            "school_id",
-            "duty_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "duty_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2315,14 +2094,8 @@
           "name": "view_columns_target_group_fk",
           "tableFrom": "view_columns",
           "tableTo": "target_groups",
-          "columnsFrom": [
-            "school_id",
-            "target_group_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "target_group_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2330,10 +2103,7 @@
       "compositePrimaryKeys": {
         "view_columns_school_id_id_pk": {
           "name": "view_columns_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -2415,20 +2185,14 @@
       "compositePrimaryKeys": {
         "view_definitions_school_id_id_pk": {
           "name": "view_definitions_school_id_id_pk",
-          "columns": [
-            "school_id",
-            "id"
-          ]
+          "columns": ["school_id", "id"]
         }
       },
       "uniqueConstraints": {
         "view_definitions_school_name_unique": {
           "name": "view_definitions_school_name_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "school_id",
-            "name"
-          ]
+          "columns": ["school_id", "name"]
         }
       },
       "policies": {},
@@ -2489,14 +2253,8 @@
           "name": "view_month_notes_view_fk",
           "tableFrom": "view_month_notes",
           "tableTo": "view_definitions",
-          "columnsFrom": [
-            "school_id",
-            "view_definition_id"
-          ],
-          "columnsTo": [
-            "school_id",
-            "id"
-          ],
+          "columnsFrom": ["school_id", "view_definition_id"],
+          "columnsTo": ["school_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2504,11 +2262,7 @@
       "compositePrimaryKeys": {
         "view_month_notes_school_id_view_definition_id_month_pk": {
           "name": "view_month_notes_school_id_view_definition_id_month_pk",
-          "columns": [
-            "school_id",
-            "view_definition_id",
-            "month"
-          ]
+          "columns": ["school_id", "view_definition_id", "month"]
         }
       },
       "uniqueConstraints": {},

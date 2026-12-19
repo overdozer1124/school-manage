@@ -2487,6 +2487,270 @@ button.transposed-event.entry-bold {
   color: var(--sun);
 }
 
+/* Entries covering several days (Issue #267): each cell draws
+   its own piece of the school's chosen drawing — 案C the line,
+   案A the arrow, 案B the frame with the name in vertical
+   writing — in its lanes on the cell's left edge (the top edge
+   in the transposed table, whose days run across). The cell
+   keeps room for the lanes (its inline padding), so the pieces
+   never cover a line, and a piece reaches the cell's edges so
+   it joins the next day's piece whatever the rows' heights.
+   A thin piece is 8px wide to press, its stroke drawn in the
+   middle. */
+.rows-table td.span-cell,
+.transposed-table td.span-cell {
+  position: relative;
+}
+
+.span-seg {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+span.span-seg {
+  cursor: default;
+}
+
+.span-seg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+td.span-down > .span-seg {
+  top: 0;
+  bottom: 0;
+}
+
+td.span-down > .span-seg.span-head {
+  top: 6px;
+}
+
+td.span-down > .span-seg.span-tail {
+  bottom: 6px;
+}
+
+td.span-across > .span-seg {
+  left: 0;
+  right: 0;
+}
+
+td.span-across > .span-seg.span-head {
+  left: 6px;
+}
+
+td.span-across > .span-seg.span-tail {
+  right: 6px;
+}
+
+/* 案C: a 4px line in the entry's (or its lane's) colour. */
+td.span-down > .span-seg-line {
+  width: 8px;
+  background: linear-gradient(currentColor, currentColor) no-repeat center / 4px 100%;
+}
+
+td.span-down > .span-seg-line.span-cut-head {
+  background: linear-gradient(to bottom, transparent, currentColor 14px) no-repeat center / 4px 100%;
+}
+
+td.span-down > .span-seg-line.span-cut-tail {
+  background: linear-gradient(to top, transparent, currentColor 14px) no-repeat center / 4px 100%;
+}
+
+td.span-across > .span-seg-line {
+  height: 8px;
+  background: linear-gradient(currentColor, currentColor) no-repeat center / 100% 4px;
+}
+
+td.span-across > .span-seg-line.span-cut-head {
+  background: linear-gradient(to right, transparent, currentColor 14px) no-repeat center / 100% 4px;
+}
+
+td.span-across > .span-seg-line.span-cut-tail {
+  background: linear-gradient(to left, transparent, currentColor 14px) no-repeat center / 100% 4px;
+}
+
+/* 案A: a 2px shaft from a dot on the first day to an arrowhead
+   on the last. */
+td.span-down > .span-seg-arrow {
+  width: 8px;
+  background: linear-gradient(currentColor, currentColor) no-repeat center / 2px 100%;
+}
+
+td.span-down > .span-seg-arrow.span-cut-head {
+  background: linear-gradient(to bottom, transparent, currentColor 14px) no-repeat center / 2px 100%;
+}
+
+td.span-down > .span-seg-arrow.span-cut-tail {
+  background: linear-gradient(to top, transparent, currentColor 14px) no-repeat center / 2px 100%;
+}
+
+td.span-across > .span-seg-arrow {
+  height: 8px;
+  background: linear-gradient(currentColor, currentColor) no-repeat center / 100% 2px;
+}
+
+td.span-across > .span-seg-arrow.span-cut-head {
+  background: linear-gradient(to right, transparent, currentColor 14px) no-repeat center / 100% 2px;
+}
+
+td.span-across > .span-seg-arrow.span-cut-tail {
+  background: linear-gradient(to left, transparent, currentColor 14px) no-repeat center / 100% 2px;
+}
+
+.span-seg-arrow.span-head::before {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+td.span-down > .span-seg-arrow.span-head::before {
+  top: -2px;
+  left: 1px;
+}
+
+td.span-across > .span-seg-arrow.span-head::before {
+  left: -2px;
+  top: 1px;
+}
+
+.span-seg-arrow.span-tail::after {
+  content: "";
+  position: absolute;
+}
+
+td.span-down > .span-seg-arrow.span-tail::after {
+  bottom: -2px;
+  left: -1px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 8px solid currentColor;
+}
+
+td.span-across > .span-seg-arrow.span-tail::after {
+  right: -2px;
+  top: -1px;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 8px solid currentColor;
+}
+
+/* 案B: a frame over the period's cells; each cell stands its
+   share of the name inside it. */
+.span-seg-frame {
+  display: flex;
+  border-color: currentColor;
+  border-style: solid;
+  border-width: 0;
+}
+
+td.span-down > .span-seg-frame {
+  display: block;
+  width: 1.5em;
+  border-left-width: 1.5px;
+  border-right-width: 1.5px;
+}
+
+td.span-down > .span-seg-frame.span-head {
+  border-top-width: 1.5px;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+}
+
+td.span-down > .span-seg-frame.span-tail {
+  border-bottom-width: 1.5px;
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+
+td.span-down > .span-seg-frame.span-cut-head {
+  border-top: 1.5px dashed currentColor;
+}
+
+td.span-down > .span-seg-frame.span-cut-tail {
+  border-bottom: 1.5px dashed currentColor;
+}
+
+td.span-across > .span-seg-frame {
+  height: 1.5em;
+  align-items: center;
+  border-top-width: 1.5px;
+  border-bottom-width: 1.5px;
+}
+
+td.span-across > .span-seg-frame.span-head {
+  border-left-width: 1.5px;
+  border-top-left-radius: 6px;
+  border-bottom-left-radius: 6px;
+}
+
+td.span-across > .span-seg-frame.span-tail {
+  border-right-width: 1.5px;
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+
+td.span-across > .span-seg-frame.span-cut-head {
+  border-left: 1.5px dashed currentColor;
+}
+
+td.span-across > .span-seg-frame.span-cut-tail {
+  border-right: 1.5px dashed currentColor;
+}
+
+.span-frame-text {
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.05;
+}
+
+td.span-down .span-frame-text {
+  display: block;
+  margin: 0 auto;
+  padding-top: 5px;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+}
+
+td.span-across .span-frame-text {
+  white-space: nowrap;
+  padding-left: 5px;
+}
+
+/* The words a drawing writes: the period on the first day; on
+   案C's later days the name again, small and quiet. */
+.span-label {
+  --span-color: currentColor;
+}
+
+/* A label leads with a dot in its drawing's colour, so the
+   label reads with its line, arrow or frame when several
+   stand side by side. */
+.span-label::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--span-color);
+  vertical-align: 0.15em;
+}
+
+.span-label-quiet,
+.span-label-quiet .entry-text {
+  color: var(--dim);
+  font-size: 11px;
+}
+
 /* The entry cell anchors the quick-entry popover (Issue #36):
  * the popover is positioned against the cell, so the table's own
  * scroll carries it along. */
@@ -3510,6 +3774,14 @@ button.transposed-event.entry-bold {
   font-size: 13px;
   color: var(--dim);
   padding: 0 4px;
+}
+
+/* The span drawing's choices (Issue #267): each choice's
+   note under its name. */
+.span-style-note {
+  display: block;
+  margin-left: 22px;
+  font-size: 12px;
 }
 
 .settings-preview {

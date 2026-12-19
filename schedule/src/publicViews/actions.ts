@@ -4,6 +4,7 @@ import {
   audienceColumns,
   audienceItems,
   forAudience,
+  parseSpanStyle,
   viewAudienceRank,
   type Audience,
   type AudienceColumn,
@@ -428,6 +429,10 @@ export function createPublicActions(db: Db, publicClient: PublicPlatformClient) 
         // table does, and a badge prints for this audience as it
         // does in the issued documents （論点5).
         badges: definitionSet.badges,
+        // The school's span drawing (Issue #267): the public
+        // rows table draws an entry covering several days the way
+        // the staff table does — a display choice, no content.
+        spanStyle: parseSpanStyle(definitionSet.settings?.spanStyle),
       };
     }),
 

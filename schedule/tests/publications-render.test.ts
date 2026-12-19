@@ -1871,7 +1871,9 @@ describe("entries covering several days in the issued document (Issue #267, 論�
     expect(rowOf(html, 13)).toContain('class="span-cell span-line"');
     expect(rowOf(html, 13)).toContain("span-seg span-seg-line span-head");
     expect(rowOf(html, 13)).toContain("修学旅行 13日〜15日");
-    expect(rowOf(html, 14)).toContain('<div class="span-label span-label-quiet">修学旅行</div>');
+    expect(rowOf(html, 14)).toMatch(
+      /<div class="span-label span-label-quiet"><span class="span-dot" style="color:#[0-9a-f]{6}"><\/span>修学旅行<\/div>/,
+    );
     expect(rowOf(html, 15)).toContain("span-seg-line span-tail");
     expect(rowOf(html, 12)).not.toContain("span-seg");
     expect(rowOf(html, 16)).not.toContain("span-seg");
@@ -1888,7 +1890,9 @@ describe("entries covering several days in the issued document (Issue #267, 論�
   it("案A: the name on the first day, an arrow running to the last", () => {
     const html = renderPublicationDocument(docInput("arrow"));
     expect(rowOf(html, 13)).toContain("span-seg-arrow span-head");
-    expect(rowOf(html, 13)).toContain('<div class="span-label">修学旅行</div>');
+    expect(rowOf(html, 13)).toMatch(
+      /<div class="span-label"><span class="span-dot"[^>]*><\/span>修学旅行<\/div>/,
+    );
     expect(rowOf(html, 14)).not.toContain("span-label");
     expect(rowOf(html, 15)).toContain("span-seg-arrow span-tail");
   });

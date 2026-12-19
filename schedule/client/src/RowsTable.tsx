@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { AttachmentMark } from "./AttachmentMark";
 import { EntryText, StyledPartsText, StyledVerticalParts, VerticalParts } from "./cellText";
 import {
@@ -18,6 +18,7 @@ import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
   EntryCell,
+  entryCellLines,
   eventColumnEvents,
   hasActiveLeaveGuard,
   isImeKeyEvent,
@@ -27,12 +28,15 @@ import {
 } from "./cells";
 import type { EventDragContext } from "./drag";
 import {
+  badgeDefinitionOf,
   columnLabel,
   dailyCellStyledParts,
   dayAttributeText,
   dayMark,
   dutyCellLines,
+  entryBadgeIdOf,
   entryStyleClassName,
+  entryStyleOf,
   eventCellStyledLines,
   localToday,
   showEventTimeOf,
@@ -42,6 +46,21 @@ import {
   weekStartOf,
 } from "./lib";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
+import {
+  SpanSegment,
+  entryColorHex,
+  spanCellModels,
+  spanCellProps,
+  spanKeyOfLine,
+  spanStyleOf,
+  type SpanCellModel,
+} from "./spans";
+import {
+  spanColor,
+  spanLabel,
+  spanLinesFirst,
+  type SpanPiece,
+} from "@school-manage/calendar-types";
 import type {
   BootstrapData,
   DutyConflictData,
@@ -109,10 +128,16 @@ export function RowsTable({
   drag,
   columnResize,
   periodNav,
+  drawSpans = true,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
   editor?: CellEditorContext;
+  /** The span drawing (Issue #267): the month and week rows
+   *  draw an entry covering several days across its days. The
+   *  two-column student table turns it off — its halves repeat
+   *  the entry on each day, as before (論点2). */
+  drawSpans?: boolean;
   /** Drag & drop moving (Issue #50): the day rows are drop
    *  targets, and their event lines are grabbable. */
   drag?: EventDragContext;
@@ -144,6 +169,9 @@ export function RowsTable({
   // The week rows' dated column stands wider: its head
   // carries the week's span (columnWidth's note).
   const dateWidth = range.view.layout === "week_rows" ? WEEK_DATE_COLUMN_WIDTH : DATE_COLUMN_WIDTH;
+  const spanPlans = drawSpans
+    ? rowsSpanPlans(range, columns, bootstrap, showEventTime, editor !== undefined)
+    : null;
   const colWidths = fixed
     ? fixedColumnWidths(
         columns,
@@ -277,6 +305,7 @@ export function RowsTable({
                     editor={editor}
                     drag={drag}
                     showEventTime={showEventTimeOf(range.view)}
+                    spanCell={spanPlans?.get(column.id)?.[index]}
                     columnWidth={
                       // The width the column stands at, as the
                       // heading above is judged by (Issue #241
@@ -295,6 +324,58 @@ export function RowsTable({
       </table>
     </div>
   );
+}
+
+/** Whether a column draws an entry covering several days across
+ *  its days (Issue #267): an entry column in horizontal writing
+ *  — the event column, and on the staff screen an event-list
+ *  item's column too (a read-only table draws those columns'
+ *  values only). A column in vertical writing keeps its strips. */
+function isSpanColumn(
+  column: ViewColumnData,
+  bootstrap: BootstrapData,
+  editable: boolean,
+): boolean {
+  if (column.verticalWriting) return false;
+  if (column.sourceKind === "event_category") return true;
+  if (!editable || column.sourceKind !== "daily_item") return false;
+  const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  return item?.valueType === "event_list";
+}
+
+/** The span drawing's cell models for each span column, day by
+ *  day (Issue #267): the cells' own lines — the entry cells'
+ *  shared entryCellLines — over the table's days give the lanes
+ *  and pieces. */
+function rowsSpanPlans(
+  range: RangeData,
+  columns: ViewColumnData[],
+  bootstrap: BootstrapData,
+  showEventTime: boolean,
+  editable: boolean,
+): Map<string, SpanCellModel[]> {
+  const style = spanStyleOf(bootstrap);
+  const dates = range.days.map((d) => d.date);
+  const plans = new Map<string, SpanCellModel[]>();
+  for (const column of columns) {
+    if (!isSpanColumn(column, bootstrap, editable)) continue;
+    plans.set(
+      column.id,
+      spanCellModels(
+        style,
+        "down",
+        dates,
+        range.days.map((day) =>
+          entryCellLines(day, column, bootstrap, showEventTime).map((entry) => ({
+            kind: entry.kind,
+            members: entry.members ?? [entry.record],
+            text: entry.text,
+          })),
+        ),
+      ),
+    );
+  }
+  return plans;
 }
 
 /**
@@ -393,6 +474,7 @@ export function TableBodyCell({
   drag,
   showEventTime,
   columnWidth,
+  spanCell,
   active,
   seedText,
   onActivate,
@@ -413,6 +495,10 @@ export function TableBodyCell({
    *  cell reads it to stand its holders tight in a column too
    *  narrow for their full-size stand (Issue #241 re-review). */
   columnWidth: number | null | undefined;
+  /** The cell's share of the span drawing (Issue #267), from the
+   *  rows tables; undefined (the year table, the day detail, the
+   *  two-column table) keeps every line on its day. */
+  spanCell?: SpanCellModel | undefined;
   /** The table's editor context, or undefined for a read-only
    *  table (declared as a plain union, not an optional prop:
    *  the tables always pass it, undefined included). */
@@ -515,6 +601,71 @@ export function TableBodyCell({
     return <StyledVerticalParts parts={parts} split={item?.valueType !== "text"} />;
   };
 
+  // A read-only span cell (Issue #267; the public screen): the
+  // spanning lines' pieces and labels first, then the day's
+  // other lines, as the entry cell draws them — nothing to open.
+  const renderReadOnlySpanCell = (model: SpanCellModel) => {
+    const lines = entryCellLines(day, column, bootstrap, showEventTime);
+    const pieceOf = (entry: (typeof lines)[number]): SpanPiece | undefined => {
+      const key = spanKeyOfLine({
+        kind: entry.kind,
+        members: entry.members ?? [entry.record],
+        text: entry.text,
+      });
+      return key ? model.pieces.find((p) => p.key === key) : undefined;
+    };
+    const { spans, rest } = spanLinesFirst(lines, (entry) => pieceOf(entry)?.lane);
+    return (
+      <>
+        {spans.map((entry) => {
+          const piece = pieceOf(entry) as SpanPiece;
+          return (
+            <SpanSegment
+              key={`seg:${piece.key}`}
+              model={model}
+              piece={piece}
+              text={entry.text}
+              record={entry.record}
+              focusable={false}
+            />
+          );
+        })}
+        {spans.map((entry) => {
+          const piece = pieceOf(entry) as SpanPiece;
+          const label = spanLabel(model.style, piece, entry.text);
+          if (!label) return null;
+          return (
+            <div
+              key={`label:${piece.key}`}
+              style={
+                {
+                  "--span-color": spanColor(piece.lane, entryColorHex(entry.record)),
+                } as CSSProperties
+              }
+              className={`entry-line span-label${label.quiet ? " span-label-quiet" : ""} ${entryStyleClassName(entryStyleOf(entry.record))}`}
+              ref={entryNarrowRef}
+            >
+              <EntryText text={label.text} badge={null} />
+            </div>
+          );
+        })}
+        {rest.map((entry, i) => (
+          <div
+            key={i}
+            className={`entry-line ${entryStyleClassName(entryStyleOf(entry.record))}`}
+            ref={entryNarrowRef}
+          >
+            <EntryText
+              text={entry.text}
+              badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
+            />
+            <AttachmentMark record={entry.record} />
+          </div>
+        ))}
+      </>
+    );
+  };
+
   const renderCell = () => {
     if (!editor) {
       // The read-only event column narrows the day's events the
@@ -527,6 +678,9 @@ export function TableBodyCell({
         column.sourceKind === "event_category"
           ? { ...day, events: eventColumnEvents(day, column, bootstrap) }
           : day;
+      if (column.sourceKind === "event_category" && spanCell && spanCell.laneCount > 0) {
+        return renderReadOnlySpanCell(spanCell);
+      }
       return (
         <>
           {column.sourceKind === "event_category" &&
@@ -572,11 +726,12 @@ export function TableBodyCell({
       onDeactivate,
       showEventTime,
     };
-    if (column.sourceKind === "event_category") return <EntryCell {...cellProps} />;
+    if (column.sourceKind === "event_category")
+      return <EntryCell {...cellProps} spanCell={spanCell} />;
     if (column.sourceKind === "daily_item") {
       const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
       return item?.valueType === "event_list" ? (
-        <EntryCell {...cellProps} />
+        <EntryCell {...cellProps} spanCell={spanCell} />
       ) : (
         <DailyCell {...cellProps} />
       );
@@ -604,7 +759,13 @@ export function TableBodyCell({
   // Mark columns (○ × and one-letter codes) stand centred under
   // their heading, so the marks line up down the month.
   const markColumn = isMarkColumn(column, bootstrap);
+  // The span drawing's room (Issue #267): the cell keeps its
+  // lanes' width on its left edge, and 案B its frame's least
+  // height.
+  const narrow = columnMayStandNarrow(column, bootstrap.itemDefinitions);
+  const spanProps = spanCellProps(spanCell, narrow ? "3px" : "10px");
   const classNames = [
+    spanProps?.className ?? "",
     markColumn ? "cell-mark" : "",
     editable && active ? "cell-active" : "",
     dropTarget ? "drop-target" : "",
@@ -619,6 +780,7 @@ export function TableBodyCell({
   return (
     <td
       className={classNames === "" ? undefined : classNames}
+      style={spanProps?.style}
       {...(drag ? drag.dropTargetProps(day.date) : {})}
       tabIndex={editable ? 0 : undefined}
       onClick={editable ? onActivate : undefined}
