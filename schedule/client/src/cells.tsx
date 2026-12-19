@@ -28,7 +28,7 @@ import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
 import { BadgeSelect, EntryStyleSwatches } from "./detail/EntryStyleFields";
 import { eventValueInputOf, QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
-import { SpanSegment, entryColorHex, spanKeyOfLine, type SpanCellModel } from "./spans";
+import { SpanSegment, entryColorHex, spanKeyOfLine, spanMarks, type SpanCellModel } from "./spans";
 import {
   absenceDisplayEntries,
   absenceLineText,
@@ -618,6 +618,7 @@ export function entryCellLines(
   column: ViewColumnData,
   bootstrap: BootstrapData,
   showEventTime: boolean | undefined,
+  splitByPeriod = false,
 ): CellEntry[] {
   const plan = entryPlan(day, column, bootstrap);
   if (plan === null) return [];
@@ -632,14 +633,18 @@ export function entryCellLines(
             : eventTitle(event)
         }`,
       })),
-      ...absenceDisplayEntries(plan.absences, bootstrap, day.date, showEventTime !== false).map(
-        (entry): CellEntry => ({
-          kind: "absence",
-          record: entry.record,
-          text: entry.text,
-          members: entry.members,
-        }),
-      ),
+      ...absenceDisplayEntries(
+        plan.absences,
+        bootstrap,
+        day.date,
+        showEventTime !== false,
+        splitByPeriod,
+      ).map((entry): CellEntry => ({
+        kind: "absence",
+        record: entry.record,
+        text: entry.text,
+        members: entry.members,
+      })),
     ],
     (entry) => ({
       kind: entry.kind,
@@ -663,7 +668,15 @@ export function EntryCell({
   spanCell,
 }: CellProps) {
   const plan = entryPlan(day, column, bootstrap);
-  const cellEntries: CellEntry[] = entryCellLines(day, column, bootstrap, showEventTime);
+  // A cell of a span column gathers absences per period too
+  // (Issue #267), exactly as the column's span plan reads them.
+  const cellEntries: CellEntry[] = entryCellLines(
+    day,
+    column,
+    bootstrap,
+    showEventTime,
+    spanCell !== undefined,
+  );
   // The day's whole entry sequence, in its current reading
   // order: a reorder in this cell replaces this cell's entries
   // in their slots of this sequence, and the whole sequence is
@@ -1065,6 +1078,10 @@ export function EntryCell({
     // that trails a real drag is suppressed, so a drop never
     // also opens the modal.
     const grabbable = subjectKind === "event" && changeable && drag !== undefined;
+    // A spanning absence line's label grabs its period as its
+    // piece does (Issue #267, 論点5).
+    const spanAbsenceGrab =
+      spanLabelOf && entry && subjectKind === "absence" ? spanGrab(entry) : undefined;
     // The entry's own text style (Issue #250): the line draws
     // in the record's colour and weight — a gathered absence
     // line's members all share the first member's style, the
@@ -1102,10 +1119,13 @@ export function EntryCell({
           // behind it, so no new-entry input starts.
           <button
             type="button"
-            className={`entry-text entry-open${grabbable ? " drag-grabbable" : ""}${
+            className={`entry-text entry-open${grabbable || spanAbsenceGrab ? " drag-grabbable" : ""}${
               drag?.draggingId === id ? " dragging-source" : ""
             }${drag?.justMovedId === id ? " just-moved" : ""}${styleClass ? ` ${styleClass}` : ""}`}
-            onPointerDown={grabbable ? (e) => drag.startDrag(record, day.date, text, e) : undefined}
+            onPointerDown={
+              spanAbsenceGrab ??
+              (grabbable ? (e) => drag.startDrag(record, day.date, text, e) : undefined)
+            }
             onClick={(e) => {
               e.stopPropagation();
               if (drag?.shouldSuppressClick()) return;
@@ -1160,10 +1180,26 @@ export function EntryCell({
       openDetail(entry.kind, entry.record);
     };
   };
-  const spanGrab = (entry: CellEntry) =>
-    entry.kind === "event" && canChange(entry.kind, entry.record) && drag !== undefined
-      ? (e: ReactPointerEvent<HTMLElement>) => drag.startDrag(entry.record, day.date, entry.text, e)
+  // A spanning entry's piece grabs its whole period for a drag
+  // (論点5): an event the caller may change, and — the period
+  // drawn as one across its days — an absence line too, when
+  // the caller may change every member it stands for, by the
+  // same rule that lets the member's detail open for editing.
+  const spanGrab = (
+    entry: CellEntry,
+  ): ((e: ReactPointerEvent<HTMLElement>) => void) | undefined => {
+    if (drag === undefined) return undefined;
+    if (entry.kind === "event") {
+      return canChange("event", entry.record)
+        ? (e) => drag.startDrag(entry.record, day.date, entry.text, e)
+        : undefined;
+    }
+    const members = entry.members ?? [entry.record];
+    const movable = members.every((m) => canChange("absence", m) && "purpose" in m);
+    return movable
+      ? (e) => drag.startDrag(entry.record, day.date, entry.text, e, { members })
       : undefined;
+  };
 
   return (
     <>
@@ -1180,6 +1216,7 @@ export function EntryCell({
               focusable={
                 spanLabel(spanCell.style, piece, entry.text) === null && piece.shownIndex === 0
               }
+              marks={spanMarks(bootstrap, entry.record, entry.members ?? [entry.record]).node}
               onOpen={spanOpen(entry)}
               onPointerDown={spanGrab(entry)}
             />

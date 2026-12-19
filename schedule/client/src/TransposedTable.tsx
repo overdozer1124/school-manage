@@ -3,6 +3,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   applyEntryOrder,
@@ -24,6 +25,7 @@ import {
   type CellEditorContext,
 } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
+import type { EventDragContext } from "./drag";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import {
   SpanSegment,
@@ -31,6 +33,7 @@ import {
   spanCellModels,
   spanCellProps,
   spanKeyOfLine,
+  spanMarks,
   spanStyleOf,
   type SpanCellModel,
 } from "./spans";
@@ -92,11 +95,17 @@ export function TransposedTable({
   bootstrap,
   range,
   editor,
+  drag,
   periodNav,
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
   editor?: CellEditorContext;
+  /** The drag & drop move (Issue #50, #222): an event drawn
+   *  across its days here moves as a whole from its piece or its
+   *  label (Issue #267, 論点5), each day cell being a drop
+   *  target, as in the rows tables. */
+  drag?: EventDragContext;
   /** The period move (Issue #242): the head's left cell is the
    *  axis name's; the move stands in it, with the axis name
    *  kept small under it so the column still names itself. */
@@ -355,6 +364,7 @@ export function TransposedTable({
                   kind: "event" as const,
                   members: [event],
                   text: textOf(event),
+                  markChars: spanStyle === "frame" ? spanMarks(bootstrap, event, [event]).chars : 0,
                 })),
               ),
             );
@@ -376,11 +386,25 @@ export function TransposedTable({
                   const spanProps = spanCellProps(spanModel, "5px");
                   const openable = (event: Record<string, unknown>) =>
                     editor !== undefined && typeof event["revision"] === "number";
+                  // A spanning event grabs from its piece and its
+                  // label for a whole-period move (論点5), by the
+                  // rows tables' rule: a writer's, never a
+                  // viewer's, and only a record with a revision.
+                  const grabOf = (event: Record<string, unknown>) =>
+                    drag !== undefined && openable(event) && bootstrap.role !== "Viewer"
+                      ? (e: ReactPointerEvent<HTMLElement>) =>
+                          drag.startDrag(event, day.date, textOf(event), e)
+                      : undefined;
+                  const openOf = (event: Record<string, unknown>) => () => {
+                    if (drag?.shouldSuppressClick()) return;
+                    openEventDetail(event, day);
+                  };
                   return (
                     <td
                       key={day.date}
-                      className={`kind-${marks.get(day.date)?.kind || "plain"}${marks.get(day.date)?.closed ? " closed" : ""}${spanProps ? ` ${spanProps.className}` : ""}`}
+                      className={`kind-${marks.get(day.date)?.kind || "plain"}${marks.get(day.date)?.closed ? " closed" : ""}${spanProps ? ` ${spanProps.className}` : ""}${drag !== undefined && drag.dropDate === day.date ? " drop-target" : ""}`}
                       style={spanProps?.style}
+                      {...(drag ? drag.dropTargetProps(day.date) : {})}
                     >
                       {spanModel &&
                         spanEvents.map((event) => {
@@ -396,9 +420,9 @@ export function TransposedTable({
                                 spanLabel(spanModel.style, piece, textOf(event)) === null &&
                                 piece.shownIndex === 0
                               }
-                              onOpen={
-                                openable(event) ? () => openEventDetail(event, day) : undefined
-                              }
+                              marks={spanMarks(bootstrap, event, [event]).node}
+                              onOpen={openable(event) ? openOf(event) : undefined}
+                              onPointerDown={grabOf(event)}
                             />
                           );
                         })}
@@ -415,9 +439,10 @@ export function TransposedTable({
                             <button
                               key={`label:${piece.key}`}
                               type="button"
-                              className={className}
+                              className={`${className}${grabOf(event) ? " drag-grabbable" : ""}`}
                               style={labelStyle}
-                              onClick={() => openEventDetail(event, day)}
+                              onPointerDown={grabOf(event)}
+                              onClick={openOf(event)}
                             >
                               <EntryText text={label.text} badge={null} />
                             </button>

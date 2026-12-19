@@ -1,6 +1,12 @@
 import { useRef, useState, type CSSProperties } from "react";
 import { AttachmentMark } from "./AttachmentMark";
-import { EntryText, StyledPartsText, StyledVerticalParts, VerticalParts } from "./cellText";
+import {
+  BadgeMark,
+  EntryText,
+  StyledPartsText,
+  StyledVerticalParts,
+  VerticalParts,
+} from "./cellText";
 import {
   DATE_COLUMN_WIDTH,
   WEEK_DATE_COLUMN_WIDTH,
@@ -51,6 +57,8 @@ import {
   entryColorHex,
   spanCellModels,
   spanCellProps,
+  spanColumnRoom,
+  spanMarks,
   spanKeyOfLine,
   spanStyleOf,
   type SpanCellModel,
@@ -172,6 +180,12 @@ export function RowsTable({
   const spanPlans = drawSpans
     ? rowsSpanPlans(range, columns, bootstrap, showEventTime, editor !== undefined)
     : null;
+  // The span drawing's room (Issue #267): a span column's floor
+  // grows by the lanes its busiest day keeps on the cells' left
+  // edge, so the fixed layout never squeezes the lines beside
+  // them under their own floor.
+  const spanRoomOf = (column: ViewColumnData): number =>
+    spanColumnRoom(spanPlans?.get(column.id) ?? []);
   const colWidths = fixed
     ? fixedColumnWidths(
         columns,
@@ -180,6 +194,7 @@ export function RowsTable({
         wrapWidth,
         bootstrap.itemDefinitions,
         dateWidth,
+        spanRoomOf,
       )
     : null;
 
@@ -196,6 +211,7 @@ export function RowsTable({
                   showEventTime,
                   bootstrap.itemDefinitions,
                   dateWidth,
+                  spanRoomOf,
                 ),
               }
             : undefined
@@ -327,16 +343,17 @@ export function RowsTable({
 }
 
 /** Whether a column draws an entry covering several days across
- *  its days (Issue #267): an entry column in horizontal writing
- *  — the event column, and on the staff screen an event-list
- *  item's column too (a read-only table draws those columns'
- *  values only). A column in vertical writing keeps its strips. */
+ *  its days (Issue #267): an entry column — the event column,
+ *  and on the staff screen an event-list item's column too (a
+ *  read-only table draws those columns' values only) — in either
+ *  writing: a column in vertical writing draws the same pieces
+ *  on its left edge, its labels and other lines standing as
+ *  upright strips beside them. */
 function isSpanColumn(
   column: ViewColumnData,
   bootstrap: BootstrapData,
   editable: boolean,
 ): boolean {
-  if (column.verticalWriting) return false;
   if (column.sourceKind === "event_category") return true;
   if (!editable || column.sourceKind !== "daily_item") return false;
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
@@ -366,10 +383,14 @@ function rowsSpanPlans(
         "down",
         dates,
         range.days.map((day) =>
-          entryCellLines(day, column, bootstrap, showEventTime).map((entry) => ({
+          entryCellLines(day, column, bootstrap, showEventTime, true).map((entry) => ({
             kind: entry.kind,
             members: entry.members ?? [entry.record],
             text: entry.text,
+            markChars:
+              style === "frame"
+                ? spanMarks(bootstrap, entry.record, entry.members ?? [entry.record]).chars
+                : 0,
           })),
         ),
       ),
@@ -605,7 +626,7 @@ export function TableBodyCell({
   // spanning lines' pieces and labels first, then the day's
   // other lines, as the entry cell draws them — nothing to open.
   const renderReadOnlySpanCell = (model: SpanCellModel) => {
-    const lines = entryCellLines(day, column, bootstrap, showEventTime);
+    const lines = entryCellLines(day, column, bootstrap, showEventTime, true);
     const pieceOf = (entry: (typeof lines)[number]): SpanPiece | undefined => {
       const key = spanKeyOfLine({
         kind: entry.kind,
@@ -615,6 +636,64 @@ export function TableBodyCell({
       return key ? model.pieces.find((p) => p.key === key) : undefined;
     };
     const { spans, rest } = spanLinesFirst(lines, (entry) => pieceOf(entry)?.lane);
+    if (column.verticalWriting) {
+      // A column in vertical writing (Issue #241): the labels and
+      // the other lines stand as upright strips, labels first.
+      return (
+        <>
+          {spans.map((entry) => {
+            const piece = pieceOf(entry) as SpanPiece;
+            return (
+              <SpanSegment
+                key={`seg:${piece.key}`}
+                model={model}
+                piece={piece}
+                text={entry.text}
+                record={entry.record}
+                focusable={false}
+                marks={spanMarks(bootstrap, entry.record, entry.members ?? [entry.record]).node}
+              />
+            );
+          })}
+          <span className="cell-vertical">
+            {spans.map((entry) => {
+              const piece = pieceOf(entry) as SpanPiece;
+              const label = spanLabel(model.style, piece, entry.text);
+              if (!label) return null;
+              return (
+                <span
+                  key={`label:${piece.key}`}
+                  style={
+                    {
+                      "--span-color": spanColor(piece.lane, entryColorHex(entry.record)),
+                    } as CSSProperties
+                  }
+                  className={`v-strip span-label${label.quiet ? " span-label-quiet" : ""} ${entryStyleClassName(entryStyleOf(entry.record))}`}
+                >
+                  {label.text}
+                </span>
+              );
+            })}
+            {rest.map((entry, i) => {
+              const badge = badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record));
+              return (
+                <span
+                  key={i}
+                  className={`v-strip ${entryStyleClassName(entryStyleOf(entry.record))}`}
+                >
+                  {badge ? (
+                    <>
+                      <BadgeMark badge={badge} />{" "}
+                    </>
+                  ) : null}
+                  {entry.text}
+                </span>
+              );
+            })}
+          </span>
+        </>
+      );
+    }
     return (
       <>
         {spans.map((entry) => {
@@ -627,6 +706,7 @@ export function TableBodyCell({
               text={entry.text}
               record={entry.record}
               focusable={false}
+              marks={spanMarks(bootstrap, entry.record, entry.members ?? [entry.record]).node}
             />
           );
         })}

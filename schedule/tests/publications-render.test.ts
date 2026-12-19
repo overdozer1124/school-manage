@@ -826,6 +826,42 @@ describe("entry lines in the issued document: grouping by content (Issue #226)",
     expect(count(html, "KAGA STEAM FES")).toBe(2);
     expect(html).not.toContain("荒木・稲垣");
   });
+
+  it("keeps a trip's drawing unbroken when a colleague joins for one day (Issue #267)", () => {
+    const long = trip({ fromDate: "2026-12-06", toDate: "2026-12-08" });
+    const short = trip({
+      id: "ab-2",
+      staffId: "staff-2",
+      fromDate: "2026-12-07",
+      toDate: "2026-12-07",
+    });
+    const build = (spanStyle: PrintContext["spanStyle"]) => {
+      const base = docInput([]);
+      base.range.days = ["2026-12-06", "2026-12-07", "2026-12-08"].map((date) => {
+        const d = day(date);
+        d.absences = ([long, short] as Record<string, unknown>[]).filter(
+          (a) => date >= (a["fromDate"] as string) && date <= (a["toDate"] as string),
+        ) as never;
+        return d;
+      });
+      if (spanStyle) base.context.spanStyle = spanStyle;
+      return renderPublicationDocument(base);
+    };
+    const rows = build("line")
+      .split("\n")
+      .filter((line) => line.startsWith("<tr"));
+    expect(rows).toHaveLength(3);
+    // The trip's line runs over all three days, the joining
+    // colleague standing on a line of their own on the 7th,
+    // after the trip's.
+    for (const row of rows) expect(row).toContain("span-seg span-seg-line");
+    const middle = rows[1] as string;
+    expect(middle).not.toContain("荒木・稲垣");
+    expect(middle).toContain("稲垣 KAGA STEAM FES");
+    expect(middle.indexOf("span-label")).toBeLessThan(middle.indexOf("稲垣 KAGA STEAM FES"));
+    // Without the drawing the day's lines gather as before (#226).
+    expect(build(undefined)).toContain("荒木・稲垣 KAGA STEAM FES");
+  });
 });
 
 describe("calendarDayText: the entry order (Issue #228)", () => {
@@ -1917,6 +1953,30 @@ describe("entries covering several days in the issued document (Issue #267, 論�
   it("leaves the two-column student table repeating, as its screen does", () => {
     const html = renderPublicationDocument(docInput("line", mayDays(12, 16), "two_column"));
     expect(html).not.toContain('class="span-cell');
+  });
+
+  it("draws the spans in a column standing in vertical writing, its lines as strips", () => {
+    const base = docInput("line");
+    (base.range.view.columns[0] as unknown as { verticalWriting: boolean }).verticalWriting = true;
+    const row = rowOf(renderPublicationDocument(base), 14);
+    expect(row).toContain('class="span-cell span-line"');
+    expect(row).toContain("span-seg span-seg-line");
+    expect(row).toMatch(
+      /<span class="cell-vertical"><span class="v-strip span-label span-label-quiet">.*修学旅行<\/span><span class="v-strip">.*職員会議<\/span><\/span>/,
+    );
+  });
+
+  it("draws the line and the arrow without backgrounds, so they print with backgrounds off", () => {
+    for (const style of ["line", "arrow", "frame"] as const) {
+      const html = renderPublicationDocument(docInput(style));
+      const rules = html
+        .split("\n")
+        .filter((line) => /^(td\.)?\.?span-|^\.span-/.test(line.trim()));
+      expect(rules.length).toBeGreaterThan(5);
+      for (const rule of rules) expect(rule).not.toMatch(/background/);
+      expect(html).toMatch(/\.span-seg-line \{[^}]*border-left: 4px solid currentColor/);
+      expect(html).toMatch(/\.span-seg-arrow \{[^}]*border-left: 2px solid currentColor/);
+    }
   });
 
   it("keeps the snapshot's cell text the same on every day", () => {

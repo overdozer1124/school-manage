@@ -1,4 +1,4 @@
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import {
   ENTRY_TEXT_COLOR_HEX,
   lineSpanKey,
@@ -14,6 +14,9 @@ import {
   type SpanPiece,
   type SpanStyle,
 } from "@school-manage/calendar-types";
+import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
+import { BadgeMark } from "./cellText";
+import { badgeDefinitionOf, entryBadgeIdOf } from "./lib";
 import type { BootstrapData } from "./types";
 
 /**
@@ -50,6 +53,12 @@ export interface SpanCellModel {
   pieces: SpanPiece[];
   laneCount: number;
   frameChars: number;
+  /** 案B across the transposed table's days: the most
+   *  characters a frame stands in any cell of the row. The name
+   *  stands upright in its frame there too, so every lane of
+   *  the row is as tall as that, and the lanes and the lines
+   *  under them move down by it (Issue #267 review). */
+  laneChars: number;
 }
 
 /** One line of a cell as the plan reads it. */
@@ -57,6 +66,34 @@ export interface SpanPlanLine {
   kind: "event" | "absence";
   members: readonly Record<string, unknown>[];
   text: string;
+  /** 案B: the room, in characters, the marks standing in the
+   *  frame on its first shown day take (spanMarkChars). */
+  markChars?: number;
+}
+
+/** The badge and the clip mark of a spanning line (Issue #267
+ *  review): 案B writes no label, so they stand in the frame on
+ *  its first shown day, before the name. The record carries the
+ *  badge (a gathered line's members share it) and the members
+ *  the clip mark, as on the line itself. */
+export function spanMarks(
+  bootstrap: BootstrapData,
+  record: Record<string, unknown>,
+  members: readonly Record<string, unknown>[],
+): { node: ReactNode; chars: number } {
+  const badge = badgeDefinitionOf(bootstrap, entryBadgeIdOf(record));
+  const files = members.length > 1 ? attachmentCountOf(members) : record["attachmentCount"];
+  const hasFiles = typeof files === "number" && files > 0;
+  if (!badge && !hasFiles) return { node: null, chars: 0 };
+  return {
+    node: (
+      <span className="span-frame-marks">
+        {badge && <BadgeMark badge={badge} />}
+        {hasFiles && <AttachmentMark record={{ attachmentCount: files }} />}
+      </span>
+    ),
+    chars: (badge ? Array.from(badge.label).length + 1 : 0) + (hasFiles ? 2 : 0),
+  };
 }
 
 /** The key that names a spanning line, or null when the line
@@ -83,7 +120,7 @@ export function spanCellModels(
     }),
   );
   const pieces = spanPiecesForDates(dates, items);
-  return pieces.map((dayPieces, index) => {
+  const models = pieces.map((dayPieces, index) => {
     let frameChars = 0;
     if (style === "frame") {
       for (const line of linesByDay[index] ?? []) {
@@ -92,7 +129,8 @@ export function spanCellModels(
         if (piece) {
           frameChars = Math.max(
             frameChars,
-            Array.from(spanFrameChunk(piece, line.text, direction)).length,
+            Array.from(spanFrameChunk(piece, line.text, direction)).length +
+              (piece.shownIndex === 0 ? (line.markChars ?? 0) : 0),
           );
         }
       }
@@ -103,14 +141,30 @@ export function spanCellModels(
       pieces: dayPieces,
       laneCount: spanLaneCount(dayPieces),
       frameChars,
+      laneChars: 0,
     };
   });
+  if (style === "frame" && direction === "across") {
+    const laneChars = Math.max(1, ...models.map((m) => m.frameChars));
+    for (const model of models) model.laneChars = laneChars;
+  }
+  return models;
 }
 
-/** A lane's step: 8px for the line and the arrow, a frame's
- *  width (1.7em) for the frame. */
-function laneOffset(style: SpanStyle, lane: number): string {
-  return style === "frame" ? `calc(2px + ${lane} * 1.7em)` : `${2 + lane * 8}px`;
+/** One lane's breadth: 8px for the line and the arrow, a
+ *  frame's width (1.7em) for the frame — or, for a frame
+ *  across the transposed table's days, the height of the row's
+ *  longest upright name. */
+function laneSize(model: SpanCellModel): string {
+  if (model.style !== "frame") return "8px";
+  if (model.direction === "across") return `(${model.laneChars} * 0.95em + 12px)`;
+  return "1.7em";
+}
+
+/** A lane's step from the cell's edge. */
+function laneOffset(model: SpanCellModel, lane: number): string {
+  if (model.style !== "frame") return `${2 + lane * 8}px`;
+  return `calc(2px + ${lane} * ${laneSize(model)})`;
 }
 
 /** The cell's class and style for its lanes: the room on its
@@ -123,20 +177,42 @@ export function spanCellProps(
   if (!model || model.laneCount === 0) return null;
   const room =
     model.style === "frame"
-      ? `calc(${basePadding} + ${model.laneCount} * 1.7em)`
+      ? `calc(${basePadding} + ${model.laneCount} * ${laneSize(model)})`
       : `calc(${basePadding} + ${model.laneCount * 8}px)`;
   const style: CSSProperties =
     model.direction === "down" ? { paddingLeft: room } : { paddingTop: room };
-  if (model.frameChars > 0) {
+  if (model.frameChars > 0 && model.direction === "down") {
     // A cell's height works as its least height in a table.
-    const least = `calc(${model.frameChars} * 0.95em + 12px)`;
-    if (model.direction === "down") style.height = least;
-    else style.minWidth = least;
+    style.height = `calc(${model.frameChars} * 0.95em + 12px)`;
   }
   return {
     className: `span-cell span-${model.style} span-${model.direction}`,
     style,
   };
+}
+
+/** The rows table's font size (theme.css .rows-table), which
+ *  sets 案B's lane width (1.7em). */
+const TABLE_FONT_PX = 14;
+
+/** The room a column's cells keep on their left edge for the
+ *  drawing, in pixels, at the most lanes any of its days holds
+ *  (Issue #267): 8px a lane for the line and the arrow, a
+ *  frame's width a lane for the frame. The fixed layout adds
+ *  it to the column's floor (columnWidth's roomOf), so the
+ *  lines beside the lanes keep the width their floor promises
+ *  however many entries overlap. */
+export function spanColumnRoom(models: readonly (SpanCellModel | undefined)[]): number {
+  let lanes = 0;
+  let style: SpanStyle = "line";
+  for (const model of models) {
+    if (model && model.laneCount > lanes) {
+      lanes = model.laneCount;
+      style = model.style;
+    }
+  }
+  if (lanes === 0) return 0;
+  return style === "frame" ? Math.ceil(lanes * 1.7 * TABLE_FONT_PX) : lanes * 8;
 }
 
 /** The classes that say where a piece stands in its period. */
@@ -176,6 +252,7 @@ export function SpanSegment({
   record,
   focusable,
   className,
+  marks,
   onOpen,
   onPointerDown,
 }: {
@@ -185,15 +262,22 @@ export function SpanSegment({
   record: Record<string, unknown>;
   focusable: boolean;
   className?: string;
+  /** 案B: the line's badge and clip mark (spanMarks), standing
+   *  in the frame on its first shown day. */
+  marks?: ReactNode;
   onOpen?: (() => void) | undefined;
   onPointerDown?: ((e: ReactPointerEvent<HTMLElement>) => void) | undefined;
 }) {
   const color = spanColor(piece.lane, entryColorHex(record));
-  const offset = laneOffset(model.style, piece.lane);
+  const offset = laneOffset(model, piece.lane);
   const style: CSSProperties = {
     color,
     ...(model.direction === "down" ? { left: offset } : { top: offset }),
   };
+  if (model.style === "frame" && model.direction === "across") {
+    // The frame stands as tall as its lane, less a 2px gap.
+    style.height = `calc(${laneSize(model)} - 2px)`;
+  }
   const chunk = model.style === "frame" ? spanFrameChunk(piece, text, model.direction) : "";
   const classes = [
     "span-seg",
@@ -204,7 +288,12 @@ export function SpanSegment({
     .filter(Boolean)
     .join(" ");
   const label = spanAccessibleText(piece, text);
-  const inner = chunk ? <span className="span-frame-text">{chunk}</span> : null;
+  const inner = chunk ? (
+    <span className="span-frame-text">
+      {piece.shownIndex === 0 ? marks : null}
+      {chunk}
+    </span>
+  ) : null;
   if (!onOpen) {
     return (
       <span className={classes} style={style} title={label} aria-hidden="true">

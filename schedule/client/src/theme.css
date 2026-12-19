@@ -2681,7 +2681,8 @@ td.span-down > .span-seg-frame.span-cut-tail {
 
 td.span-across > .span-seg-frame {
   height: 1.5em;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: center;
   border-top-width: 1.5px;
   border-bottom-width: 1.5px;
 }
@@ -2712,7 +2713,12 @@ td.span-across > .span-seg-frame.span-cut-tail {
   line-height: 1.05;
 }
 
-td.span-down .span-frame-text {
+/* The name stands upright in its frame in both tables: down
+   the rows tables' frames, and in the transposed table's
+   frames too, whose lanes stand as tall as the row's longest
+   upright name (spans.tsx laneSize). */
+td.span-down .span-frame-text,
+td.span-across .span-frame-text {
   display: block;
   margin: 0 auto;
   padding-top: 5px;
@@ -2720,9 +2726,22 @@ td.span-down .span-frame-text {
   writing-mode: vertical-rl;
 }
 
-td.span-across .span-frame-text {
-  white-space: nowrap;
-  padding-left: 5px;
+/* 案B's marks (Issue #267 review): the line's badge and clip
+   mark stand in the frame on its first shown day, upright with
+   the name, so no mark of the line is lost to the frame. */
+.span-frame-marks {
+  display: inline-block;
+  margin-bottom: 3px;
+}
+
+.span-frame-text .entry-badge {
+  padding: 3px 0;
+  font-size: 11px;
+  line-height: 1.1;
+}
+
+.span-frame-text .entry-attachment-mark {
+  font-size: 11px;
 }
 
 /* The words a drawing writes: the period on the first day; on
@@ -2745,10 +2764,27 @@ td.span-across .span-frame-text {
   vertical-align: 0.15em;
 }
 
+/* The quiet label outranks the buttons' "font: inherit; color:
+   inherit" and an entry's own colour on them (the rules above
+   stand earlier at the same weight): the words stand small and
+   quiet whatever the entry's colour, the dot before them
+   carrying the colour. */
 .span-label-quiet,
-.span-label-quiet .entry-text {
+.span-label-quiet .entry-text,
+.span-label-quiet .entry-text.entry-open,
+button.transposed-event.span-label-quiet,
+span.transposed-event.span-label-quiet {
   color: var(--dim);
   font-size: 11px;
+}
+
+/* In a column in vertical writing, the label's dot stands
+   above its upright words. */
+.entry-list-vertical .span-label::before,
+.v-strip.span-label::before {
+  margin-right: 0;
+  margin-bottom: 4px;
+  vertical-align: baseline;
 }
 
 /* The entry cell anchors the quick-entry popover (Issue #36):

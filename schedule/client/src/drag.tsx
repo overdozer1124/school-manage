@@ -8,7 +8,14 @@ import {
 } from "react";
 import { ApiError, ForbiddenError, UnauthorizedError } from "./api";
 import type { CellEditorContext } from "./cells";
-import { eventSpan, eventTitle, movedEventRecord, weekdayLabel } from "./lib";
+import {
+  absenceSpan,
+  eventSpan,
+  eventTitle,
+  movedAbsenceRecord,
+  movedEventRecord,
+  weekdayLabel,
+} from "./lib";
 import { useDialogFocus } from "./useDialogFocus";
 
 /**
@@ -53,7 +60,13 @@ import { useDialogFocus } from "./useDialogFocus";
  * Only event records are draggable: absences and daily values
  * stay with their own editors, and an entry with no platform
  * revision (a provisional shape the relay has not settled) has
- * nothing to offer the update against.
+ * nothing to offer the update against. The one exception is
+ * an absence drawn across its days (Issue #267, 論点5): its
+ * period's line, arrow or frame moves the period as a whole,
+ * as an event's does — every member of a gathered line moves
+ * together, each through its own update against its own
+ * revision, and only when the caller may change each of them
+ * (the cell decides that, by the same rule its detail opens).
  */
 export interface EventDragContext {
   /** The id of the event being dragged, or null. */
@@ -80,12 +93,15 @@ export interface EventDragContext {
   /** Drop the pending move unsaved (the confirmation's
    *  ［やめる］, Esc, or a press on the overlay). */
   cancelMove(): void;
-  /** pointerdown on a draggable event element. */
+  /** pointerdown on a draggable event element — or, with
+   *  `absence`, on a spanning absence line's piece (Issue #267):
+   *  the members the line stands for move together. */
   startDrag(
     record: Record<string, unknown>,
     grabDate: string,
     label: string,
     e: ReactPointerEvent,
+    absence?: { members: Record<string, unknown>[] },
   ): void;
   /** True exactly once for the click that trails a finished
    *  drag: that click is the drop, not an opening. The flag is
@@ -99,6 +115,9 @@ export interface EventDragContext {
 
 interface DragCandidate {
   record: Record<string, unknown>;
+  /** For an absence line (Issue #267): the records it stands
+   *  for, all moved together; null for an event. */
+  absenceMembers: Record<string, unknown>[] | null;
   grabDate: string;
   label: string;
   startX: number;
@@ -118,6 +137,8 @@ export interface PendingMove {
 
 interface PendingMoveSave {
   record: Record<string, unknown>;
+  absenceMembers: Record<string, unknown>[] | null;
+  label: string;
   grabDate: string;
   targetDate: string;
 }
@@ -161,6 +182,23 @@ function moveConfirmMessage(
   const toEnd = stringField(next, "endsOn");
   if (!toStart || !toEnd) return null;
   return `『${eventTitle(record)}』を ${spanWithWeekday(span.start, span.end)}から${spanWithWeekday(toStart, toEnd)}へ移します。よろしいですか？`;
+}
+
+/** The confirmation's sentence for an absence line's move
+ *  (Issue #267), named by the line's own words. */
+function absenceMoveConfirmMessage(
+  record: Record<string, unknown>,
+  label: string,
+  grabDate: string,
+  targetDate: string,
+): string | null {
+  const span = absenceSpan(record);
+  const next = movedAbsenceRecord(record, grabDate, targetDate);
+  if (!span || !next) return null;
+  const toStart = stringField(next, "fromDate");
+  const toEnd = stringField(next, "toDate");
+  if (!toStart || !toEnd) return null;
+  return `『${label}』を ${spanWithWeekday(span.start, span.end)}から${spanWithWeekday(toStart, toEnd)}へ移します。よろしいですか？`;
 }
 
 /** The landed notice's sentence for one move: what moved,
@@ -280,6 +318,72 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
   const moveEventRef = useRef(moveEvent);
   moveEventRef.current = moveEvent;
 
+  // An absence line's move (Issue #267): each member through its
+  // own update, against its own revision; a failure part way
+  // re-reads the range, so the table shows what the server holds.
+  const moveAbsences = useCallback(
+    async (
+      members: Record<string, unknown>[],
+      label: string,
+      grabDate: string,
+      targetDate: string,
+    ) => {
+      const ed = editorRef.current;
+      const first = members[0];
+      if (!first) return;
+      const span = absenceSpan(first);
+      const firstNext = movedAbsenceRecord(first, grabDate, targetDate);
+      try {
+        for (const member of members) {
+          const id = stringField(member, "id");
+          const revision = revisionOf(member);
+          const next = movedAbsenceRecord(member, grabDate, targetDate);
+          if (!next || !id || revision === null) continue;
+          await ed.api.updateAbsence({ id, revision, absence: next });
+        }
+        if (!mountedRef.current) return;
+        ed.onSaved();
+        setNotice(null);
+        const toStart = firstNext ? stringField(firstNext, "fromDate") : null;
+        const toEnd = firstNext ? stringField(firstNext, "toDate") : null;
+        setMovedNotice(
+          span && toStart && toEnd
+            ? `『${label}』を ${spanPlain(span.start, span.end)} → ${spanPlain(toStart, toEnd)} に移しました`
+            : null,
+        );
+        const id = stringField(first, "id");
+        setJustMovedId(id);
+        if (movedTimerRef.current !== null) window.clearTimeout(movedTimerRef.current);
+        movedTimerRef.current = window.setTimeout(() => {
+          movedTimerRef.current = null;
+          setJustMovedId(null);
+        }, MOVED_MARK_MS);
+      } catch (cause) {
+        if (!mountedRef.current) return;
+        if (cause instanceof UnauthorizedError) {
+          ed.onUnauthorizedError();
+          return;
+        }
+        ed.onSaved();
+        setMovedNotice(null);
+        if (cause instanceof ApiError && cause.status === 409) {
+          setNotice(
+            "他の人がこの予定を変更したため、移動できませんでした。最新の内容に戻しました。",
+          );
+        } else if (cause instanceof ForbiddenError) {
+          setNotice("権限がありません。元の表示に戻しました");
+        } else {
+          setNotice(
+            `移動できませんでした：${cause instanceof Error && cause.message ? cause.message : "保存できませんでした"}`,
+          );
+        }
+      }
+    },
+    [],
+  );
+  const moveAbsencesRef = useRef(moveAbsences);
+  moveAbsencesRef.current = moveAbsences;
+
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const cur = candidateRef.current;
@@ -315,10 +419,21 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
       // reader confirms it. A drop that is no move at all —
       // the same day, a record with no usable span — asks
       // nothing and leaves nothing pending.
-      const message = moveConfirmMessage(cur.record, cur.grabDate, target);
+      const message = cur.absenceMembers
+        ? absenceMoveConfirmMessage(cur.record, cur.label, cur.grabDate, target)
+        : moveConfirmMessage(cur.record, cur.grabDate, target);
       if (!message) return;
-      pendingRef.current = { record: cur.record, grabDate: cur.grabDate, targetDate: target };
-      setPendingMove({ title: eventTitle(cur.record), message });
+      pendingRef.current = {
+        record: cur.record,
+        absenceMembers: cur.absenceMembers,
+        label: cur.label,
+        grabDate: cur.grabDate,
+        targetDate: target,
+      };
+      setPendingMove({
+        title: cur.absenceMembers ? cur.label : eventTitle(cur.record),
+        message,
+      });
     };
     const onUp = () => finish(true);
     const onCancel = () => finish(false);
@@ -341,7 +456,13 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
   }, []);
 
   const startDrag = useCallback(
-    (record: Record<string, unknown>, grabDate: string, label: string, e: ReactPointerEvent) => {
+    (
+      record: Record<string, unknown>,
+      grabDate: string,
+      label: string,
+      e: ReactPointerEvent,
+      absence?: { members: Record<string, unknown>[] },
+    ) => {
       // Only the mouse drags (Issue #222, decision 1): a
       // touch or pen press records no candidate, so the
       // gesture stays the page's own — a swipe scrolls, a
@@ -350,6 +471,7 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
       if (e.button !== 0) return;
       candidateRef.current = {
         record,
+        absenceMembers: absence ? absence.members : null,
         grabDate,
         label,
         startX: e.clientX,
@@ -364,7 +486,17 @@ export function useEventDrag(editor: CellEditorContext): EventDragContext {
     const pending = pendingRef.current;
     pendingRef.current = null;
     setPendingMove(null);
-    if (pending) void moveEventRef.current(pending.record, pending.grabDate, pending.targetDate);
+    if (!pending) return;
+    if (pending.absenceMembers) {
+      void moveAbsencesRef.current(
+        pending.absenceMembers,
+        pending.label,
+        pending.grabDate,
+        pending.targetDate,
+      );
+      return;
+    }
+    void moveEventRef.current(pending.record, pending.grabDate, pending.targetDate);
   }, []);
 
   const cancelMove = useCallback(() => {

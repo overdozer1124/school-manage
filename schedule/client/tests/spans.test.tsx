@@ -170,3 +170,189 @@ describe("which tables draw spans (Issue #267, 論点2)", () => {
     expect(document.querySelector("td.span-cell")).toBeNull();
   }, 20000);
 });
+
+// The review's fixes (Issue #267, PR #270).
+
+type Api = ReturnType<typeof createDevApi>;
+
+/** The development adapter with the default view's event column
+ *  changed as the test needs it: getRange hands the view back
+ *  with the column's fields replaced. */
+function withEventColumn(api: Api, patch: Record<string, unknown>): Api {
+  return {
+    ...api,
+    getRange: async (input) => {
+      const range = await api.getRange(input);
+      const column = range.view.columns
+        .slice()
+        .sort((a, b) => a.sort - b.sort)
+        .find((c) => c.sourceKind === "event_category");
+      if (column) Object.assign(column, patch);
+      return range;
+    },
+  } as Api;
+}
+
+/** The event column's cell of a row (the first span column). */
+function eventCellOf(date: string, text: string): HTMLElement {
+  return cellWith(date, text);
+}
+
+describe("the review's fixes (Issue #267)", () => {
+  it("draws the spans in a column standing in vertical writing (必須1)", async () => {
+    await openApp(withEventColumn(createDevApi(), { verticalWriting: true }));
+    const cell = eventCellOf("2026-11-05", "読書週間");
+    expect(cell).toHaveClass("span-cell", "span-line", "span-down");
+    expect(cell.querySelectorAll(":scope > .span-seg")).toHaveLength(2);
+    // The labels lead the upright strips, the day's own lines after.
+    const list = cell.querySelector(".entry-list-vertical") as HTMLElement;
+    const lines = [...list.querySelectorAll(".entry-line")];
+    expect(lines[0]).toHaveClass("span-label");
+    expect(lines[1]).toHaveClass("span-label");
+  }, 20000);
+
+  it("keeps a trip's line unbroken when a colleague joins for one day (必須2)", async () => {
+    const api = createDevApi();
+    await api.createAbsence({
+      absence: {
+        id: "abs-join",
+        staffId: "teacher-3",
+        fromDate: "2026-11-05",
+        toDate: "2026-11-05",
+        kind: "business_trip",
+        purpose: "県外視察",
+        subdivisionKey: null,
+        time: { kind: "all_day" },
+        certainty: "confirmed",
+        roleId: null,
+        groupId: null,
+        note: null,
+        location: null,
+        textColor: null,
+        bold: false,
+        badgeId: null,
+      },
+    });
+    await openApp(api);
+    for (const date of ["2026-11-04", "2026-11-05", "2026-11-06"]) {
+      const cell = cellWith(date, "県外視察");
+      expect(cell).toHaveClass("span-cell");
+      expect(cell.querySelector(":scope > .span-seg")).not.toBeNull();
+    }
+    // On the 5th the trip's own line runs on, and the colleague
+    // stands on a line of their own, not gathered with ・.
+    const middle = cellWith("2026-11-05", "県外視察");
+    expect(middle).not.toHaveTextContent("・");
+    const lines = [...middle.querySelectorAll(".entry-line")].map((l) => l.textContent);
+    expect(lines).toContain("佐藤先生 県外視察");
+    expect(lines).toContain("鈴木先生 県外視察");
+    expect(lines.indexOf("佐藤先生 県外視察")).toBeLessThan(lines.indexOf("鈴木先生 県外視察"));
+  }, 20000);
+
+  it("widens a sized column's floor by the lanes it keeps (必須3)", async () => {
+    await openApp(withEventColumn(createDevApi(), { widthHint: 150 }));
+    const table = document.querySelector("table.rows-table") as HTMLElement;
+    expect(table).toHaveClass("cols-fixed");
+    const header = [...table.querySelectorAll("thead th")];
+    const eventIndex = header.findIndex((th) => (th.textContent ?? "").includes("行事"));
+    const col = table.querySelectorAll("colgroup col")[eventIndex] as HTMLElement;
+    // The most lanes any day of the column keeps: its cells'
+    // padding is the base 10px and 8px a lane.
+    const lanes = Math.max(
+      ...[...table.querySelectorAll<HTMLElement>("tbody tr")].map((tr) => {
+        const td = tr.querySelectorAll<HTMLElement>("td")[eventIndex - 1];
+        const match = /calc\((\d+)px\)/.exec(td?.style.paddingLeft ?? "");
+        return match ? (Number(match[1]) - 10) / 8 : 0;
+      }),
+    );
+    expect(lanes).toBeGreaterThanOrEqual(2);
+    expect(col.style.width).toBe(`${150 + lanes * 8}px`);
+  }, 20000);
+
+  it("moves a trip drawn across its days from its line (必須6)", async () => {
+    const base = createDevApi();
+    const calls: { id: string; absence: Record<string, unknown> }[] = [];
+    const api: Api = {
+      ...base,
+      updateAbsence: async (input) => {
+        calls.push(input);
+        return base.updateAbsence(input);
+      },
+    };
+    await openApp(api);
+    const seg = cellWith("2026-11-05", "県外視察").querySelector(
+      ":scope > button.span-seg",
+    ) as HTMLElement;
+    const target = rowOf("2026-11-12").querySelector("td[data-drop-date]") as HTMLElement;
+    document.elementFromPoint = () => target;
+    fireEvent.pointerDown(seg, { clientX: 10, clientY: 10, button: 0, pointerType: "mouse" });
+    fireEvent.pointerMove(window, { clientX: 90, clientY: 60 });
+    fireEvent.pointerUp(window);
+    expect(
+      screen.getByText(
+        /県外視察』を 11月4日（水）〜11月6日（金）から11月11日（水）〜11月13日（金）へ移します/,
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "移す" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.id).toBe("abs-span-1");
+    expect(calls[0]?.absence["fromDate"]).toBe("2026-11-11");
+    expect(calls[0]?.absence["toDate"]).toBe("2026-11-13");
+  }, 20000);
+});
+
+describe("the transposed table's spans after the review (Issue #267)", () => {
+  async function openClubs(api: Api) {
+    await openApp(api);
+    const select = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
+    const option = [...select.options].find(
+      (o) => o.textContent === "部活動表",
+    ) as HTMLOptionElement;
+    fireEvent.change(select, { target: { value: option.value } });
+    await waitFor(() => expect(document.querySelector(".transposed-table")).not.toBeNull());
+    return document.querySelector('tbody tr[data-target="tgt-club-brass"]') as HTMLElement;
+  }
+
+  it("stands 案B's name upright, its lanes as tall as the row's longest share (必須4)", async () => {
+    const api = createDevApi();
+    await api.saveSettings({ inputOpener: "popover", spanStyle: "frame" });
+    const brass = await openClubs(api);
+    const cell = [...brass.querySelectorAll<HTMLElement>("td.span-across")][1] as HTMLElement;
+    // Two lanes, each as tall as the row's longest share of a
+    // name (four characters: 5px + 2 × (4 × 0.95em + 12px)).
+    expect(cell.style.paddingTop).toBe("calc(7.6em + 29px)");
+    const frame = cell.querySelector(".span-seg-frame") as HTMLElement;
+    expect(frame.style.height).toBe("calc(3.8em + 10px)");
+    expect(frame.querySelector(".span-frame-text")).not.toBeNull();
+  }, 20000);
+
+  it("moves a club's event drawn across its row from its line (必須6)", async () => {
+    const base = createDevApi();
+    const calls: { id: string; event: Record<string, unknown> }[] = [];
+    const api: Api = {
+      ...base,
+      updateEvent: async (input) => {
+        calls.push(input);
+        return base.updateEvent(input);
+      },
+    };
+    const brass = await openClubs(api);
+    const cells = [...brass.querySelectorAll<HTMLElement>("td")];
+    const eighth = cells.find((td) => td.getAttribute("data-drop-date") === "2026-11-08");
+    const seg = [...(eighth?.querySelectorAll<HTMLElement>(":scope > button.span-seg") ?? [])].find(
+      (b) => (b.getAttribute("aria-label") ?? "").includes("合宿"),
+    ) as HTMLElement;
+    const target = cells.find(
+      (td) => td.getAttribute("data-drop-date") === "2026-11-15",
+    ) as HTMLElement;
+    document.elementFromPoint = () => target;
+    fireEvent.pointerDown(seg, { clientX: 10, clientY: 10, button: 0, pointerType: "mouse" });
+    fireEvent.pointerMove(window, { clientX: 90, clientY: 60 });
+    expect(target).toHaveClass("drop-target");
+    fireEvent.pointerUp(window);
+    fireEvent.click(screen.getByRole("button", { name: "移す" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.event["startsOn"]).toBe("2026-11-14");
+    expect(calls[0]?.event["endsOn"]).toBe("2026-11-16");
+  }, 20000);
+});

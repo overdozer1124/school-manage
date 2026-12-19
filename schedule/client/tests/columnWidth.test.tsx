@@ -179,6 +179,29 @@ describe("the width bounds (Issue #223)", () => {
     expect(fixedTableMinWidth([events, lunch], widthOf, false, items)).toBe(128 + 80 + 24);
   });
 
+  it("adds the span drawing's room to a column's floor, a stored width under it shown at it (Issue #267)", () => {
+    const widthOf = (c: ViewColumnData) => c.widthHint;
+    // Three 案B lanes (3 × 1.7em at 14px = 72px) on the event
+    // column's cells: its floor grows from 150 to 222.
+    const roomOf = (c: ViewColumnData) => (c.id === events.id ? 72 : 0);
+    expect(fixedTableMinWidth([events, lunch], widthOf, true, items, 128, roomOf)).toBe(
+      128 + 222 + 24,
+    );
+    expect(fixedColumnWidths([events, lunch], widthOf, true, null, items, 128, roomOf)).toEqual([
+      222, 24,
+    ]);
+    // A width stored at 160, before the drawing needed the room,
+    // shows at the floor plus the room; a wider one stands.
+    const stored = { ...events, widthHint: 160 };
+    expect(fixedColumnWidths([stored, lunch], widthOf, true, null, items, 128, roomOf)).toEqual([
+      222, 24,
+    ]);
+    const wide = { ...events, widthHint: 300 };
+    expect(fixedColumnWidths([wide, lunch], widthOf, true, null, items, 128, roomOf)).toEqual([
+      300, 24,
+    ]);
+  });
+
   it("names every fixed column's width: a sized column at its width, an unsized one at its floor or above", () => {
     const widthOf = (c: ViewColumnData) => c.widthHint;
     // Unmeasured (or a wrapper no wider than the minimum):
