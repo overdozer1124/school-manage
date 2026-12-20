@@ -22,6 +22,15 @@
  */
 :root {
   color-scheme: light;
+  /* The lines of the tables, on their white ground: a step darker
+     than the card's edge and the lines elsewhere (Issue #274, ODN's
+     decision 2026-12-20: 「少し濃くする」), on paper as on the
+     screen. The column lines of a day-rows table stay lighter than
+     its row lines, so a day still reads straight across. The navy
+     head band keeps its own lines (--head-line, 論点1). */
+  --table-border: #aab6c6;
+  --table-line: #bcc7d6;
+  --table-line-soft: #cdd6e2;
   /* The page: a warm unbleached paper, not a gray. */
   --bg: #f7f3ea;
   --surface: #ffffff;
@@ -964,7 +973,7 @@ button.transposed-event:focus-visible,
 .rows-table-wrap {
   overflow-x: auto;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--table-border);
   border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
 }
@@ -979,7 +988,7 @@ button.transposed-event:focus-visible,
 
 .rows-table th,
 .rows-table td {
-  border: 1px solid var(--line);
+  border: 1px solid var(--table-line);
   padding: 5px 10px;
   text-align: left;
   vertical-align: top;
@@ -1101,7 +1110,7 @@ button.transposed-event:focus-visible,
   .timeline-day-head {
     background: var(--surface);
     color: var(--text);
-    border-color: var(--line);
+    border-color: var(--table-line);
   }
 
   .rows-table thead .date-weekday,
@@ -1473,12 +1482,12 @@ button.transposed-event:focus-visible,
    borders meet, so the week line holds across every cell. */
 .day-rows tbody th,
 .day-rows tbody td {
-  border-left-color: var(--line-soft);
-  border-right-color: var(--line-soft);
+  border-left-color: var(--table-line-soft);
+  border-right-color: var(--table-line-soft);
 }
 
 .day-rows tbody tr.week-start > * {
-  border-top: 2px solid var(--border);
+  border-top: 2px solid var(--table-border);
 }
 
 /* Screen-only reading aids for the rows tables; paper keeps the
@@ -1538,7 +1547,7 @@ button.transposed-event:focus-visible,
 .year-table .year-month-head,
 .year-table .date-col,
 .year-table .date-cell {
-  border-left: 2px solid var(--border);
+  border-left: 2px solid var(--table-border);
 }
 
 .year-table thead .year-month-head,
@@ -1739,7 +1748,7 @@ span.transposed-event {
    colour is never the only signal (DESIGN schedule 9.1). */
 .calendar-grid-wrap {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--table-border);
   border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
   overflow-x: auto;
@@ -1775,7 +1784,7 @@ span.transposed-event {
 }
 
 .grid-week {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--table-border);
 }
 
 .grid-week:last-child {
@@ -1824,7 +1833,7 @@ span.grid-bar {
 .grid-cell {
   min-height: 96px;
   padding: 4px 6px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--table-border);
   vertical-align: top;
   cursor: pointer;
   display: flex;
@@ -1919,7 +1928,7 @@ span.grid-entry {
    holiday names printed alongside (DESIGN schedule 9.1). */
 .timeline-wrap {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--table-border);
   border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
   overflow-x: auto;
@@ -1970,14 +1979,14 @@ span.grid-entry {
   font-size: 12px;
   color: var(--dim);
   background: var(--surface);
-  border-color: var(--border);
+  border-color: var(--table-border);
 }
 
 .timeline-band-cell {
   min-height: 32px;
   padding: 3px 4px;
-  border-bottom: 1px solid var(--border);
-  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--table-border);
+  border-right: 1px solid var(--table-border);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2036,8 +2045,8 @@ span.timeline-chip {
 
 .timeline-gutter {
   position: relative;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--table-border);
+  border-bottom: 1px solid var(--table-border);
 }
 
 .timeline-hour {
@@ -2051,9 +2060,9 @@ span.timeline-chip {
 
 .timeline-day-column {
   position: relative;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background-image: linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  border-right: 1px solid var(--table-border);
+  border-bottom: 1px solid var(--table-border);
+  background-image: linear-gradient(to bottom, var(--table-border) 1px, transparent 1px);
 }
 
 .timeline-day-column:last-child {
@@ -2105,7 +2114,7 @@ span.timeline-block {
 }
 
 .timeline-period-row {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--table-border);
 }
 
 .timeline-period-row:last-child {
@@ -2114,7 +2123,7 @@ span.timeline-block {
 
 .timeline-period-label {
   padding: 4px 6px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--table-border);
   background: var(--tint);
   display: flex;
   flex-direction: column;
@@ -2134,7 +2143,7 @@ span.timeline-block {
 .timeline-period-cell {
   min-height: 40px;
   padding: 3px 4px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--table-border);
   display: flex;
   flex-direction: column;
   gap: 2px;
