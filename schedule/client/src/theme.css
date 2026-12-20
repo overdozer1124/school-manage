@@ -1381,9 +1381,10 @@ button.transposed-event:focus-visible,
 
 .date-cell {
   white-space: nowrap;
-  /* 68px: the number box and weekday need about 55px; the wider
-     92px left a large empty band right of the weekday (Issue #198). */
-  width: 68px;
+  /* 80px: the number box and weekday at 18px (Issue #273) need
+     about 59px with the cell's padding outside them; a wider cell
+     left a large empty band right of the weekday (Issue #198). */
+  width: 80px;
 }
 
 /* The day number sits in a fixed two-digit box, right-aligned, so the
@@ -1398,13 +1399,16 @@ button.transposed-event:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+/* The date's number and weekday stand at 18px (Issue #273, ODN's
+   decision 2026-12-20), on paper as on the screen; the day type
+   under them keeps its 10px. */
 .date-cell .date-num {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 700;
 }
 
 .date-cell .date-weekday {
-  font-size: 12px;
+  font-size: 18px;
   color: var(--dim);
 }
 
@@ -1642,6 +1646,22 @@ button.transposed-event:focus-visible,
 .transposed-table .day-col {
   text-align: center;
   min-width: 3.2em;
+}
+
+/* The transposed table's dates stand at 18px too (Issue #273
+   論点1), whatever size the heading rule (Issue #271) gives the
+   rest of the day's heading. The day columns widen to hold the
+   number's box (36px with its badge padding) and the weekday
+   (19px) on one line: a content box of 62px, with the cell's
+   side padding about 83px across (66px before; the decision's
+   "around 80px"). */
+.transposed-table thead .day-col .date-num,
+.transposed-table thead .day-col .date-weekday {
+  font-size: 18px;
+}
+
+.transposed-table thead th.day-col {
+  min-width: 62px;
 }
 
 .transposed-table .day-col.kind-sat .date-num,
