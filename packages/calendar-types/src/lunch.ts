@@ -32,14 +32,19 @@ export function lunchDisplayRows<
   if (
     first &&
     effective.length === grades.length &&
-    effective.every(
-      (row) =>
-        row.valueOptionId === first.valueOptionId &&
-        row.textColor === first.textColor &&
-        row.bold === first.bold &&
-        row.badgeId === first.badgeId,
-    )
-  )
-    return [{ ...first, targetRef: null }];
+    effective.every((row) => row.valueOptionId === first.valueOptionId)
+  ) {
+    if (base) return [{ ...base, valueOptionId: first.valueOptionId }];
+    return [
+      {
+        ...first,
+        targetRef: null,
+        targetId: null,
+        textColor: null,
+        bold: false,
+        badgeId: null,
+      },
+    ];
+  }
   return effective;
 }
