@@ -356,7 +356,7 @@ describe("a duty's holders standing tight (Issue #241 re-review)", () => {
   it("draws the tight strips at 11px on a line of their own height", () => {
     const strip = /\.cell-vertical-tight \.v-strip\s*\{([^}]*)\}/.exec(themeCss);
     expect(strip).not.toBeNull();
-    expect(strip?.[1]).toMatch(/font-size\s*:\s*11px/);
+    expect(strip?.[1]).toContain("font-size: var(--table-compact, 11px)");
     expect(strip?.[1]).toMatch(/line-height\s*:\s*1\s*;/);
   });
 });

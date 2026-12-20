@@ -981,7 +981,7 @@ button.transposed-event:focus-visible,
 .rows-table {
   border-collapse: collapse;
   width: 100%;
-  font-size: 14px;
+  font-size: var(--table-body, 14px);
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
@@ -1018,7 +1018,7 @@ button.transposed-event:focus-visible,
   background: var(--head-bg);
   color: var(--head-text);
   border-color: var(--head-line);
-  font-size: 14px;
+  font-size: var(--table-heading-small, 14px);
   font-weight: 700;
   letter-spacing: 0.04em;
   padding-top: 8px;
@@ -1039,12 +1039,12 @@ button.transposed-event:focus-visible,
    dated cell, the transposed table's corner and the day detail
    carry no col-head and stay as they were. */
 .rows-table thead th.col-head {
-  font-size: 18px;
+  font-size: var(--table-heading, 18px);
   text-align: center;
 }
 
 .rows-table thead th.col-head.col-head-narrow {
-  font-size: 14px;
+  font-size: var(--table-heading-small, 14px);
 }
 
 /* The period move's two lines in a table head — the dated
@@ -1094,12 +1094,6 @@ button.transposed-event:focus-visible,
    backgrounds, so the heads print as dark letters on white, the
    weekday colours back to the table's own blue and red. */
 @media print {
-  /* A browser printing the screen keeps the heads it printed
-     before Issue #271: 14px, the marks' columns alone centred. */
-  .rows-table thead th.col-head {
-    font-size: 14px;
-  }
-
   .rows-table:not(.transposed-table) thead th.col-head:not(.col-mark) {
     text-align: left;
   }
@@ -1241,7 +1235,7 @@ button.transposed-event:focus-visible,
 }
 
 .cell-vertical-tight .v-strip {
-  font-size: 11px;
+  font-size: var(--table-compact, 11px);
   line-height: 1;
 }
 
@@ -1407,12 +1401,12 @@ button.transposed-event:focus-visible,
    decision 2026-12-20), on paper as on the screen; the day type
    under them keeps its 10px. */
 .date-cell .date-num {
-  font-size: 18px;
+  font-size: var(--table-date, 18px);
   font-weight: 700;
 }
 
 .date-cell .date-weekday {
-  font-size: 18px;
+  font-size: var(--table-date, 18px);
   color: var(--dim);
 }
 
@@ -1430,7 +1424,7 @@ button.transposed-event:focus-visible,
    under the date (DESIGN schedule 9.1). */
 .date-cell .date-sub {
   display: block;
-  font-size: 10px;
+  font-size: var(--table-kind, 10px);
   line-height: 1.3;
   color: var(--dim);
   white-space: normal;
@@ -1532,7 +1526,7 @@ button.transposed-event:focus-visible,
 
 .year-table .year-month-head {
   text-align: center;
-  font-size: 15px;
+  font-size: calc(var(--table-heading, 18px) * 15 / 18);
   color: var(--head-text);
 }
 
@@ -1661,17 +1655,17 @@ button.transposed-event:focus-visible,
    "around 80px"). */
 .transposed-table thead .day-col .date-num,
 .transposed-table thead .day-col .date-weekday {
-  font-size: 18px;
+  font-size: var(--table-date, 18px);
 }
 
 .transposed-table thead th.day-col {
-  min-width: 62px;
+  min-width: var(--table-day-width, 62px);
 }
 
 /* The day type under it (「A日課」) stays at its 10px, as in the
    other tables' date cells (Issue #273 論点2). */
 .transposed-table thead .day-col .date-sub {
-  font-size: 10px;
+  font-size: var(--table-kind, 10px);
 }
 
 .transposed-table .day-col.kind-sat .date-num,
@@ -1703,7 +1697,7 @@ button.transposed-event:focus-visible,
 }
 
 .transposed-item-name {
-  font-size: 10px;
+  font-size: calc(var(--table-body, 14px) * 10 / 14);
   color: var(--dim);
   white-space: nowrap;
 }
@@ -1757,7 +1751,7 @@ span.transposed-event {
 
 .calendar-grid {
   min-width: 700px;
-  font-size: 13px;
+  font-size: calc(var(--table-body, 14px) * 13 / 14);
 }
 
 .grid-week-head,
@@ -1768,6 +1762,7 @@ span.transposed-event {
 }
 
 .grid-weekday {
+  font-size: calc(var(--table-date, 18px) * 13 / 18);
   padding: 6px 8px;
   text-align: center;
   font-weight: 600;
@@ -1801,7 +1796,7 @@ span.transposed-event {
   padding: 1px 6px;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--text);
-  font-size: 12px;
+  font-size: calc(var(--table-body, 14px) * 12 / 14);
   line-height: 1.5;
   text-align: left;
   white-space: nowrap;
@@ -1863,7 +1858,7 @@ span.grid-bar {
 
 .grid-date-num {
   font-weight: 600;
-  font-size: 14px;
+  font-size: calc(var(--table-date, 18px) * 14 / 18);
 }
 
 .grid-cell.kind-sat .grid-date-num {
@@ -1875,7 +1870,7 @@ span.grid-bar {
 }
 
 .grid-holiday {
-  font-size: 10px;
+  font-size: var(--table-kind, 10px);
   color: var(--sun);
 }
 
@@ -1886,7 +1881,7 @@ span.grid-bar {
   background: none;
   border: none;
   font: inherit;
-  font-size: 12px;
+  font-size: calc(var(--table-body, 14px) * 12 / 14);
   line-height: 1.5;
   color: var(--text);
   text-align: left;
@@ -1901,13 +1896,13 @@ span.grid-entry {
 }
 
 .grid-more {
-  font-size: 12px;
+  font-size: calc(var(--table-body, 14px) * 12 / 14);
   color: var(--dim);
   padding: 0 2px;
 }
 
 .grid-daily {
-  font-size: 11px;
+  font-size: var(--table-compact, 11px);
   color: var(--dim);
   padding: 0 2px;
 }
@@ -1933,7 +1928,7 @@ span.grid-entry {
   border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
   overflow-x: auto;
-  font-size: 13px;
+  font-size: calc(var(--table-body, 14px) * 13 / 14);
 }
 
 .timeline-grid {
@@ -1962,7 +1957,7 @@ span.grid-entry {
 
 .timeline-day-label {
   font-weight: 600;
-  font-size: 14px;
+  font-size: calc(var(--table-date, 18px) * 14 / 18);
 }
 
 .timeline-day-head.kind-sat .timeline-day-label {
@@ -2007,7 +2002,7 @@ span.grid-entry {
   border: none;
   border-radius: 6px;
   font: inherit;
-  font-size: 12px;
+  font-size: calc(var(--table-body, 14px) * 12 / 14);
   line-height: 1.5;
   color: var(--text);
   text-align: left;
@@ -2026,7 +2021,7 @@ span.timeline-chip {
   width: 100%;
   box-sizing: border-box;
   font: inherit;
-  font-size: 12px;
+  font-size: calc(var(--table-body, 14px) * 12 / 14);
   padding: 1px 4px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -2101,7 +2096,7 @@ span.timeline-chip {
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: 6px;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--table-compact, 11px);
   line-height: 1.4;
   color: var(--text);
   text-align: left;
@@ -2132,7 +2127,7 @@ span.timeline-block {
 
 .timeline-period-name {
   font-weight: 600;
-  font-size: 12px;
+  font-size: calc(var(--table-body, 14px) * 12 / 14);
 }
 
 .timeline-period-time {
@@ -2406,7 +2401,7 @@ button.transposed-event.entry-bold {
      at the same place. The width makes the column — the text
      itself carries no padding characters. */
   width: 11ch;
-  font-size: 12px;
+  font-size: calc(var(--table-body, 14px) * 12 / 14);
   color: var(--dim);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -2525,7 +2520,7 @@ button.transposed-event.entry-bold {
   width: 100%;
   box-sizing: border-box;
   font: inherit;
-  font-size: 13px;
+  font-size: calc(var(--table-body, 14px) * 13 / 14);
   padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -2551,7 +2546,7 @@ button.transposed-event.entry-bold {
 
 .daily-cell select {
   font: inherit;
-  font-size: 13px;
+  font-size: calc(var(--table-body, 14px) * 13 / 14);
   max-width: 100%;
 }
 
@@ -2789,7 +2784,7 @@ td.span-across > .span-seg-frame.span-cut-tail {
 
 .span-frame-text {
   color: var(--text);
-  font-size: 12px;
+  font-size: calc(var(--table-body, 14px) * 12 / 14);
   line-height: 1.05;
 }
 
@@ -2855,7 +2850,7 @@ td.span-across .span-frame-text {
 button.transposed-event.span-label-quiet,
 span.transposed-event.span-label-quiet {
   color: var(--dim);
-  font-size: 11px;
+  font-size: var(--table-compact, 11px);
 }
 
 /* In a column in vertical writing, the label's dot stands
@@ -3368,7 +3363,7 @@ span.transposed-event.span-label-quiet {
 
 .summary-breakdown {
   margin-left: 6px;
-  font-size: 12px;
+  font-size: calc(var(--table-body, 14px) * 12 / 14);
   color: var(--dim);
 }
 
@@ -3380,7 +3375,11 @@ span.transposed-event.span-label-quiet {
   font-weight: 400;
 }
 
+.summary-table thead th {
+  font-size: calc(var(--table-heading, 18px) * 16 / 18);
+}
 .summary-table {
+  font-size: calc(var(--table-body, 14px) * 16 / 14);
   border-collapse: collapse;
 }
 
@@ -6265,6 +6264,55 @@ ul.sx-rows:not(.sx-panel) {
   display: block;
   color: var(--dim);
   font-size: 13px;
+}
+
+/* Outside the layout and the scrolling sidebar, even on a narrow screen. */
+.table-display {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 45;
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 18px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px #132c4933;
+  font-size: 14px;
+}
+.table-display > div,
+.table-display label span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.table-display strong {
+  font-size: 17px;
+}
+.table-display p {
+  color: var(--dim);
+}
+.table-display b {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.table-display input {
+  width: 100%;
+  margin: 6px 0 14px;
+  accent-color: var(--accent);
+}
+.app-header .table-display-toggle {
+  width: auto;
+}
+@media print {
+  .table-display,
+  .table-display-toggle {
+    display: none;
+  }
 }
 
 /* Paper: the heads print as dark letters on white with the table's
