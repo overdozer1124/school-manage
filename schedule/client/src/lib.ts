@@ -5,6 +5,8 @@ import {
   datesInRange,
   formatGroupedValues,
   groupSameValues,
+  isGradeLunch,
+  lunchDisplayRows,
   isValidTimeString,
   leaveSlotsClockRanges,
   leaveSlotsDaySpan,
@@ -910,7 +912,10 @@ export function dailyCellStyledParts(
 ): DailyCellPart[] {
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   if (!item) return [];
-  const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
+  const stored = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
+  const values = isGradeLunch(item)
+    ? lunchDisplayRows(stored, axisEntries(item, bootstrap))
+    : stored;
   if (values.length === 0) return [];
   const plain = values.filter((v) => targetNameOf(v, item, bootstrap) === null);
   const targeted = values.filter((v) => targetNameOf(v, item, bootstrap) !== null);

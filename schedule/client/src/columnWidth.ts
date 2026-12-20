@@ -1,3 +1,4 @@
+import { isGradeLunch } from "@school-manage/calendar-types";
 import {
   useEffect,
   useRef,
@@ -76,13 +77,14 @@ const SHORT_VALUE_TYPES = new Set(["symbol", "code", "boolean"]);
 /** Whether an item's values are short marks (○ × and
  *  one-letter codes) shown one per cell. An item with targets
  *  shows one value per target ("1年 ○／2年 ×"), which reads
- *  better from the left, so it is not a short-value item. */
+ *  better from the left. Lunch keeps its narrow mark column
+ *  because it normally shows only the school-wide symbol. */
 export function isShortValueItem(item: ItemDefinitionData | undefined): boolean {
   return (
     item !== undefined &&
     SHORT_VALUE_TYPES.has(item.valueType) &&
     item.targetGroupId === null &&
-    item.targetPlatformAxis === null
+    (item.targetPlatformAxis === null || isGradeLunch(item))
   );
 }
 

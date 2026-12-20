@@ -40,6 +40,8 @@ async function openSettings(api: ScheduleApi) {
   const page = (await screen.findByRole("heading", { name: "設定" })).closest(
     ".settings-page",
   ) as HTMLElement;
+  // The heading also appears while the settings data is still loading.
+  await within(page).findByRole("navigation", { name: "設定の目次" });
   return { page, inPage: within(page) };
 }
 

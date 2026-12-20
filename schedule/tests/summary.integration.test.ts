@@ -99,6 +99,7 @@ describe.skipIf(!url)("summary (Issue #47)", () => {
   let queryClient: ReturnType<typeof postgres>;
   let summary: ReturnType<typeof createSummaryActions>;
   let fake: FakePlatform;
+  let daily: ReturnType<typeof createDailyValueActions>;
 
   beforeAll(async () => {
     const admin = postgres(url as string, { max: 1 });
@@ -119,7 +120,7 @@ describe.skipIf(!url)("summary (Issue #47)", () => {
     });
     summary = createSummaryActions(db, client);
     const defs = createDefinitionActions(db);
-    const daily = createDailyValueActions(db);
+    daily = createDailyValueActions(db);
     const views = createViewActions(db);
     const adminA = auth("Admin");
     const editorA = auth("Editor");
@@ -273,6 +274,42 @@ describe.skipIf(!url)("summary (Issue #47)", () => {
     });
   });
 
+  it("inherits the school lunch, overrides one grade and restores it on delete", async () => {
+    const date = "2027-11-01";
+    const input = { date, itemDefinitionId: "item-lunch" };
+    const editor = auth("Editor");
+    const read = async () =>
+      (
+        await summary.getSummary.run(editor, {
+          from: date,
+          to: date,
+          viewId: "view-month",
+          cookie: COOKIE,
+        })
+      ).total.items[0];
+    await daily.setDailyValue.run(editor, { ...input, value: "yes" });
+    const base = await read();
+    expect(base?.total).toBe(1);
+    expect(base?.byTarget.map((t) => t.count)).toEqual([1, 1, 1, 1, 1, 1]);
+    const override = { ...input, target: { axis: "grade" as const, id: "grade-6" } };
+    await daily.setDailyValue.run(editor, { ...override, value: "no" });
+    expect((await read())?.byTarget.map((t) => t.count)).toEqual([1, 1, 1, 1, 1, 0]);
+    await daily.deleteDailyValue.run(editor, override);
+    expect(await read()).toEqual(base);
+
+    // No grade eats, even though the stored default is still ○.
+    for (let n = 1; n <= 6; n++) {
+      await daily.setDailyValue.run(editor, {
+        ...input,
+        target: { axis: "grade", id: `grade-${n}` },
+        value: "no",
+      });
+    }
+    const none = await read();
+    expect(none?.total).toBe(0);
+    expect(none?.byTarget.map((t) => t.count)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
   afterAll(async () => {
     await queryClient.end();
   });
@@ -318,8 +355,7 @@ describe.skipIf(!url)("summary (Issue #47)", () => {
   it("mixes whole-school and per-grade values: the whole value fills every grade", async () => {
     // Two more lunch days recorded for the whole school at
     // once (an unsplit row, target_key "") beside the per-grade
-    // days above. The write actions hold an axis item's values
-    // per target, so the unsplit rows are placed directly —
+    // days above. Insert legacy rows directly as before migration —
     // the read must still count them for every grade: grades
     // 1–5 eat on all five days, the sixth years on three (of
     // the split days they ate on one; the unsplit days count

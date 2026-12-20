@@ -331,6 +331,24 @@ describe("day marks (colour plus text, DESIGN 9.1)", () => {
 });
 
 describe("same-value grouping in a cell (Issue #32's pure function)", () => {
+  it("groups inherited lunch grades, respects line breaks and restores the default", async () => {
+    const api = createDevApi();
+    const date = "2026-11-02";
+    const itemDefinitionId = "item-lunch";
+    const column = monthView.columns.find((c) => c.itemDefinitionId === itemDefinitionId)!;
+    const read = async (lineBreakParts = false) => {
+      const range = await api.getRange({ from: date, to: date, viewId: monthView.id });
+      return dailyCellText(range.days[0]!, { ...column, lineBreakParts }, DEV_BOOTSTRAP);
+    };
+    const input = { date, itemDefinitionId, target: { axis: "grade" as const, id: "grade-6" } };
+    expect(await read()).toBe("○");
+    await api.setDailyValue({ ...input, value: "no" });
+    expect(await read()).toBe("1～5年 ○／6年 ×");
+    expect(await read(true)).toBe("1～5年 ○\n6年 ×");
+    await api.deleteDailyValue(input);
+    expect(await read()).toBe("○");
+  });
+
   it("groups consecutive grades sharing a dismissal time, and splits the rest", async () => {
     const api = createDevApi();
     const range = await api.getRange({

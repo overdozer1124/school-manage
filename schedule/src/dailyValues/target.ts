@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import type { TargetRef } from "@school-manage/calendar-types";
+import { isGradeLunch, type TargetRef } from "@school-manage/calendar-types";
 import { itemDefinitions, itemOptions, targetGroups, targets } from "../db/schema.js";
 import { assertOwned, tenantDb } from "../db/tenant.js";
 import { targetKeyOf } from "./value.js";
@@ -47,7 +47,7 @@ export async function loadItemWithOptions(
  * axis takes no target.
  *
  * The two callers differ only on a missing target. Daily values
- * require one whenever the item has an axis (PR #58 review,
+ * require one on axes except for the lunch default (PR #58 review,
  * mandatory 1: daily values are always held per target, DESIGN
  * schedule 4.8.2), so they use resolveTarget. Event values keep the
  * target optional (DESIGN schedule 4.5: target_id nullable), so
@@ -111,7 +111,7 @@ export function createTargetResolver(db: Db) {
     target: TargetRef | null | undefined,
   ): Promise<ResolvedTarget> {
     if (!target) {
-      if (item.targetGroupId || item.targetPlatformAxis) {
+      if ((item.targetGroupId || item.targetPlatformAxis) && !isGradeLunch(item)) {
         throw new Error(`target is required for an item that varies by target: ${item.id}`);
       }
       return NO_TARGET;
