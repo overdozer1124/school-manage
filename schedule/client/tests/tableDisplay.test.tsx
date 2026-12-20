@@ -54,7 +54,7 @@ it("interpolates through the current colours without changing navy lines", () =>
   expect(at(100)).not.toHaveProperty("--head-line");
 });
 
-it("floats over the same layout, updates immediately, restores on PublicApp and resets", async () => {
+it("floats over the same layout, updates immediately, restores and resets only in the staff app", async () => {
   vi.stubGlobal("innerWidth", 1440);
   const app = render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
   await waitFor(() => expect(document.querySelector(".rows-table tbody tr")).toBeInTheDocument());
@@ -88,7 +88,18 @@ it("floats over the same layout, updates immediately, restores on PublicApp and 
   fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
   expect(screen.queryByRole("slider")).toBeNull();
   app.unmount();
-  render(<PublicApp api={createDevPublicApi("dev-public-token")} />);
+  const key = "schedule.tableDisplay.v1";
+  const saved = localStorage.getItem(key);
+  expect(saved).not.toBeNull();
+  const publicApp = render(<PublicApp api={createDevPublicApi("dev-public-token")} />);
+  await screen.findByRole("group", { name: "表示期間" });
+  expect(screen.queryByRole("button", { name: "表の表示調整" })).toBeNull();
+  expect(screen.queryByRole("slider", { hidden: true })).toBeNull();
+  expect(root().style.cssText).not.toContain("--table-");
+  publicApp.unmount();
+  expect(localStorage.getItem(key)).toBe(saved);
+
+  render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
   fireEvent.click(await toggle());
   expect(screen.getByLabelText("本文")).toHaveValue("125");
   expect(root().style.getPropertyValue("--table-line")).toBe("#d2dae6");

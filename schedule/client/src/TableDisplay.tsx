@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { readLocal, writeLocal } from "./local";
 
+// 職員用 App 専用。PublicApp ではこのキーを読み書きしない。
 const key = "schedule.tableDisplay.v1";
 const labels = {
   heading: "列の見出し",

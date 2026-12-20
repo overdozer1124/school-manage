@@ -1,4 +1,3 @@
-import { useTableDisplay } from "./TableDisplay";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, UnauthorizedError, type PublicApi } from "./api";
 import { CalendarGrid } from "./CalendarGrid";
@@ -62,7 +61,6 @@ function asTableBootstrap(boot: PublicBootstrapData): BootstrapData {
 }
 
 export function PublicApp({ api }: { api: PublicApi }) {
-  const display = useTableDisplay();
   const [boot, setBoot] = useState<PublicBootstrapData | null>(null);
   const [anchor, setAnchor] = useState<string>(() => todayText());
   const [range, setRange] = useState<PublicRangeData | null>(null);
@@ -153,12 +151,10 @@ export function PublicApp({ api }: { api: PublicApi }) {
   const view = boot.view;
   const undecided = range ? undecidedForMonth(range, anchor) : [];
   return (
-    <div className="schedule-app" style={display.style}>
-      {display.panel}
+    <div className="schedule-app">
       <header className="app-header">
         <h1>{boot.school.name ?? "学校"} 行事予定</h1>
         <span className="view-name">{view.name}</span>
-        {display.button(false)}
       </header>
       <div className="controls">
         <div className="period-nav" role="group" aria-label="表示期間">
