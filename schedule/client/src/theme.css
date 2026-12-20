@@ -22,6 +22,15 @@
  */
 :root {
   color-scheme: light;
+  /* The lines of the tables, on their white ground: a step darker
+     than the card's edge and the lines elsewhere (Issue #274, ODN's
+     decision 2026-12-20: 「少し濃くする」), on paper as on the
+     screen. The column lines of a day-rows table stay lighter than
+     its row lines, so a day still reads straight across. The navy
+     head band keeps its own lines (--head-line, 論点1). */
+  --table-border: #aab6c6;
+  --table-line: #bcc7d6;
+  --table-line-soft: #cdd6e2;
   /* The page: a warm unbleached paper, not a gray. */
   --bg: #f7f3ea;
   --surface: #ffffff;
@@ -964,7 +973,7 @@ button.transposed-event:focus-visible,
 .rows-table-wrap {
   overflow-x: auto;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--table-border);
   border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
 }
@@ -979,7 +988,7 @@ button.transposed-event:focus-visible,
 
 .rows-table th,
 .rows-table td {
-  border: 1px solid var(--line);
+  border: 1px solid var(--table-line);
   padding: 5px 10px;
   text-align: left;
   vertical-align: top;
@@ -1095,14 +1104,9 @@ button.transposed-event:focus-visible,
     text-align: left;
   }
 
-  .rows-table thead th,
-  .grid-weekday,
-  .timeline-corner,
-  .timeline-day-head {
-    background: var(--surface);
-    color: var(--text);
-    border-color: var(--line);
-  }
+  /* The heads' white ground and lines on paper stand in the print
+     block at the end of this file, after the screen rules they
+     must override (Issue #274 review). */
 
   .rows-table thead .date-weekday,
   .rows-table thead .date-sub,
@@ -1381,9 +1385,10 @@ button.transposed-event:focus-visible,
 
 .date-cell {
   white-space: nowrap;
-  /* 68px: the number box and weekday need about 55px; the wider
-     92px left a large empty band right of the weekday (Issue #198). */
-  width: 68px;
+  /* 80px: the number box and weekday at 18px (Issue #273) need
+     about 59px with the cell's padding outside them; a wider cell
+     left a large empty band right of the weekday (Issue #198). */
+  width: 80px;
 }
 
 /* The day number sits in a fixed two-digit box, right-aligned, so the
@@ -1398,13 +1403,16 @@ button.transposed-event:focus-visible,
   font-variant-numeric: tabular-nums;
 }
 
+/* The date's number and weekday stand at 18px (Issue #273, ODN's
+   decision 2026-12-20), on paper as on the screen; the day type
+   under them keeps its 10px. */
 .date-cell .date-num {
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 700;
 }
 
 .date-cell .date-weekday {
-  font-size: 12px;
+  font-size: 18px;
   color: var(--dim);
 }
 
@@ -1469,12 +1477,12 @@ button.transposed-event:focus-visible,
    borders meet, so the week line holds across every cell. */
 .day-rows tbody th,
 .day-rows tbody td {
-  border-left-color: var(--line-soft);
-  border-right-color: var(--line-soft);
+  border-left-color: var(--table-line-soft);
+  border-right-color: var(--table-line-soft);
 }
 
 .day-rows tbody tr.week-start > * {
-  border-top: 2px solid var(--border);
+  border-top: 2px solid var(--table-border);
 }
 
 /* Screen-only reading aids for the rows tables; paper keeps the
@@ -1534,7 +1542,7 @@ button.transposed-event:focus-visible,
 .year-table .year-month-head,
 .year-table .date-col,
 .year-table .date-cell {
-  border-left: 2px solid var(--border);
+  border-left: 2px solid var(--table-border);
 }
 
 .year-table thead .year-month-head,
@@ -1644,6 +1652,28 @@ button.transposed-event:focus-visible,
   min-width: 3.2em;
 }
 
+/* The transposed table's dates stand at 18px too (Issue #273
+   論点1), whatever size the heading rule (Issue #271) gives the
+   rest of the day's heading. The day columns widen to hold the
+   number's box (36px with its badge padding) and the weekday
+   (19px) on one line: a content box of 62px, with the cell's
+   side padding about 83px across (66px before; the decision's
+   "around 80px"). */
+.transposed-table thead .day-col .date-num,
+.transposed-table thead .day-col .date-weekday {
+  font-size: 18px;
+}
+
+.transposed-table thead th.day-col {
+  min-width: 62px;
+}
+
+/* The day type under it (「A日課」) stays at its 10px, as in the
+   other tables' date cells (Issue #273 論点2). */
+.transposed-table thead .day-col .date-sub {
+  font-size: 10px;
+}
+
 .transposed-table .day-col.kind-sat .date-num,
 .transposed-table .day-col.kind-sat .date-weekday {
   color: var(--sat);
@@ -1719,7 +1749,7 @@ span.transposed-event {
    colour is never the only signal (DESIGN schedule 9.1). */
 .calendar-grid-wrap {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--table-border);
   border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
   overflow-x: auto;
@@ -1755,7 +1785,7 @@ span.transposed-event {
 }
 
 .grid-week {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--table-border);
 }
 
 .grid-week:last-child {
@@ -1804,7 +1834,7 @@ span.grid-bar {
 .grid-cell {
   min-height: 96px;
   padding: 4px 6px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--table-border);
   vertical-align: top;
   cursor: pointer;
   display: flex;
@@ -1899,7 +1929,7 @@ span.grid-entry {
    holiday names printed alongside (DESIGN schedule 9.1). */
 .timeline-wrap {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--table-border);
   border-radius: var(--radius-table);
   box-shadow: var(--shadow-md);
   overflow-x: auto;
@@ -1950,14 +1980,14 @@ span.grid-entry {
   font-size: 12px;
   color: var(--dim);
   background: var(--surface);
-  border-color: var(--border);
+  border-color: var(--table-border);
 }
 
 .timeline-band-cell {
   min-height: 32px;
   padding: 3px 4px;
-  border-bottom: 1px solid var(--border);
-  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--table-border);
+  border-right: 1px solid var(--table-border);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2016,8 +2046,8 @@ span.timeline-chip {
 
 .timeline-gutter {
   position: relative;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--table-border);
+  border-bottom: 1px solid var(--table-border);
 }
 
 .timeline-hour {
@@ -2031,9 +2061,9 @@ span.timeline-chip {
 
 .timeline-day-column {
   position: relative;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background-image: linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  border-right: 1px solid var(--table-border);
+  border-bottom: 1px solid var(--table-border);
+  background-image: linear-gradient(to bottom, var(--table-border) 1px, transparent 1px);
 }
 
 .timeline-day-column:last-child {
@@ -2085,7 +2115,7 @@ span.timeline-block {
 }
 
 .timeline-period-row {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--table-border);
 }
 
 .timeline-period-row:last-child {
@@ -2094,7 +2124,7 @@ span.timeline-block {
 
 .timeline-period-label {
   padding: 4px 6px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--table-border);
   background: var(--tint);
   display: flex;
   flex-direction: column;
@@ -2114,7 +2144,7 @@ span.timeline-block {
 .timeline-period-cell {
   min-height: 40px;
   padding: 3px 4px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--table-border);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3356,7 +3386,7 @@ span.transposed-event.span-label-quiet {
 
 .summary-table th,
 .summary-table td {
-  border: 1px solid var(--border);
+  border: 1px solid var(--table-border);
   padding: 4px 10px;
   text-align: right;
 }
@@ -3958,6 +3988,11 @@ span.transposed-event.span-label-quiet {
   --line: #dce4ed;
   --line-soft: #e9eef4;
   --border-strong: #7b8ea3;
+  /* The settings page keeps its own light lines, the sample
+     table's included (Issue #274: the settings lines unchanged). */
+  --table-border: var(--border);
+  --table-line: var(--line);
+  --table-line-soft: var(--line-soft);
   --tint: #eaf2fc;
   --accent: #21578f;
   --accent-hover: #1a4775;
@@ -6230,4 +6265,34 @@ ul.sx-rows:not(.sx-panel) {
   display: block;
   color: var(--dim);
   font-size: 13px;
+}
+
+/* Paper: the heads print as dark letters on white with the table's
+   own lines (Issue #274 論点2). This block stands last so that it
+   wins over the screen rules of the same weight — the calendar's
+   and the timeline's navy heads, the year table's month line and
+   the stuck heads' bottom shadow. */
+@media print {
+  .rows-table thead th,
+  .grid-weekday,
+  .timeline-corner:not(.timeline-band-corner),
+  .timeline-day-head {
+    background: var(--surface);
+    color: var(--text);
+    border-color: var(--table-line);
+  }
+
+  .year-table thead .year-month-head,
+  .year-table thead .date-col {
+    border-left-color: var(--table-border);
+  }
+
+  .app-shell .rows-table thead th {
+    box-shadow: inset 0 -1px 0 var(--table-line);
+  }
+
+  .app-shell .grid-week-head,
+  .app-shell .timeline-head {
+    background: var(--surface);
+  }
 }
