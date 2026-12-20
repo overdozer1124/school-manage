@@ -1104,14 +1104,9 @@ button.transposed-event:focus-visible,
     text-align: left;
   }
 
-  .rows-table thead th,
-  .grid-weekday,
-  .timeline-corner,
-  .timeline-day-head {
-    background: var(--surface);
-    color: var(--text);
-    border-color: var(--table-line);
-  }
+  /* The heads' white ground and lines on paper stand in the print
+     block at the end of this file, after the screen rules they
+     must override (Issue #274 review). */
 
   .rows-table thead .date-weekday,
   .rows-table thead .date-sub,
@@ -1671,6 +1666,12 @@ button.transposed-event:focus-visible,
 
 .transposed-table thead th.day-col {
   min-width: 62px;
+}
+
+/* The day type under it (「A日課」) stays at its 10px, as in the
+   other tables' date cells (Issue #273 論点2). */
+.transposed-table thead .day-col .date-sub {
+  font-size: 10px;
 }
 
 .transposed-table .day-col.kind-sat .date-num,
@@ -3385,7 +3386,7 @@ span.transposed-event.span-label-quiet {
 
 .summary-table th,
 .summary-table td {
-  border: 1px solid var(--border);
+  border: 1px solid var(--table-border);
   padding: 4px 10px;
   text-align: right;
 }
@@ -3987,6 +3988,11 @@ span.transposed-event.span-label-quiet {
   --line: #dce4ed;
   --line-soft: #e9eef4;
   --border-strong: #7b8ea3;
+  /* The settings page keeps its own light lines, the sample
+     table's included (Issue #274: the settings lines unchanged). */
+  --table-border: var(--border);
+  --table-line: var(--line);
+  --table-line-soft: var(--line-soft);
   --tint: #eaf2fc;
   --accent: #21578f;
   --accent-hover: #1a4775;
@@ -6259,4 +6265,34 @@ ul.sx-rows:not(.sx-panel) {
   display: block;
   color: var(--dim);
   font-size: 13px;
+}
+
+/* Paper: the heads print as dark letters on white with the table's
+   own lines (Issue #274 論点2). This block stands last so that it
+   wins over the screen rules of the same weight — the calendar's
+   and the timeline's navy heads, the year table's month line and
+   the stuck heads' bottom shadow. */
+@media print {
+  .rows-table thead th,
+  .grid-weekday,
+  .timeline-corner:not(.timeline-band-corner),
+  .timeline-day-head {
+    background: var(--surface);
+    color: var(--text);
+    border-color: var(--table-line);
+  }
+
+  .year-table thead .year-month-head,
+  .year-table thead .date-col {
+    border-left-color: var(--table-border);
+  }
+
+  .app-shell .rows-table thead th {
+    box-shadow: inset 0 -1px 0 var(--table-line);
+  }
+
+  .app-shell .grid-week-head,
+  .app-shell .timeline-head {
+    background: var(--surface);
+  }
 }

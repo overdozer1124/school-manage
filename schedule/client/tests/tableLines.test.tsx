@@ -78,13 +78,65 @@ describe("the tables' lines a step darker (Issue #274)", () => {
     }
   });
 
-  it("keeps the head band's own lines and prints the heads' lines in the table colour", () => {
-    expect(rule(".grid-weekday")).toContain("var(--head-line)");
-    const print = css.slice(css.indexOf("@media print {"));
+  it("keeps the head band's own lines on the screen", () => {
+    expect(rule(".grid-weekday")).toContain("border-bottom: 1px solid var(--head-line)");
+    expect(rule(".timeline-day-head")).toContain("border-bottom: 1px solid var(--head-line)");
+    expect(variable("--head-line")).toBe("#3a5880");
+  });
+
+  it("pins the table colours", () => {
+    expect(variable("--table-border")).toBe("#aab6c6");
+    expect(variable("--table-line")).toBe("#bcc7d6");
+    expect(variable("--table-line-soft")).toBe("#cdd6e2");
+  });
+
+  it("prints the heads white with the table's lines, after the screen rules it overrides (論点2)", () => {
+    // jsdom applies no print media, so the print block's place is checked:
+    // it must stand after every screen rule of the same weight it overrides.
+    const print = css.lastIndexOf("\n@media print {");
+    const block = css.slice(print);
     const heads = rule(
-      "  .rows-table thead th,\n  .grid-weekday,\n  .timeline-corner,\n  .timeline-day-head",
-      css.length - print.length - 1,
+      "  .rows-table thead th,\n  .grid-weekday,\n  .timeline-corner:not(.timeline-band-corner),\n  .timeline-day-head",
+      print,
     );
     expect(heads).toContain("border-color: var(--table-line)");
+    expect(heads).toContain("background: var(--surface)");
+    expect(heads).toContain("color: var(--text)");
+    expect(
+      rule("  .year-table thead .year-month-head,\n  .year-table thead .date-col", print),
+    ).toContain("border-left-color: var(--table-border)");
+    expect(rule("  .app-shell .rows-table thead th", print)).toContain(
+      "box-shadow: inset 0 -1px 0 var(--table-line)",
+    );
+    expect(rule("  .app-shell .grid-week-head,\n  .app-shell .timeline-head", print)).toContain(
+      "background: var(--surface)",
+    );
+    for (const screen of [
+      "\n.grid-weekday {",
+      "\n.timeline-corner {",
+      "\n.timeline-day-head {",
+      "\n.year-table thead .year-month-head,",
+      "\n.app-shell .rows-table thead th {",
+      "\n.app-shell .grid-week-head {",
+      "\n.app-shell .timeline-head {",
+    ]) {
+      expect(css.lastIndexOf(screen), screen).toBeGreaterThan(-1);
+      expect(css.lastIndexOf(screen), screen).toBeLessThan(print);
+    }
+    // Nothing after the block re-sets a head's line or ground.
+    expect(block.indexOf("\n}\n")).toBe(block.length - 3);
+  });
+
+  it("leaves the settings page's lines, its sample table's included, as they were", () => {
+    const settings = rule(".settings-page");
+    expect(settings).toContain("--table-border: var(--border)");
+    expect(settings).toContain("--table-line: var(--line)");
+    expect(settings).toContain("--table-line-soft: var(--line-soft)");
+  });
+
+  it("draws the year view's summary table in the table colour", () => {
+    expect(rule(".summary-table th,\n.summary-table td")).toContain(
+      "border: 1px solid var(--table-border)",
+    );
   });
 });

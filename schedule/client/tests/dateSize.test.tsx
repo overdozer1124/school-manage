@@ -66,8 +66,8 @@ describe("the date's number and weekday at 18px (Issue #273)", () => {
         getComputedStyle(head.querySelector(sel) as HTMLElement).fontSize;
       expect(size(".date-num")).toBe("18px");
       expect(size(".date-weekday")).toBe("18px");
-      // The rest of the heading follows the heading rule.
-      expect(size(".date-sub")).toBe(narrow ? "14px" : "18px");
+      // The day type keeps its 10px whatever the heading's size (論点2).
+      expect(size(".date-sub")).toBe("10px");
       // The day column holds the number and weekday on one line.
       expect(getComputedStyle(head).minWidth).toBe("62px");
     });
