@@ -1,3 +1,5 @@
+import { useTableDisplay } from "./TableDisplay";
+import { readLocal, writeLocal } from "./local";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ApiError,
@@ -107,22 +109,6 @@ const SIDEBAR_ITEM_LABELS: Record<SidebarItemId, string> = {
   members: "所属の管理",
 };
 
-function readLocal(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeLocal(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    /* a browser that refuses storage just loses the preference */
-  }
-}
-
 /** The saved order, cleaned: unknown ids dropped, ids the save
  * predates appended, so a stored order can never hide a button.
  * One exception (Issue #243): the undo pair joined the items
@@ -187,6 +173,7 @@ export function App({
   /** Tests observe the move to /platform/login after a logout. */
   onLogout?: () => void;
 }) {
+  const display = useTableDisplay();
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   // The latest bootstrap, for the undo history's labels (Issue
   // #224): the history is created once per API口, before the
@@ -1445,7 +1432,8 @@ export function App({
   const schoolName = bootstrap.school.name ?? "行事予定";
 
   return (
-    <main className="schedule-app app-shell">
+    <main className="schedule-app app-shell" style={display.style}>
+      {display.panel}
       <div className={`app-layout${effectiveSidebarMode === "auto" ? " is-auto" : ""}`}>
         {effectiveSidebarMode === "auto" && (
           <button
@@ -1532,6 +1520,7 @@ export function App({
             )}
           </div>
           <div className="sidebar-foot">
+            {display.button(railActive)}
             {railActive ? (
               <>
                 {/* The foot's tools fold with the rest (Issue

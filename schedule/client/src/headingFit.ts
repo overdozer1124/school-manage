@@ -44,6 +44,9 @@ export function fitHeadings(root: HTMLElement | null): void {
   if (heads.length === 0) return;
   // Write: every heading at the small size.
   for (const head of heads) head.classList.add(COL_HEAD_NARROW_CLASS);
+  const theme = getComputedStyle(root);
+  const small = parseFloat(theme.getPropertyValue("--table-heading-small")) || SMALL;
+  const large = parseFloat(theme.getPropertyValue("--table-heading")) || LARGE;
   // Read: each column's width and room at the small size.
   const candidates: { head: HTMLElement; room: number; wrap: boolean; spacing: number }[] = [];
   for (const head of heads) {
@@ -71,8 +74,8 @@ export function fitHeadings(root: HTMLElement | null): void {
     c.room < 0
       ? null
       : {
-          small: probe(c.head, c.room, SMALL, c.spacing),
-          large: probe(c.head, c.room, LARGE, c.spacing),
+          small: probe(c.head, c.room, small, c.spacing),
+          large: probe(c.head, c.room, large, c.spacing),
         },
   );
   // Read: whether the words fit at the large size.
@@ -83,7 +86,7 @@ export function fitHeadings(root: HTMLElement | null): void {
     if (!c.wrap) return true;
     // As many lines as at the small size: the height grows by
     // the sizes' ratio alone (a little slack for rounding).
-    return p.large.scrollHeight <= (p.small.scrollHeight * LARGE) / SMALL + 1;
+    return p.large.scrollHeight <= (p.small.scrollHeight * large) / small + 1;
   });
   // Write: the copies away, the large size where it fits.
   for (const p of probes) {
