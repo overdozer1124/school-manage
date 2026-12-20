@@ -38,6 +38,7 @@ export interface SummaryDayInput {
 
 /** One item the summary counts, in the order they are reported. */
 export interface SummaryItemInput {
+  gradeLunch?: boolean;
   itemId: string;
   name: string;
 }
@@ -181,6 +182,12 @@ function summarizePeriod(
       // values split out, in the targets' own order, with ids
       // no target list names after them in first-appearance
       // order (the sort is stable, and orderOf ties them).
+      if (item.gradeLunch) {
+        for (const { targetId } of targets) {
+          if (targetId.startsWith("grade:") && !seenTargets.has(targetId))
+            listedInOrder.push(targetId);
+        }
+      }
       const listedTargets = listedInOrder.sort((a, b) => orderOf(a) - orderOf(b));
       const countedDays = new Set<string>();
       const countedByTarget = new Map<string, Set<string>>();
@@ -188,7 +195,7 @@ function summarizePeriod(
       for (const [date, dayValues] of byDate) {
         const whole = dayValues.whole ?? false;
         if (whole) wholeCountedDays += 1;
-        let dayCounts = whole;
+        let dayCounts = whole && !(item.gradeLunch && listedTargets.length);
         for (const targetId of listedTargets) {
           // A target's own value decides its day; a day it has
           // none falls back to the day's unsplit value.

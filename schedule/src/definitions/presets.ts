@@ -31,6 +31,7 @@ const yesNoOptions = (itemKey: string, yesMeaning: string, noMeaning: string) =>
 const lunchItem: ItemDefinitionInput = {
   id: "item-lunch",
   key: "lunch",
+  targetPlatformAxis: "grade",
   name: "給食",
   valueType: "symbol",
   granularity: "day",

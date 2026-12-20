@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   applyEntryOrder,
+  isGradeLunch,
   clockStartMinutes,
   spanColor,
   spanLabel,
@@ -170,12 +171,17 @@ export function TransposedTable({
     );
   }
 
-  const hasLooseValues = range.days.some((day) =>
-    model.shown.some(({ item }) => plainDailyValue(day, item) !== undefined),
-  );
+  const hasBase = model.shown.some(({ item }) => isGradeLunch(item));
+  const hasLooseValues =
+    hasBase ||
+    range.days.some((day) =>
+      model.shown.some(({ item }) => plainDailyValue(day, item) !== undefined),
+    );
   const rows: { targetId: string | null; name: string }[] = [
     ...model.entries.map((e) => ({ targetId: e.id as string | null, name: e.name })),
-    ...(hasLooseValues ? [{ targetId: null, name: "（対象指定なし）" }] : []),
+    ...(hasLooseValues
+      ? [{ targetId: null, name: hasBase ? "基本（全校一律）" : "（対象指定なし）" }]
+      : []),
   ];
 
   const openEventDetail = (event: Record<string, unknown>, day: RangeDayData) => {
@@ -204,9 +210,18 @@ export function TransposedTable({
   ) => {
     const key = `${day.date}|${column.id}|${targetId ?? ""}`;
     const active = activeKey === key;
-    const editable = editor !== undefined && item.valueType !== "event_list";
+    // The lunch default row cannot write an untargeted dismissal time.
+    if (targetId === null && hasBase && !isGradeLunch(item) && !plainDailyValue(day, item))
+      return null;
+    const editable =
+      editor !== undefined &&
+      item.valueType !== "event_list" &&
+      (targetId !== null || isGradeLunch(item));
     const value =
-      targetId === null ? plainDailyValue(day, item) : dailyValueForTarget(day, item, targetId);
+      targetId === null
+        ? plainDailyValue(day, item)
+        : (dailyValueForTarget(day, item, targetId) ??
+          (isGradeLunch(item) ? plainDailyValue(day, item) : undefined));
     return (
       <div
         key={column.id}

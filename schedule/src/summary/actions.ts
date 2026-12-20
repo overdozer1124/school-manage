@@ -1,5 +1,6 @@
 import { defineActions } from "@school-manage/platform-client";
 import {
+  isGradeLunch,
   audienceColumns,
   datesInRange,
   summarizeRange,
@@ -214,7 +215,11 @@ export async function computeSummary(
 
   const result = summarizeRange({
     days,
-    items: items.map((item) => ({ itemId: item.id, name: item.name })),
+    items: items.map((item) => ({
+      itemId: item.id,
+      name: item.name,
+      gradeLunch: isGradeLunch(item),
+    })),
     values,
     targets,
   });

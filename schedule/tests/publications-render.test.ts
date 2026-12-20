@@ -1500,6 +1500,17 @@ describe("calendarDayText: a daily item's compact line (Issue #240, review)", ()
     updatedAt: new Date("2026-11-01T00:00:00+09:00"),
   });
 
+  it("prints one lunch symbol unless a grade differs from the default", () => {
+    const d = day("2026-11-02");
+    const base = { ...lunchValue(0, "opt-yes"), targetKey: "", targetRef: null };
+    for (const option of ["opt-yes", "opt-no"]) {
+      d.dailyValues = [base, lunchValue(2, option)] as never;
+      expect(calendarDayText(d, [column] as never, ctx)).toBe(
+        option === "opt-yes" ? "給食：○" : "給食：1年 ○／2年 ×",
+      );
+    }
+  });
+
   it("joins the parts with ／ on the calendar's one line, even when the column breaks them in the tables", () => {
     const d = day("2026-11-02");
     d.dailyValues = [lunchValue(1, "opt-yes"), lunchValue(2, "opt-no")] as never;

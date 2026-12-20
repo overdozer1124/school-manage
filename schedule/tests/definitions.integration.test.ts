@@ -1,3 +1,4 @@
+import { runLunchGrade } from "../src/db/lunchGrade.js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AuthAccessError, type AuthContext, type Role } from "@school-manage/platform-client";
@@ -34,6 +35,7 @@ const B = "school-b";
 describe.skipIf(!url)("schedule definitions", () => {
   let queryClient: ReturnType<typeof postgres>;
   let actions: Actions;
+  let db: Db;
 
   beforeAll(async () => {
     const admin = postgres(url as string, { max: 1 });
@@ -43,10 +45,33 @@ describe.skipIf(!url)("schedule definitions", () => {
     await admin.end();
 
     const created = createDb(url);
-    const db: Db = created.db;
+    db = created.db;
     queryClient = created.queryClient;
     await runMigrations(db);
     actions = createDefinitionActions(db);
+  });
+
+  it("adds the lunch grade axis once, scoped to one school, after a read-only preview", async () => {
+    const school = "lunch-old";
+    for (const id of [school, "lunch-other"]) {
+      await actions.upsertItemDefinition.run(auth(id, "Admin"), {
+        id: "custom-lunch",
+        key: "lunch",
+        name: "給食",
+        valueType: "symbol",
+        granularity: "day",
+        defaultVisibility: "family",
+        sort: 1,
+      });
+    }
+    expect(await runLunchGrade(db, school, true)).toBe(1);
+    expect(await runLunchGrade(db, school)).toBe(1);
+    expect(await runLunchGrade(db, school)).toBe(0);
+    expect(
+      (await actions.getDefinitions.run(auth(school, "Admin"), null)).itemDefinitions[0]
+        ?.targetPlatformAxis,
+    ).toBe("grade");
+    expect(await runLunchGrade(db, "lunch-other", true)).toBe(1);
   });
 
   afterAll(async () => {
@@ -263,6 +288,7 @@ describe.skipIf(!url)("schedule definitions", () => {
     expect(summary.insertedItemDefinitions).toBe(3);
     const set = await actions.getDefinitions.run(auth(school, "Admin"), null);
     expect(set.itemDefinitions.map((i) => i.key)).toEqual(["events", "lunch", "dismissal"]);
+    expect(set.itemDefinitions.find((i) => i.key === "lunch")?.targetPlatformAxis).toBe("grade");
     expect(set.targetGroups).toHaveLength(0);
     expect(set.settings?.presetKey).toBe("elementary_no_bus");
   });

@@ -158,7 +158,10 @@ describe("entry badges on the screens (Issue #251)", () => {
     if (lunchIndex < 1) throw new Error("the lunch column was not found");
     const lunchCell = cellFor("2026-11-16", lunchIndex - 1);
     fireEvent.click(lunchCell);
-    const select = await within(lunchCell).findByLabelText("バッジ");
+    const label = await within(lunchCell).findByText("基本（全校一律）");
+    const select = within(label.closest<HTMLElement>(".daily-editor-row")!).getByLabelText(
+      "バッジ",
+    );
     fireEvent.change(select, { target: { value: "badge-confirm" } });
     await waitFor(() => expect(setCalls.some((c) => c["badgeId"] === "badge-confirm")).toBe(true));
 

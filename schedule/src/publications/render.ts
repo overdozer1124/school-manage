@@ -5,6 +5,8 @@ import {
   clockStartMinutes,
   formatGroupedValues,
   groupSameValues,
+  isGradeLunch,
+  lunchDisplayRows,
   leaveSlotsDisplayText,
   lineSpanKey,
   lineSpanPeriod,
@@ -944,7 +946,8 @@ function dailyCellStyledParts(
 ): StyledPrintLine[] {
   const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   if (!item) return [];
-  const values = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
+  const stored = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
+  const values = isGradeLunch(item) ? lunchDisplayRows(stored, axisEntries(item, ctx)) : stored;
   if (values.length === 0) return [];
   const plain = values.filter((v) => targetNameOf(v, ctx) === null);
   const targeted = values.filter((v) => targetNameOf(v, ctx) !== null);
@@ -1646,7 +1649,7 @@ function narrowEntryColumnIds(
  *  paper — the screens' rule (Issue #241 論点2), in the
  *  renderer's own terms: a column in vertical writing, or a
  *  short-value column (○ × and one-letter codes, an item
- *  without targets) a person has narrowed under the shared
+ *  without targets or grade lunch) a person has narrowed under the shared
  *  floor of 80px. The heading stands upright so it still
  *  reads at that width, while the column's values stay
  *  horizontal; widening the column stands it down again. */
@@ -1658,7 +1661,7 @@ function headingStandsVerticalOnPaper(column: ViewColumnRow, ctx: PrintContext):
     item !== undefined &&
     (item.valueType === "symbol" || item.valueType === "code" || item.valueType === "boolean") &&
     item.targetGroupId == null &&
-    item.targetPlatformAxis == null
+    (item.targetPlatformAxis == null || isGradeLunch(item))
   );
 }
 

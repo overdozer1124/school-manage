@@ -1,4 +1,5 @@
 import {
+  isGradeLunch,
   audienceColumns,
   canDecideEntryRequest,
   canViewEntryRequest,
@@ -200,6 +201,7 @@ export const DEV_BOOTSTRAP: BootstrapData = {
     // this school, as every shipped item now does (Issue #163):
     // the family month tables below show them as they are.
     item("item-lunch", "lunch", "給食", "symbol", 2, {
+      targetPlatformAxis: "grade",
       defaultVisibility: "family",
       // Aggregatable, as in the shipped preset: the ○ counts as
       // a lunch day, the × does not (Issue #47's summary).
@@ -2544,7 +2546,11 @@ export function createDevApi(
     ];
     const result = summarizeRange({
       days,
-      items: items.map((item) => ({ itemId: item.id, name: item.name })),
+      items: items.map((item) => ({
+        itemId: item.id,
+        name: item.name,
+        gradeLunch: isGradeLunch(item),
+      })),
       values,
       targets,
     });

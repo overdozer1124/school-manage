@@ -10,6 +10,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   applyEntryOrder,
+  isGradeLunch,
   clockStartMinutes,
   isValidTimeString,
   spanColor,
@@ -1765,7 +1766,7 @@ export function DailyCell({
   // stays the read-only table.
   if (!bootstrap.permissions.includes("daily.write") || !active) {
     if (single) {
-      const value = singleValue();
+      const value = singleValue() ?? (isGradeLunch(item) ? plainDailyValue(day, item) : undefined);
       // The one-target slice draws the value's text style
       // (Issue #250) exactly as the transposed table's own
       // read-only branch does: this early return is also the
@@ -1939,6 +1940,7 @@ export function DailyCell({
         <DailyValueControl
           item={item}
           value={singleValue()}
+          inherit={target !== null && isGradeLunch(item)}
           label={targetName ? `${item.name}（${targetName}）` : item.name}
           seedText={seedText}
           autoFocus
@@ -1967,18 +1969,24 @@ export function DailyCell({
   const hasAxis =
     (item.targetGroupId !== null || item.targetPlatformAxis !== null) && entries.length > 0;
 
+  const showBase = hasAxis && isGradeLunch(item);
+  const fields = showBase ? [{ id: null, name: "基本（全校一律）" }, ...entries] : entries;
   return (
     <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
       {hasAxis
-        ? entries.map((entry, index) => {
-            const target = targetRefForTarget(item, bootstrap, entry.id);
-            const row = dailyValueForTarget(day, item, entry.id);
+        ? fields.map((entry, index) => {
+            const target = entry.id === null ? null : targetRefForTarget(item, bootstrap, entry.id);
+            const row =
+              entry.id === null
+                ? plainDailyValue(day, item)
+                : dailyValueForTarget(day, item, entry.id);
             return (
-              <div key={entry.id} className="daily-editor-row">
+              <div key={entry.id ?? ""} className="daily-editor-row">
                 <span className="daily-target-name">{entry.name}</span>
                 <DailyValueControl
                   item={item}
                   value={row}
+                  inherit={showBase && target !== null}
                   label={`${item.name}（${entry.name}）`}
                   autoFocus={index === 0}
                   people={bootstrap.masters.staff}
@@ -2028,6 +2036,7 @@ export function DailyCell({
 }
 
 interface ControlProps {
+  inherit?: boolean;
   item: ItemDefinitionData;
   value: DailyValueData | undefined;
   label: string;
@@ -2053,6 +2062,7 @@ interface ControlProps {
  * input (persons lists, per-target time maps) stay read-only text.
  */
 function DailyValueControl({
+  inherit,
   item,
   value,
   label,
@@ -2172,7 +2182,7 @@ function DailyValueControl({
         autoFocus={autoFocus}
         onChange={(e) => void onSelect(e.target.value)}
       >
-        <option value="">（なし）</option>
+        <option value="">{inherit ? "基本に従う" : "（なし）"}</option>
         {item.options.map((o) => (
           <option key={o.id} value={o.code}>
             {o.label}

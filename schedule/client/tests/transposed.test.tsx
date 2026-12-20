@@ -695,6 +695,38 @@ describe("TransposedTable: input writes the one per-target datum", () => {
   });
 });
 
+it("shows inherited lunch in grade rows and writes only the selected grade", async () => {
+  const bootstrap = makeBootstrap();
+  const item = bootstrap.itemDefinitions.find((i) => i.key === "lunch")!;
+  item.targetPlatformAxis = "grade";
+  const view = {
+    ...clubView,
+    columns: [column("col-lunch", "daily_item", 1, { itemDefinitionId: item.id })],
+  };
+  const date = "2026-11-16";
+  const range = makeRange(view, { values: [{ date, itemId: item.id, optionCode: "yes" }] });
+  const api = createDevApi();
+  const save = vi.spyOn(api, "setDailyValue");
+  const editor = { api, onSaved: vi.fn(), onUnauthorizedError: vi.fn() };
+  render(<TransposedTable bootstrap={bootstrap} range={range} editor={editor} />);
+  expect(cell(date, "")).toHaveTextContent("○");
+  expect(cell(date, "grade-1")).toHaveTextContent("○");
+  fireEvent.click(cell(date, "grade-2"));
+  const control = await screen.findByLabelText("給食（2年）");
+  expect(control).toHaveValue("");
+  fireEvent.change(control, { target: { value: "no" } });
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        date,
+        itemDefinitionId: item.id,
+        target: { axis: "grade", id: "grade-2" },
+        value: "no",
+      }),
+    ),
+  );
+});
+
 describe("TransposedTable: a character typed on a cell seeds its input", () => {
   it("keeps the first character in a per-target time cell opened by typing", async () => {
     const bootstrap = makeBootstrap();
