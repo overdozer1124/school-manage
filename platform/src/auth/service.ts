@@ -441,13 +441,7 @@ export interface MeResult {
    */
   schools: SchoolSummary[];
   teacherId: string | null;
-  /**
-   * Whether the person has a password at all. The login screens
-   * (Issue #129) use it to place the invited person's first
-   * password setup in the flow: after a Google sign-in, a person
-   * with no password yet is offered the setup before moving on.
-   * The hash itself never leaves the store.
-   */
+  /** Existing credential only. Google sign-in never requires password setup. */
   hasPassword: boolean;
   /**
    * Whether the person's password is scoped to one school (Issue

@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import { eq } from "drizzle-orm";
 import jwt from "jsonwebtoken";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -429,43 +430,67 @@ describe.skipIf(!url)("auth API", () => {
     }
   });
 
-  it("runs the Google flow with a mocked Google and a signed state", async () => {
-    fakeProfile = {
-      googleId: "google-sub-1",
-      email: "google@example.jp",
-      emailVerified: true,
-      name: "Google利用者",
-    };
-    const urlRes = await post("/platform/api/v1/auth/google/url", {
-      redirectUri: "http://localhost/callback",
-      schoolSlug: "school-b",
-    });
-    expect(urlRes.status).toBe(200);
-    expect(urlRes.json.authUrl).toContain("https://accounts.google.com/o/oauth2/v2/auth");
-    expect(urlRes.json.schoolId).toBe(B);
-
-    const callback = await post(
-      "/platform/api/v1/auth/google/callback",
-      {
-        code: "fake-code",
-        state: urlRes.json.state,
+  const googleCases = [false, true].flatMap((linked) =>
+    [false, true].flatMap((hasPassword) =>
+      [false, true].map((passwordChangeRequired) => ({
+        linked,
+        hasPassword,
+        passwordChangeRequired,
+      })),
+    ),
+  );
+  it.each(googleCases)(
+    "Google login linked=$linked password=$hasPassword required=$passwordChangeRequired",
+    async ({ linked, hasPassword, passwordChangeRequired }) => {
+      const passwordHash = hasPassword ? await hashPassword("existing-password") : null;
+      const person = eq(persons.id, "p-google");
+      await db
+        .update(persons)
+        .set({ googleId: linked ? "google-sub-1" : null, passwordHash, passwordChangeRequired })
+        .where(person);
+      fakeProfile = {
+        googleId: "google-sub-1",
+        email: "google@example.jp",
+        emailVerified: true,
+        name: "Google利用者",
+      };
+      const urlRes = await post("/platform/api/v1/auth/google/url", {
         redirectUri: "http://localhost/callback",
-      },
-      { cookie: cookieOf(urlRes.setCookie) },
-    );
-    expect(callback.status).toBe(200);
-    expect(callback.json.user?.id).toBe("p-google");
-    expect(callback.json.school?.schoolId).toBe(B);
+        schoolSlug: "school-b",
+      });
+      expect(urlRes.status).toBe(200);
+      expect(urlRes.json.authUrl).toContain("https://accounts.google.com/o/oauth2/v2/auth");
+      expect(urlRes.json.schoolId).toBe(B);
 
-    // The Google person has no password yet (the invited person's
-    // first-login state, Issue #129): /me says so, without the hash
-    // itself ever leaving the server.
-    const me = await get("/platform/api/v1/auth/me", {
-      cookie: cookieOf(callback.setCookie),
-    });
-    expect(me.status).toBe(200);
-    expect(me.json.hasPassword).toBe(false);
-  });
+      const callback = await post(
+        "/platform/api/v1/auth/google/callback",
+        {
+          code: "fake-code",
+          state: urlRes.json.state,
+          redirectUri: "http://localhost/callback",
+        },
+        { cookie: cookieOf(urlRes.setCookie) },
+      );
+      expect(callback.status).toBe(200);
+      expect(callback.json.user?.id).toBe("p-google");
+      expect(callback.json.school?.schoolId).toBe(B);
+
+      const me = await get("/platform/api/v1/auth/me", {
+        cookie: cookieOf(callback.setCookie),
+      });
+      expect(me.status).toBe(200);
+      expect(me.json.hasPassword).toBe(hasPassword);
+      expect(me.json).toMatchObject({ googleSession: true });
+      const [stored] = await db.select().from(persons).where(person);
+      expect(stored?.googleId).toBe("google-sub-1");
+      expect(stored?.passwordChangeRequired).toBe(passwordChangeRequired);
+      expect(stored?.passwordHash === passwordHash).toBe(true);
+      await db
+        .update(persons)
+        .set({ passwordHash: null, passwordChangeRequired: false })
+        .where(person);
+    },
+  );
 
   it("never matches a Google account by an unverified email", async () => {
     const urlRes = await post("/platform/api/v1/auth/google/url", {

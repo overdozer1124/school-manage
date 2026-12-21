@@ -20,17 +20,15 @@ import { PasswordForm } from "./PasswordForm";
 /**
  * The login screens (Issue #129): one page under /platform/login
  * that walks the person through the platform's login flow (Issue #5's API,
- * DESIGN-INTEGRATION 8-2-1) — sign in (Google or password), set a
- * first password when an invited person has none yet, change a
+ * DESIGN-INTEGRATION 8-2-1) — sign in (Google or password), change a
  * password an administrator set (Issue #140), choose a school when
  * there are several, and read the notice when no membership can be
  * used. The screens route by state, not by URL; the only URL input
  * is the return path and the Google callback's code/state.
  *
  * The signed-in screen carries the password re-set entry (Issue
- * #143): a person whose password an administrator scoped is told
- * so there, and the re-set that lifts the scope — in a Google
- * session — asks for no current password. It also carries the
+ * #143): Google sessions only expose it inside account settings
+ * for people with an existing password. It also carries the
  * school switch (Issue #131): a person at several schools goes
  * back to the selection step from there — the schedule screens'
  * 学校を選び直す entry leads to this page — and choosing with a
@@ -55,7 +53,7 @@ type Phase =
   | { name: "login"; error: string | null; notice: string | null }
   | { name: "notice"; message: string }
   | { name: "select"; user: UserSummary; schools: SchoolSummary[] }
-  | { name: "password"; mode: "first" | "required"; destination: string }
+  | { name: "password" }
   | { name: "password-reset"; me: MeResult }
   | { name: "members"; me: MeResult }
   | { name: "signed-in"; me: MeResult; notice?: string };
@@ -104,7 +102,7 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
     });
   }
 
-  async function handleOutcome(outcome: LoginOutcome) {
+  function handleOutcome(outcome: LoginOutcome) {
     if (outcome.kind === "selection") {
       setPhase({ name: "select", user: outcome.user, schools: outcome.schools });
       return;
@@ -112,23 +110,10 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
     if (outcome.kind === "password-change-required") {
       // Before any school choice (Issue #140): the password an
       // administrator set may not be used until it is changed.
-      setPhase({ name: "password", mode: "required", destination: "" });
+      setPhase({ name: "password" });
       return;
     }
-    // A session was issued. An invited person's first sign-in is
-    // Google and leaves them without a password; the setup belongs
-    // in the flow before moving on (Issue #128). A password login
-    // always has one, so this check costs it nothing.
     const destination = afterLoginPath(returnPathRef.current, outcome.school);
-    try {
-      const me = await api.me();
-      if (me && !me.hasPassword) {
-        setPhase({ name: "password", mode: "first", destination });
-        return;
-      }
-    } catch {
-      /* the session itself is what matters; move on */
-    }
     navigate(destination);
   }
 
@@ -167,7 +152,7 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
         window.history.replaceState(null, "", window.location.pathname);
         try {
           const outcome = await api.googleCallback(code, state, googleRedirectUri());
-          if (!cancelled) await handleOutcome(outcome);
+          if (!cancelled) handleOutcome(outcome);
         } catch (cause) {
           if (!cancelled) handleLoginError(cause);
         }
@@ -178,12 +163,6 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
         if (cancelled) return;
         if (!me) {
           setPhase({ name: "login", error: null, notice: null });
-        } else if (!me.hasPassword) {
-          setPhase({
-            name: "password",
-            mode: "first",
-            destination: afterLoginPath(returnPath, me.school),
-          });
         } else if (params.has("members")) {
           // A direct arrival at the administration screen (the
           // schedule header's link, Issue #130). The screen itself
@@ -207,7 +186,7 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
 
   async function handleLogin(email: string, password: string) {
     try {
-      await handleOutcome(await api.login(email, password));
+      handleOutcome(await api.login(email, password));
     } catch (cause) {
       handleLoginError(cause);
     }
@@ -229,7 +208,7 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
 
   async function handleSelect(schoolId: string) {
     try {
-      await handleOutcome(await api.selectSchool(schoolId));
+      handleOutcome(await api.selectSchool(schoolId));
     } catch (cause) {
       handleLoginError(cause);
     }
@@ -292,33 +271,23 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
   }
 
   if (phase.name === "password") {
-    const required = phase.mode === "required";
     return (
       <main>
         <PasswordForm
           api={api}
-          heading={required ? "パスワードの変更が必要です" : "パスワードの設定"}
-          description={
-            required
-              ? "管理者や運営者が設定したパスワードは、本人が変更するまで使えません。新しいパスワードを設定してください。変更後のパスワードで入れる学校は限られます。所属するすべての学校で使えるようにするには、Googleでログインしてパスワードを設定し直してください。"
-              : "次回からメールアドレスとパスワードでもログインできるように、パスワードを設定してください。"
-          }
-          submitLabel={required ? "変更する" : "設定する"}
+          heading="パスワードの変更が必要です"
+          description="管理者や運営者が設定したパスワードは、本人が変更するまで使えません。新しいパスワードを設定してください。変更後のパスワードで入れる学校は限られます。所属するすべての学校で使えるようにするには、Googleでログインしてパスワードを設定し直してください。"
+          submitLabel="変更する"
           onDone={() => {
-            if (required) {
-              // The restricted state authorized only the change;
-              // the way back in is a fresh login with the new
-              // password (Issue #140's contract).
-              setPhase({
-                name: "login",
-                error: null,
-                notice: "パスワードを変更しました。新しいパスワードでログインしてください。",
-              });
-            } else {
-              navigate(phase.destination);
-            }
+            // The restricted state authorized only the change;
+            // the way back in is a fresh login with the new
+            // password (Issue #140's contract).
+            setPhase({
+              name: "login",
+              error: null,
+              notice: "パスワードを変更しました。新しいパスワードでログインしてください。",
+            });
           }}
-          {...(required ? {} : { onSkip: () => navigate(phase.destination) })}
         />
       </main>
     );
@@ -382,6 +351,15 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
 
   if (phase.name === "signed-in") {
     const { me } = phase;
+    const resetButton = (
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => setPhase({ name: "password-reset", me })}
+      >
+        パスワードを設定し直す
+      </button>
+    );
     return (
       <main>
         <section className="card">
@@ -394,12 +372,10 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
               {phase.notice}
             </p>
           ) : null}
-          {me.passwordScopeRestricted ? (
+          {!me.googleSession && me.passwordScopeRestricted ? (
             <p>
               このパスワードは管理者や運営者が設定したもので、入れる学校が限られています。
-              {me.googleSession
-                ? "Googleでログインしています。「パスワードを設定し直す」から設定し直すと、限りが外れます。"
-                : "限りは、Googleでログインしたときにパスワードを設定し直すと外れます。"}
+              限りは、Googleでログインしたときにパスワードを設定し直すと外れます。
             </p>
           ) : null}
           <button
@@ -426,13 +402,16 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
               所属の管理
             </button>
           ) : null}
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => setPhase({ name: "password-reset", me })}
-          >
-            パスワードを設定し直す
-          </button>
+          {me.googleSession ? (
+            me.hasPassword ? (
+              <details>
+                <summary>アカウント設定</summary>
+                {resetButton}
+              </details>
+            ) : null
+          ) : (
+            resetButton
+          )}
           <button type="button" className="secondary" onClick={() => void handleLogout()}>
             ログアウト
           </button>
