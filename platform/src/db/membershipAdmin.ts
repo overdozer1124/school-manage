@@ -98,6 +98,8 @@ export interface InviteMemberInput {
    *  existing person's name is kept; when omitted for a new person,
    *  the part of the email address before "@" is used provisionally. */
   name?: string;
+  approve?: boolean;
+  teacherId?: string;
   roles: MemberRoleView[];
   /** Enrolment start. Defaults to today: the invitation is the start
    *  of the enrolment unless the administrator names a future start. */
@@ -105,6 +107,10 @@ export interface InviteMemberInput {
 }
 
 export interface MembershipAdminStore {
+  staffCandidates(
+    schoolId: string,
+    names: string[],
+  ): Promise<{ id: string; name: string; shortName: string }[]>;
   listMembers(schoolId: string): Promise<MemberView[]>;
   inviteMember(
     actorPersonId: string,
@@ -309,10 +315,33 @@ export function createMembershipAdminStore(db: Db): MembershipAdminStore {
       });
     },
 
+    async staffCandidates(schoolId, names) {
+      const { id, name, shortName } = staffMembers;
+      return db
+        .select({ id, name, shortName })
+        .from(staffMembers)
+        .where(and(eq(staffMembers.schoolId, schoolId), inArray(name, names)))
+        .orderBy(staffMembers.sortOrder, id);
+    },
+
     async inviteMember(actorPersonId, schoolId, input) {
       const email = input.email.trim();
       const startsOn = input.startsOn ?? todayString();
       return db.transaction(async (tx) => {
+        if (input.teacherId) {
+          const [match] = await tx
+            .select({ id: staffMembers.id })
+            .from(staffMembers)
+            .where(
+              and(
+                eq(staffMembers.schoolId, schoolId),
+                eq(staffMembers.id, input.teacherId),
+                eq(staffMembers.name, input.name ?? ""),
+              ),
+            )
+            .for("share");
+          if (!match) throw new MembershipReferenceError("職員名簿の候補が一致しません。");
+        }
         const personRows = await tx
           .select()
           .from(persons)
@@ -358,7 +387,10 @@ export function createMembershipAdminStore(db: Db): MembershipAdminStore {
             id: membershipId,
             schoolId,
             personId: person.id,
-            status: "invited",
+            status: input.approve ? "approved" : "invited",
+            approvedAt: input.approve ? new Date() : null,
+            approvedBy: input.approve ? actorPersonId : null,
+            teacherId: input.teacherId ?? null,
             startsOn,
           });
           for (const role of input.roles) {
@@ -391,6 +423,22 @@ export function createMembershipAdminStore(db: Db): MembershipAdminStore {
           "membership.invite",
           `${email} を招待（${roleSummary}）`,
         );
+        if (input.approve)
+          await appendAudit(
+            tx,
+            schoolId,
+            actorPersonId,
+            "membership.approve",
+            `${email} の所属を承認`,
+          );
+        if (input.teacherId)
+          await appendAudit(
+            tx,
+            schoolId,
+            actorPersonId,
+            "membership.teacher",
+            `${email} の教員IDを ${input.teacherId} に変更`,
+          );
         return loadView(tx, await loadMembership(tx, schoolId, membershipId));
       });
     },

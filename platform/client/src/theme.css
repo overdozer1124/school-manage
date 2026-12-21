@@ -214,6 +214,31 @@ main {
   min-width: 9rem;
 }
 
+.bulk-members summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.bulk-members fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  min-width: 0;
+  border: 0;
+  padding: 0.8rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.bulk-members textarea {
+  font: inherit;
+  resize: vertical;
+}
+
+.bulk-members select,
+.bulk-members input {
+  max-width: 100%;
+}
+
 .privacy-policy {
   max-width: 48rem;
   overflow-wrap: anywhere;

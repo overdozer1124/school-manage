@@ -1,3 +1,4 @@
+import { parseRoster } from "../src/BulkMembers";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -85,6 +86,7 @@ function fakeLoginApi(me: MeResult): LoginApi {
 function fakeMembersApi(overrides: Partial<MembersApi> = {}): MembersApi {
   return {
     list: vi.fn(async () => [adminMember]),
+    bulk: vi.fn(async () => ({ items: [], startsOn: "2026-01-01" })),
     invite: vi.fn(async () => invitedMember),
     approve: vi.fn(async (id: string) => ({
       ...invitedMember,
@@ -255,4 +257,79 @@ describe("membership administration (Issue #130)", () => {
     expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "所属の管理" })).not.toBeInTheDocument();
   });
+});
+
+it("applies common roles, allows overrides and sends only selected links and eligible rows", async () => {
+  const bulk = vi
+    .fn()
+    .mockResolvedValueOnce({
+      startsOn: "2027-04-01",
+      items: [
+        { candidates: [{ id: "t", name: "山田", shortName: "山" }] },
+        { reason: "所属済み" },
+        { reason: "形式不正" },
+        { candidates: [] },
+      ],
+    })
+    .mockResolvedValueOnce({ items: [{ member: invitedMember }, { member: invitedMember }] });
+  renderApp(adminMe, fakeMembersApi({ bulk }));
+  fireEvent.click(await screen.findByRole("button", { name: "所属の管理" }));
+  const panel = (await screen.findByText("名簿から一括登録")).parentElement!;
+  const ui = within(panel);
+  fireEvent.click(ui.getByText("名簿から一括登録"));
+  const change = (element: HTMLElement, value: string) =>
+    fireEvent.change(element, { target: { value } });
+  change(
+    ui.getByLabelText(/貼り付け/),
+    "a@example.jp\t山田\nyamada@example.jp\t山田先生\nbad\t不正\nb@example.jp\t鈴木",
+  );
+  change(ui.getByLabelText(/^行事予定/), "Viewer");
+  change(ui.getByLabelText(/^時間割/), "Editor");
+  fireEvent.click(ui.getByText("一覧で確認"));
+  expect(await ui.findByText("対象外（所属済み）")).toBeVisible();
+  expect(ui.getByText("対象外（形式不正）")).toBeVisible();
+  const select = ui.getByLabelText(/紐付け候補/);
+  expect(select).toHaveValue("");
+  change(select, "t");
+  change(ui.getAllByLabelText(/^時間割/)[1]!, "Viewer");
+  change(ui.getByLabelText(/登録後/), "approved");
+  fireEvent.click(ui.getByText("2人を登録"));
+  await ui.findByText(/登録済み 2人/);
+  expect(bulk).toHaveBeenLastCalledWith({
+    preview: false,
+    approve: true,
+    startsOn: "2027-04-01",
+    rows: [
+      {
+        email: "a@example.jp",
+        name: "山田",
+        teacherId: "t",
+        roles: [
+          { product: "schedule", role: "Viewer" },
+          { product: "timetable", role: "Editor" },
+        ],
+      },
+      {
+        email: "b@example.jp",
+        name: "鈴木",
+        roles: [
+          { product: "schedule", role: "Viewer" },
+          { product: "timetable", role: "Viewer" },
+        ],
+      },
+    ],
+  });
+});
+
+it("reads quoted CSV, flags extra columns and rejects unterminated fields", () => {
+  expect(
+    parseRoster(
+      '\uFEFFメールアドレス,名前\r\na@example.jp,"佐藤, ""太郎"""\r\nb@example.jp,次郎,余分\r\n',
+      ",",
+    ),
+  ).toEqual([
+    { email: "a@example.jp", name: '佐藤, "太郎"' },
+    { email: "b@example.jp", name: "次郎", extraColumns: true },
+  ]);
+  expect(() => parseRoster('a@example.jp,"未完', ",")).toThrow("引用符");
 });

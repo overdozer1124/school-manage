@@ -129,6 +129,18 @@ export interface MemberView {
   roles: MemberRoleView[];
 }
 
+export interface BulkInput {
+  preview: boolean;
+  startsOn?: string;
+  approve: boolean;
+  rows: (InviteMemberInput & { name: string; extraColumns?: boolean; teacherId?: string })[];
+}
+export interface BulkResult {
+  reason?: string;
+  member?: MemberView;
+  candidates?: { id: string; shortName: string; name: string }[];
+}
+
 export interface InviteMemberInput {
   email: string;
   name?: string;
@@ -147,6 +159,7 @@ export interface InviteMemberInput {
  * the screens show it as it came.
  */
 export interface MembersApi {
+  bulk(input: BulkInput): Promise<{ items: BulkResult[]; startsOn: string }>;
   list(): Promise<MemberView[]>;
   invite(input: InviteMemberInput): Promise<MemberView>;
   approve(membershipId: string): Promise<MemberView>;
@@ -193,6 +206,16 @@ export function createMembersApi(fetchImpl: typeof fetch = fetch): MembersApi {
     async list() {
       const { body } = await callApi<{ items: MemberView[] }>(fetchImpl, API_BASE, "/members");
       return body.items;
+    },
+    async bulk(input) {
+      return (
+        await callApi<{ items: BulkResult[]; startsOn: string }>(
+          fetchImpl,
+          API_BASE,
+          "/members/bulk",
+          post(input),
+        )
+      ).body;
     },
     invite: (input) => memberCall("/members/invite", post(input)),
     approve: (membershipId) => memberCall(`/members/${membershipId}/approve`, post()),

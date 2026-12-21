@@ -1,3 +1,4 @@
+import { todayString } from "../auth/membership.js";
 import { Router, type Response } from "express";
 import { z } from "zod";
 import type { AuthConfig } from "../auth/config.js";
@@ -70,6 +71,30 @@ const inviteSchema = z.object({
   startsOn: dateStringSchema.optional(),
 });
 
+const bulkSchema = z.strictObject({
+  preview: z.boolean(),
+  approve: z.boolean(),
+  startsOn: z.iso
+    .date()
+    .min(10)
+    .refine((d) => !d.startsWith("0000"))
+    .optional(),
+  rows: z
+    .array(
+      z.strictObject({
+        email: z.string().trim(),
+        name: z.string().trim(),
+        extraColumns: z.boolean().optional(),
+        roles: z
+          .array(roleEntrySchema.strict())
+          .max(2)
+          .refine((rs) => new Set(rs.map((r) => r.product)).size === rs.length),
+        teacherId: z.string().min(1).optional(),
+      }),
+    )
+    .min(1),
+});
+
 const endSchema = z.object({
   endsOn: dateStringSchema,
 });
@@ -92,6 +117,72 @@ export function createMembersRouter(deps: MembersRouterDeps): Router {
       const { claims } = await requireSchoolAdmin(deps, req);
       const items = await store.listMembers(claims.schoolId);
       res.json({ items });
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
+  router.post("/members/bulk", async (req, res) => {
+    try {
+      const {
+        claims: { schoolId, personId },
+      } = await requireSchoolAdmin(deps, req);
+      const { preview, approve, rows, startsOn = todayString() } = parseBody(bulkSchema, req.body);
+      // Open-ended enrolments overlap any period ending on or after the start.
+      const existing = new Set(
+        (await store.listMembers(schoolId))
+          .filter((m) => !m.endsOn || m.endsOn >= startsOn)
+          .map((m) => m.email.toLowerCase()),
+      );
+      const staff = preview
+        ? await store.staffCandidates(
+            schoolId,
+            rows.map((r) => r.name),
+          )
+        : [];
+      const seen = new Set<string>();
+      const items = [];
+      for (const row of rows) {
+        const key = row.email.toLowerCase();
+        const reason = row.extraColumns
+          ? "列が多すぎます（メールアドレスと名前の2列）"
+          : !inviteSchema.shape.email.safeParse(row.email).success
+            ? "メールアドレスの形式が正しくありません"
+            : !row.name
+              ? "名前がありません"
+              : existing.has(key)
+                ? "所属済み"
+                : seen.has(key)
+                  ? "名簿内でメールアドレスが重複しています"
+                  : null;
+        if (reason) {
+          items.push({ reason });
+          continue;
+        }
+        seen.add(key);
+        if (preview) {
+          items.push({ candidates: staff.filter((s) => s.name === row.name) });
+          continue;
+        }
+        try {
+          const member = await store.inviteMember(personId, schoolId, {
+            email: row.email,
+            name: row.name,
+            roles: row.roles,
+            startsOn,
+            approve,
+            ...(row.teacherId ? { teacherId: row.teacherId } : {}),
+          });
+          items.push({ member });
+        } catch (error) {
+          if (!(
+            error instanceof MembershipConflictError || error instanceof MembershipReferenceError
+          ))
+            throw error;
+          items.push({ reason: error.message });
+        }
+      }
+      res.json({ items, startsOn });
     } catch (error) {
       handleError(res, error);
     }

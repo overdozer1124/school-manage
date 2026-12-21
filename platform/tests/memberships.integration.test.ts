@@ -1,3 +1,4 @@
+import { todayString } from "../src/auth/membership.js";
 import type { Server } from "node:http";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -825,5 +826,103 @@ describe.skipIf(!url)("membership administration (Issue #128)", () => {
     });
     expect(login.status).toBe(200);
     expect(login.json.school?.schoolId).toBe(schoolA);
+  });
+
+  it("previews and imports only eligible school members with explicit staff links", async () => {
+    const cookie = await adminCookieA();
+    const path = "/platform/api/v1/members/bulk";
+    const post = (body: unknown) => request("POST", path, body, { cookie });
+    const staff = {
+      name: "名簿先生",
+      shortName: "名",
+      sortOrder: 10,
+      revision: 1,
+      updatedBy: adminAPersonId,
+      updatedVia: "platform" as const,
+    };
+    await db.insert(staffMembers).values([
+      { ...staff, schoolId: schoolA, id: "local" },
+      { ...staff, schoolId: schoolB, id: "remote" },
+    ]);
+    const row = {
+      name: staff.name,
+      email: "bulk@example.jp",
+      roles: [
+        { product: "schedule", role: "Viewer" },
+        { product: "timetable", role: "Editor" },
+      ],
+    };
+    const input = {
+      preview: false,
+      approve: true,
+      startsOn: "2027-04-01",
+      rows: [
+        row,
+        { ...row, email: "bad" },
+        { ...row, email: ADMIN_A.toUpperCase() },
+        {
+          ...row,
+          email: "linked@example.jp",
+          teacherId: "local",
+          roles: [{ product: "schedule", role: "Editor" }],
+        },
+        { ...row, email: "BULK@example.jp" },
+      ],
+    };
+    expect((await post({ ...input, schoolId: schoolB })).status).toBe(400);
+    expect((await post({ ...input, rows: [{ ...row, schoolId: schoolB }] })).status).toBe(400);
+    const preview = await post({ ...input, preview: true });
+    expect(preview.json.items).toMatchObject([
+      { candidates: [{ id: "local" }] },
+      { reason: expect.stringContaining("形式") },
+      { reason: "所属済み" },
+      { candidates: [{ id: "local" }] },
+      { reason: expect.stringContaining("重複") },
+    ]);
+    const rejected = await post({
+      ...input,
+      rows: [
+        { ...row, teacherId: "remote" },
+        { ...row, email: "wrong@example.jp", teacherId: "local", name: "別人" },
+      ],
+    });
+    expect(rejected.json.items).toMatchObject([
+      { reason: expect.any(String) },
+      { reason: expect.any(String) },
+    ]);
+    const saved = await post(input);
+    expect(saved.json.items).toMatchObject([
+      {
+        member: {
+          displayName: row.name,
+          teacherId: null,
+          status: "approved",
+          approvedBy: adminAPersonId,
+          startsOn: input.startsOn,
+          roles: expect.arrayContaining(row.roles),
+        },
+      },
+      { reason: expect.any(String) },
+      { reason: "所属済み" },
+      { member: { teacherId: "local", roles: input.rows[3]?.roles } },
+      { reason: expect.any(String) },
+    ]);
+    const invited = await post({
+      preview: false,
+      approve: false,
+      rows: [{ ...row, email: "pending@example.jp" }],
+    });
+    expect(invited.json.items).toMatchObject([
+      { member: { status: "invited", approvedBy: null, startsOn: todayString() } },
+    ]);
+    const people = (await db.select().from(persons)).filter((p) =>
+      [row.email, "pending@example.jp", "linked@example.jp", "wrong@example.jp"].includes(p.email),
+    );
+    expect(people).toHaveLength(3);
+    for (const p of people) expect(p.passwordHash).toBeNull();
+    const enrolled = (await db.select().from(memberships)).filter((m) =>
+      people.some((p) => p.id === m.personId),
+    );
+    expect(enrolled.map((m) => m.schoolId)).toEqual([schoolA, schoolA, schoolA]);
   });
 });
