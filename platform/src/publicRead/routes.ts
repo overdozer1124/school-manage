@@ -192,7 +192,11 @@ export function createPublicReadRouter(deps: PublicReadRouterDeps): Router {
     try {
       const { school, audience } = await parsePublicContext(deps, req);
       const range = parseRange(req);
-      const items = await deps.eventStore.listRange(school.schoolId, range, audience);
+      const items = await deps.eventStore.listRange(
+        school.schoolId,
+        { ...range, includeMoved: req.query.includeMoved === "1" },
+        audience,
+      );
       res.json({
         items: items.map((item) => publicCalendarEventSchema.parse({ ...item, assignees: [] })),
       });

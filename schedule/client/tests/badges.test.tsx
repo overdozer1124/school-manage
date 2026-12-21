@@ -36,6 +36,23 @@ describe("entry badges on the screens (Issue #251)", () => {
     ["2026-11-12", 0, /遠足/],
     ["2026-11-20", 7, /県教研大会/],
   ] as const) {
+    it(`adds and removes both movement labels for ${name}`, async () => {
+      await renderApp(createDevApi());
+      const line = () => within(cellFor(date, column)).getByRole("button", { name });
+      for (const add of [true, false]) {
+        fireEvent.click(line());
+        const dialog = within(await screen.findByRole("dialog"));
+        fireEvent.click(dialog.getByText(add ? "移動の印を付ける" : "移動の印を外す"));
+        if (add)
+          fireEvent.change(dialog.getByLabelText(/元の日/), { target: { value: "2026-11-09" } });
+        fireEvent.click(dialog.getByRole("button", { name: "保存する" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await waitFor(() => expect(line().textContent?.includes("11月9日から移動")).toBe(add));
+        const source = cellFor("2026-11-09", column);
+        expect(source.textContent?.includes(`→ 11月${date.slice(-2)}日へ移動`)).toBe(add);
+        expect(Boolean(source.querySelector("s"))).toBe(add);
+      }
+    }, 20000);
     it(`cancels and restores ${name}`, async () => {
       await renderApp(createDevApi());
       const line = () => within(cellFor(date, column)).getByRole("button", { name });
@@ -59,6 +76,7 @@ describe("entry badges on the screens (Issue #251)", () => {
       within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "休暇の詳細" });
+    expect(within(dialog).queryByText("移動の印を付ける")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "中止にする" })).toBeNull();
   }, 20000);
 

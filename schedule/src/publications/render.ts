@@ -1,3 +1,4 @@
+import { entryMarks, type EntryMarks } from "@school-manage/calendar-types";
 import {
   ENTRY_TEXT_COLOR_HEX,
   addDays,
@@ -300,8 +301,18 @@ const TIME_RANGE_PARTS = /^(\d{1,2}:\d{2}〜)(\d{1,2}:\d{2})$/;
  *  range's two boxes join with no characters between them. */
 const CANCEL_MARK = '<span class="entry-badge">中止</span>';
 
-function entryLineHtml(line: string, badge?: PrintBadge | null, cancelled = false): string {
-  const title = (text: string) => (cancelled ? `${CANCEL_MARK} <s>${esc(text)}</s>` : esc(text));
+function entryLineHtml(
+  line: string,
+  badge?: PrintBadge | null,
+  style: PrintEntryStyle = PLAIN_PRINT_STYLE,
+): string {
+  const { cancelled, movement } = style;
+  const title = (text: string) =>
+    (movement?.origin
+      ? `<s>${esc(text)}</s>`
+      : cancelled
+        ? `${CANCEL_MARK} <s>${esc(text)}</s>`
+        : esc(text)) + (movement ? ` <small>${esc(movement.label)}</small>` : "");
   const badgePart = badge ? `${badgeHtml(badge)} ` : "";
   const match = TIME_PREFIX.exec(line);
   if (!match) return `${badgePart}${title(line)}`;
@@ -327,6 +338,7 @@ function entryLineHtml(line: string, badge?: PrintBadge | null, cancelled = fals
 export interface PrintEntryStyle {
   textColor: EntryTextColor | null;
   bold: boolean;
+  movement?: EntryMarks["movement"];
   cancelled?: boolean;
 }
 
@@ -343,7 +355,7 @@ function recordStyle(record: Record_): PrintEntryStyle {
   return {
     textColor,
     bold: record["bold"] === true,
-    ...(record["cancelled"] === true ? { cancelled: true } : {}),
+    ...entryMarks(record),
   };
 }
 
@@ -455,8 +467,8 @@ function styledCalendarLineHtml(line: StyledPrintLine): string {
     );
   }
   const cls = styleClassOf(line.style);
-  if (line.style.cancelled) {
-    const html = entryLineHtml(line.text, line.badge, true);
+  if (line.style.cancelled || line.style.movement) {
+    const html = entryLineHtml(line.text, line.badge, line.style);
     return prefix + (cls ? `<span class="${cls}">${html}</span>` : html);
   }
   const badge = line.badge ? `${badgeHtml(line.badge)} ` : "";
@@ -656,6 +668,7 @@ function absenceGroupKey(absence: Record_): string | null {
     style.textColor ?? "",
     style.bold ? "bold" : "",
     style.cancelled ? "cancelled" : "",
+    style.movement?.label ?? "",
     // The badge stands in the key too (Issue #251): a gathered
     // line wears one badge, so absences whose badges differ
     // never gather, exactly as a different style parts them.
@@ -1151,14 +1164,14 @@ function cellHtml(
       return `<span class="cell-vertical">${lines
         .map(
           (line) =>
-            `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style.cancelled)}</span>`,
+            `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</span>`,
         )
         .join("")}</span>`;
     }
     return lines
       .map(
         (line) =>
-          `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style.cancelled)}</div>`,
+          `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</div>`,
       )
       .join("");
   }
@@ -1170,14 +1183,14 @@ function cellHtml(
         return `<span class="cell-vertical">${lines
           .map(
             (line) =>
-              `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style.cancelled)}</span>`,
+              `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</span>`,
           )
           .join("")}</span>`;
       }
       return lines
         .map(
           (line) =>
-            `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style.cancelled)}</div>`,
+            `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</div>`,
         )
         .join("");
     }
@@ -1349,8 +1362,14 @@ function spanCellHtml(
       // on its first shown day, before the name (Issue #267
       // review), so the frame keeps room for it too.
       const badge = chunk && piece.shownIndex === 0 && line.badge ? line.badge : null;
-      const mark = line.style.cancelled && piece.shownIndex === 0 ? CANCEL_MARK : "";
-      const badgeChars = (badge ? Array.from(badge.label).length + 1 : 0) + (mark ? 3 : 0);
+      const mark =
+        piece.shownIndex === 0
+          ? (line.style.cancelled ? CANCEL_MARK : "") +
+            (line.style.movement ? `<small>${esc(line.style.movement.label)}</small>` : "")
+          : "";
+      const badgeChars =
+        (badge ? Array.from(badge.label).length + 1 : 0) +
+        (mark ? (line.style.cancelled ? 3 : 0) + (line.style.movement?.label.length ?? 0) : 0);
       frameHeight = Math.max(frameHeight, Array.from(chunk).length + badgeChars);
       return `<div class="span-seg span-seg-${style}${spanPieceClasses(piece)}" style="left:${spanLaneLeft(style, piece.lane)};color:${color}" title="${esc(spanAccessibleText(piece, line.text))}">${
         chunk
@@ -1366,14 +1385,14 @@ function spanCellHtml(
       if (!label) return "";
       const own = line.style.textColor ? ENTRY_TEXT_COLOR_HEX[line.style.textColor] : null;
       const tag = vertical ? "span" : "div";
-      return `<${tag} class="${vertical ? "v-strip " : ""}span-label${label.quiet ? " span-label-quiet" : ""}${styleSuffix(line.style)}"><span class="span-dot" style="color:${spanColor(piece.lane, own)}"></span>${entryLineHtml(label.text, label.quiet ? null : line.badge, line.style.cancelled)}</${tag}>`;
+      return `<${tag} class="${vertical ? "v-strip " : ""}span-label${label.quiet ? " span-label-quiet" : ""}${styleSuffix(line.style)}"><span class="span-dot" style="color:${spanColor(piece.lane, own)}"></span>${entryLineHtml(label.text, label.quiet ? null : line.badge, line.style)}</${tag}>`;
     })
     .join("");
   const restHtml = rest
     .map(({ line }) =>
       vertical
-        ? `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style.cancelled)}</span>`
-        : `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style.cancelled)}</div>`,
+        ? `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</span>`
+        : `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</div>`,
     )
     .join("");
   // A column in vertical writing (Issue #241) stands the labels
@@ -1893,7 +1912,7 @@ ${rows}
               // too (Issue #250); the precision note after it
               // is the document's own, unstyled.
               const cls = styleClassOf(recordStyle(event));
-              const content = entryLineHtml(eventTitle(event), null, event["cancelled"] === true);
+              const content = entryLineHtml(eventTitle(event), null, recordStyle(event));
               const title = cls ? `<span class="${cls}">${content}</span>` : content;
               return `<li>${title}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`;
             }),

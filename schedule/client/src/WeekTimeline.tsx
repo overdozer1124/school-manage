@@ -1,3 +1,4 @@
+import { entryMarks } from "@school-manage/calendar-types";
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { UnauthorizedError } from "./api";
 import { AttachmentMark } from "./AttachmentMark";
@@ -376,7 +377,7 @@ export function WeekTimeline({
         }}
       >
         <BadgedText
-          cancelled={entry.record["cancelled"] === true}
+          {...entryMarks(entry.record)}
           text={entry.text}
           badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
         />
@@ -388,7 +389,7 @@ export function WeekTimeline({
         className={`${className} ${entryStyleClassName(entryStyleOf(entry.record))}`}
       >
         <BadgedText
-          cancelled={entry.record["cancelled"] === true}
+          {...entryMarks(entry.record)}
           text={entry.text}
           badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
         />

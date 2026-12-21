@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, or, asc, eq, gte, lte, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import {
   defaultDayType,
@@ -222,6 +222,7 @@ function absenceToRecord(row: AbsenceRow): Absence {
     textColor: row.textColor as Absence["textColor"],
     bold: row.bold,
     badgeId: row.badgeId,
+    ...(row.movedFrom ? { movedFrom: row.movedFrom } : {}),
     ...(row.cancelled ? { cancelled: true } : {}),
     createdBy: row.createdBy,
     confirmedBy: row.confirmedBy,
@@ -247,7 +248,10 @@ function subdivisionToRecord(row: AbsenceSubdivisionRow): AbsenceSubdivisionReco
 
 export interface AbsenceStore {
   /** The school's absences overlapping [from, to], by start date. */
-  listRange(schoolId: string, range: { from: string; to: string }): Promise<Absence[]>;
+  listRange(
+    schoolId: string,
+    range: { from: string; to: string; includeMoved?: boolean },
+  ): Promise<Absence[]>;
   /** The school's absences still waiting for confirmation （確認待ち,
    *  4.6), by start date. */
   listPending(schoolId: string): Promise<Absence[]>;
@@ -455,8 +459,12 @@ export function createAbsenceStore(db: Db): AbsenceStore {
         .where(
           and(
             eq(absences.schoolId, schoolId),
-            lte(absences.fromDate, range.to),
-            gte(absences.toDate, range.from),
+            or(
+              and(lte(absences.fromDate, range.to), gte(absences.toDate, range.from)),
+              range.includeMoved
+                ? and(gte(absences.movedFrom, range.from), lte(absences.movedFrom, range.to))
+                : undefined,
+            ),
           ),
         )
         .orderBy(asc(absences.fromDate), asc(absences.staffId), asc(absences.id));
@@ -540,6 +548,7 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                 // plain (Issue #250, the purpose arrangement).
                 textColor: input.textColor ?? null,
                 bold: input.bold ?? false,
+                movedFrom: input.movedFrom ?? null,
                 cancelled: input.kind === "business_trip" && input.cancelled === true,
                 // A create that does not send a badge reads as
                 // no badge (Issue #251, the same arrangement).
@@ -622,6 +631,12 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                   // the stored one; an explicit null / false
                   // still clears it.
                   textColor: input.textColor === undefined ? existing.textColor : input.textColor,
+                  movedFrom:
+                    input.kind === "business_trip"
+                      ? input.movedFrom === undefined
+                        ? existing.movedFrom
+                        : input.movedFrom
+                      : null,
                   cancelled:
                     input.kind === "business_trip" && (input.cancelled ?? existing.cancelled),
                   bold: input.bold === undefined ? existing.bold : input.bold,

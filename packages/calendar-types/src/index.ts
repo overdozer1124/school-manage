@@ -15,3 +15,4 @@ export * from "./entryOrder.js";
 export * from "./spanLayout.js";
 export * from "./requests.js";
 export * from "./lunch.js";
+export * from "./movement.js";

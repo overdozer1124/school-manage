@@ -1,3 +1,4 @@
+import { entryMarks, type EntryMarks } from "@school-manage/calendar-types";
 import {
   ENTRY_TEXT_COLOR_HEX,
   addDays,
@@ -579,6 +580,7 @@ function stringField(record: Record<string, unknown>, key: string): string | nul
 export interface EntryStyle {
   textColor: string | null;
   bold: boolean;
+  movement?: EntryMarks["movement"];
   cancelled?: boolean;
 }
 
@@ -593,7 +595,7 @@ export function entryStyleOf(record: Record<string, unknown>): EntryStyle {
   return {
     textColor: raw !== null && raw in ENTRY_TEXT_COLOR_HEX ? raw : null,
     bold: record["bold"] === true,
-    ...(record["cancelled"] === true ? { cancelled: true } : {}),
+    ...entryMarks(record),
   };
 }
 
@@ -1157,6 +1159,8 @@ export function eventCellStyledLines(
  *  or undecided event never reaches a day's events, so what is
  *  here is day / range precision). */
 export function eventSpan(event: Record<string, unknown>): { start: string; end: string } | null {
+  const origin = stringField(event, "movedFrom");
+  if (event["movementOrigin"] && origin) return { start: origin, end: origin };
   const start = stringField(event, "startsOn");
   const end = stringField(event, "endsOn");
   if (!start || !end || end < start) return null;
@@ -1185,6 +1189,7 @@ export function movedEventRecord(
   grabDate: string,
   dropDate: string,
 ): Record<string, unknown> | null {
+  if (event["movementOrigin"]) return null;
   const span = eventSpan(event);
   if (!span) return null;
   const delta = dayDiff(grabDate, dropDate);
@@ -1196,6 +1201,8 @@ export function movedEventRecord(
 export function absenceSpan(
   absence: Record<string, unknown>,
 ): { start: string; end: string } | null {
+  const origin = stringField(absence, "movedFrom");
+  if (absence["movementOrigin"] && origin) return { start: origin, end: origin };
   const start = stringField(absence, "fromDate");
   const end = stringField(absence, "toDate");
   if (!start || !end || end < start) return null;
@@ -1212,6 +1219,7 @@ export function movedAbsenceRecord(
   grabDate: string,
   dropDate: string,
 ): Record<string, unknown> | null {
+  if (absence["movementOrigin"]) return null;
   const span = absenceSpan(absence);
   if (!span) return null;
   const delta = dayDiff(grabDate, dropDate);
@@ -1966,6 +1974,7 @@ function absenceGroupKey(absence: Record<string, unknown>): string | null {
     style.textColor ?? "",
     style.bold ? "bold" : "",
     style.cancelled ? "cancelled" : "",
+    style.movement?.label ?? "",
     // The badge stands in the key too (Issue #251): a gathered
     // line wears one badge, so absences whose badges differ
     // never gather, exactly as a different style parts them.

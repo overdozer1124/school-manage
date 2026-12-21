@@ -482,7 +482,10 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const range = parseRange(req);
       const flags = await roleFlags(deps.authStore, authed.membership.id);
       const viewer = viewerOf(authed.membership, flags);
-      const items = await deps.absenceStore.listRange(authed.claims.schoolId, range);
+      const items = await deps.absenceStore.listRange(authed.claims.schoolId, {
+        ...range,
+        includeMoved: req.query.includeMoved === "1",
+      });
       const visibility = await visibilityOf(authed.claims.schoolId);
       res.json({ items: await withCounts(authed.claims.schoolId, items, viewer, visibility) });
     } catch (error) {
@@ -550,6 +553,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
             bold: undefined,
             badgeId: undefined,
             cancelled: undefined,
+            movedFrom: undefined,
           };
       const created = await deps.absenceStore.create(
         stored,
@@ -621,6 +625,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
             bold: existing.bold,
             badgeId: existing.badgeId,
             cancelled: existing.cancelled,
+            movedFrom: existing.movedFrom,
           };
       const updated = await deps.absenceStore.update(
         { ...styledInput, revision },

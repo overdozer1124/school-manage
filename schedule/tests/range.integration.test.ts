@@ -133,12 +133,17 @@ class FakePlatform {
     }
     if (method === "GET" && path === "/platform/api/v1/calendar/events") {
       const audience = (params.get("audience") ?? "staff") as Audience;
-      const inRange = [...this.events.values()].filter((e) =>
-        eventInRange(
-          e as { datePrecision: "day"; startsOn: string | null; endsOn: string | null },
-          from,
-          to,
-        ),
+      const inRange = [...this.events.values()].filter(
+        (e) =>
+          (params.get("includeMoved") === "1" &&
+            typeof e.movedFrom === "string" &&
+            e.movedFrom >= from &&
+            e.movedFrom <= to) ||
+          eventInRange(
+            e as { datePrecision: "day"; startsOn: string | null; endsOn: string | null },
+            from,
+            to,
+          ),
       );
       const visible = filterVisible(
         inRange as { visibility: "staff_only" }[],
@@ -477,6 +482,35 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
 
   afterAll(async () => {
     await queryClient.end();
+  });
+
+  it("places a moved range only on its original first day across months", async () => {
+    const id = "moved-range";
+    fakePlatform.events.set(
+      id,
+      eventPayload({
+        id,
+        title: "宿泊",
+        datePrecision: "range",
+        startsOn: "2027-12-02",
+        endsOn: "2027-12-04",
+        movedFrom: "2027-11-29",
+      }),
+    );
+    const read = (from: string, to: string) =>
+      range.getRange.run(auth(A, "Editor"), { from, to, viewId: "view-guardian", cookie: COOKIE });
+    try {
+      const old = await read("2027-11-29", "2027-11-30");
+      expect(old.days.map((day) => day.events)).toEqual([
+        [expect.objectContaining({ id, movementOrigin: true })],
+        [],
+      ]);
+      const current = await read("2027-12-02", "2027-12-04");
+      for (const day of current.days)
+        expect(day.events).toEqual([expect.objectContaining({ id, movedFrom: "2027-11-29" })]);
+    } finally {
+      fakePlatform.events.delete(id);
+    }
   });
 
   it("bundles one day: calendar, events, daily values, duties and additional items", async () => {

@@ -258,6 +258,36 @@ describe.skipIf(!url)("entry badges (Issue #251)", () => {
     [EVENTS, dayEvent, "cancel-event"],
     [ABSENCES, absenceInput, "cancel-trip"],
   ] as const) {
+    it(`keeps a manual movement marker independently of date edits for ${id}`, async () => {
+      const cookie = adminA();
+      const key = "move-" + id;
+      const url = `${path}/${key}`;
+      expect((await api("POST", path, { cookie, body: build(key) })).status).toBe(201);
+      const dates =
+        path === EVENTS
+          ? { startsOn: "2026-11-11" }
+          : { fromDate: "2026-11-11", toDate: "2026-11-11" };
+      const movedFrom = "2026-10-31";
+      for (const [revision, fields, expected] of [
+        [1, {}, undefined],
+        [2, { movedFrom }, movedFrom],
+        [3, {}, movedFrom],
+        [4, { movedFrom: null }, undefined],
+      ] as const) {
+        expect(
+          (await api("PUT", url, { cookie, body: build(key, { revision, ...dates, ...fields }) }))
+            .status,
+        ).toBe(200);
+        expect((await api("GET", url, { cookie })).json.movedFrom).toBe(expected);
+        const source = await api(
+          "GET",
+          `${path}?from=${movedFrom}&to=${movedFrom}&includeMoved=1`,
+          { cookie },
+        );
+        expect(source.status).toBe(200);
+        expect(JSON.stringify(source.json).includes(key)).toBe(Boolean(expected));
+      }
+    });
     it(`persists cancellation, a date edit and restoration for ${id}`, async () => {
       const cookie = adminA();
       const url = `${path}/${id}`;

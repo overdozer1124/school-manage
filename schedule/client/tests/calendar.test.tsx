@@ -386,6 +386,22 @@ describe("CalendarGrid: the cell cap and 「他○件」", () => {
 });
 
 describe("CalendarGrid: period bars", () => {
+  it("keeps the destination bar when its old day precedes it in the grid", () => {
+    const event = {
+      ...eventOn("ev-trip", "2026-11-10", "2026-11-12", "修学旅行"),
+      movedFrom: "2026-11-02",
+    };
+    const range = makeRange(calendarView, { events: [event] });
+    range.days
+      .find((day) => day.date === event.movedFrom)!
+      .events.push({ ...event, movementOrigin: true });
+    render(<CalendarGrid bootstrap={makeBootstrap()} range={range} anchor="2026-11-15" />);
+    expect(cell(event.movedFrom).querySelector("s")).toHaveTextContent("修学旅行");
+    expect(cell(event.movedFrom)).toHaveTextContent("→ 11月10日へ移動");
+    expect(cell("2026-11-03")).not.toHaveTextContent("修学旅行");
+    expect(document.querySelector(".grid-bar")).toHaveTextContent("11月2日から移動");
+  });
+
   it("connects a multi-day event with one bar across its days", () => {
     const events = [eventOn("ev-trip", "2026-11-10", "2026-11-12", "修学旅行")];
     render(

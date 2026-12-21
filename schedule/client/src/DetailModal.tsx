@@ -349,10 +349,12 @@ export function DetailModal({
         ? record["kind"] === "business_trip"
         : chosenTemplate.kindCode === "event");
   const [cancelled, setCancelled] = useState(record["cancelled"] === true);
-  const cancellation = canCancel
-    ? { cancelled }
-    : record["cancelled"] === true
-      ? { cancelled: false }
+  const [movedFrom, setMovedFrom] = useState<string | null>(() => stringField(record, "movedFrom"));
+  const dated = precision === "day" || precision === "range";
+  const marks = canCancel
+    ? { cancelled, movedFrom }
+    : record["cancelled"] === true || record["movedFrom"]
+      ? { cancelled: false, movedFrom: null }
       : {};
   const [bold, setBold] = useState(() => target.record["bold"] === true);
   // The entry's badge (Issue #251): the record's own badge id,
@@ -668,7 +670,7 @@ export function DetailModal({
           textColor,
           bold,
           badgeId,
-          ...cancellation,
+          ...marks,
         },
       });
       setRecord(result.record);
@@ -733,6 +735,13 @@ export function DetailModal({
 
   const save = async (certaintyOverride?: string) => {
     if (busy) return;
+    if (canCancel && movedFrom !== null) {
+      const start = provisional ? provisionalDate : subjectKind === "absence" ? fromDate : startsOn;
+      if (!movedFrom || (dated && movedFrom === start)) {
+        setNotice("移動先と異なる元の日を指定してください");
+        return;
+      }
+    }
     const finalCertainty = certaintyOverride ?? certainty;
     setNotice(null);
 
@@ -796,7 +805,7 @@ export function DetailModal({
               description: description || null,
               textColor,
               bold,
-              ...cancellation,
+              ...marks,
               visibility,
               certainty: finalCertainty,
             },
@@ -866,9 +875,9 @@ export function DetailModal({
                       textColor,
                       bold,
                       badgeId,
-                      ...cancellation,
+                      ...marks,
                     }
-                  : { ...built, textColor, bold, badgeId, ...cancellation },
+                  : { ...built, textColor, bold, badgeId, ...marks },
             });
             conversionRef.current.absenceId =
               stringField(created.record, "id") ?? stringField(built, "id");
@@ -949,7 +958,7 @@ export function DetailModal({
             textColor,
             bold,
             badgeId,
-            ...cancellation,
+            ...marks,
             visibility,
             certainty: finalCertainty,
           },
@@ -1038,7 +1047,7 @@ export function DetailModal({
           textColor,
           bold,
           badgeId,
-          ...cancellation,
+          ...marks,
           certainty: finalCertainty,
           visibility,
           targets: [...keptTargets, ...chosenTargets],
@@ -1113,7 +1122,7 @@ export function DetailModal({
             textColor,
             bold,
             badgeId,
-            ...cancellation,
+            ...marks,
             roleId: eventRoleId,
             groupId,
           },
@@ -1442,6 +1451,30 @@ export function DetailModal({
           >
             {cancelled ? "中止を解除する" : "中止にする"}
           </button>
+        )}
+
+        {canCancel && (dated || movedFrom !== null) && (
+          <div>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => setMovedFrom(movedFrom === null ? "" : null)}
+            >
+              {movedFrom === null ? "移動の印を付ける" : "移動の印を外す"}
+            </button>
+            {movedFrom !== null && (
+              <label>
+                元の日（期間の初日）
+                <input
+                  type="date"
+                  disabled={busy}
+                  value={movedFrom}
+                  onChange={(e) => setMovedFrom(e.target.value)}
+                />
+              </label>
+            )}
+          </div>
         )}
 
         {groupSyncAsk && (

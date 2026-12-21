@@ -202,7 +202,11 @@ export function createEventsRouter(deps: EventsRouterDeps): Router {
       const { claims } = await requireMember(deps, req);
       const range = parseRange(req);
       const audience = parseAudience(req);
-      const items = await deps.eventStore.listRange(claims.schoolId, range, audience);
+      const items = await deps.eventStore.listRange(
+        claims.schoolId,
+        { ...range, includeMoved: req.query.includeMoved === "1" },
+        audience,
+      );
       const bodies = items.map((item) => readResponse(item, audience));
       res.json({ items: await withCounts(claims.schoolId, items, bodies, audience) });
     } catch (error) {
