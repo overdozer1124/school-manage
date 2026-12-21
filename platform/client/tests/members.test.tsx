@@ -85,6 +85,10 @@ function fakeLoginApi(me: MeResult): LoginApi {
 
 function fakeMembersApi(overrides: Partial<MembersApi> = {}): MembersApi {
   return {
+    staff: vi.fn(async () => [
+      { id: "t2", name: "佐藤", shortName: "佐" },
+      { id: "teacher-9", name: "山田先生", shortName: "山" },
+    ]),
     list: vi.fn(async () => [adminMember]),
     bulk: vi.fn(async () => ({ items: [], startsOn: "2026-01-01" })),
     invite: vi.fn(async () => invitedMember),
@@ -131,6 +135,7 @@ function renderApp(me: MeResult, membersApi: MembersApi, url = "/platform/login"
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe("membership administration (Issue #130)", () => {
@@ -145,11 +150,12 @@ describe("membership administration (Issue #130)", () => {
     // The signed-in screen offers the administration entry to an
     // administrator.
     fireEvent.click(await screen.findByRole("button", { name: "所属の管理" }));
-    expect(await screen.findByRole("heading", { name: "所属の管理" })).toBeInTheDocument();
     expect(await screen.findByText("yamada@example.jp")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "所属の管理" })).toBeInTheDocument();
 
     // Invite with a per-product role. (Scoped to the form: the
     // member rows carry same-named role labels of their own.)
+    fireEvent.click(screen.getByText("教職員を招待"));
     const form = screen.getByRole("button", { name: "招待する" }).closest("form") as HTMLElement;
     fireEvent.change(within(form).getByLabelText("メールアドレス"), {
       target: { value: "suzuki@example.jp" },
@@ -170,52 +176,112 @@ describe("membership administration (Issue #130)", () => {
     expect(screen.getByText(`${window.location.origin}/platform/login`)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "URLをコピー" })).toBeInTheDocument();
 
-    // The invited member appears as 招待中 and is approved on
-    // screen.
-    const row = (await screen.findByText("suzuki@example.jp")).closest("li");
-    expect(row).not.toBeNull();
-    expect(within(row as HTMLElement).getByText("招待中")).toBeInTheDocument();
-    fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "承認する" }));
-    await waitFor(() => expect(membersApi.approve).toHaveBeenCalledWith("m-invited"));
-    await waitFor(() =>
-      expect(within(row as HTMLElement).getByText("承認済み")).toBeInTheDocument(),
-    );
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    click("URLをコピー");
+    await screen.findByText("コピーしました");
+    expect(writeText).toHaveBeenCalledWith(window.location.origin + "/platform/login");
+    click("一覧に戻る");
+    const row = (await screen.findByText("suzuki@example.jp")).closest("tr")!;
+    expect(within(row).getByText("招待中")).toBeVisible();
+    fireEvent.click(within(row).getByText("編集"));
+    click("承認する");
+    expect(membersApi.approve).not.toHaveBeenCalled();
+    click("保存する");
+    await screen.findByText("承認済み");
+    expect(membersApi.approve).toHaveBeenCalledWith("m-invited");
   });
-
-  it("manages a member: suspend and resume, teacher link, role change and enrolment end", async () => {
-    const membersApi = fakeMembersApi();
-    renderApp(adminMe, membersApi, "/platform/login?members=1");
-    const row = (await screen.findByText("yamada@example.jp")).closest("li") as HTMLElement;
-    expect(row).not.toBeNull();
-
-    fireEvent.click(within(row).getByRole("button", { name: "停止する" }));
-    await waitFor(() => expect(membersApi.suspend).toHaveBeenCalledWith("m-admin"));
-    await waitFor(() => expect(within(row).getByText("停止中")).toBeInTheDocument());
-
-    fireEvent.click(within(row).getByRole("button", { name: "停止を解除する" }));
-    await waitFor(() => expect(membersApi.unsuspend).toHaveBeenCalledWith("m-admin"));
-    await waitFor(() => expect(within(row).getByText("承認済み")).toBeInTheDocument());
-
-    fireEvent.change(within(row).getByLabelText("山田先生の教員ID"), {
-      target: { value: "teacher-9" },
-    });
-    fireEvent.click(within(row).getByRole("button", { name: "教員と紐付ける" }));
-    await waitFor(() => expect(membersApi.setTeacher).toHaveBeenCalledWith("m-admin", "teacher-9"));
-    await waitFor(() => expect(within(row).getByText(/教員ID：teacher-9/)).toBeInTheDocument());
-
-    fireEvent.change(within(row).getByLabelText("山田先生の時間割の役割"), {
-      target: { value: "Viewer" },
-    });
-    await waitFor(() =>
-      expect(membersApi.setRole).toHaveBeenCalledWith("m-admin", "timetable", "Viewer"),
+  function click(text: string) {
+    fireEvent.click(screen.getByText(text));
+  }
+  function change(label: string, value: string) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+  it("combines each status with name or email and restores the list", async () => {
+    const suspended = {
+      ...adminMember,
+      status: "suspended" as const,
+      membershipId: "stop",
+      displayName: "佐藤",
+      email: "stop@example.jp",
+    };
+    renderApp(
+      adminMe,
+      fakeMembersApi({ list: async () => [adminMember, invitedMember, suspended] }),
+      "/platform/login?members",
     );
-
-    fireEvent.change(within(row).getByLabelText("山田先生の在籍の終了日"), {
-      target: { value: "2027-03-31" },
-    });
-    fireEvent.click(within(row).getByRole("button", { name: "在籍を終了する" }));
-    await waitFor(() => expect(membersApi.end).toHaveBeenCalledWith("m-admin", "2027-03-31"));
-    await waitFor(() => expect(within(row).getByText(/2027-03-31/)).toBeInTheDocument());
+    await screen.findByRole("table");
+    const filter = "名前・メールアドレスで検索";
+    change(filter, "山田");
+    expect(screen.getAllByText("編集")).toHaveLength(1);
+    for (const [name, email] of [
+      ["招待中", invitedMember.email],
+      ["停止中", suspended.email],
+      ["承認済み", adminMember.email],
+    ] as const) {
+      change(filter, "EXAMPLE");
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(screen.getAllByText("編集")).toHaveLength(1);
+      expect(screen.getByText(email)).toBeVisible();
+      change(filter, "missing");
+      expect(screen.queryByText("編集")).toBeNull();
+    }
+    change(filter, "YAMADA");
+    vi.stubGlobal("scrollY", 345);
+    click("編集");
+    click("一覧に戻る");
+    expect(document.documentElement.scrollTop).toBe(345);
+    document.documentElement.scrollTop = 0;
+    expect(screen.getByLabelText(filter)).toHaveValue("YAMADA");
+    expect(screen.getByRole("button", { name: "承認済み" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    click("すべて");
+    expect(screen.getAllByText("編集")).toHaveLength(1);
+  });
+  it("suspends, resumes and saves staff, roles and end date explicitly", async () => {
+    const api = fakeMembersApi();
+    renderApp(adminMe, api, "/platform/login?members=1");
+    fireEvent.click(await screen.findByText("編集"));
+    click("停止する");
+    expect(api.suspend).not.toHaveBeenCalled();
+    click("保存する");
+    await screen.findByText("停止中");
+    expect(api.suspend).toHaveBeenCalledWith("m-admin");
+    click("停止を解除する");
+    expect(api.unsuspend).not.toHaveBeenCalled();
+    click("保存する");
+    await screen.findByText("承認済み");
+    expect(api.unsuspend).toHaveBeenCalledWith("m-admin");
+    const select = screen.getByLabelText("教員との紐付け");
+    // The roster candidate whose name matches the member comes first.
+    expect(within(select).getAllByRole("option")[1]).toHaveValue("teacher-9");
+    expect(within(select).getAllByRole("option")[1]).toHaveTextContent("名前一致");
+    // Anyone else on the roster can be found by searching.
+    change("職員名簿を検索", "佐");
+    expect(within(select).queryByText(/名前一致/)).toBeNull();
+    expect(within(select).getByRole("option", { name: /佐藤/ })).toHaveValue("t2");
+    change("職員名簿を検索", "存在しない");
+    expect(screen.getByText("一致する職員はいません。")).toBeInTheDocument();
+    change("職員名簿を検索", "");
+    change("教員との紐付け", "t2");
+    expect(api.setTeacher).not.toHaveBeenCalled();
+    click("保存する");
+    await waitFor(() => expect(api.setTeacher).toHaveBeenCalledWith("m-admin", "t2"));
+    await screen.findByText("保存しました");
+    change("教員との紐付け", "");
+    click("保存する");
+    await waitFor(() => expect(api.setTeacher).toHaveBeenLastCalledWith("m-admin", null));
+    change("時間割の役割", "Viewer");
+    change("在籍の終了日", "2027-03-31");
+    expect(api.setRole).not.toHaveBeenCalled();
+    expect(api.end).not.toHaveBeenCalled();
+    click("保存する");
+    await screen.findByText(/2027-03-31/);
+    expect(api.setRole).toHaveBeenCalledWith("m-admin", "timetable", "Viewer");
+    expect(api.end).toHaveBeenCalledWith("m-admin", "2027-03-31");
+    expect(screen.queryByLabelText("在籍の終了日")).toBeNull();
   });
 
   it("shows the server's refusal when the last administrator would be removed", async () => {
@@ -229,15 +295,41 @@ describe("membership administration (Issue #130)", () => {
       }),
     });
     renderApp(adminMe, membersApi, "/platform/login?members=1");
-    const row = (await screen.findByText("yamada@example.jp")).closest("li") as HTMLElement;
-    fireEvent.change(within(row).getByLabelText("山田先生の行事予定の役割"), {
-      target: { value: "Editor" },
-    });
-    expect(await within(row).findByRole("alert")).toHaveTextContent("この学校の最後の管理者");
+    fireEvent.click(await screen.findByText("編集"));
+    change("行事予定の役割", "Editor");
+    click("保存する");
+    expect(await screen.findByRole("alert")).toHaveTextContent("この学校の最後の管理者");
+    // The refusal is shown inside the editor, which stays open.
+    expect(screen.getByRole("heading", { name: "所属の編集" })).toBeInTheDocument();
+    expect(screen.getByLabelText("行事予定の役割")).toHaveValue("Editor");
+  });
+
+  it("leaves the list untouched when the editor is left without saving", async () => {
+    const membersApi = fakeMembersApi();
+    renderApp(adminMe, membersApi, "/platform/login?members");
+    fireEvent.click(await screen.findByText("編集"));
+    change("行事予定の役割", "Viewer");
+    change("教員との紐付け", "t2");
+    change("在籍の終了日", "2027-03-31");
+    click("一覧に戻る");
+    const row = screen.getByText("yamada@example.jp").closest("tr")!;
+    expect(within(row).getByText("Admin")).toBeVisible();
+    expect(within(row).getAllByText("なし")).toHaveLength(2);
+    expect(membersApi.setRole).not.toHaveBeenCalled();
+    expect(membersApi.setTeacher).not.toHaveBeenCalled();
+    expect(membersApi.end).not.toHaveBeenCalled();
+    // Opening the editor again starts from the saved values.
+    click("編集");
+    expect(screen.getByLabelText("行事予定の役割")).toHaveValue("Admin");
+    expect(screen.getByLabelText("教員との紐付け")).toHaveValue("");
   });
 
   it("does not open for a non-administrator", async () => {
     const membersApi = fakeMembersApi({
+      staff: vi.fn(async () => [
+        { id: "t2", name: "佐藤", shortName: "佐" },
+        { id: "teacher-9", name: "山田先生", shortName: "山" },
+      ]),
       list: vi.fn(async () => {
         throw new ApiError(403, "権限がありません");
       }),
@@ -274,9 +366,8 @@ it("applies common roles, allows overrides and sends only selected links and eli
     .mockResolvedValueOnce({ items: [{ member: invitedMember }, { member: invitedMember }] });
   renderApp(adminMe, fakeMembersApi({ bulk }));
   fireEvent.click(await screen.findByRole("button", { name: "所属の管理" }));
-  const panel = (await screen.findByText("名簿から一括登録")).parentElement!;
-  const ui = within(panel);
-  fireEvent.click(ui.getByText("名簿から一括登録"));
+  fireEvent.click(await screen.findByText("名簿から一括登録"));
+  const ui = screen;
   const change = (element: HTMLElement, value: string) =>
     fireEvent.change(element, { target: { value } });
   change(

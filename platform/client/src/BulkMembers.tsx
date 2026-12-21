@@ -132,8 +132,8 @@ export function BulkMembers({ api, refresh }: { api: MembersApi; refresh: () => 
     }
   }
   return (
-    <details className="invite-form bulk-members">
-      <summary>名簿から一括登録</summary>
+    <div className="bulk-members">
+      <h1>名簿から一括登録</h1>
       <fieldset disabled={busy}>
         {!rows.length ? (
           <>
@@ -174,40 +174,61 @@ export function BulkMembers({ api, refresh }: { api: MembersApi; refresh: () => 
               {done ? "登録済み" : "登録対象"} {eligible.length}人 ／ 対象外{" "}
               {rows.length - eligible.length}人 開始日 {date}
             </p>
-            <ul className="members">
-              {rows.map(({ email, name, result, roles, teacherId }, i) => (
-                <li className="member" key={i}>
-                  <strong>
-                    {name} {email}
-                  </strong>
-                  {result.reason ? (
-                    <p>対象外（{result.reason}）</p>
-                  ) : result.member ? (
-                    <p>登録済み（{result.member.status === "approved" ? "承認済み" : "招待中"}）</p>
-                  ) : (
-                    <>
-                      <RoleFields roles={roles} change={(roles) => edit(i, { roles })} />
-                      {!!result.candidates?.length && (
-                        <label>
-                          職員名簿の紐付け候補
-                          <select
-                            value={teacherId}
-                            onChange={(e) => edit(i, { teacherId: e.target.value })}
-                          >
-                            <option value="">紐付けない</option>
-                            {result.candidates.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}（{c.shortName}・{c.id}）
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+            <div className="member-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>名前</th>
+                    <th>メールアドレス</th>
+                    <th>状態</th>
+                    <th>役割</th>
+                    <th>教員との紐付け</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(({ email, name, result, roles, teacherId }, i) => (
+                    <tr key={i}>
+                      <th scope="row">{name}</th>
+                      <td>{email}</td>
+                      {result.reason ? (
+                        <td colSpan={3}>対象外（{result.reason}）</td>
+                      ) : result.member ? (
+                        <td colSpan={3}>
+                          登録済み（{result.member.status === "approved" ? "承認済み" : "招待中"}）
+                        </td>
+                      ) : (
+                        <>
+                          <td>登録対象</td>
+                          <td>
+                            <RoleFields roles={roles} change={(roles) => edit(i, { roles })} />
+                          </td>
+                          <td>
+                            {result.candidates?.length ? (
+                              <label>
+                                職員名簿の紐付け候補
+                                <select
+                                  value={teacherId}
+                                  onChange={(e) => edit(i, { teacherId: e.target.value })}
+                                >
+                                  <option value="">紐付けない</option>
+                                  {result.candidates.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                      {c.name}（{c.shortName}・{c.id}）
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            ) : (
+                              "候補なし"
+                            )}
+                          </td>
+                        </>
                       )}
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             {!done && (
               <>
                 <label>
@@ -246,6 +267,6 @@ export function BulkMembers({ api, refresh }: { api: MembersApi; refresh: () => 
         )}
         {error && <p role="alert">{error}</p>}
       </fieldset>
-    </details>
+    </div>
   );
 }
