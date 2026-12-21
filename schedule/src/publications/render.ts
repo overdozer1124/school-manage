@@ -9,6 +9,7 @@ import {
   isGradeLunch,
   lunchDisplayRows,
   leaveSlotsDisplayText,
+  leaveSlotsTimePrefix,
   lineSpanKey,
   lineSpanPeriod,
   spanColor,
@@ -259,8 +260,8 @@ function printedEventTimeText(event: Record_, ctx: PrintContext): string {
  *  screen's absenceTimeText composes it (Issue #225): a clock
  *  time or range, a half day, or — for absences only — a span
  *  of periods as 「2〜4限」. Nothing when the view hides times,
- *  nothing for an all-day absence, and nothing for a leave
- *  taken by slots, whose marks already say the hours. */
+ *  nothing for an all-day absence, with slot prefixes
+ *  composed separately from the master. */
 function absenceTimeText(absence: Record_, ctx: PrintContext): string {
   if (ctx.showEventTime === false) return "";
   const time = absence["time"];
@@ -624,9 +625,10 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
           ] as string | undefined) ?? subdivision)
         : "休暇";
       const slots = ctx.leaveSlots as unknown as LeaveSlot[];
-      // No time prefix here (Issue #225, 論点2): the slots'
-      // marks already say the hours taken, as on screen.
-      return `${name} ${leaveSlotsDisplayText(time as LeaveSlotsTime, slots, label)}`;
+
+      const slotPrefix =
+        ctx.showEventTime === false ? "" : leaveSlotsTimePrefix(time as LeaveSlotsTime, slots);
+      return `${slotPrefix}${name} ${leaveSlotsDisplayText(time as LeaveSlotsTime, slots, label)}`;
     }
     if (!subdivision) return `${prefix}${name}`;
     const found = ctx.absenceSubdivisions.find(

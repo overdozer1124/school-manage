@@ -574,7 +574,10 @@ describe("quick-entry popover (Issue #36)", () => {
       startsAfter: null,
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(within(cell(DATE, 2)).getByText("佐藤花 1h＋年休②③")).toBeInTheDocument();
+    // Issue #290: the band leads the line, in its own time spans.
+    expect(
+      within(cell(DATE, 2)).getByRole("button", { name: "12:25〜16:40 佐藤花 1h＋年休②③" }),
+    ).toBeInTheDocument();
   });
 
   it("a leave's slots form refuses added hours that do not end by the first slot (Issue #202)", async () => {

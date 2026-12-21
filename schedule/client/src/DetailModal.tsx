@@ -41,6 +41,7 @@ import {
 import { calendarTimeOf, periodChoicesOf, timeStateOf, type TimeState } from "./detail/TimeEditor";
 import {
   leaveSlotsDraftProblems,
+  leaveHoursNotice,
   leaveSlotsProblemText,
   leaveSlotsTimeOf,
 } from "./detail/LeaveSlotsEditor";
@@ -648,6 +649,16 @@ export function DetailModal({
     setBusy(true);
     try {
       const nextTime = calendarTimeOf(time, false, bootstrap);
+      if (time.mode === "slots") {
+        const slotsTime = leaveSlotsTimeOf(time.slots, bootstrap.leaveSlots);
+        if (slotsTime) {
+          const warning = await leaveHoursNotice(api, bootstrap, slotsTime, fromDate, toDate);
+          if (warning) {
+            setNotice(warning);
+            return;
+          }
+        }
+      }
       const result = await api.updateAbsence({
         id: recordId,
         revision: revisionOf(record) ?? 0,

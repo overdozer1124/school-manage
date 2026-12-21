@@ -3,6 +3,8 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import {
   defaultDayType,
   defaultLeaveSubdivisions,
+  leaveSlotsDaySpan,
+  leaveSlotsHoursProblem,
   validateLeaveSlotsTime,
   type Absence,
   type AbsenceInput,
@@ -25,6 +27,8 @@ import type { Db } from "./client.js";
 import {
   absenceSubdivisions,
   absences,
+  dayPatterns,
+  dayPatternPeriods,
   dayRecords,
   holidays,
   leaveSlots,
@@ -398,6 +402,30 @@ async function assertLeaveSlotsTime(source: LooseSource, input: AbsenceInput): P
     sortOrder: r.sortOrder,
     active: r.active,
   }));
+  const spans = new Map<string, ReturnType<typeof leaveSlotsDaySpan>>();
+  if (input.time.hoursBefore !== null || input.time.hoursAfter !== null) {
+    const patterns = (await source
+      .select()
+      .from(dayPatterns as unknown as PgTable)
+      .where(
+        eq(dayPatterns.schoolId, input.schoolId),
+      )) as unknown as (typeof dayPatterns.$inferSelect)[];
+    const periods = (await source
+      .select()
+      .from(dayPatternPeriods as unknown as PgTable)
+      .where(
+        eq(dayPatternPeriods.schoolId, input.schoolId),
+      )) as unknown as (typeof dayPatternPeriods.$inferSelect)[];
+    // Match the master list and dayPeriodBands fallback on days without a schedule.
+    for (const pattern of patterns.sort(
+      (a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name),
+    )) {
+      spans.set(
+        pattern.id,
+        leaveSlotsDaySpan(periods.filter((p) => p.dayPatternId === pattern.id)),
+      );
+    }
+  }
   const dayRows = (await source
     .select()
     .from(dayRecords as unknown as PgTable)
@@ -407,7 +435,7 @@ async function assertLeaveSlotsTime(source: LooseSource, input: AbsenceInput): P
         gte(dayRecords.date, input.fromDate),
         lte(dayRecords.date, input.toDate),
       ),
-    )) as unknown as { date: string; dayType: string }[];
+    )) as unknown as { date: string; dayType: string; dayScheduleId: string | null }[];
   const holidayRows = (await source
     .select()
     .from(holidays as unknown as PgTable)
@@ -418,15 +446,24 @@ async function assertLeaveSlotsTime(source: LooseSource, input: AbsenceInput): P
         lte(holidays.date, input.toDate),
       ),
     )) as unknown as { date: string }[];
-  const recordedType = new Map(dayRows.map((r) => [r.date, r.dayType]));
+  const recorded = new Map(dayRows.map((r) => [r.date, r]));
   const onHolidayList = new Set(holidayRows.map((r) => r.date));
   for (const date of eachDate(input.fromDate, input.toDate)) {
     const dayType =
-      recordedType.get(date) ?? (onHolidayList.has(date) ? "closed_day" : defaultDayType(date));
+      recorded.get(date)?.dayType ??
+      (onHolidayList.has(date) ? "closed_day" : defaultDayType(date));
     const problems = validateLeaveSlotsTime(input.time, slots, {
       dayType: dayType as LeaveSlot["dayTypes"][number],
       subdivisionKey: input.subdivisionKey,
     });
+    const scheduled = recorded.get(date)?.dayScheduleId;
+    const patternId = scheduled && spans.has(scheduled) ? scheduled : spans.keys().next().value;
+    const problem = leaveSlotsHoursProblem(
+      input.time,
+      slots,
+      patternId ? (spans.get(patternId) ?? null) : null,
+    );
+    if (problem) problems.push(problem);
     if (problems.length > 0) {
       throw new AbsenceReferenceError(
         `leave_slots does not hold on ${date}: ${problems

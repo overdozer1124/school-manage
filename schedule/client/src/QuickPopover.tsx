@@ -9,6 +9,7 @@ import {
   emptyLeaveSlotsDraft,
   leaveSlotsDraftOf,
   leaveSlotsDraftProblems,
+  leaveHoursNotice,
   leaveSlotsProblemText,
   leaveSlotsTimeOf,
   leaveSlotsTimeOfRecord,
@@ -543,6 +544,17 @@ export function QuickPopover({
             });
             if (problems.length > 0) {
               setNotice(leaveSlotsProblemText(problems[0]!));
+              return false;
+            }
+            const warning = await leaveHoursNotice(
+              api,
+              bootstrap,
+              slotsTime,
+              stringField(record, "fromDate") ?? "",
+              stringField(record, "toDate") ?? "",
+            );
+            if (warning) {
+              setNotice(warning);
               return false;
             }
             return await saveRecord({ time: slotsTime });
