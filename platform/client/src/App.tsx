@@ -78,11 +78,7 @@ export function App(props: AppProps) {
   return <LoginApp {...props} />;
 }
 
-function LoginApp({
-  api: apiProp,
-  membersApi: membersApiProp,
-  navigate: navigateProp,
-}: AppProps) {
+function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigateProp }: AppProps) {
   const [api] = useState<LoginApi>(() => apiProp ?? createLoginApi());
   const [membersApi] = useState<MembersApi>(() => membersApiProp ?? createMembersApi());
   const [navigate] = useState<(url: string) => void>(
