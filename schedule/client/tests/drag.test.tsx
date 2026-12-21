@@ -247,7 +247,8 @@ describe("drag & drop moving in the rows tables (L1 / L2)", () => {
     const calls: UpdateCall[] = [];
     render(<App api={spiedApi(base, calls)} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "view-week-staff" } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "職員用週表（2週間）" }));
     // The week's own table must be the one standing before the
     // grab — the month table's button leaves the DOM with it.
     await waitFor(() =>
@@ -362,7 +363,8 @@ describe("drag & drop moving in the rows tables (L1 / L2)", () => {
     dragEntry(buttonAgain, dropCellOf("2026-11-18"));
     confirmPendingMove();
     expect(await screen.findByText(/最新の内容に戻しました/)).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "view-week-staff" } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "職員用週表（2週間）" }));
     await waitFor(() =>
       expect(document.querySelector(".app-sidebar .period-word")?.textContent).toBe("11/9〜11/22"),
     );
@@ -486,7 +488,8 @@ describe("drag & drop moving in the week timeline (L5)", () => {
     const calls: UpdateCall[] = [];
     render(<App api={spiedApi(base, calls)} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "view-timeline-staff" } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "職員用タイムライン" }));
     // The dev fixtures hold a timed lesson on 2026-11-10.
     const block = await waitFor(() => {
       const found = [...document.querySelectorAll("button.timeline-block")].find((b) =>

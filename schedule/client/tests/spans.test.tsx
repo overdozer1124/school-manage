@@ -152,9 +152,8 @@ describe("the school's choice of drawing (Issue #267, 論点1)", () => {
 describe("which tables draw spans (Issue #267, 論点2)", () => {
   async function openView(name: string) {
     await openApp();
-    const select = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
-    const option = [...select.options].find((o) => o.textContent === name) as HTMLOptionElement;
-    fireEvent.change(select, { target: { value: option.value } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name }));
   }
 
   it("the transposed table draws a club's event across its row", async () => {
@@ -388,11 +387,8 @@ describe("the review's fixes (Issue #267)", () => {
 describe("the transposed table's spans after the review (Issue #267)", () => {
   async function openClubs(api: Api) {
     await openApp(api);
-    const select = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
-    const option = [...select.options].find(
-      (o) => o.textContent === "部活動表",
-    ) as HTMLOptionElement;
-    fireEvent.change(select, { target: { value: option.value } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "部活動表" }));
     await waitFor(() => expect(document.querySelector(".transposed-table")).not.toBeNull());
     return document.querySelector('tbody tr[data-target="tgt-club-brass"]') as HTMLElement;
   }

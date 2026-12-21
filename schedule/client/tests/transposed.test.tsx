@@ -868,7 +868,8 @@ describe("scenario 5: the per-club table from the junior-high preset", () => {
     });
     render(<App api={api} initialAnchor="2026-11-16" />);
     await screen.findByText("開発用小学校");
-    fireEvent.change(screen.getByLabelText("表"), { target: { value: "view-club-week" } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "部活動表（週）" }));
     // One week of columns, one row per club of the preset school.
     await waitFor(() =>
       expect(document.querySelectorAll(".transposed-table thead th")).toHaveLength(8),
@@ -889,7 +890,7 @@ describe("scenario 5: the per-club table from the junior-high preset", () => {
 
     // …is the same datum the L1 month table groups into its
     // club column: data is one, the tables are two readings.
-    fireEvent.change(screen.getByLabelText("表"), { target: { value: "view-month-club" } });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "職員用月表（部活）" }));
     const dayRow = await waitFor(() => {
       const row = document.querySelector('tbody tr[data-date="2026-11-16"]');
       if (!row) throw new Error("month row not yet rendered");
@@ -904,7 +905,8 @@ describe("the staff screen with a transposed view", () => {
     const api = createDevApi();
     render(<App api={api} initialAnchor="2026-11-16" />);
     await screen.findByText("開発用小学校");
-    fireEvent.change(screen.getByLabelText("表"), { target: { value: "view-club-staff" } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "部活動表" }));
     await waitFor(() =>
       expect(document.querySelectorAll(".transposed-table thead th")).toHaveLength(31),
     );

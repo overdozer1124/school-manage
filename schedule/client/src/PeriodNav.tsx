@@ -326,6 +326,31 @@ function YearsPanel({
   );
 }
 
+export function ViewTabs({
+  views,
+  currentViewId,
+  onSelect,
+}: {
+  views: readonly { id: string; name: string }[];
+  currentViewId: string;
+  onSelect(viewId: string): void;
+}) {
+  return (
+    <div className="view-tabs" role="group" aria-label="表の切り替え">
+      {views.map((v) => (
+        <button
+          key={v.id}
+          type="button"
+          aria-current={v.id === currentViewId || undefined}
+          onClick={() => onSelect(v.id)}
+        >
+          {v.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function MonthTabs({ nav }: { nav: PeriodNavContext }) {
   return (
     <div className="month-tabs" role="group" aria-label={`${nav.schoolYear}年度の月`}>

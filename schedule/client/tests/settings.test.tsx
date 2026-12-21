@@ -326,8 +326,9 @@ describe("settings page", () => {
 
     // Behind the page, the table screen's switcher loses it too.
     fireEvent.click(inPage.getByRole("button", { name: "表に戻る" }));
-    const viewSelect = (await screen.findByLabelText("表")) as HTMLSelectElement;
-    expect([...viewSelect.options].map((o) => o.text)).not.toContain("職員用週表（2週間）");
+    const viewTabs = await screen.findByRole("group", { name: "表の切り替え" });
+    const archivedTab = within(viewTabs).queryByRole("button", { name: "職員用週表（2週間）" });
+    expect(archivedTab).not.toBeInTheDocument();
 
     const inPageAgain = await openSettings();
     goTo(inPageAgain, "表");

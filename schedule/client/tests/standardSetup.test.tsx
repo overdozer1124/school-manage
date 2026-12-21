@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { App } from "../src/App";
 import type { ScheduleApi } from "../src/api";
@@ -71,8 +71,9 @@ describe("the empty screen's standard setup (Issue #159)", () => {
     await waitFor(() => {
       expect(screen.queryByText(/まだ表がありません/)).not.toBeInTheDocument();
     });
-    const select = screen.getByLabelText("表") as HTMLSelectElement;
-    expect(select.value).toBe("view-month-staff");
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    const staffMonthTab = within(viewTabs).getByRole("button", { name: "職員用月表" });
+    expect(staffMonthTab).toHaveAttribute("aria-current", "true");
     await waitFor(() => {
       expect(document.querySelectorAll("tbody tr").length).toBeGreaterThan(0);
     });

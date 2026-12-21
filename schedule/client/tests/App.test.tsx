@@ -51,7 +51,8 @@ describe("schedule screen with the development adapter", () => {
   it("switches to the L2 two-week table and moves by weeks", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "view-week-staff" } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "職員用週表（2週間）" }));
     await waitFor(() => {
       expect(document.querySelectorAll("tbody tr")).toHaveLength(14);
     });
@@ -70,8 +71,9 @@ describe("schedule screen with the development adapter", () => {
     await api.setViewArchived({ id: "view-month-staff", archived: true });
     render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    const select = screen.getByLabelText("表") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.textContent)).toEqual([
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    const buttons = within(viewTabs).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual([
       "職員用週表（2週間）",
       "職員用カレンダー",
       "職員用年間表",
@@ -81,7 +83,7 @@ describe("schedule screen with the development adapter", () => {
       "職員用タイムライン（時限）",
       "部活動表",
     ]);
-    expect(select.value).toBe("view-week-staff");
+    expect(buttons[0]).toHaveAttribute("aria-current", "true");
     // The two-week table is what opens.
     await waitFor(() => {
       expect(document.querySelectorAll("tbody tr")).toHaveLength(14);
@@ -318,24 +320,23 @@ describe("the left sidebar (Issue #176)", () => {
     }
     expect(screen.getByRole("button", { name: /^当番・競合/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "所属の管理" })).toBeInTheDocument();
-    expect(sidebarItemTexts()).toHaveLength(8);
+    expect(sidebarItemTexts()).toHaveLength(7);
     localStorage.clear();
   });
 
   it("reorders from the panel, keeps the order across a reload, and resets", async () => {
     await openApp();
     const before = sidebarItemTexts();
-    expect(before[0]).toContain("表");
+    expect(before[0]).toContain("期間");
     fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
-    // Move the view switch down one: the period move takes the top.
-    fireEvent.click(screen.getByRole("button", { name: "表の切り替えを下へ" }));
+    // Move the period move down one: the undo pair takes the top.
+    fireEvent.click(screen.getByRole("button", { name: "期間の移動を下へ" }));
     const after = sidebarItemTexts();
-    expect(after[0]).toContain("期間");
-    expect(after[1]).toContain("表");
+    expect(after[0]).toContain("元に戻す");
+    expect(after[1]).toContain("期間");
     expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
-      "period",
-      "view",
       "undo",
+      "period",
       "duties",
       "pending",
       "publish",
@@ -345,11 +346,11 @@ describe("the left sidebar (Issue #176)", () => {
     // A fresh mount reads the saved order back.
     cleanup();
     await openApp();
-    expect(sidebarItemTexts()[0]).toContain("期間");
+    expect(sidebarItemTexts()[0]).toContain("元に戻す");
     // The reset restores the standard order.
     fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
     fireEvent.click(screen.getByRole("button", { name: "標準の並びに戻す" }));
-    expect(sidebarItemTexts()[0]).toContain("表");
+    expect(sidebarItemTexts()[0]).toContain("期間");
     localStorage.clear();
   });
 
@@ -357,21 +358,19 @@ describe("the left sidebar (Issue #176)", () => {
     localStorage.setItem("schedule.sidebarOrder", JSON.stringify(["settings", "bogus", "view"]));
     await openApp();
     const texts = sidebarItemTexts();
-    expect(texts).toHaveLength(8);
+    expect(texts).toHaveLength(7);
     expect(texts[0]).toContain("設定");
-    expect(texts[1]).toContain("表");
     // The ids the save predates stand after the saved ones —
     // except the undo pair, which a save without it gets in
-    // its standard place, third from the top. This save has
+    // its standard place, second from the top. This save has
     // no period move to follow, so the pair stands ahead of
     // the appended period move (Issue #243).
-    expect(texts[2]).toContain("元に戻す");
-    expect(texts[3]).toContain("期間");
-    expect(texts[7]).toContain("所属の管理");
+    expect(texts[1]).toContain("元に戻す");
+    expect(texts[2]).toContain("期間");
+    expect(texts[6]).toContain("所属の管理");
     // The insert is written back, so it happens only once.
     expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
       "settings",
-      "view",
       "undo",
       "period",
       "duties",
@@ -384,22 +383,21 @@ describe("the left sidebar (Issue #176)", () => {
 
   it("puts the pair right after a period move saved away from its standard place (Issue #243)", async () => {
     // The save carries the period move, but last among the
-    // saved ids rather than second: the pair follows the
+    // saved ids rather than first: the pair follows the
     // period move where the save actually put it.
-    localStorage.setItem("schedule.sidebarOrder", JSON.stringify(["settings", "view", "period"]));
+    localStorage.setItem("schedule.sidebarOrder", JSON.stringify(["settings", "duties", "period"]));
     await openApp();
     const texts = sidebarItemTexts();
-    expect(texts).toHaveLength(8);
+    expect(texts).toHaveLength(7);
     expect(texts[0]).toContain("設定");
-    expect(texts[1]).toContain("表");
+    expect(texts[1]).toContain("当番");
     expect(texts[2]).toContain("期間");
     expect(texts[3]).toContain("元に戻す");
     expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
       "settings",
-      "view",
+      "duties",
       "period",
       "undo",
-      "duties",
       "pending",
       "publish",
       "members",
@@ -409,17 +407,16 @@ describe("the left sidebar (Issue #176)", () => {
 
   it("stands the undo pair in the order panel as one row, and moves it as one (Issue #243)", async () => {
     await openApp();
-    // The pair stands third in the standard order, right
+    // The pair stands second in the standard order, right
     // after the period move, in the items themselves.
     const before = sidebarItemTexts();
-    expect(before[2]).toContain("元に戻す");
-    expect(before[2]).toContain("やり直す");
+    expect(before[1]).toContain("元に戻す");
+    expect(before[1]).toContain("やり直す");
     fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
     const rowLabels = [...document.querySelectorAll(".sidebar-order-label")].map(
       (el) => el.textContent,
     );
     expect(rowLabels).toEqual([
-      "表の切り替え",
       "期間の移動",
       "元に戻す・やり直す",
       "当番・競合",
@@ -431,10 +428,9 @@ describe("the left sidebar (Issue #176)", () => {
     // Moving the one row moves both buttons together.
     fireEvent.click(screen.getByRole("button", { name: "元に戻す・やり直すを下へ" }));
     const after = sidebarItemTexts();
-    expect(after[2]).toContain("当番");
-    expect(after[3]).toContain("元に戻す");
+    expect(after[1]).toContain("当番");
+    expect(after[2]).toContain("元に戻す");
     expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
-      "view",
       "period",
       "duties",
       "undo",
@@ -451,21 +447,12 @@ describe("the left sidebar (Issue #176)", () => {
     // is the reader's own choice: no second insert moves it.
     localStorage.setItem(
       "schedule.sidebarOrder",
-      JSON.stringify([
-        "view",
-        "period",
-        "duties",
-        "pending",
-        "publish",
-        "settings",
-        "members",
-        "undo",
-      ]),
+      JSON.stringify(["period", "duties", "pending", "publish", "settings", "members", "undo"]),
     );
     await openApp();
     const texts = sidebarItemTexts();
-    expect(texts).toHaveLength(8);
-    expect(texts[7]).toContain("元に戻す");
+    expect(texts).toHaveLength(7);
+    expect(texts[6]).toContain("元に戻す");
     localStorage.clear();
   });
 
@@ -642,7 +629,6 @@ describe("the folded sidebar rail (Issue #227)", () => {
     await openApp();
     await fold();
     for (const name of [
-      "表の切り替え",
       "期間",
       "元に戻す",
       "やり直す",
@@ -653,6 +639,7 @@ describe("the folded sidebar rail (Issue #227)", () => {
     ]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
+    expect(screen.queryByRole("button", { name: "表の切り替え" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "所属の管理" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^当番・競合/ })).toBeInTheDocument();
     // The words are gone from the rail itself: nothing but the
@@ -685,18 +672,17 @@ describe("the folded sidebar rail (Issue #227)", () => {
     localStorage.clear();
   });
 
-  it("switches the view from the fly-out and closes it", async () => {
+  it("switches views from the bottom tabs, with no view switch in the rail (#304)", async () => {
     await openApp();
     await fold();
-    fireEvent.click(screen.getByRole("button", { name: "表の切り替え" }));
-    const flyout = document.querySelector(".sidebar-flyout");
-    expect(flyout).not.toBeNull();
-    expect(flyout?.getAttribute("aria-label")).toBe("表の切り替え");
-    fireEvent.click(screen.getByRole("button", { name: "職員用週表（2週間）" }));
+    expect(screen.queryByRole("button", { name: "表の切り替え" })).not.toBeInTheDocument();
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    const weekTab = within(viewTabs).getByRole("button", { name: "職員用週表（2週間）" });
+    fireEvent.click(weekTab);
     await waitFor(() => {
       expect(document.querySelectorAll("tbody tr")).toHaveLength(14);
     });
-    expect(document.querySelector(".sidebar-flyout")).toBeNull();
+    expect(weekTab).toHaveAttribute("aria-current", "true");
     localStorage.clear();
   });
 
@@ -813,11 +799,12 @@ describe("the folded sidebar rail (Issue #227)", () => {
       [...document.querySelectorAll(".sidebar-items .rail-btn")].map((el) =>
         el.getAttribute("aria-label"),
       );
-    expect(railLabels()[0]).toBe("表の切り替え");
-    fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
-    fireEvent.click(screen.getByRole("button", { name: "表の切り替えを下へ" }));
     expect(railLabels()[0]).toBe("期間");
-    expect(railLabels()[1]).toBe("表の切り替え");
+    fireEvent.click(screen.getByRole("button", { name: "並びを変える" }));
+    fireEvent.click(screen.getByRole("button", { name: "期間の移動を下へ" }));
+    expect(railLabels()[0]).toBe("元に戻す");
+    expect(railLabels()[1]).toBe("やり直す");
+    expect(railLabels()[2]).toBe("期間");
     localStorage.clear();
   });
 
@@ -1089,11 +1076,18 @@ describe("staff month tabs (#291)", () => {
       const heading = () => document.querySelector(".app-content .period-head-nav");
       await waitFor(() => expect(heading()).toHaveTextContent("2026年度"));
       expect(heading()?.querySelector("button")).toBeNull();
+      const sheetTabs = document.querySelector(".sheet-tabs") as HTMLElement;
+      expect(sheetTabs).not.toBeNull();
+      const viewTabs = within(sheetTabs).getByRole("group", { name: "表の切り替え" });
+      const viewButton = within(viewTabs).getByRole("button", { name: view.name });
+      expect(viewButton).toHaveAttribute("aria-current", "true");
       const tabs = screen.queryByRole("group", { name: "2026年度の月" });
       if (periodScope === "year") {
         expect(tabs).toBeNull();
         return;
       }
+      expect(sheetTabs.children[0]).toBe(viewTabs);
+      expect(sheetTabs.children[1]).toBe(tabs);
       const buttons = within(tabs!).getAllByRole("button");
       expect(buttons.map((b) => b.textContent)).toEqual(
         [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3].map((m) => m + "月"),
@@ -1126,10 +1120,28 @@ describe("staff month tabs (#291)", () => {
 
   it("includes the previous month's days in the first week", async () => {
     render(<App api={createDevApi()} initialAnchor="2026-04-15" />);
-    fireEvent.change(await screen.findByLabelText("表"), { target: { value: "view-week-staff" } });
+    const viewTabs = await screen.findByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "職員用週表（2週間）" }));
     fireEvent.click(within(screen.getByRole("group", { name: "2026年度の月" })).getByText("5月"));
     await waitFor(() =>
       expect(document.querySelector("tbody tr")).toHaveAttribute("data-date", "2026-04-27"),
     );
+  });
+
+  it("shows only view tabs on a year view (#304)", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    const viewTabs = await screen.findByRole("group", { name: "表の切り替え" });
+    expect(screen.queryByLabelText("表")).toBeNull();
+    const monthTab = within(viewTabs).getByRole("button", { name: "職員用月表" });
+    const yearTab = within(viewTabs).getByRole("button", { name: "職員用年間表" });
+    expect(monthTab).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("group", { name: "2026年度の月" })).toBeInTheDocument();
+
+    fireEvent.click(yearTab);
+    await waitFor(() => {
+      expect(screen.queryByRole("group", { name: "2026年度の月" })).toBeNull();
+    });
+    expect(yearTab).toHaveAttribute("aria-current", "true");
+    expect(monthTab).not.toHaveAttribute("aria-current");
   });
 });

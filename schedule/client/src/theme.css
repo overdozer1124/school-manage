@@ -239,32 +239,6 @@ body {
   }
 }
 
-/* The sidebar's view switch is a select, not a button, but it
-   stands with the sidebar's buttons: it takes the button's
-   height, border and corners, and the same focus ring. */
-.app-sidebar select {
-  box-sizing: border-box;
-  min-height: 36px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-}
-
-.app-sidebar select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-@media (pointer: coarse) {
-  .app-sidebar select {
-    min-height: 44px;
-  }
-}
-
 /* Dedicated buttons keep their own shape (Issue #169) — the
    option lists, the clock dial, the timeline's slot form, the
    entry actions and kind chips, the popover's step heads — but
@@ -425,10 +399,6 @@ button.transposed-event:focus-visible,
   flex: none;
 }
 
-.app-sidebar select {
-  width: 100%;
-}
-
 .sidebar-action {
   justify-content: flex-start;
   width: 100%;
@@ -524,48 +494,82 @@ button.transposed-event:focus-visible,
 /* Keep the tabs in the content column and in normal flow after the
    last row. Short tables push them to the bottom of the viewport. */
 @media screen {
-  .app-content:has(> .month-tabs) {
+  .app-content:has(> .sheet-tabs) {
     display: flex;
     flex-direction: column;
     min-height: calc(100dvh - 32px);
-    --tabs-height: 42px;
+    --tabs-height: 30px;
   }
 
-  .month-tabs {
+  .sheet-tabs {
     position: sticky;
     bottom: 0;
     z-index: 10;
     margin-top: auto;
-    display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    height: var(--tabs-height);
-    gap: 2px;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    gap: 10px;
+    min-height: var(--tabs-height);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
     background: var(--surface);
   }
 
-  .month-tabs button {
+  .view-tabs,
+  .month-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    flex: none;
+    gap: 2px;
+  }
+
+  .month-tabs {
+    padding-left: 10px;
+    border-left: 1px solid var(--table-line);
+  }
+
+  .sheet-tabs button {
+    box-sizing: border-box;
+    flex: none;
+    white-space: nowrap;
     font: inherit;
-    font-size: clamp(11px, 2.8vw, 15px);
-    margin-top: 5px;
-    padding: 0;
+    font-size: 12px;
+    line-height: 1.2;
+    height: calc(var(--tabs-height) - 3px);
+    margin-top: 3px;
+    padding: 0 9px;
     border: 1px solid var(--table-line);
     border-bottom: none;
-    border-radius: 8px 8px 0 0;
+    border-radius: 6px 6px 0 0;
     background: var(--line-soft);
     color: var(--text);
     cursor: pointer;
   }
 
-  .month-tabs button:hover {
+  .month-tabs button {
+    padding: 0 7px;
+  }
+
+  .sheet-tabs button:hover {
     background: var(--surface-hover);
     color: var(--accent);
     border-color: var(--accent);
   }
 
-  .month-tabs button[aria-current] {
+  .sheet-tabs button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .sheet-tabs button[aria-current] {
+    height: var(--tabs-height);
     margin-top: 0;
     background: var(--surface);
     color: var(--accent);
+    border-color: var(--accent);
     box-shadow: inset 0 -3px var(--accent);
     font-weight: 700;
   }
@@ -989,11 +993,6 @@ button.transposed-event:focus-visible,
   text-align: left;
   text-decoration: none;
   gap: 6px;
-}
-
-.flyout-item[aria-current="true"] {
-  border-color: var(--accent);
-  font-weight: 700;
 }
 
 .flyout-user {
@@ -3816,6 +3815,7 @@ span.transposed-event.span-label-quiet {
   /* The head's period move (Issue #242): its steps, its list
      and the bars above the headless tables stay off the paper;
      the period word itself prints as the head's text. */
+  .sheet-tabs,
   .month-tabs,
   .period-picker,
   .period-head-bar,
