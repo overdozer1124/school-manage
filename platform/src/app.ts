@@ -156,7 +156,7 @@ export function createApp(deps: AppDeps = {}) {
     // The exact path first: the Google callback returns to
     // /platform/login?code=…&state=…, and a static directory
     // redirect would be one more hop for it to survive.
-    app.get("/platform/login", (_req, res) => {
+    app.get(["/platform/login", "/platform/privacy-policy"], (_req, res) => {
       res.sendFile(loginIndex);
     });
     app.use("/platform/login", express.static(loginDistDir));

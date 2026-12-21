@@ -14,6 +14,7 @@ import {
   type UserSummary,
 } from "./api";
 import { MembersScreen } from "./MembersScreen";
+import { PrivacyPolicy } from "./PrivacyPolicy";
 import { PasswordForm } from "./PasswordForm";
 
 /**
@@ -69,7 +70,15 @@ function googleRedirectUri(): string {
   return `${window.location.origin}/platform/login`;
 }
 
-export function App({
+export function App(props: AppProps) {
+  const path = window.location.pathname;
+  if (path === "/platform/privacy-policy" || path === "/platform/privacy-policy/") {
+    return <PrivacyPolicy />;
+  }
+  return <LoginApp {...props} />;
+}
+
+function LoginApp({
   api: apiProp,
   membersApi: membersApiProp,
   navigate: navigateProp,

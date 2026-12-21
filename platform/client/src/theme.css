@@ -213,3 +213,23 @@ main {
 .card .member-fields label {
   min-width: 9rem;
 }
+
+.privacy-policy {
+  max-width: 48rem;
+  overflow-wrap: anywhere;
+}
+
+.privacy-policy h2 {
+  margin: 1rem 0 0;
+  font-size: 1.15rem;
+}
+
+.privacy-policy ul {
+  margin: 0;
+  padding-left: 1.4rem;
+  line-height: 1.7;
+}
+
+.privacy-policy li + li {
+  margin-top: 0.5rem;
+}
