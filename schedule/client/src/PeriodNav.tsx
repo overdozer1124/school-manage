@@ -3,21 +3,8 @@ import { createPortal } from "react-dom";
 import { schoolYearMonths } from "./lib";
 
 /**
- * The period move in the tables' own heads (Issue #242), with
- * the school-year move folded in (Issue #252): the head's left
- * end carries 「◀ 2026年度 12月 ▶」 — the school-year word and
- * the period word as two buttons between the step buttons.
- * The year word opens the list of school years (from the
- * oldest year with records through the year after the current
- * one, Issue #252 論点3); the period word opens the anchor's
- * school year's twelve months, April to March, or — on the
- * year-shaped tables, whose word is the year itself — the
- * same year list. One press of ◀▶ steps by the view's own
- * period (lib's stepAnchor, through the App's context).
- * Picking a year keeps the month (論点4), and the sidebar's
- * period and the bars above the headless tables carry the
- * same move, the sidebar's with a ［今日］ button beside it.
- *
+ * Table heads show the period as text. The sidebar and its rail
+ * fly-out keep the step buttons, pickers and today action (#291).
  * A list is a fixed panel under its button, in the rail
  * fly-outs' manner (Issue #227): it closes on an outside
  * press, on Escape (focus returning to its button), and when
@@ -339,12 +326,25 @@ function YearsPanel({
   );
 }
 
-/**
- * 「◀ 年度 期間 ▶」 with its lists. `bar` is the strip above
- * a table with no head cell of its own; `side` is the
- * sidebar's period and the rail's period fly-out, which also
- * carry the ［今日］ button (Issue #252 論点4).
- */
+export function MonthTabs({ nav }: { nav: PeriodNavContext }) {
+  return (
+    <div className="month-tabs" role="group" aria-label={`${nav.schoolYear}年度の月`}>
+      {schoolYearMonths(nav.schoolYear).map(({ year, month }) => (
+        <button
+          key={month}
+          type="button"
+          aria-current={
+            nav.currentMonth === `${year}-${String(month).padStart(2, "0")}` || undefined
+          }
+          onClick={() => nav.onPickMonth(year, month)}
+        >
+          {month}月
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function PeriodNav({
   nav,
   bar = false,
@@ -354,6 +354,27 @@ export function PeriodNav({
   bar?: boolean;
   side?: boolean;
 }) {
+  if (side) return <SidebarPeriod nav={nav} />;
+  const yearSplit = !bar && nav.picker === "months" ? /^(\d+)年(.+)$/.exec(nav.label) : null;
+  const wordContent = yearSplit ? (
+    <span className="period-word-stack">
+      <span className="period-word-year">{yearSplit[1]}年</span>
+      <span>{yearSplit[2]}</span>
+    </span>
+  ) : (
+    nav.label
+  );
+  return (
+    <div className={`period-head-nav${bar ? " period-head-bar" : ""}`}>
+      {nav.yearWord && <span className="period-year-word">{nav.yearWord}</span>}
+      <span className="period-nav-line">
+        <span className="period-word">{wordContent}</span>
+      </span>
+    </div>
+  );
+}
+
+function SidebarPeriod({ nav }: { nav: PeriodNavContext }) {
   const monthPicker = usePicker();
   const yearPicker = usePicker();
   const toggleMonths = () => {
@@ -364,37 +385,12 @@ export function PeriodNav({
     monthPicker.close();
     yearPicker.toggle();
   };
-  // In the sidebar the move's buttons wear the common button
-  // classes (Issue #169), like every other sidebar button;
-  // the words wear them quietly, back to a word's own look in
-  // the stylesheet.
-  const stepClass = side ? "btn period-step" : "period-step";
-  const wordClass = side ? "btn btn-quiet period-word" : "period-word";
-  const yearWordClass = side ? "btn btn-quiet period-year-word" : "period-year-word";
-  // In the dated head cell the word stands between the two
-  // step buttons inside the pinned date column, and an
-  // out-of-year word (「2027年12月」) cannot stand on one
-  // line there: its year rides on a small line of its own
-  // above the month (Issue #252 review). The bar and the
-  // sidebar have the room and keep the word whole.
-  const yearSplit =
-    !bar && !side && nav.picker === "months" ? /^(\d+)年(.+)$/.exec(nav.label) : null;
-  const wordContent = yearSplit ? (
-    <span className="period-word-stack">
-      <span className="period-word-year">{yearSplit[1]}年</span>
-      <span>{yearSplit[2]}</span>
-    </span>
-  ) : (
-    nav.label
-  );
   return (
-    <div
-      className={`period-head-nav${bar ? " period-head-bar" : ""}${side ? " period-side-nav" : ""}`}
-    >
+    <div className="period-head-nav period-side-nav">
       {nav.yearWord && (
         <button
           type="button"
-          className={yearWordClass}
+          className="btn btn-quiet period-year-word"
           ref={yearPicker.buttonRef}
           aria-controls={yearPicker.panelId}
           aria-expanded={yearPicker.open}
@@ -409,7 +405,7 @@ export function PeriodNav({
       <span className="period-nav-line">
         <button
           type="button"
-          className={stepClass}
+          className="btn period-step"
           aria-label={`前の${nav.stepUnit}`}
           onClick={() => nav.onStep(-1)}
         >
@@ -417,7 +413,7 @@ export function PeriodNav({
         </button>
         <button
           type="button"
-          className={wordClass}
+          className="btn btn-quiet period-word"
           ref={nav.picker === "years" ? yearPicker.buttonRef : monthPicker.buttonRef}
           aria-controls={nav.picker === "years" ? yearPicker.panelId : monthPicker.panelId}
           aria-expanded={nav.picker === "years" ? yearPicker.open : monthPicker.open}
@@ -428,30 +424,29 @@ export function PeriodNav({
           }
           onClick={nav.picker === "years" ? toggleYears : toggleMonths}
         >
-          {wordContent}
+          {nav.label}
         </button>
         <button
           type="button"
-          className={stepClass}
+          className="btn period-step"
           aria-label={`次の${nav.stepUnit}`}
           onClick={() => nav.onStep(1)}
         >
           ▶
         </button>
       </span>
-      {side && (
-        <button
-          type="button"
-          className="btn period-today"
-          onClick={() => {
-            monthPicker.close();
-            yearPicker.close();
-            nav.onToday();
-          }}
-        >
-          今日
-        </button>
-      )}
+
+      <button
+        type="button"
+        className="btn period-today"
+        onClick={() => {
+          monthPicker.close();
+          yearPicker.close();
+          nav.onToday();
+        }}
+      >
+        今日
+      </button>
       {/* The lists stand at the document root, not inside
           whatever holds the buttons: a transformed ancestor
           (the narrow screen's open overlay sidebar) would

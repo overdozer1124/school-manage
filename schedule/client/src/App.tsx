@@ -33,7 +33,7 @@ import {
 import { MonthNotesHeader } from "./MonthNotes";
 import { NavIcon } from "./NavIcon";
 import { PendingPanel } from "./PendingPanel";
-import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
+import { MonthTabs, PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import { PublishPanel } from "./PublishPanel";
 import { MyRequestsPanel } from "./requests";
 import { RowsTable, UndecidedSection } from "./RowsTable";
@@ -927,7 +927,7 @@ export function App({
   // callbacks below, and the view fly-out's own picks); the
   // focus then goes back to the rail button that opened it,
   // instead of falling to the page with the unmounted panel.
-  // A pick in a head or the wide sidebar closes no fly-out
+  // A pick in the month tabs or the wide sidebar closes no fly-out
   // and moves no focus.
   const closeRailPanelFromPick = () => {
     if (!railPanel) return;
@@ -1827,6 +1827,7 @@ export function App({
               view.layout === "two_column" ||
               view.layout === "year_columns") && <SummaryFailure message={summaryError} />}
           {supported && !range && <p>読み込み中…</p>}
+          {supported && !yearForm && <MonthTabs nav={periodNav} />}
         </div>
       </div>
       {panelOpen && range && (

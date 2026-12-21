@@ -521,17 +521,57 @@ button.transposed-event:focus-visible,
   font-weight: 600;
 }
 
-/* The period move in the tables' heads (Issue #242) with the
-   school-year move folded in (Issue #252): 「◀ 年度 期間 ▶」
-   at the head's left end, in place of the dated column's
-   plain 「日」 — and, for the tables whose head has no dated
-   cell (the calendar grid, the year table, the timeline, the
-   two-column table), in a bar above the table in the head's
-   own navy. In the dated cell the year word stands on its
-   own line over the step line, so the column stays narrow;
-   the bar and the sidebar's period (period-side-nav, below)
-   lay the whole move out in one line. The buttons are quiet
-   on the navy: no boxes, a lighter wash under the pointer. */
+/* Keep the tabs in the content column and in normal flow after the
+   last row. Short tables push them to the bottom of the viewport. */
+@media screen {
+  .app-content:has(> .month-tabs) {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100dvh - 32px);
+    --tabs-height: 42px;
+  }
+
+  .month-tabs {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    margin-top: auto;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    height: var(--tabs-height);
+    background: var(--surface);
+    border-top: 1px solid var(--table-line);
+  }
+
+  .month-tabs button {
+    font: inherit;
+    font-size: clamp(11px, 2.8vw, 15px);
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .month-tabs button:hover {
+    background: var(--head-bg);
+    color: var(--head-text);
+  }
+
+  .month-tabs button[aria-current] {
+    background: var(--accent);
+    color: white;
+    font-weight: 700;
+  }
+
+  .period-head-nav span.period-word,
+  .period-head-nav span.period-year-word {
+    cursor: inherit;
+    background: transparent;
+    min-height: 0;
+  }
+}
+
 .period-head-nav {
   display: inline-flex;
   flex-direction: column;
@@ -3659,12 +3699,12 @@ span.transposed-event.span-label-quiet {
 .app-shell .calendar-grid-wrap,
 .app-shell .timeline-wrap {
   overflow: auto;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 32px - var(--tabs-height, 0px));
 }
 
 .app-shell .two-column > * {
   overflow: auto;
-  max-height: calc(100dvh - 143px);
+  max-height: calc(100dvh - 143px - var(--tabs-height, 0px));
 }
 
 /* The stuck headers: their backgrounds are already opaque
@@ -3726,6 +3766,7 @@ span.transposed-event.span-label-quiet {
   /* The head's period move (Issue #242): its steps, its list
      and the bars above the headless tables stay off the paper;
      the period word itself prints as the head's text. */
+  .month-tabs,
   .period-picker,
   .period-head-bar,
   .period-head-nav .period-step {
