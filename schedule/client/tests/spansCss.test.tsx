@@ -40,3 +40,13 @@ describe("the quiet span label's cascade (Issue #267)", () => {
     });
   }
 });
+
+it("keeps the arrowhead and underline without a start dot in either layout (Issue #300)", () => {
+  expect(css).not.toContain(".span-seg-arrow.span-head::before");
+  for (const direction of ["down", "across"]) {
+    expect(css).toContain(`td.span-${direction} > .span-seg-arrow.span-tail::after`);
+  }
+  expect(css).toMatch(
+    /\.span-arrow \.span-label \{[^}]*text-decoration: underline 2px var\(--span-color\)/,
+  );
+});

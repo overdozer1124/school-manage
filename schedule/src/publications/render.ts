@@ -2040,7 +2040,6 @@ td.span-frame .span-seg-frame { z-index: 1; }
 .span-seg-line.span-head { border-top-left-radius: 2px; border-top-right-radius: 2px; }
 .span-seg-line.span-tail { border-bottom-left-radius: 2px; border-bottom-right-radius: 2px; }
 .span-seg-arrow { width: 0; margin-left: 1px; border-left: 2px solid currentColor; }
-.span-seg-arrow.span-head::before { content: ""; position: absolute; top: -2px; left: -4px; width: 0; height: 0; border: 3px solid currentColor; border-radius: 50%; }
 .span-seg-arrow.span-tail::after { content: ""; position: absolute; bottom: -1px; left: -6px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid currentColor; }
 .span-seg-line.span-cut-head, .span-seg-arrow.span-cut-head { top: 10px; }
 .span-seg-line.span-cut-tail, .span-seg-arrow.span-cut-tail { bottom: 10px; }

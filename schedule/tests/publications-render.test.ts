@@ -1966,6 +1966,8 @@ describe("entries covering several days in the issued document (Issue #267, 論�
   it("案A: the name on the first day, an arrow running to the last", () => {
     const html = renderPublicationDocument(docInput("arrow"));
     expect(rowOf(html, 13)).toContain("span-seg-arrow span-head");
+    expect(html).not.toContain(".span-seg-arrow.span-head::before");
+    expect(html).toContain(".span-seg-arrow.span-tail::after");
     expect(rowOf(html, 13)).toMatch(
       /span-seg-arrow span-head[^>]*color:(#[0-9a-f]+).*--span-color:\1">修学旅行<\/div>/,
     );
