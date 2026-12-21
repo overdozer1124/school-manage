@@ -839,7 +839,7 @@ describe("entry cells (Issue #35)", () => {
 
     fireEvent.click(within(cell(DATE, 0)).getByRole("button", { name: "朝会" }));
     const dialogAgain = await screen.findByRole("dialog", { name: "行事の詳細" });
-    fireEvent.click(within(dialogAgain).getByRole("button", { name: "この予定を削除" }));
+    fireEvent.click(within(dialogAgain).getByRole("button", { name: "この行事を削除" }));
     fireEvent.click(within(dialogAgain).getByRole("button", { name: "削除する" }));
     await waitFor(() => expect(calls.deleteEvent).toHaveLength(1));
     expect(calls.deleteEvent[0]).toEqual({ id: "ev-existing", revision: 4 });
@@ -1083,12 +1083,14 @@ describe("provisional entries in absence columns (PR #75 review, 推奨 3)", () 
     expect(calls.createAbsence).toHaveLength(1);
     // After the re-read both stand: the new absence and the
     // leftover provisional next to it.
-    await waitFor(() => expect(within(cell(DATE, 3)).getByText("田中一郎")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(within(cell(DATE, 3)).getByRole("button", { name: "田中一郎" })).toBeInTheDocument(),
+    );
     expect(within(cell(DATE, 3)).getByText("生徒指導担当")).toBeInTheDocument();
     // The leftover can still be deleted by hand, from this same
     // detail, and doing so registers nothing new.
     control.failDeleteEvent = false;
-    fireEvent.click(within(dialog).getByRole("button", { name: "この予定を削除" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "この出張を削除" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "削除する" }));
     await waitFor(() => expect(calls.deleteEvent).toHaveLength(3));
     await waitFor(() =>
@@ -1204,7 +1206,7 @@ describe("entry lines without buttons (Issue #174)", () => {
     // the line opens its detail like any other entry.
     fireEvent.click(within(leaveCell).getByRole("button", { name: "田中一郎" }));
     const dialog = await screen.findByRole("dialog", { name: "休暇の詳細" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "この不在を削除" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "この休暇を削除" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "削除する" }));
     await waitFor(() => expect(calls.deleteAbsence).toHaveLength(1));
     expect(calls.deleteAbsence[0]).toMatchObject({ id: "ab-leave", revision: 1 });

@@ -1,3 +1,5 @@
+import { BadgeMark } from "./cellText";
+import { EntryStyleFields, BadgeField } from "./detail/EntryStyleFields";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
@@ -5,6 +7,9 @@ import { buildAbsenceRecord, buildFreeTextEntry, buildTitleOnlyEntry, newEntryId
 import { useDialogFocus } from "./useDialogFocus";
 import { eventValueInputOf } from "./QuickPopover";
 import {
+  absenceLineTextWithName,
+  entryStyleClassName,
+  badgeDefinitionOf,
   eventTitle,
   formatIssuedAt,
   freeTextNameOf,
@@ -16,7 +21,6 @@ import {
   roleHoldersOn,
   roleNameOf,
   schoolYearOf,
-  staffName,
   staffNameOf,
 } from "./lib";
 import type { BootstrapData, EventValueData, TargetRefData } from "./types";
@@ -32,6 +36,7 @@ import {
 } from "./detail/ItemFields";
 import { ProvisionalForm } from "./detail/ProvisionalForm";
 import {
+  VISIBILITY_OPTIONS,
   assigneesOf,
   revisionOf,
   stringField,
@@ -498,7 +503,9 @@ export function DetailModal({
   }, []);
 
   const periods = periodChoicesOf(bootstrap, target.dayScheduleId);
-  const heading = request?.heading ?? `${template.name}の詳細`;
+  const absence = subjectKind === "absence";
+  const kind = absence || provisional ? template.name : chosenTemplate.name;
+  const heading = request?.heading ?? `${kind}の詳細`;
   const personLabel =
     subjectKind === "absence" || provisional ? template.personLabel : chosenTemplate.personLabel;
 
@@ -1143,15 +1150,21 @@ export function DetailModal({
     }
   };
 
-  // Who confirmed the record and when, when the platform has the
-  // stamps (Issue #85 for events; absences carry them since
-  // Issue #25): read from the record as last saved, so a record
-  // still tentative in the form shows nothing here even when the
-  // select has been flipped to 確定 but not yet saved. This modal
-  // is a staff screen; the platform never hands the stamps to a
-  // non-staff response in the first place.
-  const confirmedBy = stringField(record, "confirmedBy");
+  // Keep the saved confirmation available on the summary, without
+  // rendering raw staff IDs or timestamps below the form control.
   const confirmedAt = stringField(record, "confirmedAt");
+  const confirmer = bootstrap.masters.staff.find(
+    (person) => person.id === record["confirmedBy"],
+  )?.name;
+  const confirmation =
+    !request &&
+    certainty === "confirmed" &&
+    record["certainty"] === "confirmed" &&
+    confirmer &&
+    confirmedAt &&
+    Number.isFinite(Date.parse(confirmedAt))
+      ? `確定：${confirmer}（${formatIssuedAt(confirmedAt)}）`
+      : undefined;
   const certaintyField = request ? null : (
     <div>
       <span className="detail-label">確定度</span>
@@ -1167,17 +1180,60 @@ export function DetailModal({
           <option value="confirmed">確定</option>
         </select>
       )}
-      {stringField(record, "certainty") === "confirmed" && confirmedBy && confirmedAt && (
-        <p className="detail-static dim">
-          確定：{staffName(bootstrap, confirmedBy)}（{formatIssuedAt(confirmedAt)}）
-        </p>
-      )}
     </div>
   );
 
-  const itemFields = (
+  const dateLabel = (iso: string) => {
+    const date = new Date(iso + "T00:00:00");
+    return Number.isNaN(date.getTime())
+      ? "日付未定"
+      : new Intl.DateTimeFormat("ja-JP", {
+          month: "long",
+          day: "numeric",
+          weekday: "short",
+        }).format(date);
+  };
+  const start = absence ? fromDate : provisional ? provisionalDate : startsOn;
+  const end = absence ? toDate : !provisional && precision === "range" ? endsOn : start;
+  const partial = !absence && !provisional && (precision === "month" || precision === "undecided");
+  const when = partial
+    ? precision === "month"
+      ? monthVal
+      : schoolYear + "年度（時期未定）"
+    : dateLabel(start) +
+      (start !== end ? "〜" + dateLabel(end) : "") +
+      " " +
+      {
+        all_day: "終日",
+        clock: time.start + "〜" + time.end,
+        am: "午前",
+        pm: "午後",
+        slots: "区分指定",
+        periods: time.periodFrom + "〜" + time.periodTo + "限",
+      }[time.mode];
+  const audience = absence
+    ? "職員のみ"
+    : VISIBILITY_OPTIONS.find((o) => o.value === visibility)?.label;
+  const preview = absence
+    ? absenceLineTextWithName(
+        {
+          ...record,
+          purpose,
+          location: absenceLocation,
+          subdivisionKey: "subdivisionKey" in record ? subdivisionKey || null : null,
+          time: calendarTimeOf(time, false, bootstrap),
+        },
+        bootstrap,
+        bootstrap.masters.staff.find((person) => person.id === staffId)?.name ??
+          template.personLabel,
+        false,
+      )
+    : provisional
+      ? provisionalText
+      : title;
+  const fields = (defs: typeof itemDefs) => (
     <ItemFields
-      defs={itemDefs}
+      defs={defs}
       drafts={valueDrafts}
       onDraftChange={(defId, draft) =>
         setValueDrafts((current) => ({ ...current, [defId]: draft }))
@@ -1188,6 +1244,9 @@ export function DetailModal({
     />
   );
 
+  const destination = (def: (typeof itemDefs)[number]) =>
+    !absence && !provisional && def.name === "提出先";
+  const itemFields = fields(itemDefs.filter((def) => !destination(def)));
   return (
     <div
       className="duty-panel-overlay"
@@ -1209,274 +1268,312 @@ export function DetailModal({
         tabIndex={-1}
       >
         <div className="duty-panel-head">
-          <h2 id={headingId}>{heading}</h2>
-          <button type="button" className="btn btn-quiet" onClick={onClose}>
-            閉じる
-          </button>
-        </div>
-
-        <div className="detail-form">
-          {request?.lead}
-          {subjectKind === "absence" && absenceRoleId && (
-            <div>
-              <span className="detail-label">役職</span>
-              <p className="detail-static">
-                {roleNameOf(bootstrap, absenceRoleId)}
-                {stringField(record, "staffId") &&
-                !isRoleHolderOn(
-                  bootstrap,
-                  absenceRoleId,
-                  stringField(record, "staffId") as string,
-                  stringField(record, "fromDate") ?? target.date,
-                )
-                  ? "（代理）"
-                  : ""}
-              </p>
-              {groupMembers.length > 0 && (
-                <>
-                  <span className="detail-label">一緒に参加</span>
-                  <p className="detail-static">
-                    {groupMembers
-                      .map((m) => {
-                        const memberId = stringField(m, "staffId");
-                        return memberId ? staffNameOf(bootstrap, memberId) : "（不明）";
-                      })
-                      .join("・")}
-                  </p>
-                </>
-              )}
-            </div>
-          )}
-          {subjectKind === "absence" ? (
-            <AbsenceForm
-              template={template}
-              bootstrap={bootstrap}
-              staffId={staffId}
-              onStaffIdChange={setStaffId}
-              isLeaveAbsence={isLeaveAbsence}
-              purpose={purpose}
-              onPurposeChange={setPurpose}
-              location={absenceLocation}
-              onLocationChange={setAbsenceLocation}
-              subdivisionOptions={subdivisionOptions}
-              subdivisionKey={subdivisionKey}
-              onSubdivisionKeyChange={setSubdivisionKey}
-              fromDate={fromDate}
-              onFromDateChange={setFromDate}
-              toDate={toDate}
-              onToDateChange={setToDate}
-              time={time}
-              periods={periods}
-              onTimeChange={setTime}
-              dayType={target.dayType ?? null}
-              canSeeNames={"subdivisionKey" in record}
-              itemFields={itemFields}
-              note={note}
-              onNoteChange={setNote}
-              textColor={textColor}
-              onTextColorChange={setTextColor}
-              bold={bold}
-              onBoldChange={setBold}
-              canEditStyle={canEditStyle}
-              badgeId={badgeId}
-              onBadgeChange={setBadgeId}
-              canEditBadge={canEditBadge}
-              certaintyField={certaintyField}
-            />
-          ) : provisional ? (
-            <ProvisionalForm
-              template={provisional}
-              note={
-                eventRoleId
-                  ? `役職「${roleNameOf(bootstrap, eventRoleId)}」の予定です。参加する人が決まったら、下の「参加する人」で選んで不在にできます。`
-                  : undefined
-              }
-              textLabel={freeTextNameOf(record) !== null ? `${template.personLabel}の名前` : "件名"}
-              text={provisionalText}
-              onTextChange={setProvisionalText}
-              purpose={
-                freeTextNameOf(record) !== null && provisionalAsksPurpose ? purpose : undefined
-              }
-              onPurposeChange={setPurpose}
-              location={
-                (freeTextNameOf(record) !== null || eventRoleId !== null) && provisionalAsksPurpose
-                  ? locationText
-                  : undefined
-              }
-              onLocationChange={setLocationText}
-              date={provisionalDate}
-              onDateChange={setProvisionalDate}
-              time={time}
-              periods={periods}
-              onTimeChange={setTime}
-              itemFields={itemFields}
-              description={description}
-              onDescriptionChange={setDescription}
-              textColor={textColor}
-              onTextColorChange={setTextColor}
-              bold={bold}
-              onBoldChange={setBold}
-              canEditStyle={canEditStyle}
-              badgeId={badgeId}
-              onBadgeChange={setBadgeId}
-              canEditBadge={canEditBadge}
-              badges={bootstrap.badges ?? []}
-              visibility={visibility}
-              onVisibilityChange={setVisibility}
-              certaintyField={certaintyField}
-            />
-          ) : (
-            <EventForm
-              bootstrap={bootstrap}
-              title={title}
-              onTitleChange={setTitle}
-              eventTemplates={eventTemplates}
-              kindKey={kindKey}
-              onKindKeyChange={setKindKey}
-              precision={precision}
-              onPrecisionChange={setPrecision}
-              startsOn={startsOn}
-              onStartsOnChange={setStartsOn}
-              endsOn={endsOn}
-              onEndsOnChange={setEndsOn}
-              onDayDateChange={(value) => {
-                setStartsOn(value);
-                setEndsOn(value);
-              }}
-              monthVal={monthVal}
-              onMonthValChange={setMonthVal}
-              schoolYear={schoolYear}
-              onSchoolYearChange={setSchoolYear}
-              time={time}
-              periods={periods}
-              onTimeChange={setTime}
-              locationText={locationText}
-              onLocationTextChange={setLocationText}
-              textColor={textColor}
-              onTextColorChange={setTextColor}
-              bold={bold}
-              onBoldChange={setBold}
-              canEditStyle={canEditStyle}
-              badgeId={badgeId}
-              onBadgeChange={setBadgeId}
-              canEditBadge={canEditBadge}
-              personLabel={personLabel}
-              assignees={assignees}
-              setAssignees={setAssignees}
-              offeredTargets={offeredTargets}
-              targetKeys={targetKeys}
-              setTargetKeys={setTargetKeys}
-              itemFields={itemFields}
-              description={description}
-              onDescriptionChange={setDescription}
-              visibility={visibility}
-              onVisibilityChange={setVisibility}
-              certaintyField={certaintyField}
-            />
-          )}
-          {request ? (
-            request.memo && (
-              <div>
-                <label className="detail-label" htmlFor="detail-request-memo">
-                  ひとことメモ（承認する人への伝言。予定には残りません）
-                </label>
-                <textarea
-                  id="detail-request-memo"
-                  aria-label="ひとことメモ"
-                  rows={2}
-                  maxLength={500}
-                  value={request.memo.value}
-                  onChange={(e) => request.memo?.onChange(e.target.value)}
-                />
-              </div>
-            )
-          ) : (
-            <AttachmentsSection
-              api={api}
-              subjectKind={subjectKind}
-              subjectId={recordId}
-              canWrite={!isViewer}
-              onError={fail}
-              onNotice={setNotice}
-              onChanged={onSaved}
-            />
-          )}
-          {provisional && eventRoleId && (
-            <div>
-              <span className="detail-label">参加する人</span>
-              <p className="detail-static">
-                その日の担当：
-                {roleHoldersOn(bootstrap, eventRoleId, provisionalDate)
-                  .map((id) => staffNameOf(bootstrap, id))
-                  .join("・") || "なし"}
-              </p>
-              <div className="detail-people">
-                {participantCandidates(bootstrap, eventRoleId, provisionalDate).map((c) => (
-                  <label key={c.staffId} className="detail-person-check">
-                    <input
-                      type="checkbox"
-                      checked={convertPicks.includes(c.staffId)}
-                      onChange={(e) =>
-                        setConvertPicks((current) =>
-                          e.target.checked
-                            ? [...current, c.staffId]
-                            : current.filter((id) => id !== c.staffId),
-                        )
-                      }
-                    />
-                    {c.name}
-                    {c.isHolder ? "（担当）" : ""}
-                  </label>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="btn"
-                disabled={busy || convertPicks.length === 0}
-                onClick={() => void convertWithParticipants()}
-              >
-                参加者を決めて不在にする
-              </button>
-            </div>
-          )}
-        </div>
-
-        {canCancel && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            aria-pressed={cancelled}
-            onClick={() => setCancelled(!cancelled)}
-          >
-            {cancelled ? "中止を解除する" : "中止にする"}
-          </button>
-        )}
-
-        {canCancel && (dated || movedFrom !== null) && (
           <div>
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => setMovedFrom(movedFrom === null ? "" : null)}
-            >
-              {movedFrom === null ? "移動の印を付ける" : "移動の印を外す"}
-            </button>
-            {movedFrom !== null && (
-              <label>
-                元の日（期間の初日）
-                <input
-                  type="date"
-                  disabled={busy}
-                  value={movedFrom}
-                  onChange={(e) => setMovedFrom(e.target.value)}
-                />
-              </label>
+            <h2 id={headingId}>{heading}</h2>
+            <div className="detail-summary" title={confirmation}>
+              <span data-kind={kind}>{kind}</span>
+              {[
+                when,
+                audience,
+                request ? null : certainty === "tentative" ? "仮" : "確定",
+                cancelled ? "中止" : null,
+                movedFrom ? dateLabel(movedFrom) + "から移動" : null,
+              ]
+                .filter(Boolean)
+                .join("・")}
+            </div>
+          </div>
+        </div>
+        <div className="detail-columns">
+          <div className="detail-form">
+            <h3>{absence || provisional ? "だれが・だれに" : "いつ・何を"}</h3>
+            {request?.lead}
+            {subjectKind === "absence" && absenceRoleId && (
+              <div>
+                <span className="detail-label">役職</span>
+                <p className="detail-static">
+                  {roleNameOf(bootstrap, absenceRoleId)}
+                  {stringField(record, "staffId") &&
+                  !isRoleHolderOn(
+                    bootstrap,
+                    absenceRoleId,
+                    stringField(record, "staffId") as string,
+                    stringField(record, "fromDate") ?? target.date,
+                  )
+                    ? "（代理）"
+                    : ""}
+                </p>
+                {groupMembers.length > 0 && (
+                  <>
+                    <span className="detail-label">一緒に参加</span>
+                    <p className="detail-static">
+                      {groupMembers
+                        .map((m) => {
+                          const memberId = stringField(m, "staffId");
+                          return memberId ? staffNameOf(bootstrap, memberId) : "（不明）";
+                        })
+                        .join("・")}
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+            {subjectKind === "absence" ? (
+              <AbsenceForm
+                template={template}
+                bootstrap={bootstrap}
+                staffId={staffId}
+                onStaffIdChange={setStaffId}
+                isLeaveAbsence={isLeaveAbsence}
+                purpose={purpose}
+                onPurposeChange={setPurpose}
+                location={absenceLocation}
+                onLocationChange={setAbsenceLocation}
+                subdivisionOptions={subdivisionOptions}
+                subdivisionKey={subdivisionKey}
+                onSubdivisionKeyChange={setSubdivisionKey}
+                fromDate={fromDate}
+                onFromDateChange={setFromDate}
+                toDate={toDate}
+                onToDateChange={setToDate}
+                time={time}
+                periods={periods}
+                onTimeChange={setTime}
+                dayType={target.dayType ?? null}
+                canSeeNames={"subdivisionKey" in record}
+                itemFields={itemFields}
+                note={note}
+                onNoteChange={setNote}
+              />
+            ) : provisional ? (
+              <ProvisionalForm
+                template={provisional}
+                note={
+                  eventRoleId
+                    ? `役職「${roleNameOf(bootstrap, eventRoleId)}」の予定です。参加する人が決まったら、下の「参加する人」で選んで不在にできます。`
+                    : undefined
+                }
+                textLabel={
+                  freeTextNameOf(record) !== null ? `${template.personLabel}の名前` : "件名"
+                }
+                text={provisionalText}
+                onTextChange={setProvisionalText}
+                purpose={
+                  freeTextNameOf(record) !== null && provisionalAsksPurpose ? purpose : undefined
+                }
+                onPurposeChange={setPurpose}
+                location={
+                  (freeTextNameOf(record) !== null || eventRoleId !== null) &&
+                  provisionalAsksPurpose
+                    ? locationText
+                    : undefined
+                }
+                onLocationChange={setLocationText}
+                date={provisionalDate}
+                onDateChange={setProvisionalDate}
+                time={time}
+                periods={periods}
+                onTimeChange={setTime}
+                itemFields={itemFields}
+                description={description}
+                onDescriptionChange={setDescription}
+              />
+            ) : (
+              <EventForm
+                destination={fields(itemDefs.filter(destination))}
+                bootstrap={bootstrap}
+                title={title}
+                onTitleChange={setTitle}
+                eventTemplates={eventTemplates}
+                kindKey={kindKey}
+                onKindKeyChange={setKindKey}
+                precision={precision}
+                onPrecisionChange={setPrecision}
+                startsOn={startsOn}
+                onStartsOnChange={setStartsOn}
+                endsOn={endsOn}
+                onEndsOnChange={setEndsOn}
+                onDayDateChange={(value) => {
+                  setStartsOn(value);
+                  setEndsOn(value);
+                }}
+                monthVal={monthVal}
+                onMonthValChange={setMonthVal}
+                schoolYear={schoolYear}
+                onSchoolYearChange={setSchoolYear}
+                time={time}
+                periods={periods}
+                onTimeChange={setTime}
+                locationText={locationText}
+                onLocationTextChange={setLocationText}
+                personLabel={personLabel}
+                assignees={assignees}
+                setAssignees={setAssignees}
+                offeredTargets={offeredTargets}
+                targetKeys={targetKeys}
+                setTargetKeys={setTargetKeys}
+                itemFields={itemFields}
+                description={description}
+                onDescriptionChange={setDescription}
+              />
+            )}
+            {request
+              ? request.memo && (
+                  <div>
+                    <label className="detail-label" htmlFor="detail-request-memo">
+                      ひとことメモ（承認する人への伝言。予定には残りません）
+                    </label>
+                    <textarea
+                      id="detail-request-memo"
+                      aria-label="ひとことメモ"
+                      rows={2}
+                      maxLength={500}
+                      value={request.memo.value}
+                      onChange={(e) => request.memo?.onChange(e.target.value)}
+                    />
+                  </div>
+                )
+              : null}
+            {provisional && eventRoleId && (
+              <div>
+                <span className="detail-label">参加する人</span>
+                <p className="detail-static">
+                  その日の担当：
+                  {roleHoldersOn(bootstrap, eventRoleId, provisionalDate)
+                    .map((id) => staffNameOf(bootstrap, id))
+                    .join("・") || "なし"}
+                </p>
+                <div className="detail-people">
+                  {participantCandidates(bootstrap, eventRoleId, provisionalDate).map((c) => (
+                    <label key={c.staffId} className="detail-person-check">
+                      <input
+                        type="checkbox"
+                        checked={convertPicks.includes(c.staffId)}
+                        onChange={(e) =>
+                          setConvertPicks((current) =>
+                            e.target.checked
+                              ? [...current, c.staffId]
+                              : current.filter((id) => id !== c.staffId),
+                          )
+                        }
+                      />
+                      {c.name}
+                      {c.isHolder ? "（担当）" : ""}
+                    </label>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || convertPicks.length === 0}
+                  onClick={() => void convertWithParticipants()}
+                >
+                  参加者を決めて不在にする
+                </button>
+              </div>
             )}
           </div>
-        )}
 
+          <aside className="detail-side">
+            <h3>公開と状態</h3>
+            {absence ? (
+              <p className="detail-static">職員のみ</p>
+            ) : (
+              <label>
+                <span className="detail-label">見せる相手</span>
+                <select
+                  aria-label="見せる相手"
+                  value={visibility}
+                  onChange={(e) => setVisibility(e.target.value)}
+                >
+                  {VISIBILITY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {certaintyField}
+            <div className="detail-marks">
+              {canCancel && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  aria-pressed={cancelled}
+                  onClick={() => setCancelled(!cancelled)}
+                >
+                  {cancelled ? "中止を解除する" : "中止にする"}
+                </button>
+              )}
+
+              {canCancel && (dated || movedFrom !== null) && (
+                <div>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={busy}
+                    onClick={() => setMovedFrom(movedFrom === null ? "" : null)}
+                  >
+                    {movedFrom === null ? "移動の印を付ける" : "移動の印を外す"}
+                  </button>
+                  {movedFrom !== null && (
+                    <label>
+                      元の日（期間の初日）
+                      <input
+                        type="date"
+                        disabled={busy}
+                        value={movedFrom}
+                        onChange={(e) => setMovedFrom(e.target.value)}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+            {(canEditStyle || canEditBadge) && (
+              <>
+                <h3>表での見た目</h3>
+                {canEditStyle && (
+                  <EntryStyleFields
+                    textColor={textColor}
+                    bold={bold}
+                    onTextColorChange={setTextColor}
+                    onBoldChange={setBold}
+                  />
+                )}
+                {canEditBadge && (
+                  <BadgeField
+                    badges={bootstrap.badges ?? []}
+                    value={badgeId}
+                    onChange={setBadgeId}
+                  />
+                )}
+                <div>
+                  <span className="detail-label">表示の見本</span>
+                  <div className="detail-preview">
+                    {canEditBadge && <BadgeMark badge={badgeDefinitionOf(bootstrap, badgeId)} />}{" "}
+                    <span className={canEditStyle ? entryStyleClassName({ textColor, bold }) : ""}>
+                      {cancelled ? <s>{preview}</s> : preview || kind}
+                    </span>
+                  </div>
+                </div>
+              </>
+            )}
+            {!request && (
+              <AttachmentsSection
+                api={api}
+                subjectKind={subjectKind}
+                subjectId={recordId}
+                canWrite={!isViewer}
+                onError={fail}
+                onNotice={setNotice}
+                onChanged={onSaved}
+              />
+            )}
+          </aside>
+        </div>
         {groupSyncAsk && (
           <div className="detail-group-sync" role="group" aria-label="まとまりへの反映の確認">
             <p>
@@ -1520,27 +1617,6 @@ export function DetailModal({
         )}
 
         <div className="detail-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() => void save()}
-          >
-            {request?.submitLabel ?? "保存する"}
-          </button>
-          {!request && !isViewer && certainty === "tentative" && (
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => void save("confirmed")}
-            >
-              確定する
-            </button>
-          )}
-          <button type="button" className="btn" onClick={onClose}>
-            閉じる
-          </button>
           {request ? null : confirmDelete ? (
             <span className="detail-delete-confirm">
               本当に削除しますか？
@@ -1562,9 +1638,31 @@ export function DetailModal({
               className="btn detail-delete"
               onClick={() => setConfirmDelete(true)}
             >
-              この{subjectKind === "absence" ? "不在" : "予定"}を削除
+              この{kind}を削除
             </button>
           )}
+          <span className="detail-spacer" />
+          {!request && !isViewer && certainty === "tentative" && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => void save("confirmed")}
+            >
+              確定する
+            </button>
+          )}
+          <button type="button" className="btn" onClick={onClose}>
+            閉じる
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => void save()}
+          >
+            {request?.submitLabel ?? "保存する"}
+          </button>
         </div>
       </div>
     </div>

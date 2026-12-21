@@ -62,6 +62,7 @@ describe("a daily value's text style after its save (Issue #250 review)", () => 
     // saved at once, carrying the colour.
     fireEvent.click(dismissalCell(DATE));
     const firstRow = gradeRow(dismissalCell(DATE), "下校時刻（1年）");
+    fireEvent.click(within(firstRow).getByText("見た目"));
     fireEvent.click(within(firstRow).getByRole("button", { name: "赤" }));
     await waitFor(() =>
       expect(
@@ -119,4 +120,33 @@ describe("a daily value's text style after its save (Issue #250 review)", () => 
     await waitFor(() => expect(dismissalCell(DATE)).toHaveTextContent("15:20"));
     expect(dismissalCell(DATE).querySelector(".entry-color-red")).toBeNull();
   });
+});
+
+it("applies the bus base to blank routes while keeping overrides and appearance separate", async () => {
+  render(<App api={createDevApi()} initialAnchor={DATE} />);
+  await waitFor(() => expect(cell(DATE, 3)).toHaveTextContent("14:40"));
+  const bus = cell(DATE, 3);
+  fireEvent.click(bus);
+  expect(within(bus).getByText(/空欄の便/)).toBeInTheDocument();
+  const toggles = within(bus).getAllByText("見た目");
+  fireEvent.click(toggles[0]!);
+  fireEvent.click(within(bus).getByRole("button", { name: "赤" }));
+  fireEvent.click(within(bus).getByLabelText("太字"));
+  expect(toggles[0]).toHaveClass("entry-color-red", "entry-bold");
+  expect(toggles[1]).not.toHaveClass("entry-bold");
+  const input = within(bus).getByLabelText("スクールバス（基本（全校一律））");
+  fireEvent.change(input, { target: { value: "16:10" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() =>
+    expect(within(bus).getByLabelText("スクールバス（③便）")).toHaveAttribute(
+      "placeholder",
+      "16:10",
+    ),
+  );
+  fireEvent.keyDown(input, { key: "Escape" });
+  await waitFor(() =>
+    expect(bus.querySelector(".entry-color-red.entry-bold")).toHaveTextContent("16:10"),
+  );
+  expect(bus).toHaveTextContent("14:40");
+  expect(bus).toHaveTextContent("15:30");
 });

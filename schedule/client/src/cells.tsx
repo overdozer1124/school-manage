@@ -1,6 +1,7 @@
 import { entryMarks } from "@school-manage/calendar-types";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -11,7 +12,6 @@ import {
 import { createPortal } from "react-dom";
 import {
   applyEntryOrder,
-  isGradeLunch,
   clockStartMinutes,
   isValidTimeString,
   spanColor,
@@ -42,6 +42,7 @@ import {
   absenceDisplayEntries,
   absenceLineText,
   axisEntries,
+  hasDailyBase,
   badgeDefinitionOf,
   columnLabel,
   dailyCellStyledParts,
@@ -1752,6 +1753,30 @@ export function DailyCell({
       if (activeLeaveGuard === combined) activeLeaveGuard = null;
     };
   }, [editorShown]);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = panel.current;
+    const anchor = node?.closest("td");
+    if (!editorShown || !node || !anchor) return;
+    const place = () => {
+      const rect = anchor.getBoundingClientRect();
+      node.style.left =
+        Math.max(8, Math.min(rect.left, window.innerWidth - node.offsetWidth - 8)) + "px";
+      node.style.top =
+        Math.max(8, Math.min(rect.top, window.innerHeight - node.offsetHeight - 8)) + "px";
+    };
+    place();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    observer?.observe(node);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [editorShown]);
   if (!item) return dailyDisplayText(column, day, bootstrap);
   // The transposed table's slice (Issue #45): this cell is one
   // row — one target — of the item, so it reads and writes only
@@ -1768,7 +1793,7 @@ export function DailyCell({
   // stays the read-only table.
   if (!bootstrap.permissions.includes("daily.write") || !active) {
     if (single) {
-      const value = singleValue() ?? (isGradeLunch(item) ? plainDailyValue(day, item) : undefined);
+      const value = singleValue() ?? (hasDailyBase(item) ? plainDailyValue(day, item) : undefined);
       // The one-target slice draws the value's text style
       // (Issue #250) exactly as the transposed table's own
       // read-only branch does: this early return is also the
@@ -1931,103 +1956,84 @@ export function DailyCell({
       ? { badgeId: badgeDrafts[styleKeyOf(target)] as string | null }
       : undefined;
 
-  if (single) {
-    const target = targetId === null ? null : targetRefForTarget(item, bootstrap, targetId);
-    const targetName =
-      targetId === null
-        ? null
-        : (axisEntries(item, bootstrap).find((e) => e.id === targetId)?.name ?? null);
-    return (
-      <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
-        <DailyValueControl
-          item={item}
-          value={singleValue()}
-          inherit={target !== null && isGradeLunch(item)}
-          label={targetName ? `${item.name}（${targetName}）` : item.name}
-          seedText={seedText}
-          autoFocus
-          people={bootstrap.masters.staff}
-          save={(value) =>
-            save(target, value, styleDrafts[styleKeyOf(target)], badgeDraftOf(target))
-          }
-          clear={() => clear(target)}
-          onNotice={setNotice}
-          leaveGuards={leaveGuardsRef.current}
-        />
-        {/* 入力時の補足 under the field (Issue #249, point 6). */}
-        <InputHint item={item} />
-        {styleEditorFor(target, singleValue())}
-        {badgeEditorFor(target, singleValue())}
-        {notice && (
-          <p className="cell-notice" role="alert">
-            {notice}
-          </p>
-        )}
-      </div>
-    );
-  }
-
   const entries = axisEntries(item, bootstrap);
   const hasAxis =
-    (item.targetGroupId !== null || item.targetPlatformAxis !== null) && entries.length > 0;
-
-  const showBase = hasAxis && isGradeLunch(item);
-  const fields = showBase ? [{ id: null, name: "基本（全校一律）" }, ...entries] : entries;
+    entries.length > 0 && (item.targetGroupId !== null || item.targetPlatformAxis !== null);
+  const base = { id: null, name: "基本（全校一律）" };
+  const fields = single
+    ? [
+        {
+          id: targetId,
+          name: entries.find((e) => e.id === targetId)?.name ?? (hasAxis ? base.name : item.name),
+        },
+      ]
+    : !hasAxis
+      ? [base]
+      : hasDailyBase(item)
+        ? [base, ...entries]
+        : entries;
   return (
-    <div className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
-      {hasAxis
-        ? fields.map((entry, index) => {
-            const target = entry.id === null ? null : targetRefForTarget(item, bootstrap, entry.id);
-            const row =
-              entry.id === null
-                ? plainDailyValue(day, item)
-                : dailyValueForTarget(day, item, entry.id);
-            return (
-              <div key={entry.id ?? ""} className="daily-editor-row">
-                <span className="daily-target-name">{entry.name}</span>
-                <DailyValueControl
-                  item={item}
-                  value={row}
-                  inherit={showBase && target !== null}
-                  label={`${item.name}（${entry.name}）`}
-                  autoFocus={index === 0}
-                  people={bootstrap.masters.staff}
-                  save={(value) =>
-                    save(target, value, styleDrafts[styleKeyOf(target)], badgeDraftOf(target))
-                  }
-                  clear={() => clear(target)}
-                  onNotice={setNotice}
-                  leaveGuards={leaveGuardsRef.current}
-                />
-                {styleEditorFor(target, row)}
-                {badgeEditorFor(target, row)}
-              </div>
-            );
-          })
-        : null}
-      {/* 入力時の補足 under the fields (Issue #249, point 6): one
-          line for the item, after the targets' rows. */}
-      {hasAxis && <InputHint item={item} />}
-      {hasAxis ? null : (
-        <>
-          <DailyValueControl
-            item={item}
-            value={plainDailyValue(day, item)}
-            label={item.name}
-            seedText={seedText}
-            autoFocus
-            people={bootstrap.masters.staff}
-            save={(value) => save(null, value, styleDrafts[styleKeyOf(null)], badgeDraftOf(null))}
-            clear={() => clear(null)}
-            onNotice={setNotice}
-            leaveGuards={leaveGuardsRef.current}
-          />
-          {/* 入力時の補足 under the field (Issue #249, point 6). */}
-          <InputHint item={item} />
-          {styleEditorFor(null, plainDailyValue(day, item))}
-          {badgeEditorFor(null, plainDailyValue(day, item))}
-        </>
+    <div ref={panel} className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
+      <strong>{item.name}</strong>
+      {fields.map((entry, index) => {
+        const target = entry.id === null ? null : targetRefForTarget(item, bootstrap, entry.id);
+        const row =
+          entry.id === null ? plainDailyValue(day, item) : dailyValueForTarget(day, item, entry.id);
+        const key = styleKeyOf(target);
+        const style = styleDrafts[key] ?? (row ? dailyValueStyleOf(row) : PLAIN_ENTRY_STYLE);
+        const grade =
+          item.targetPlatformAxis === "grade" && entry.id !== null
+            ? entries.findIndex((e) => e.id === entry.id) + 1
+            : 0;
+        const inherited =
+          target !== null && hasDailyBase(item) ? plainDailyValue(day, item) : undefined;
+        return (
+          <div key={key}>
+            {!single && (grade === 1 || grade === 7) && (
+              <div className="daily-stage">{grade === 1 ? "前期課程" : "後期課程"}</div>
+            )}
+            <div className="daily-editor-row">
+              <span className="daily-target-name">{entry.name}</span>
+              <DailyValueControl
+                item={item}
+                value={row}
+                inherit={target !== null && hasDailyBase(item)}
+                placeholder={inherited ? dailyValueText(inherited, item) : undefined}
+                label={
+                  hasAxis && (!single || target !== null)
+                    ? item.name + "（" + entry.name + "）"
+                    : item.name
+                }
+                autoFocus={index === 0}
+                seedText={index === 0 ? seedText : null}
+                people={bootstrap.masters.staff}
+                save={(value) => save(target, value, styleDrafts[key], badgeDraftOf(target))}
+                clear={() => clear(target)}
+                onNotice={setNotice}
+                leaveGuards={leaveGuardsRef.current}
+              />
+              <button
+                type="button"
+                className={"daily-style-toggle " + entryStyleClassName(style)}
+                aria-expanded={expanded === key}
+                onClick={() => setExpanded(expanded === key ? null : key)}
+              >
+                見た目
+              </button>
+              {expanded === key && (
+                <div className="daily-options">
+                  {styleEditorFor(target, row)}
+                  {badgeEditorFor(target, row)}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {item.key === "bus" && hasAxis && (
+        <p className="detail-note">空欄の便は「基本」の値を使います</p>
       )}
+      <InputHint item={item} />
       {notice && (
         <p className="cell-notice" role="alert">
           {notice}
@@ -2038,6 +2044,7 @@ export function DailyCell({
 }
 
 interface ControlProps {
+  placeholder?: string | undefined;
   inherit?: boolean;
   item: ItemDefinitionData;
   value: DailyValueData | undefined;
@@ -2064,6 +2071,7 @@ interface ControlProps {
  * input (persons lists, per-target time maps) stay read-only text.
  */
 function DailyValueControl({
+  placeholder,
   inherit,
   item,
   value,
@@ -2357,7 +2365,7 @@ function DailyValueControl({
           ref={startInputRef}
           aria-label={label}
           value={time}
-          placeholder="HH:MM"
+          placeholder={placeholder ?? "HH:MM"}
           autoFocus={autoFocus}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {

@@ -380,13 +380,11 @@ describe("a narrow column's editor (Issue #241 re-review)", () => {
   });
 
   it("floats the narrow cell's daily editor as a card wide enough to read", () => {
-    const editor = /\.rows-table td\.col-narrow\.cell-active \.daily-cell\s*\{([^}]*)\}/.exec(
-      themeCss,
-    );
+    const editor = /\n\.daily-cell\s*\{([^}]*)\}/.exec(themeCss);
     expect(editor).not.toBeNull();
-    expect(editor?.[1]).toContain("position: relative");
-    expect(editor?.[1]).toContain("width: max-content");
-    expect(editor?.[1]).toMatch(/min-width\s*:\s*140px/);
+    expect(editor?.[1]).toContain("position: fixed");
+    expect(editor?.[1]).toContain("width: min(460px, calc(100vw - 16px))");
+    expect(editor?.[1]).toContain("max-height: calc(100dvh - 16px)");
     expect(editor?.[1]).toContain("background: var(--surface)");
   });
 });

@@ -263,7 +263,7 @@ describe("the detail modal (Issue #37)", () => {
       within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
     );
     const leave = await screen.findByRole("dialog", { name: "休暇の詳細" });
-    // The leave's modes: 終日・区分・時刻指定 (no 午前・午後・
+    // The leave's modes: 終日・区分・時間帯 (no 午前・午後・
     // 時限指定 offered for a leave's input).
     fireEvent.click(within(leave).getByRole("button", { name: "区分" }));
     expect(within(leave).queryByRole("button", { name: "午前" })).not.toBeInTheDocument();
@@ -297,7 +297,10 @@ describe("the detail modal (Issue #37)", () => {
 
     // Direct text entry: 9:30 typed into the start picker's input.
     let dialog = await openEvent();
-    fireEvent.click(within(dialog).getByRole("button", { name: "時刻指定" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "終日" }));
+    expect(within(dialog).queryByLabelText("開始（直接入力）")).toBeNull();
+    expect(within(dialog).getByText(/終日のため/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "時間帯" }));
     const startInput = within(dialog).getByLabelText("開始（直接入力）");
     fireEvent.change(startInput, { target: { value: "9:30" } });
     fireEvent.keyDown(startInput, { key: "Enter" });
@@ -383,6 +386,9 @@ describe("the detail modal (Issue #37)", () => {
       return screen.findByRole("dialog", { name: "行事の詳細" });
     };
     let dialog = await openEvent();
+    fireEvent.click(within(dialog).getByRole("button", { name: "終日" }));
+    expect(within(dialog).queryByLabelText("開始（直接入力）")).toBeNull();
+    expect(within(dialog).getByText(/終日のため/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("場所"), { target: { value: "体育館" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -536,6 +542,21 @@ describe("the detail modal (Issue #37)", () => {
     fireEvent.click(within(popover).getByRole("button", { name: "詳細を開く" }));
     const dialog = await screen.findByRole("dialog", { name: "行事の詳細" });
     expect(within(dialog).getByLabelText("件名")).toHaveValue("運動会");
+    for (const name of ["1年", "①便"]) {
+      const button = within(dialog).getByRole("button", { name });
+      for (const pressed of ["true", "false"]) {
+        fireEvent.click(button);
+        expect(button).toHaveAttribute("aria-pressed", pressed);
+      }
+    }
+    fireEvent.click(within(dialog).getByRole("button", { name: "赤" }));
+    fireEvent.click(within(dialog).getByLabelText("太字"));
+    fireEvent.change(within(dialog).getByLabelText("バッジ"), {
+      target: { value: "badge-confirm" },
+    });
+    const preview = dialog.querySelector(".detail-preview")!;
+    expect(preview).toHaveTextContent("確認");
+    expect(preview.querySelector(".entry-color-red.entry-bold")).toHaveTextContent("運動会");
     expect(screen.queryByRole("dialog", { name: /クイック入力/ })).not.toBeInTheDocument();
   }, 20000);
 
@@ -544,7 +565,7 @@ describe("the detail modal (Issue #37)", () => {
     await renderApp(api);
     fireEvent.click(within(cellFor("2026-11-18", 0)).getByRole("button", { name: "避難訓練" }));
     const dialog = await screen.findByRole("dialog", { name: "行事の詳細" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "この予定を削除" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "この行事を削除" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "削除する" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() =>
@@ -579,6 +600,10 @@ describe("the detail modal (Issue #37)", () => {
     );
     fireEvent.click(within(deadlineCell).getByRole("button", { name: "成績票提出" }));
     const dialog = await screen.findByRole("dialog", { name: "〆切の詳細" });
+    expect(within(dialog).getByText("この〆切を削除")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("提出先").closest(".detail-place")).toContainElement(
+      within(dialog).getByLabelText("場所"),
+    );
     fireEvent.change(within(dialog).getByLabelText("提出先"), { target: { value: "教務部" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -634,7 +659,7 @@ describe("the detail modal (Issue #37)", () => {
     expect(screen.getByLabelText("終了時限")).toHaveValue("3");
   });
 
-  it("a confirmed record shows who confirmed it and when; a tentative one shows neither", () => {
+  it("the summary shows certainty without internal confirmation metadata", () => {
     const api = createDevApi();
     const template = DEV_BOOTSTRAP.kindTemplates.find((t) => t.key === "event");
     if (!template) throw new Error("no event template");
@@ -674,18 +699,18 @@ describe("the detail modal (Issue #37)", () => {
         />,
       );
 
-    // The confirmation record the platform keeps (Issue #85):
-    // the confirmer's name resolves through the staff master, the
-    // moment renders as a local date and time.
     const confirmed = renderModal({
       ...base,
       certainty: "confirmed",
       confirmedBy: "teacher-1",
       confirmedAt: "2026-11-02T09:30:00.000Z",
     });
-    expect(
-      within(confirmed.container).getByText(/確定：田中先生（\d{4}-\d{2}-\d{2} \d{2}:\d{2}）/),
-    ).toBeInTheDocument();
+    expect(confirmed.container.querySelector(".detail-summary")).toHaveTextContent("確定");
+    expect(confirmed.container.querySelector(".detail-summary")?.getAttribute("title")).toMatch(
+      /確定：田中先生（\d{4}-\d{2}-\d{2} \d{2}:\d{2}）/,
+    );
+    expect(confirmed.container).not.toHaveTextContent("teacher-1");
+    expect(confirmed.container).not.toHaveTextContent("2026-11-02T");
     cleanup();
 
     const tentative = renderModal({
@@ -694,6 +719,7 @@ describe("the detail modal (Issue #37)", () => {
       confirmedBy: null,
       confirmedAt: null,
     });
+    expect(tentative.container.querySelector(".detail-summary")).not.toHaveAttribute("title");
     expect(within(tentative.container).queryByText(/確定：/)).not.toBeInTheDocument();
   });
 

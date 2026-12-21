@@ -62,6 +62,7 @@ describe("a target-group daily value's text style (Issue #250 re-review)", () =>
     const DATE = "2026-11-16";
     fireEvent.click(columnCell(DATE, "スクールバス"));
     const routeRow = editorRow(columnCell(DATE, "スクールバス"), "スクールバス（①便）");
+    fireEvent.click(within(routeRow).getByText("見た目"));
     fireEvent.click(within(routeRow).getByRole("button", { name: "緑" }));
     await waitFor(() =>
       expect(
@@ -105,6 +106,7 @@ describe("a target-group daily value's text style (Issue #250 re-review)", () =>
     fireEvent.click(cellEl);
     const active = document.querySelector(`${selector}.cell-active`) as HTMLElement;
     if (!active) throw new Error("the club cell did not open its editor");
+    fireEvent.click(within(active).getByText("見た目"));
     fireEvent.click(within(active).getByRole("button", { name: "緑" }));
     await waitFor(() =>
       expect(

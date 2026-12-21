@@ -903,6 +903,28 @@ export function dailyCellParts(
   return dailyCellStyledParts(day, column, bootstrap).map((p) => p.text);
 }
 
+export function hasDailyBase(item: ItemDefinitionData) {
+  return (
+    isGradeLunch(item) ||
+    (item.key === "dismissal" && item.targetPlatformAxis === "grade") ||
+    (item.key === "bus" && !!item.targetGroupId)
+  );
+}
+
+function displayRows(day: RangeDayData, item: ItemDefinitionData, bootstrap: BootstrapData) {
+  const stored = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
+  if (isGradeLunch(item)) return lunchDisplayRows(stored, axisEntries(item, bootstrap));
+  const base = plainDailyValue(day, item);
+  if (!hasDailyBase(item) || !base || stored.length === 1) return stored;
+  const overrides = stored.filter((row) => row !== base);
+  for (const entry of axisEntries(item, bootstrap)) {
+    if (dailyValueForTarget(day, item, entry.id)) continue;
+    const targetRef = targetRefForTarget(item, bootstrap, entry.id);
+    if (targetRef) overrides.push({ ...base, targetRef });
+  }
+  return overrides;
+}
+
 /** The parts of one daily_item cell, each with its style. The
  *  grouping of Issue #32 never spans two styles (Issue #250):
  *  targets whose values agree but whose styles differ stand in
@@ -916,10 +938,7 @@ export function dailyCellStyledParts(
 ): DailyCellPart[] {
   const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   if (!item) return [];
-  const stored = day.dailyValues.filter((v) => v.itemDefinitionId === item.id);
-  const values = isGradeLunch(item)
-    ? lunchDisplayRows(stored, axisEntries(item, bootstrap))
-    : stored;
+  const values = displayRows(day, item, bootstrap);
   if (values.length === 0) return [];
   const plain = values.filter((v) => targetNameOf(v, item, bootstrap) === null);
   const targeted = values.filter((v) => targetNameOf(v, item, bootstrap) !== null);

@@ -38,6 +38,7 @@ export function EntryStyleSwatches({
         <button
           type="button"
           className="style-swatch"
+          title="色なし"
           aria-pressed={textColor === null}
           onClick={() => onTextColorChange(null)}
         >
@@ -48,6 +49,7 @@ export function EntryStyleSwatches({
             key={option.value}
             type="button"
             className={`style-swatch entry-color-${option.value}`}
+            title={option.label}
             aria-pressed={textColor === option.value}
             onClick={() => onTextColorChange(option.value)}
           >
