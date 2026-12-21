@@ -382,7 +382,7 @@ function rowsSpanPlans(
   const style = spanStyleOf(bootstrap);
   const dates = range.days.map((d) => d.date);
   const plans = new Map<string, SpanCellModel[]>();
-  for (const column of columns) {
+  for (const [track, column] of columns.entries()) {
     if (!isSpanColumn(column, bootstrap, editable)) continue;
     plans.set(
       column.id,
@@ -401,6 +401,7 @@ function rowsSpanPlans(
                 : 0,
           })),
         ),
+        track,
       ),
     );
   }
@@ -676,6 +677,8 @@ export function TableBodyCell({
                   key={`label:${piece.key}`}
                   style={
                     {
+                      "--origin": `--arrow-${piece.lane}`,
+                      "--lane": piece.lane,
                       "--span-color": spanColor(piece.lane, entryColorHex(entry.record)),
                     } as CSSProperties
                   }
@@ -735,6 +738,8 @@ export function TableBodyCell({
               key={`label:${piece.key}`}
               style={
                 {
+                  "--origin": `--arrow-${piece.lane}`,
+                  "--lane": piece.lane,
                   "--span-color": spanColor(piece.lane, entryColorHex(entry.record)),
                 } as CSSProperties
               }

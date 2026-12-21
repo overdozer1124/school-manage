@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SPAN_STYLE,
+  SPAN_STYLE_LABELS,
+  spanFrameBounds,
+  spanFrameCopies,
   absenceSpanPeriod,
   assignSpanLanes,
   eventSpanPeriod,
   lineSpanKey,
   lineSpanPeriod,
-  spanFrameChunk,
+  spanFrameText,
   spanLabel,
   spanLaneCount,
   spanLinesFirst,
@@ -75,6 +78,7 @@ describe("span periods (Issue #267)", () => {
   it("parses the setting and defaults to 案C", () => {
     expect(spanStyleSchema.parse("arrow")).toBe("arrow");
     expect(() => spanStyleSchema.parse("bar")).toThrow();
+    expect(SPAN_STYLE_LABELS).toEqual({ arrow: "矢印", frame: "縦書きの枠", line: "左端の縦線" });
     expect(DEFAULT_SPAN_STYLE).toBe("line");
   });
 });
@@ -202,15 +206,13 @@ describe("span labels (Issue #267)", () => {
       itemsOver(may, [["gw", "2026-04-30", "2026-05-02"]]),
     ).map((p) => p[0]);
     expect(spanLabel("arrow", first!, "連休")?.text).toBe("連休（4月30日から）");
-    expect(spanFrameChunk(first!, "連休")).toBe("▲連");
-    expect(spanFrameChunk(first!, "連休", "across")).toBe("◀連");
+    expect(spanFrameText(first!, "連休")).toBe("▲連休");
+    expect(spanFrameText(first!, "連休", "across")).toBe("◀連休");
   });
 
-  it("案B: shares the name out over the shown days, top to bottom", () => {
-    expect([start, middle, end].map((p) => spanFrameChunk(p!, "修学旅行"))).toEqual([
-      "修学",
-      "旅行",
-      "",
-    ]);
+  it("anchors one upright name across the entire period", () => {
+    expect(spanFrameText(start!, "修学旅行")).toBe("修学旅行");
+    expect(spanFrameBounds(start!, 2, 0).bottom).toContain("--span-2-2 bottom");
+    expect(spanFrameCopies(start!).length).toBeGreaterThan(1);
   });
 });

@@ -1960,16 +1960,19 @@ describe("entries covering several days in the issued document (Issue #267, 論�
     const html = renderPublicationDocument(docInput("arrow"));
     expect(rowOf(html, 13)).toContain("span-seg-arrow span-head");
     expect(rowOf(html, 13)).toMatch(
-      /<div class="span-label"><span class="span-dot"[^>]*><\/span>修学旅行<\/div>/,
+      /span-seg-arrow span-head[^>]*color:(#[0-9a-f]+).*--span-color:\1">修学旅行<\/div>/,
     );
     expect(rowOf(html, 14)).not.toContain("span-label");
     expect(rowOf(html, 15)).toContain("span-seg-arrow span-tail");
   });
 
-  it("案B: a frame over the days, the name shared out in vertical writing", () => {
+  it("案B: a frame over the days, one continuous vertical name", () => {
     const html = renderPublicationDocument(docInput("frame"));
-    expect(rowOf(html, 13)).toContain('<span class="span-frame-text">修学</span>');
-    expect(rowOf(html, 14)).toContain('<span class="span-frame-text">旅行</span>');
+    expect(rowOf(html, 13)).toContain('<span class="span-frame-text">修学旅行</span>');
+    expect(rowOf(html, 14)).not.toContain("span-frame-text");
+    expect(rowOf(html, 13).match(/class="span-frame-text"/g)?.length).toBeGreaterThan(1);
+    expect(html).toContain("flex-flow:column wrap");
+    expect(html).toMatch(/\.span-seg-frame::before \{[^}]*border-left: [^}]*solid white/);
     expect(rowOf(html, 13)).not.toContain("span-label");
     expect(html).toMatch(/\.span-frame-text\s*\{[^}]*writing-mode:\s*vertical-rl/);
   });
