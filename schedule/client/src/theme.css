@@ -2668,7 +2668,7 @@ td.span-across > .span-seg-line.span-cut-tail {
   background: linear-gradient(to left, transparent, currentColor 14px) no-repeat center / 100% 4px;
 }
 
-/* 案A: a 2px shaft from a dot on the first day to an arrowhead
+/* 案A: a 2px shaft from the first day to an arrowhead
    on the last. */
 td.span-down > .span-seg-arrow {
   width: 8px;
@@ -2694,25 +2694,6 @@ td.span-across > .span-seg-arrow.span-cut-head {
 
 td.span-across > .span-seg-arrow.span-cut-tail {
   background: linear-gradient(to left, transparent, currentColor 14px) no-repeat center / 100% 2px;
-}
-
-.span-seg-arrow.span-head::before {
-  content: "";
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-td.span-down > .span-seg-arrow.span-head::before {
-  top: -2px;
-  left: 1px;
-}
-
-td.span-across > .span-seg-arrow.span-head::before {
-  left: -2px;
-  top: 1px;
 }
 
 .span-seg-arrow.span-tail::after {
