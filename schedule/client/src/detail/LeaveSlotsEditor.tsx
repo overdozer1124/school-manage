@@ -1,5 +1,7 @@
 import {
   isValidTimeString,
+  leaveSlotsDaySpan,
+  leaveSlotsHoursProblem,
   leaveSlotOptions,
   leaveSlotsDisplayText,
   sortedLeaveSlotIds,
@@ -8,6 +10,8 @@ import {
   type LeaveSlotsProblem,
   type LeaveSlotsTime,
 } from "@school-manage/calendar-types";
+import { dayPeriodBands } from "../lib";
+import type { ScheduleApi } from "../api";
 import type { BootstrapData } from "../types";
 
 /**
@@ -107,8 +111,34 @@ export function leaveSlotsDraftProblems(
   return validateLeaveSlotsTime(time, slots, opts);
 }
 
+/** Read the edited dates, including days outside the current table. */
+export async function leaveHoursNotice(
+  api: ScheduleApi,
+  bootstrap: BootstrapData,
+  time: LeaveSlotsTime,
+  from: string,
+  to: string,
+) {
+  if (time.hoursBefore === null && time.hoursAfter === null) return null;
+  const view = bootstrap.views[0];
+  if (!view) return "日課を確認できません";
+  const { days } = await api.getRange({ from, to, viewId: view.id });
+  for (const day of days) {
+    const periods = dayPeriodBands(bootstrap, day).flatMap(({ period, startsAt, endsAt }) =>
+      startsAt && endsAt ? [{ period, startsAt, endsAt }] : [],
+    );
+    const problem = leaveSlotsHoursProblem(time, bootstrap.leaveSlots, leaveSlotsDaySpan(periods));
+    if (problem) return `${day.date} ${leaveSlotsProblemText(problem)}`;
+  }
+  return null;
+}
+
 export function leaveSlotsProblemText(problem: LeaveSlotsProblem): string {
   switch (problem.code) {
+    case "before_day_start":
+      return "休暇の開始が始業より早くなります。足す時間を見直してください";
+    case "after_day_end":
+      return "休暇の終了が終業より遅くなります。足す時間を見直してください";
     case "no_subdivision":
       return "分類を選んでください";
     case "unknown_slot":

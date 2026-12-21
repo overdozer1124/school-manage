@@ -5,6 +5,8 @@ import {
   leaveSlotSchema,
   leaveSlotsClockRanges,
   leaveSlotsDaySpan,
+  leaveSlotsHoursProblem,
+  leaveSlotsTimePrefix,
   leaveSlotsDisplayText,
   sortedLeaveSlotIds,
   validateLeaveSlotsTime,
@@ -330,5 +332,59 @@ describe("leaveSlotsDisplayText", () => {
     expect(
       leaveSlotsDisplayText(time({ slotIds: ["s2", "s3"], hoursBefore: 1 }), ARAKI_SLOTS, "休暇"),
     ).toBe("1h＋休暇②③");
+  });
+});
+
+describe("slot time limits (#290)", () => {
+  it("spans breaks in clock order and adds hours on either side", () => {
+    const prefix = (
+      slotIds: string[],
+      hoursBefore: number | null = null,
+      hoursAfter: number | null = null,
+    ) => leaveSlotsTimePrefix(time({ slotIds, hoursBefore, hoursAfter }), ARAKI_SLOTS);
+    expect(prefix(["s1"])).toBe("8:10〜12:55 ");
+    expect(prefix(["s3", "s2"])).toBe("13:25〜16:40 ");
+    expect(prefix(["s1"], null, 1)).toBe("8:10〜13:55 ");
+    expect(prefix(["s2", "s1"])).toBe("8:10〜16:00 ");
+    expect(prefix(["s2"], 1, 1)).toBe("12:25〜17:00 ");
+    expect(
+      leaveSlotsTimePrefix(
+        time({ slotIds: ["s2"], hoursBefore: 1, startsBefore: "11:00" }),
+        ARAKI_SLOTS,
+      ),
+    ).toBe("11:00〜16:00 ");
+  });
+  it("allows equality but rejects overruns on either side", () => {
+    const check = (startsAt: string, endsAt: string) =>
+      leaveSlotsHoursProblem(
+        time({ slotIds: ["s2"], hoursBefore: 1, hoursAfter: 1 }),
+        ARAKI_SLOTS,
+        { startsAt, endsAt },
+      );
+    expect(check("12:25", "17:00")).toBeNull();
+    expect(check("12:26", "17:00")?.code).toBe("before_day_start");
+    expect(check("12:25", "16:59")?.code).toBe("after_day_end");
+    const span = { startsAt: "08:10", endsAt: "16:40" };
+    expect(
+      leaveSlotsHoursProblem(time({ slotIds: ["s1"], hoursBefore: 1 }), ARAKI_SLOTS, span)?.code,
+    ).toBe("before_day_start");
+    expect(
+      leaveSlotsHoursProblem(time({ slotIds: ["s5"], hoursAfter: 1 }), ARAKI_SLOTS, span)?.code,
+    ).toBe("after_day_end");
+    // Hours placed with their own start are checked from there.
+    expect(
+      leaveSlotsHoursProblem(
+        time({ slotIds: ["s2"], hoursBefore: 1, startsBefore: "08:00" }),
+        ARAKI_SLOTS,
+        span,
+      )?.code,
+    ).toBe("before_day_start");
+    expect(
+      leaveSlotsHoursProblem(
+        time({ slotIds: ["s2"], hoursBefore: 1, startsBefore: "08:10" }),
+        ARAKI_SLOTS,
+        span,
+      ),
+    ).toBeNull();
   });
 });

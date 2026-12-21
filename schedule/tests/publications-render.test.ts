@@ -178,7 +178,13 @@ describe("calendarDayText: a leave taken by slots (Issue #202)", () => {
   it("reads the name and the composed slots text, without brackets", () => {
     const d = day("2026-11-16");
     d.absences = [leaveBySlots as never];
-    expect(calendarDayText(d, [], ctx)).toContain("山田太郎 1h＋年休②③");
+    expect(calendarDayText(d, [], ctx)).toContain("12:25〜16:40 山田太郎 1h＋年休②③");
+    expect(calendarDayText(d, [], { ...ctx, showEventTime: false })).not.toContain("12:25");
+    d.absences = [
+      { ...leaveBySlots, time: { kind: "clock", startsAt: "08:10", endsAt: "12:55" } } as never,
+    ];
+    expect(calendarDayText(d, [], ctx)).toContain("08:10〜12:55 山田太郎（年休）");
+    expect(calendarDayText(d, [], { ...ctx, showEventTime: false })).not.toContain("08:10");
   });
 
   it("a reader who may not see the classification gets the generic word, marks unchanged", () => {
@@ -191,7 +197,8 @@ describe("calendarDayText: a leave taken by slots (Issue #202)", () => {
       time: leaveBySlots.time,
     };
     d.absences = [restricted as never];
-    expect(calendarDayText(d, [], ctx)).toContain("山田太郎 1h＋休暇②③");
+    expect(calendarDayText(d, [], ctx)).toContain("12:25〜16:40 山田太郎 1h＋休暇②③");
+    expect(calendarDayText(d, [], ctx)).not.toContain("年休");
   });
 });
 

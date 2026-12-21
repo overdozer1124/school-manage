@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/App";
 import type { ScheduleApi } from "../src/api";
+import { leaveHoursNotice } from "../src/detail/LeaveSlotsEditor";
 import { DetailModal } from "../src/DetailModal";
 import { createDevApi, DEV_BOOTSTRAP } from "../src/devAdapter";
 import type { BootstrapData } from "../src/types";
@@ -282,7 +283,9 @@ describe("the detail modal (Issue #37)", () => {
       startsBefore: null,
       startsAfter: null,
     });
-    await within(cellFor("2026-11-13", 8)).findByRole("button", { name: "佐藤先生 年休②③" });
+    await within(cellFor("2026-11-13", 8)).findByRole("button", {
+      name: "13:25〜16:40 佐藤先生 年休②③",
+    });
   }, 20000);
 
   it("the clock dial and direct text entry save the same time", async () => {
@@ -772,4 +775,41 @@ describe("the detail modal (Issue #37)", () => {
     fireEvent.keyDown(cell, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   }, 20000);
+});
+
+it("checks the second day of a leave against its shorter pattern (#290)", async () => {
+  const api = createDevApi();
+  const boot = await api.getBootstrap();
+  const pattern = (id: string, endsAt: string) => ({
+    id,
+    name: id,
+    code: id,
+    periods: [{ period: 1, startsAt: "08:10", endsAt }],
+  });
+  boot.masters.dayPatterns = [pattern("long", "13:55"), pattern("short", "13:54")];
+  const getRange = api.getRange;
+  api.getRange = async (input) => {
+    const range = await getRange(input);
+    range.days.forEach((day, i) => {
+      day.day["dayScheduleId"] = i ? "short" : "long";
+    });
+    return range;
+  };
+  const check = (to: string) =>
+    leaveHoursNotice(
+      api,
+      boot,
+      {
+        kind: "leave_slots",
+        slotIds: ["slot-1"],
+        hoursAfter: 1,
+        hoursBefore: null,
+        startsAfter: null,
+        startsBefore: null,
+      },
+      "2026-11-12",
+      to,
+    );
+  expect(await check("2026-11-12")).toBeNull();
+  expect(await check("2026-11-13")).toMatch(/2026-11-13.*終業/);
 });

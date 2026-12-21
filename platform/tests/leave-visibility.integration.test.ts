@@ -378,6 +378,11 @@ describe.skipIf(!url)("leave classification visibility", () => {
     // 病休 is still hidden: another staff member gets the
     // absence with its time whole — slot ids and the added
     // hour ride along — and no classification.
+    for (const cookie of [teacher1A(), adminA()]) {
+      const full = await listedAbsence(cookie, "abs-sick-slots");
+      expect(full.subdivisionKey).toBe("sick");
+      expect(full.time).toMatchObject({ kind: "leave_slots", slotIds: ["s2"], hoursBefore: 1 });
+    }
     const forColleague = await listedAbsence(teacher2A(), "abs-sick-slots");
     expect("subdivisionKey" in forColleague).toBe(false);
     expect(forColleague.time).toEqual({

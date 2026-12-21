@@ -9,7 +9,16 @@ import { createAuthStore } from "../src/db/authStore.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { createMasterStore, type MasterStore } from "../src/db/masters.js";
 import { runMigrations } from "../src/db/migrate.js";
-import { memberships, persons, productRoles, schools, staffMembers } from "../src/db/schema.js";
+import {
+  dayPatterns,
+  dayPatternPeriods,
+  dayRecords,
+  memberships,
+  persons,
+  productRoles,
+  schools,
+  staffMembers,
+} from "../src/db/schema.js";
 
 // Leave slots (Issue #202): the platform master of 年休の区分，
 // its CRUD over the masters API, and the platform's own check of
@@ -428,5 +437,41 @@ describe.skipIf(!url)("leave slots", () => {
       body: absenceWithSlots("abs-slots-retired", slotsTime(["s2"])),
     });
     expect(created.status).toBe(400);
+  });
+  it("checks each date against its own pattern even on direct writes (#290)", async () => {
+    const meta = {
+      schoolId: A,
+      revision: 1,
+      updatedBy: "person-editor",
+      updatedVia: "platform" as const,
+    };
+    for (const [id, date, endsAt] of [
+      ["a", "2026-11-12", "13:55"],
+      ["b", "2026-11-13", "13:54"],
+    ] as const) {
+      await db.insert(dayPatterns).values({ ...meta, id, kind: "normal", code: id, name: id });
+      await db.insert(dayPatternPeriods).values({
+        schoolId: A,
+        id,
+        dayPatternId: id,
+        period: 1,
+        label: "1",
+        startsAt: "08:10",
+        endsAt,
+      });
+      await db
+        .insert(dayRecords)
+        .values({ ...meta, id, date, dayType: "class_day", dayScheduleId: id });
+    }
+    const save = (id: string, toDate: string) =>
+      api("POST", ABSENCES, {
+        cookie: editorA(),
+        body: absenceWithSlots(id, slotsTime(["s1"], { hoursAfter: 1 }), {
+          fromDate: "2026-11-12",
+          toDate,
+        }),
+      });
+    expect((await save("within", "2026-11-12")).status).toBe(201);
+    expect((await save("outside", "2026-11-13")).status).toBe(400);
   });
 });

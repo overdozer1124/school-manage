@@ -532,7 +532,7 @@ describe("leave slots lines (Issue #202)", () => {
   };
 
   it("reads the name and the composed slots text, without brackets", () => {
-    expect(absenceLineText(leaveBySlots, DEV_BOOTSTRAP)).toBe("田中先生 1h＋年休②③");
+    expect(absenceLineText(leaveBySlots, DEV_BOOTSTRAP)).toBe("12:25〜16:40 田中先生 1h＋年休②③");
   });
 
   it("a restricted record (no subdivisionKey) names the generic word, marks unchanged", () => {
@@ -542,7 +542,7 @@ describe("leave slots lines (Issue #202)", () => {
       purpose: leaveBySlots.purpose,
       time: leaveBySlots.time,
     };
-    expect(absenceLineText(restricted, DEV_BOOTSTRAP)).toBe("田中先生 1h＋休暇②③");
+    expect(absenceLineText(restricted, DEV_BOOTSTRAP)).toBe("12:25〜16:40 田中先生 1h＋休暇②③");
   });
 
   it("a plain leave still reads with its classification in brackets", () => {
@@ -639,7 +639,7 @@ describe("absence line times (Issue #225)", () => {
     expect(absenceLineText(other, DEV_BOOTSTRAP)).toBe("10:00〜12:00 研修");
   });
 
-  it("a leave taken by slots keeps its marks and gains no clock time", () => {
+  it("a leave taken by slots keeps its marks when times are hidden", () => {
     const bySlots = {
       staffId: "teacher-1",
       kind: "leave",
@@ -655,7 +655,7 @@ describe("absence line times (Issue #225)", () => {
       },
     };
     expect(absenceTimeText(bySlots)).toBe("");
-    expect(absenceLineText(bySlots, DEV_BOOTSTRAP)).toBe("田中先生 1h＋年休②③");
+    expect(absenceLineText(bySlots, DEV_BOOTSTRAP, false)).toBe("田中先生 1h＋年休②③");
   });
 
   it("the view's 時刻を表示する off drops the absence's time with the event's", () => {

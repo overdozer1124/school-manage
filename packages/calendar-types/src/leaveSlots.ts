@@ -92,6 +92,8 @@ export function leaveSlotOptions<T extends LeaveSlotLike>(
  *  write refusal, the screens a notice beside the input. */
 export interface LeaveSlotsProblem {
   code:
+    | "before_day_start"
+    | "after_day_end"
     | "no_subdivision"
     | "unknown_slot"
     | "inactive_slot"
@@ -211,6 +213,63 @@ export function leaveSlotsDaySpan(
     if (timeToMinutes(period.endsAt) > timeToMinutes(endsAt)) endsAt = period.endsAt;
   }
   return { startsAt, endsAt };
+}
+
+/** Issue #290: the outer limits of a leave taken by slots — the
+ * earliest chosen slot's start less the hours added before, the
+ * latest slot's end plus the hours added after, one band across
+ * any break between the slots. Keep the outer limits in minutes until after validation:
+ * clamping at midnight would hide an overrun. Duty conflicts still use
+ * leaveSlotsClockRanges, where gaps and explicit starts matter. */
+function leaveSlotLimits(time: LeaveSlotsTime, slots: readonly LeaveSlotLike[]) {
+  const chosen = slots.filter((slot) => time.slotIds.includes(slot.id));
+  if (!chosen.length || chosen.length !== time.slotIds.length) return null;
+  const first = Math.min(...chosen.map((slot) => timeToMinutes(slot.startsAt)));
+  const last = Math.max(...chosen.map((slot) => timeToMinutes(slot.endsAt)));
+  // Hours given an explicit start (a gap before or after the
+  // slots) begin there; otherwise they touch the slots.
+  const before = time.hoursBefore ?? 0;
+  const after = time.hoursAfter ?? 0;
+  return {
+    start:
+      time.hoursBefore !== null && time.startsBefore
+        ? Math.min(timeToMinutes(time.startsBefore), first - before * 60)
+        : first - before * 60,
+    end:
+      time.hoursAfter !== null && time.startsAfter
+        ? Math.max(timeToMinutes(time.startsAfter) + after * 60, last + after * 60)
+        : last + after * 60,
+  };
+}
+
+/** The line's leading band (Issue #290), 「8:10〜13:55 」; empty
+ *  when a slot is missing from the master. */
+export function leaveSlotsTimePrefix(
+  time: LeaveSlotsTime,
+  slots: readonly LeaveSlotLike[],
+): string {
+  const limits = leaveSlotLimits(time, slots);
+  if (!limits) return "";
+  const clock = (minutes: number) => minutesToTimeString(minutes).replace(/^0/, "");
+  return `${clock(limits.start)}〜${clock(limits.end)} `;
+}
+
+/** Whether the added hours run past the day's 始業 or 終業
+ *  (Issue #290). Boundaries are allowed; a day without periods
+ *  is not checked. */
+export function leaveSlotsHoursProblem(
+  time: LeaveSlotsTime,
+  slots: readonly LeaveSlotLike[],
+  span: ReturnType<typeof leaveSlotsDaySpan>,
+): LeaveSlotsProblem | null {
+  if (!span || (time.hoursBefore === null && time.hoursAfter === null)) return null;
+  const limits = leaveSlotLimits(time, slots);
+  if (!limits) return null;
+  const start = timeToMinutes(span.startsAt);
+  const end = timeToMinutes(span.endsAt);
+  if (limits.start < start) return { code: "before_day_start" };
+  if (limits.end > end) return { code: "after_day_end" };
+  return null;
 }
 
 function minutesToTimeString(minutes: number): string {

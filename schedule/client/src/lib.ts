@@ -12,6 +12,7 @@ import {
   leaveSlotsClockRanges,
   leaveSlotsDaySpan,
   leaveSlotsDisplayText,
+  leaveSlotsTimePrefix,
   timeToMinutes,
   weekStartOf as firstDayOfWeek,
   weekdayOf,
@@ -688,8 +689,7 @@ export function eventTimeText(event: Record<string, unknown>, showTime = true): 
  * absences only, a span of periods as 「2〜4限」 (a single period
  * as 「3限」), because which lessons a person misses is the
  * point of the line. An all-day absence carries no prefix, and
- * neither does a leave taken by slots (Issue #202): its marks
- * already say the hours, so no clock time is added. One record
+ * slot times are formatted with the master in absenceLineTextWithName. One record
  * holds one time for its whole span of days, so a multi-day
  * absence reads with the same time on every day.
  */
@@ -1811,13 +1811,12 @@ export function absenceLineTextWithName(
     // unchanged — 「山田 1h＋休暇②③」 (Issue #203 論点6).
     const time = recordTime(absence);
     if (time?.kind === "leave_slots") {
-      // No time prefix here (Issue #225, 論点2): the slots'
-      // marks already say the hours taken.
       const label = subdivision
         ? (bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)
             ?.label ?? subdivision)
         : "休暇";
-      return `${name} ${leaveSlotsDisplayText(time, bootstrap.leaveSlots, label)}`;
+      const slotPrefix = showTime ? leaveSlotsTimePrefix(time, bootstrap.leaveSlots) : "";
+      return `${slotPrefix}${name} ${leaveSlotsDisplayText(time, bootstrap.leaveSlots, label)}`;
     }
     if (!subdivision) return `${prefix}${name}`;
     // The bracket shows the school's word for the classification,
