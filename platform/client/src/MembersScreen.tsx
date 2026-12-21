@@ -1,3 +1,4 @@
+import { BulkMembers } from "./BulkMembers";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   ApiError,
@@ -154,6 +155,7 @@ export function MembersScreen({ api, onBack }: MembersScreenProps) {
         </p>
       ) : null}
 
+      <BulkMembers api={api} refresh={refresh} />
       <InviteForm
         api={api}
         onInvited={(view) => {
