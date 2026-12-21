@@ -22,7 +22,8 @@ afterEach(cleanup);
 async function openStudentView(api: ReturnType<typeof createDevApi>) {
   render(<App api={api} initialAnchor="2026-11-16" />);
   await screen.findByText("開発用小学校");
-  fireEvent.change(screen.getByLabelText("表"), { target: { value: "view-month-student" } });
+  const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+  fireEvent.click(within(viewTabs).getByRole("button", { name: "生徒用月表" }));
   // The month's goals head the table once the student view's
   // range has landed.
   await screen.findByText("あいさつを自分からしよう");

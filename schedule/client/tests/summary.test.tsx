@@ -69,7 +69,8 @@ describe("the year table's summary", () => {
     const api = createDevApi();
     render(<App api={api} initialAnchor="2026-11-16" />);
     await screen.findByText("開発用小学校");
-    fireEvent.change(screen.getByLabelText("表"), { target: { value: "view-year-staff" } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "職員用年間表" }));
 
     const section = await screen.findByRole("region", { name: "年間の集計" });
     const inSummary = within(section);

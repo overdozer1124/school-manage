@@ -96,7 +96,8 @@ describe("a target-group daily value's text style (Issue #250 re-review)", () =>
     const { api, setCalls } = recordingApi();
     render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
-    fireEvent.change(screen.getByLabelText("表"), { target: { value: "view-club-staff" } });
+    const viewTabs = screen.getByRole("group", { name: "表の切り替え" });
+    fireEvent.click(within(viewTabs).getByRole("button", { name: "部活動表" }));
 
     // Tuesday 2026-11-17: baseball is off (休).
     const selector = '.transposed-cell[data-date="2026-11-17"][data-target="tgt-club-baseball"]';
