@@ -7,7 +7,10 @@ import {
   parseSpanStyle,
   spanAccessibleText,
   spanColor,
-  spanFrameChunk,
+  spanFrameText,
+  spanAnchor,
+  spanFrameBounds,
+  spanFrameCopies,
   spanLaneCount,
   spanPiecesForDates,
   type EntryTextColor,
@@ -54,6 +57,8 @@ export interface SpanCellModel {
   pieces: SpanPiece[];
   laneCount: number;
   frameChars: number;
+  track: number;
+  day: number;
   /** 案B across the transposed table's days: the most
    *  characters a frame stands in any cell of the row. The name
    *  stands upright in its frame there too, so every lane of
@@ -120,6 +125,7 @@ export function spanCellModels(
   direction: "down" | "across",
   dates: readonly string[],
   linesByDay: readonly (readonly SpanPlanLine[])[],
+  track: number,
 ): SpanCellModel[] {
   const items: SpanItem[][] = linesByDay.map((lines) =>
     lines.flatMap((line) => {
@@ -137,8 +143,11 @@ export function spanCellModels(
         if (piece) {
           frameChars = Math.max(
             frameChars,
-            Array.from(spanFrameChunk(piece, line.text, direction)).length +
-              (piece.shownIndex === 0 ? (line.markChars ?? 0) : 0),
+            Math.ceil(
+              (Array.from(spanFrameText(piece, line.text, direction)).length +
+                (line.markChars ?? 0)) /
+                (direction === "down" ? piece.shownCount : 1),
+            ),
           );
         }
       }
@@ -149,6 +158,8 @@ export function spanCellModels(
       pieces: dayPieces,
       laneCount: spanLaneCount(dayPieces),
       frameChars,
+      track,
+      day: index,
       laneChars: 0,
     };
   });
@@ -189,6 +200,9 @@ export function spanCellProps(
       : `calc(${basePadding} + ${model.laneCount * 8}px)`;
   const style: CSSProperties =
     model.direction === "down" ? { paddingLeft: room } : { paddingTop: room };
+  if (model.style === "frame")
+    Object.assign(style, { anchorName: spanAnchor(model.track, model.day) });
+  if (model.style === "arrow") Object.assign(style, { "--gutter": room });
   if (model.frameChars > 0 && model.direction === "down") {
     // A cell's height works as its least height in a table.
     style.height = `calc(${model.frameChars} * 0.95em + 12px)`;
@@ -286,20 +300,39 @@ export function SpanSegment({
     // The frame stands as tall as its lane, less a 2px gap.
     style.height = `calc(${laneSize(model)} - 2px)`;
   }
-  const chunk = model.style === "frame" ? spanFrameChunk(piece, text, model.direction) : "";
+  if (model.style === "frame") {
+    if (piece.shownIndex !== 0) return null;
+    Object.assign(
+      style,
+      spanFrameBounds(piece, model.track, model.day, model.direction === "across"),
+    );
+    if (model.direction === "across")
+      style.top = `calc(anchor(${spanAnchor(model.track, model.day)} top) + ${offset})`;
+  }
+  if (model.style === "arrow" && piece.isStart) {
+    if (model.direction === "down") style.top = `anchor(--arrow-${piece.lane} bottom, 6px)`;
+    else style.left = `calc(anchor(--arrow-${piece.lane} left, 0px) + 6px)`;
+  }
+  const chunk = model.style === "frame" ? spanFrameText(piece, text, model.direction) : "";
   const classes = [
     "span-seg",
     `span-seg-${model.style}`,
-    spanPieceClassName(piece),
+    model.style === "frame"
+      ? `${piece.startsBefore ? "span-cut-head" : "span-head"} ${piece.endsAfter ? "span-cut-tail" : "span-tail"}`
+      : spanPieceClassName(piece),
     className ?? "",
   ]
     .filter(Boolean)
     .join(" ");
   const label = spanAccessibleText(piece, text);
   const inner = chunk ? (
-    <span className="span-frame-text">
-      {piece.shownIndex === 0 ? marks : null}
-      {record["cancelled"] === true ? <s>{chunk}</s> : chunk}
+    <span className="span-frame-flow">
+      {spanFrameCopies(piece).map((i) => (
+        <span key={i} className="span-frame-text" aria-hidden={i > 0}>
+          {i === 0 ? marks : null}
+          {record["cancelled"] === true ? <s>{i ? text : chunk}</s> : i ? text : chunk}
+        </span>
+      ))}
     </span>
   ) : null;
   if (!onOpen) {

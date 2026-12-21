@@ -102,8 +102,8 @@ describe("the school's choice of drawing (Issue #267, 論点1)", () => {
     ) as HTMLElement;
     const inPage = within(page);
     fireEvent.click(inPage.getByRole("button", { name: "表" }));
-    const choice = (await inPage.findByLabelText(/矢印（案A）/)) as HTMLInputElement;
-    expect((inPage.getByLabelText(/左端の線と期間（案C）/) as HTMLInputElement).checked).toBe(true);
+    const choice = (await inPage.findByLabelText(/矢印/)) as HTMLInputElement;
+    expect((inPage.getByLabelText(/左端の縦線/) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(choice);
     fireEvent.click(inPage.getByRole("button", { name: "表し方を保存" }));
     await waitFor(async () => expect((await api.getBootstrap()).spanStyle).toBe("arrow"));
@@ -112,6 +112,17 @@ describe("the school's choice of drawing (Issue #267, 論点1)", () => {
     expect(
       cellWith("2026-11-04", "修学旅行").querySelector(".span-seg-arrow.span-head"),
     ).not.toBeNull();
+    const first = cellWith("2026-11-04", "修学旅行");
+    expect(
+      first.querySelector<HTMLElement>(".span-label")?.style.getPropertyValue("--span-color"),
+    ).toBe(
+      "#" +
+        first
+          .querySelector<HTMLElement>(".span-seg-arrow")
+          ?.style.color.match(/\d+/g)
+          ?.map((n) => Number(n).toString(16).padStart(2, "0"))
+          .join(""),
+    );
     // 案A writes the name on the first day only: the 5th shows
     // 読書週間 (its own first day) and no 修学旅行 label.
     const middle = cellWith("2026-11-05", "読書週間");
@@ -121,14 +132,16 @@ describe("the school's choice of drawing (Issue #267, 論点1)", () => {
     expect(middle.querySelectorAll(":scope > .span-seg-arrow")).toHaveLength(2);
   }, 30000);
 
-  it("案B: the frame stands the name shared out over the days", async () => {
+  it("案B: one frame repeats the complete name", async () => {
     const api = createDevApi();
     await api.saveSettings({ inputOpener: "popover", spanStyle: "frame" });
     await openApp(api);
     const chunk = (date: string) =>
       rowOf(date).querySelector("td.span-frame .span-seg-frame .span-frame-text")?.textContent;
-    expect(chunk("2026-11-04")).toBe("修学");
-    expect(chunk("2026-11-05")).toBe("旅行");
+    expect(chunk("2026-11-04")).toBe("修学旅行");
+    expect(
+      rowOf("2026-11-04").querySelectorAll(".span-frame-flow .span-frame-text").length,
+    ).toBeGreaterThan(1);
     expect(rowOf("2026-11-04").querySelector("td.span-frame .span-label")).toBeNull();
     // The frame's cell keeps the height its share of the name needs.
     const cell = rowOf("2026-11-04").querySelector("td.span-frame") as HTMLElement;
@@ -391,9 +404,9 @@ describe("the transposed table's spans after the review (Issue #267)", () => {
     const cell = [...brass.querySelectorAll<HTMLElement>("td.span-across")][1] as HTMLElement;
     // Two lanes, each as tall as the row's longest share of a
     // name (four characters: 5px + 2 × (4 × 0.95em + 12px)).
-    expect(cell.style.paddingTop).toBe("calc(7.6em + 29px)");
+    expect(cell.style.paddingTop).toBe("calc(13.3em + 29px)");
     const frame = cell.querySelector(".span-seg-frame") as HTMLElement;
-    expect(frame.style.height).toBe("calc(3.8em + 10px)");
+    expect(frame.style.height).toBe("calc(6.65em + 10px)");
     expect(frame.querySelector(".span-frame-text")).not.toBeNull();
   }, 20000);
 
@@ -449,7 +462,7 @@ describe("案B's marks stand on the frame's first shown day only (Issue #267 re-
         (f.getAttribute("title") ?? "").includes("修学旅行"),
       ) as HTMLElement;
     expect(within(frameOf("2026-11-04")).getByText("重要！")).toBeInTheDocument();
-    expect(frameOf("2026-11-05")).not.toHaveTextContent("重要！");
-    expect(frameOf("2026-11-06")).not.toHaveTextContent("重要！");
+    expect(frameOf("2026-11-05")).toBeUndefined();
+    expect(frameOf("2026-11-06")).toBeUndefined();
   });
 });

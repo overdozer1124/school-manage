@@ -1073,7 +1073,7 @@ export function EntryCell({
     /** A span drawing's label (Issue #267): the line stands as
      *  the label of its spanning entry — quiet on 案C's later
      *  days — and opens the same entry. */
-    spanLabelOf?: { quiet: boolean; color: string },
+    spanLabelOf?: { lane: number; quiet: boolean; color: string },
   ) => {
     // A gathered group line (Issue #204, decision F) opens the
     // participant list first; a member in it opens their own
@@ -1127,7 +1127,15 @@ export function EntryCell({
     return (
       <li
         key={spanLabelOf ? `span:${id}` : id}
-        style={spanLabelOf ? ({ "--span-color": spanLabelOf.color } as CSSProperties) : undefined}
+        style={
+          spanLabelOf
+            ? ({
+                "--origin": `--arrow-${spanLabelOf.lane}`,
+                "--lane": spanLabelOf.lane,
+                "--span-color": spanLabelOf.color,
+              } as CSSProperties)
+            : undefined
+        }
         className={
           spanLabelOf
             ? `entry-line span-label${spanLabelOf.quiet ? " span-label-quiet" : ""}`
@@ -1263,6 +1271,7 @@ export function EntryCell({
               const label = spanLabel(spanCell.style, piece, entry.text);
               return label
                 ? renderLine(entry.kind, entry.record, label.text, entry, {
+                    lane: piece.lane,
                     quiet: label.quiet,
                     color: spanColor(piece.lane, entryColorHex(entry.record)),
                   })

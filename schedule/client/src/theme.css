@@ -2857,6 +2857,69 @@ td.span-across .span-frame-text {
   vertical-align: 0.15em;
 }
 
+table:has(td.span-frame) {
+  position: relative;
+  anchor-scope: all;
+}
+.rows-table td.span-cell.span-frame,
+.transposed-table td.span-cell.span-frame {
+  position: static;
+}
+.span-frame-flow {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  gap: 2em 100%;
+  overflow: hidden;
+}
+.span-frame-flow .span-frame-text {
+  flex: none;
+  width: 100%;
+  box-sizing: border-box;
+  white-space: nowrap;
+  text-align: start;
+  writing-mode: vertical-rl;
+  line-height: 1.4;
+}
+td.span-arrow {
+  anchor-scope: all;
+}
+.span-arrow .span-label {
+  anchor-name: var(--origin);
+  width: fit-content;
+  text-decoration: underline 2px var(--span-color);
+  text-underline-offset: 0.18em;
+}
+.span-arrow.span-down .entry-list:not(.entry-list-vertical) .span-label,
+.span-arrow.span-down > .entry-line.span-label {
+  margin-left: calc(2px + var(--lane) * 8px - var(--gutter));
+}
+
+.span-arrow .span-label::before {
+  display: none;
+}
+.span-arrow .span-label .entry-text {
+  text-decoration: inherit;
+  text-underline-offset: inherit;
+}
+td.span-across .span-frame-flow {
+  flex-direction: row;
+  gap: 100% 2em;
+}
+td.span-across .span-frame-flow .span-frame-text {
+  width: auto;
+  margin: 0 0 0 6px;
+}
+td.span-down .span-frame-flow .span-frame-text {
+  margin: 0;
+}
+td.span-frame > .span-seg-frame {
+  background: var(--surface, white);
+  z-index: 1;
+}
+
 /* The quiet label outranks the buttons' "font: inherit; color:
    inherit" and an entry's own colour on them (the rules above
    stand earlier at the same weight): the words stand small and

@@ -55,15 +55,15 @@ export function parseSpanStyle(value: unknown): SpanStyle {
 
 /** The settings screen's words for each drawing. */
 export const SPAN_STYLE_LABELS: Record<SpanStyle, string> = {
-  line: "左端の線と期間（案C）",
-  arrow: "矢印（案A）",
-  frame: "またぐ枠と縦書き（案B）",
+  line: "左端の縦線",
+  arrow: "矢印",
+  frame: "縦書きの枠",
 };
 
 export const SPAN_STYLE_NOTES: Record<SpanStyle, string> = {
   line: "セルの左端に線を引き、初日に「修学旅行 13日〜15日」と書きます。2日目からは線の横に小さく名前を出します。",
-  arrow: "初日に名前を書き、セルの左端に終わりの日まで矢印を伸ばします。",
-  frame: "期間のセルをまたぐ枠を描き、その中に名前を縦書きで出します。",
+  arrow: "初日の名前に下線を引き、先頭から終了日まで矢印を伸ばします。",
+  frame: "期間全体を囲み、枠に余裕があれば縦書きの名前を繰り返します。",
 };
 
 /** A period of whole days, both ends included. */
@@ -394,20 +394,29 @@ export function spanFrameText(
   return `${piece.startsBefore ? before : ""}${text}${piece.endsAfter ? after : ""}`;
 }
 
-/**
- * The part of 案B's frame text one day's cell stands: the text
- * shared out evenly over the shown days, first days first, so
- * the frame reads top to bottom as one name however the rows
- * fall. A day past the text's end stands nothing.
- */
-export function spanFrameChunk(
-  piece: SpanPiece,
-  text: string,
-  direction: "down" | "across" = "down",
-): string {
-  const chars = Array.from(spanFrameText(piece, text, direction));
-  const per = Math.max(1, Math.ceil(chars.length / Math.max(1, piece.shownCount)));
-  return chars.slice(piece.shownIndex * per, (piece.shownIndex + 1) * per).join("");
+/** Table-local CSS anchors let the browser follow the actual row heights
+ * and column widths, including in script-free print previews. */
+export function spanAnchor(track: number, day: number): string {
+  return `--span-${track}-${day}`;
+}
+
+export function spanFrameBounds(piece: SpanPiece, track: number, day: number, across = false) {
+  const first = spanAnchor(track, day);
+  const last = spanAnchor(track, day + piece.shownCount - 1);
+  const offset = `2px + ${piece.lane} * 1.7em`;
+  return across
+    ? { left: `calc(anchor(${first} left) + 3px)`, right: `calc(anchor(${last} right) + 3px)` }
+    : {
+        left: `calc(anchor(${first} left) + ${offset})`,
+        top: `calc(anchor(${first} top) + 3px)`,
+        bottom: `calc(anchor(${last} bottom) + 3px)`,
+      };
+}
+
+/** Supply whole copies. Flex wrapping moves copies that don't fit into
+ * the next (clipped) column or row, independently of day boundaries. */
+export function spanFrameCopies(piece: SpanPiece): number[] {
+  return Array.from({ length: Math.max(4, piece.shownCount * 2) }, (_, i) => i);
 }
 
 /** The full words for a piece — the name and its period, with

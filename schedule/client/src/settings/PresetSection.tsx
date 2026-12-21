@@ -306,6 +306,7 @@ export function SpanStyleSection({ ctx }: { ctx: SectionCtx }) {
                 <input
                   type="radio"
                   name="span-style"
+                  aria-label={SPAN_STYLE_LABELS[option]}
                   value={option}
                   checked={style === option}
                   onChange={() => setStyle(option)}

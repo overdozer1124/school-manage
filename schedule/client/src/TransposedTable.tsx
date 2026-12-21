@@ -352,7 +352,7 @@ export function TransposedTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => {
+          {rows.map((row, track) => {
             // The target's own event lines under the day's
             // cells read in the shared entry order, like
             // every other listing of a day's entries
@@ -388,6 +388,7 @@ export function TransposedTable({
                   markChars: spanStyle === "frame" ? spanMarks(bootstrap, event, [event]).chars : 0,
                 })),
               ),
+              track,
             );
             return (
               <tr key={row.targetId ?? "none"} data-target={row.targetId ?? ""}>
@@ -453,6 +454,8 @@ export function TransposedTable({
                           const label = spanLabel(spanModel.style, piece, textOf(event));
                           if (!label) return null;
                           const labelStyle = {
+                            "--origin": `--arrow-${piece.lane}`,
+                            "--lane": piece.lane,
                             "--span-color": spanColor(piece.lane, entryColorHex(event)),
                           } as CSSProperties;
                           const className = `transposed-event span-label${label.quiet ? " span-label-quiet" : ""} ${entryStyleClassName(entryStyleOf(event))}`;

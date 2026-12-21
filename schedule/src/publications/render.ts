@@ -13,7 +13,10 @@ import {
   lineSpanKey,
   lineSpanPeriod,
   spanColor,
-  spanFrameChunk,
+  spanFrameText,
+  spanFrameBounds,
+  spanFrameCopies,
+  spanAnchor,
   spanLabel,
   spanLaneCount,
   spanLinesFirst,
@@ -1344,6 +1347,8 @@ function spanCellHtml(
   dayLines: RichPrintLine[],
   dayKeys: (string | null)[],
   pieces: SpanPiece[],
+  track: number,
+  day: number,
   lineClass: string,
   vertical = false,
 ): { attrs: string; inner: string } {
@@ -1359,7 +1364,7 @@ function spanCellHtml(
       const piece = pieceByKey.get(key as string) as SpanPiece;
       const own = line.style.textColor ? ENTRY_TEXT_COLOR_HEX[line.style.textColor] : null;
       const color = spanColor(piece.lane, own);
-      const chunk = style === "frame" ? spanFrameChunk(piece, line.text) : "";
+      const chunk = style === "frame" ? spanFrameText(piece, line.text) : "";
       // 案B writes no label: the line's badge stands in the frame
       // on its first shown day, before the name (Issue #267
       // review), so the frame keeps room for it too.
@@ -1372,12 +1377,24 @@ function spanCellHtml(
       const badgeChars =
         (badge ? Array.from(badge.label).length + 1 : 0) +
         (mark ? (line.style.cancelled ? 3 : 0) + (line.style.movement?.label.length ?? 0) : 0);
-      frameHeight = Math.max(frameHeight, Array.from(chunk).length + badgeChars);
-      return `<div class="span-seg span-seg-${style}${spanPieceClasses(piece)}" style="left:${spanLaneLeft(style, piece.lane)};color:${color}" title="${esc(spanAccessibleText(piece, line.text))}">${
-        chunk
-          ? `<span class="span-frame-text">${badge ? badgeHtml(badge) : ""}${mark}${line.style.cancelled ? `<s>${esc(chunk)}</s>` : esc(chunk)}</span>`
-          : ""
-      }</div>`;
+      if (style === "frame") {
+        frameHeight = Math.max(
+          frameHeight,
+          Math.ceil((Array.from(chunk).length + badgeChars) / piece.shownCount),
+        );
+        if (piece.shownIndex !== 0) return "";
+        const bounds = spanFrameBounds(piece, track, day);
+        const copies = spanFrameCopies(piece)
+          .map((i) => {
+            const name = esc(i ? line.text : chunk);
+            return `<span class="span-frame-text">${i ? "" : (badge ? badgeHtml(badge) : "") + mark}${line.style.cancelled ? `<s>${name}</s>` : name}</span>`;
+          })
+          .join("");
+        return `<div class="span-seg span-seg-frame ${piece.startsBefore ? "span-cut-head" : "span-head"} ${piece.endsAfter ? "span-cut-tail" : "span-tail"}" style="left:${bounds.left};top:${bounds.top};bottom:${bounds.bottom};color:${color}" title="${esc(spanAccessibleText(piece, line.text))}"><span class="span-frame-flow">${copies}</span></div>`;
+      }
+      const origin =
+        style === "arrow" && piece.isStart ? `;top:anchor(--arrow-${piece.lane} bottom,3px)` : "";
+      return `<div class="span-seg span-seg-${style}${spanPieceClasses(piece)}" style="left:${spanLaneLeft(style, piece.lane)};color:${color}${origin}" title="${esc(spanAccessibleText(piece, line.text))}"></div>`;
     })
     .join("");
   const labels = spans
@@ -1387,6 +1404,8 @@ function spanCellHtml(
       if (!label) return "";
       const own = line.style.textColor ? ENTRY_TEXT_COLOR_HEX[line.style.textColor] : null;
       const tag = vertical ? "span" : "div";
+      if (style === "arrow")
+        return `<${tag} class="${vertical ? "v-strip " : ""}span-label${styleSuffix(line.style)}" style="--lane:${piece.lane};--origin:--arrow-${piece.lane};--span-color:${spanColor(piece.lane, own)}">${entryLineHtml(label.text, line.badge, line.style)}</${tag}>`;
       return `<${tag} class="${vertical ? "v-strip " : ""}span-label${label.quiet ? " span-label-quiet" : ""}${styleSuffix(line.style)}"><span class="span-dot" style="color:${spanColor(piece.lane, own)}"></span>${entryLineHtml(label.text, label.quiet ? null : line.badge, line.style)}</${tag}>`;
     })
     .join("");
@@ -1405,7 +1424,7 @@ function spanCellHtml(
   if (lanes === 0) return { attrs: "", inner: wrap(restHtml) };
   const height = frameHeight > 0 ? `;height:calc(${frameHeight} * 0.9em + 10px)` : "";
   return {
-    attrs: ` class="span-cell span-${style}" style="padding-left:${spanGutter(style, lanes)}${height}"`,
+    attrs: ` class="span-cell span-${style}" style="padding-left:${spanGutter(style, lanes)}${height}${style === "frame" ? `;anchor-name:${spanAnchor(track, day)}` : style === "arrow" ? `;--gutter:${spanGutter(style, lanes)}` : ""}"`,
     inner: `${segments}${wrap(`${labels}${restHtml}`)}`,
   };
 }
@@ -1751,7 +1770,7 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
       .map((day, dayIndex) => {
         const mark = dayMark(day, ctx);
         const cells = columns
-          .map((column) => {
+          .map((column, track) => {
             const plan = plans.get(column.id);
             if (plan && spanStyle) {
               const cell = spanCellHtml(
@@ -1759,6 +1778,8 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
                 plan.lines[dayIndex] ?? [],
                 plan.keys[dayIndex] ?? [],
                 plan.pieces[dayIndex] ?? [],
+                track,
+                dayIndex,
                 narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line",
                 column.verticalWriting === true,
               );
@@ -1991,6 +2012,27 @@ td.cal-cell.outside .cal-date { color: #aaa; font-weight: 400; }
 .cal-weekday.wd-sat { color: #2563eb; }
 .cal-weekday.wd-sun { color: #b91c1c; }
 td.span-cell { position: relative; }
+table:has(td.span-frame) { position: relative; anchor-scope: all; }
+td.span-cell.span-frame { position: static; }
+.span-frame-flow {
+  width:100%;height:100%;display:flex;flex-flow:column wrap;
+  align-content:flex-start;gap:2em 100%;overflow:hidden;
+}
+.span-frame-flow .span-frame-text {
+  flex:none; width:100%; box-sizing:border-box;white-space:nowrap;
+  text-align:start;writing-mode:vertical-rl;line-height:1.4;
+}
+td.span-arrow { anchor-scope: all; }
+.span-arrow .span-label {
+  anchor-name: var(--origin);
+  width:fit-content;
+  text-decoration:underline 2px var(--span-color);
+  text-underline-offset: 0.18em;
+}
+.span-arrow .span-label:not(.v-strip) { margin-left:calc(2px + var(--lane) * 8px - var(--gutter)); }
+td.span-frame .span-seg-frame { z-index: 1; }
+/* Mask day rules even when the printer omits backgrounds. */
+.span-seg-frame::before { content: ""; position: absolute; inset: 0; z-index: -1; border-left: calc(1.5em - 3px) solid white; }
 .span-seg { position: absolute; top: 0; bottom: 0; box-sizing: border-box; }
 .span-seg.span-head { top: 3px; }
 .span-seg.span-tail { bottom: 3px; }
