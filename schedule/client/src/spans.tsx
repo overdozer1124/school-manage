@@ -84,15 +84,18 @@ export function spanMarks(
   const badge = badgeDefinitionOf(bootstrap, entryBadgeIdOf(record));
   const files = members.length > 1 ? attachmentCountOf(members) : record["attachmentCount"];
   const hasFiles = typeof files === "number" && files > 0;
-  if (!badge && !hasFiles) return { node: null, chars: 0 };
+  const cancelled = record["cancelled"] === true;
+  if (!cancelled && !badge && !hasFiles) return { node: null, chars: 0 };
   return {
     node: (
       <span className="span-frame-marks">
+        {cancelled && <span className="entry-badge">中止</span>}
         {badge && <BadgeMark badge={badge} />}
         {hasFiles && <AttachmentMark record={{ attachmentCount: files }} />}
       </span>
     ),
-    chars: (badge ? Array.from(badge.label).length + 1 : 0) + (hasFiles ? 2 : 0),
+    chars:
+      (cancelled ? 3 : 0) + (badge ? Array.from(badge.label).length + 1 : 0) + (hasFiles ? 2 : 0),
   };
 }
 
@@ -291,7 +294,7 @@ export function SpanSegment({
   const inner = chunk ? (
     <span className="span-frame-text">
       {piece.shownIndex === 0 ? marks : null}
-      {chunk}
+      {record["cancelled"] === true ? <s>{chunk}</s> : chunk}
     </span>
   ) : null;
   if (!onOpen) {

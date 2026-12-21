@@ -429,6 +429,7 @@ export function CalendarGrid({
                           }}
                         >
                           <BadgedText
+                            cancelled={bar.record["cancelled"] === true}
                             text={bar.text}
                             badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(bar.record))}
                           />
@@ -443,6 +444,7 @@ export function CalendarGrid({
                           data-end={bar.end}
                         >
                           <BadgedText
+                            cancelled={bar.record["cancelled"] === true}
                             text={bar.text}
                             badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(bar.record))}
                           />
@@ -526,6 +528,7 @@ export function CalendarGrid({
                               }}
                             >
                               <BadgedText
+                                cancelled={line.record["cancelled"] === true}
                                 text={line.text}
                                 badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
                               />
@@ -537,6 +540,7 @@ export function CalendarGrid({
                               className={`grid-entry ${entryStyleClassName(entryStyleOf(line.record))}`}
                             >
                               <BadgedText
+                                cancelled={line.record["cancelled"] === true}
                                 text={line.text}
                                 badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
                               />

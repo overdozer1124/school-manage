@@ -384,6 +384,8 @@ function sameRecordContent(
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const key of keys) {
     if (except.has(key)) continue;
+    // Active records may omit the flag. Undo sends false to explicitly restore them.
+    if (key === "cancelled" && (a[key] === true) === (b[key] === true)) continue;
     if (JSON.stringify(a[key] ?? null) !== JSON.stringify(b[key] ?? null)) return false;
   }
   return true;
@@ -933,10 +935,24 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       }
       return;
     }
+    const restored = clone(target);
+    if (
+      (direction === "undo" ? step.after : step.before)?.["cancelled"] === true &&
+      !restored["cancelled"]
+    )
+      restored["cancelled"] = false;
     const result =
       step.subjectKind === "event"
-        ? await raw.updateEvent({ id: step.id, revision: liveRevision, event: clone(target) })
-        : await raw.updateAbsence({ id: step.id, revision: liveRevision, absence: clone(target) });
+        ? await raw.updateEvent({
+            id: step.id,
+            revision: liveRevision,
+            event: restored,
+          })
+        : await raw.updateAbsence({
+            id: step.id,
+            revision: liveRevision,
+            absence: restored,
+          });
     const newRevision = revisionOf(result.record);
     if (newRevision !== null) revisions.set(key, newRevision);
     cacheRecord(step.subjectKind, result.record);

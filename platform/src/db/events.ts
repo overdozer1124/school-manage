@@ -414,6 +414,7 @@ function toRecord(row: EventRow, children: Children): CalendarEventRecord {
     textColor: row.textColor as CalendarEventRecord["textColor"],
     bold: row.bold,
     badgeId: row.badgeId,
+    ...(row.cancelled ? { cancelled: true } : {}),
     certainty: row.certainty as CalendarEventRecord["certainty"],
     visibility: row.visibility as CalendarEventRecord["visibility"],
     targets,
@@ -626,6 +627,7 @@ export function createEventStore(db: Db): EventStore {
                 // plain (Issue #250, the purpose arrangement).
                 textColor: input.textColor ?? null,
                 bold: input.bold ?? false,
+                cancelled: input.cancelled === true,
                 // A create that does not send a badge reads as
                 // no badge (Issue #251, the same arrangement).
                 badgeId: input.badgeId ?? null,
@@ -716,6 +718,10 @@ export function createEventStore(db: Db): EventStore {
                   // false still clears.
                   textColor:
                     input.textColor === undefined ? existing[0].textColor : input.textColor,
+                  cancelled:
+                    (input.kind === "event" ||
+                      (input.kind === "other" && input.kindLabel !== null)) &&
+                    (input.cancelled ?? existing[0].cancelled),
                   bold: input.bold === undefined ? existing[0].bold : input.bold,
                   // The badge takes the same arrangement (Issue
                   // #251): an update that does not send one keeps

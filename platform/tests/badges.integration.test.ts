@@ -254,6 +254,44 @@ describe.skipIf(!url)("entry badges (Issue #251)", () => {
     await queryClient.end();
   });
 
+  for (const [path, build, id] of [
+    [EVENTS, dayEvent, "cancel-event"],
+    [ABSENCES, absenceInput, "cancel-trip"],
+  ] as const) {
+    it(`persists cancellation, a date edit and restoration for ${id}`, async () => {
+      const cookie = adminA();
+      const url = `${path}/${id}`;
+      expect((await api("POST", path, { cookie, body: build(id) })).status).toBe(201);
+      const move =
+        path === EVENTS
+          ? { startsOn: "2026-11-11", title: "変更" }
+          : { fromDate: "2026-11-11", toDate: "2026-11-11" };
+      for (const [revision, fields] of [
+        [1, { cancelled: true }],
+        [2, move],
+        [3, { ...move, cancelled: false }],
+      ] as const) {
+        expect(
+          (await api("PUT", url, { cookie, body: build(id, { revision, ...fields }) })).status,
+        ).toBe(200);
+        const read = await api("GET", url, { cookie });
+        expect(read.status).toBe(200);
+        expect(read.json.cancelled ?? false).toBe(revision !== 3);
+        if (revision > 1) expect(read.json).toMatchObject(move);
+      }
+    });
+  }
+  it("rejects cancellation of leave", async () => {
+    expect(
+      (
+        await api("POST", ABSENCES, {
+          cookie: adminA(),
+          body: absenceInput("cancel-leave", { kind: "leave", cancelled: true }),
+        })
+      ).status,
+    ).toBe(400);
+  });
+
   it("stores, reads back, replaces and clears an event's badge", async () => {
     const created = await api("POST", EVENTS, {
       cookie: editorA(),

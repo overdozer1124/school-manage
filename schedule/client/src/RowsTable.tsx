@@ -4,6 +4,7 @@ import { AttachmentMark } from "./AttachmentMark";
 import {
   BadgeMark,
   EntryText,
+  EntryTitle,
   StyledPartsText,
   StyledVerticalParts,
   VerticalParts,
@@ -684,7 +685,7 @@ export function TableBodyCell({
                       <BadgeMark badge={badge} />{" "}
                     </>
                   ) : null}
-                  {label.text}
+                  <EntryTitle text={label.text} cancelled={entry.record["cancelled"] === true} />
                 </span>
               );
             })}
@@ -700,7 +701,7 @@ export function TableBodyCell({
                       <BadgeMark badge={badge} />{" "}
                     </>
                   ) : null}
-                  {entry.text}
+                  <EntryTitle text={entry.text} cancelled={entry.record["cancelled"] === true} />
                 </span>
               );
             })}
@@ -739,7 +740,11 @@ export function TableBodyCell({
               className={`entry-line span-label${label.quiet ? " span-label-quiet" : ""} ${entryStyleClassName(entryStyleOf(entry.record))}`}
               ref={entryNarrowRef}
             >
-              <EntryText text={label.text} badge={null} />
+              <EntryText
+                cancelled={entry.record["cancelled"] === true}
+                text={label.text}
+                badge={null}
+              />
             </div>
           );
         })}
@@ -750,6 +755,7 @@ export function TableBodyCell({
             ref={entryNarrowRef}
           >
             <EntryText
+              cancelled={entry.record["cancelled"] === true}
               text={entry.text}
               badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
             />
@@ -789,7 +795,7 @@ export function TableBodyCell({
                   className={`entry-line ${entryStyleClassName(line.style)}`}
                   ref={entryNarrowRef}
                 >
-                  <EntryText text={line.text} badge={line.badge} />
+                  <EntryText cancelled={line.style.cancelled} text={line.text} badge={line.badge} />
                   {/* The clip mark (Issue #253): the lines stand
                       in the events' own order, so each line's
                       event is at hand. */}
@@ -920,7 +926,12 @@ export function UndecidedSection({ events }: { events: Record<string, unknown>[]
           {events.map((event, i) => (
             <li key={typeof event["id"] === "string" ? (event["id"] as string) : i}>
               <span className="undecided-title">
-                {typeof event["title"] === "string" ? (event["title"] as string) : "（無題）"}
+                <EntryTitle
+                  text={
+                    typeof event["title"] === "string" ? (event["title"] as string) : "（無題）"
+                  }
+                  cancelled={event["cancelled"] === true}
+                />
               </span>
               <span className="undecided-kind">
                 {event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}

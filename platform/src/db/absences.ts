@@ -222,6 +222,7 @@ function absenceToRecord(row: AbsenceRow): Absence {
     textColor: row.textColor as Absence["textColor"],
     bold: row.bold,
     badgeId: row.badgeId,
+    ...(row.cancelled ? { cancelled: true } : {}),
     createdBy: row.createdBy,
     confirmedBy: row.confirmedBy,
     confirmedAt: row.confirmedAt ? row.confirmedAt.toISOString() : null,
@@ -539,6 +540,7 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                 // plain (Issue #250, the purpose arrangement).
                 textColor: input.textColor ?? null,
                 bold: input.bold ?? false,
+                cancelled: input.kind === "business_trip" && input.cancelled === true,
                 // A create that does not send a badge reads as
                 // no badge (Issue #251, the same arrangement).
                 badgeId: input.badgeId ?? null,
@@ -620,6 +622,8 @@ export function createAbsenceStore(db: Db): AbsenceStore {
                   // the stored one; an explicit null / false
                   // still clears it.
                   textColor: input.textColor === undefined ? existing.textColor : input.textColor,
+                  cancelled:
+                    input.kind === "business_trip" && (input.cancelled ?? existing.cancelled),
                   bold: input.bold === undefined ? existing.bold : input.bold,
                   // The badge takes the same arrangement (Issue
                   // #251): an omitted badge keeps the stored one;

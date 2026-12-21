@@ -376,6 +376,7 @@ export function WeekTimeline({
         }}
       >
         <BadgedText
+          cancelled={entry.record["cancelled"] === true}
           text={entry.text}
           badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
         />
@@ -387,6 +388,7 @@ export function WeekTimeline({
         className={`${className} ${entryStyleClassName(entryStyleOf(entry.record))}`}
       >
         <BadgedText
+          cancelled={entry.record["cancelled"] === true}
           text={entry.text}
           badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
         />

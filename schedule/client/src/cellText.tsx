@@ -14,6 +14,16 @@ export function BadgeMark({ badge }: { badge: BadgeDefinitionData | null | undef
   return <span className={`entry-badge entry-badge-${badge.color}`}>{badge.label}</span>;
 }
 
+export function EntryTitle({ text, cancelled }: { text: string; cancelled?: boolean | undefined }) {
+  return cancelled ? (
+    <>
+      <span className="entry-badge">中止</span> <s>{text}</s>
+    </>
+  ) : (
+    <>{text}</>
+  );
+}
+
 /**
  * Display helpers for the text inside table cells. They only add
  * markup for the stylesheet: the text a cell carries (and so its
@@ -72,10 +82,12 @@ export function splitEntryTime(text: string): {
  * is left as it is.
  */
 export function EntryText({
+  cancelled,
   text,
   badge,
 }: {
   text: string;
+  cancelled?: boolean | undefined;
   /** The entry's badge (Issue #251): it stands before the
    *  title — after the time, when the line carries one — so
    *  the time column's alignment is untouched. */
@@ -90,7 +102,7 @@ export function EntryText({
             <BadgeMark badge={badge} />{" "}
           </>
         ) : null}
-        {text}
+        <EntryTitle text={text} cancelled={cancelled} />
       </>
     );
   return (
@@ -104,7 +116,9 @@ export function EntryText({
           <BadgeMark badge={badge} />{" "}
         </>
       ) : null}
-      <span className="entry-title">{split.title}</span>
+      <span className="entry-title">
+        <EntryTitle text={split.title} cancelled={cancelled} />
+      </span>
     </span>
   );
 }
@@ -116,18 +130,27 @@ export function EntryText({
  * after a leading time and before the title, the text itself
  * untouched around it.
  */
-export function BadgedText({ text, badge }: { text: string; badge?: BadgeDefinitionData | null }) {
-  if (!badge) return <>{text}</>;
+export function BadgedText({
+  text,
+  badge,
+  cancelled,
+}: {
+  cancelled?: boolean;
+  text: string;
+  badge?: BadgeDefinitionData | null;
+}) {
+  if (!badge && !cancelled) return <>{text}</>;
   const split = splitEntryTime(text);
-  if (!split)
-    return (
-      <>
-        <BadgeMark badge={badge} /> {text}
-      </>
-    );
+  if (!split) return <EntryText text={text} badge={badge ?? null} cancelled={cancelled} />;
   return (
     <>
-      {split.time} <BadgeMark badge={badge} /> {split.title}
+      {split.time}{" "}
+      {badge && (
+        <>
+          <BadgeMark badge={badge} />{" "}
+        </>
+      )}
+      <EntryTitle text={split.title} cancelled={cancelled} />
     </>
   );
 }
@@ -367,7 +390,7 @@ export function StyledVerticalParts({
               <BadgeMark badge={part.badge} />{" "}
             </>
           ) : null}
-          {part.text}
+          <EntryTitle text={part.text} cancelled={part.style.cancelled} />
         </span>
       ))}
     </span>
