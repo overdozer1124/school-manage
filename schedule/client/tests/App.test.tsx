@@ -1054,3 +1054,82 @@ describe("the header's session area (Issue #131)", () => {
     expect(screen.queryByRole("link", { name: "学校を選び直す" })).not.toBeInTheDocument();
   });
 });
+
+describe("staff month tabs (#291)", () => {
+  it.each([
+    ["month_rows", "month"],
+    ["two_column", "month"],
+    ["calendar_grid", "month"],
+    ["week_rows", "week"],
+    ["week_timeline", "week"],
+    ["year_columns", "year"],
+    ["transposed", "month"],
+    ["transposed", "week"],
+    ["transposed", "year"],
+  ] as const)(
+    "shows a text heading and the appropriate tabs for %s (%s)",
+    async (layout, periodScope) => {
+      const api = createDevApi();
+      const boot = await api.getBootstrap();
+      const source = boot.views.find(
+        (v) => v.layout === layout || (layout === "two_column" && v.layout === "month_rows"),
+      )!;
+      const view = { ...source, layout, periodScope };
+      const getRange = api.getRange;
+      render(
+        <App
+          api={{
+            ...api,
+            getBootstrap: async () => ({ ...boot, views: [view] }),
+            getRange: async (input) => ({ ...(await getRange(input)), view }),
+          }}
+          initialAnchor="2026-04-15"
+        />,
+      );
+      const heading = () => document.querySelector(".app-content .period-head-nav");
+      await waitFor(() => expect(heading()).toHaveTextContent("2026年度"));
+      expect(heading()?.querySelector("button")).toBeNull();
+      const tabs = screen.queryByRole("group", { name: "2026年度の月" });
+      if (periodScope === "year") {
+        expect(tabs).toBeNull();
+        return;
+      }
+      const buttons = within(tabs!).getAllByRole("button");
+      expect(buttons.map((b) => b.textContent)).toEqual(
+        [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3].map((m) => m + "月"),
+      );
+      expect(buttons[0]).toHaveAttribute("aria-current", "true");
+      fireEvent.click(buttons[11]!);
+      expect(buttons[11]).toHaveAttribute("aria-current", "true");
+      expect(buttons[0]).not.toHaveAttribute("aria-current");
+    },
+  );
+
+  it("maps January through March to the next year and follows sidebar steps both ways", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-04-15" />);
+    const tabs = await screen.findByRole("group", { name: "2026年度の月" });
+    for (const m of [1, 2, 3]) {
+      fireEvent.click(within(tabs).getByText(m + "月"));
+      await waitFor(() =>
+        expect(document.querySelector("tbody tr")).toHaveAttribute("data-date", `2027-0${m}-01`),
+      );
+    }
+    fireEvent.click(screen.getByRole("button", { name: "次の月" }));
+    expect(
+      within(await screen.findByRole("group", { name: "2027年度の月" })).getByText("4月"),
+    ).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("button", { name: "前の月" }));
+    expect(
+      within(await screen.findByRole("group", { name: "2026年度の月" })).getByText("3月"),
+    ).toHaveAttribute("aria-current", "true");
+  });
+
+  it("includes the previous month's days in the first week", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-04-15" />);
+    fireEvent.change(await screen.findByLabelText("表"), { target: { value: "view-week-staff" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "2026年度の月" })).getByText("5月"));
+    await waitFor(() =>
+      expect(document.querySelector("tbody tr")).toHaveAttribute("data-date", "2026-04-27"),
+    );
+  });
+});
