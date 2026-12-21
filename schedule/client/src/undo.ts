@@ -385,6 +385,7 @@ function sameRecordContent(
   for (const key of keys) {
     if (except.has(key)) continue;
     // Active records may omit the flag. Undo sends false to explicitly restore them.
+    if (key === "movementOrigin" || (key === "movedFrom" && !a[key] && !b[key])) continue;
     if (key === "cancelled" && (a[key] === true) === (b[key] === true)) continue;
     if (JSON.stringify(a[key] ?? null) !== JSON.stringify(b[key] ?? null)) return false;
   }
@@ -936,6 +937,8 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
       return;
     }
     const restored = clone(target);
+    if ((direction === "undo" ? step.after : step.before)?.["movedFrom"] && !restored["movedFrom"])
+      restored["movedFrom"] = null;
     if (
       (direction === "undo" ? step.after : step.before)?.["cancelled"] === true &&
       !restored["cancelled"]

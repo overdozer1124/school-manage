@@ -157,6 +157,7 @@ describe.skipIf(!url)("public read path", () => {
         kindLabel: null,
         datePrecision: "day",
         startsOn: DATE,
+        movedFrom: "2026-10-31",
         endsOn: DATE,
         time: null,
         locationId: null,
@@ -189,6 +190,7 @@ describe.skipIf(!url)("public read path", () => {
         kindLabel: null,
         datePrecision: "day",
         startsOn: DATE,
+        movedFrom: "2026-10-31",
         endsOn: DATE,
         time: null,
         locationId: null,
@@ -211,6 +213,7 @@ describe.skipIf(!url)("public read path", () => {
         kindLabel: null,
         datePrecision: "day",
         startsOn: DATE,
+        movedFrom: "2026-10-31",
         endsOn: DATE,
         time: null,
         locationId: null,
@@ -277,6 +280,14 @@ describe.skipIf(!url)("public read path", () => {
     expect(byId.json["name"]).toBe("B校");
     expect((await api(`${BASE}/school?slug=no-such&audience=family`)).status).toBe(404);
     expect((await api(`${BASE}/school?audience=family`)).status).toBe(400);
+  });
+
+  it("applies visibility to source dates outside the destination month", async () => {
+    const path = `${BASE}/calendar/events?schoolId=${A}&from=2026-10-31&to=2026-10-31&includeMoved=1`;
+    expect((await api(path + "&audience=family")).json.items).toEqual([
+      expect.objectContaining({ id: "ev-public", movedFrom: "2026-10-31", assignees: [] }),
+    ]);
+    expect((await api(path + "&audience=public")).json.items).toEqual([]);
   });
 
   it("events come back in the public shape: no assignees, no staff targets, no stamps", async () => {

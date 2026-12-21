@@ -178,7 +178,7 @@ export interface EventStore {
    */
   listRange(
     schoolId: string,
-    range: { from: string; to: string },
+    range: { from: string; to: string; includeMoved?: boolean },
     audience: Audience,
   ): Promise<CalendarEventRecord[]>;
   /** One event for an audience, or undefined when it does not exist
@@ -414,6 +414,7 @@ function toRecord(row: EventRow, children: Children): CalendarEventRecord {
     textColor: row.textColor as CalendarEventRecord["textColor"],
     bold: row.bold,
     badgeId: row.badgeId,
+    ...(row.movedFrom ? { movedFrom: row.movedFrom } : {}),
     ...(row.cancelled ? { cancelled: true } : {}),
     certainty: row.certainty as CalendarEventRecord["certainty"],
     visibility: row.visibility as CalendarEventRecord["visibility"],
@@ -432,11 +433,12 @@ function toRecord(row: EventRow, children: Children): CalendarEventRecord {
  * April 1 of that year). listRange still applies eventInRange in JS
  * afterwards, so the two definitions cannot drift apart observably.
  */
-function rangeCondition(range: { from: string; to: string }): SQL {
+function rangeCondition(range: { from: string; to: string; includeMoved?: boolean }): SQL {
   return sql`(
     (${events.datePrecision} in ('day', 'range')
       and ${events.startsOn} <= ${range.to}::date
       and coalesce(${events.endsOn}, ${events.startsOn}) >= ${range.from}::date)
+    or (${range.includeMoved === true} and ${events.datePrecision} in ('day', 'range') and ${events.movedFrom} between ${range.from}::date and ${range.to}::date)
     or (${events.datePrecision} = 'month'
       and date_trunc('month', ${events.startsOn})::date <= ${range.to}::date
       and (date_trunc('month', ${events.startsOn}) + interval '1 month - 1 day')::date >= ${range.from}::date)
@@ -451,7 +453,7 @@ export function createEventStore(db: Db): EventStore {
     source: Db | Transaction,
     schoolId: string,
     onlyId?: string,
-    range?: { from: string; to: string },
+    range?: { from: string; to: string; includeMoved?: boolean },
   ): Promise<CalendarEventRecord[]> {
     const eventRows = (await (source as unknown as LooseSource)
       .select()
@@ -545,7 +547,15 @@ export function createEventStore(db: Db): EventStore {
     async listRange(schoolId, range, audience) {
       const records = await loadRecords(db, schoolId, undefined, range);
       return filterVisible(
-        records.filter((record) => eventInRange(record, range.from, range.to)),
+        records.filter(
+          (record) =>
+            eventInRange(record, range.from, range.to) ||
+            (range.includeMoved &&
+              (record.datePrecision === "day" || record.datePrecision === "range") &&
+              record.movedFrom &&
+              range.from <= record.movedFrom &&
+              record.movedFrom <= range.to),
+        ),
         audience,
       )
         .sort(
@@ -627,6 +637,7 @@ export function createEventStore(db: Db): EventStore {
                 // plain (Issue #250, the purpose arrangement).
                 textColor: input.textColor ?? null,
                 bold: input.bold ?? false,
+                movedFrom: input.movedFrom ?? null,
                 cancelled: input.cancelled === true,
                 // A create that does not send a badge reads as
                 // no badge (Issue #251, the same arrangement).
@@ -718,6 +729,12 @@ export function createEventStore(db: Db): EventStore {
                   // false still clears.
                   textColor:
                     input.textColor === undefined ? existing[0].textColor : input.textColor,
+                  movedFrom:
+                    input.kind === "event" || (input.kind === "other" && input.kindLabel !== null)
+                      ? input.movedFrom === undefined
+                        ? existing[0].movedFrom
+                        : input.movedFrom
+                      : null,
                   cancelled:
                     (input.kind === "event" ||
                       (input.kind === "other" && input.kindLabel !== null)) &&

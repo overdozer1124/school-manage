@@ -1,3 +1,4 @@
+import { entryMarks } from "@school-manage/calendar-types";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import {
   ENTRY_TEXT_COLOR_HEX,
@@ -84,18 +85,22 @@ export function spanMarks(
   const badge = badgeDefinitionOf(bootstrap, entryBadgeIdOf(record));
   const files = members.length > 1 ? attachmentCountOf(members) : record["attachmentCount"];
   const hasFiles = typeof files === "number" && files > 0;
-  const cancelled = record["cancelled"] === true;
-  if (!cancelled && !badge && !hasFiles) return { node: null, chars: 0 };
+  const { cancelled, movement } = entryMarks(record);
+  if (!movement && !cancelled && !badge && !hasFiles) return { node: null, chars: 0 };
   return {
     node: (
       <span className="span-frame-marks">
+        {movement && <small>{movement.label}</small>}
         {cancelled && <span className="entry-badge">中止</span>}
         {badge && <BadgeMark badge={badge} />}
         {hasFiles && <AttachmentMark record={{ attachmentCount: files }} />}
       </span>
     ),
     chars:
-      (cancelled ? 3 : 0) + (badge ? Array.from(badge.label).length + 1 : 0) + (hasFiles ? 2 : 0),
+      (movement?.label.length ?? 0) +
+      (cancelled ? 3 : 0) +
+      (badge ? Array.from(badge.label).length + 1 : 0) +
+      (hasFiles ? 2 : 0),
   };
 }
 

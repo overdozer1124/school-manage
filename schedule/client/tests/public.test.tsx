@@ -143,6 +143,17 @@ describe("public viewing screen (Issue #41)", () => {
     expect(screen.queryByRole("button", { name: "発行・印刷" })).not.toBeInTheDocument();
   });
 
+  it("shows a struck original date on the public table", async () => {
+    const range = structuredClone(RANGE);
+    Object.assign(range.days[0]!.events[0]!, {
+      movementOrigin: true,
+      movedFrom: "2026-10-31",
+      startsOn: "2026-11-01",
+    });
+    render(<PublicApp api={fakeApi({ getPublicRange: async () => range })} />);
+    expect(await screen.findByText("→ 11月1日へ移動")).toBeInTheDocument();
+    expect(screen.getByText("運動会").tagName).toBe("S");
+  });
   it("marks a cancelled event on the read-only public table", async () => {
     const range = structuredClone(RANGE);
     range.days[0]!.events[0]!["cancelled"] = true;

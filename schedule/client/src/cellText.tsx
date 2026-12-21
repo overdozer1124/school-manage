@@ -1,3 +1,4 @@
+import { type EntryMarks } from "@school-manage/calendar-types";
 import { Fragment } from "react";
 import { entryStyleClassName, type DailyCellPart } from "./lib";
 import type { BadgeDefinitionData } from "./types";
@@ -14,13 +15,30 @@ export function BadgeMark({ badge }: { badge: BadgeDefinitionData | null | undef
   return <span className={`entry-badge entry-badge-${badge.color}`}>{badge.label}</span>;
 }
 
-export function EntryTitle({ text, cancelled }: { text: string; cancelled?: boolean | undefined }) {
-  return cancelled ? (
+export function EntryTitle({
+  text,
+  cancelled,
+  movement,
+}: {
+  text: string;
+  movement?: EntryMarks["movement"];
+  cancelled?: boolean | undefined;
+}) {
+  return movement?.origin ? (
     <>
-      <span className="entry-badge">中止</span> <s>{text}</s>
+      <s>{text}</s> <small>{movement.label}</small>
     </>
   ) : (
-    <>{text}</>
+    <>
+      {cancelled ? (
+        <>
+          <span className="entry-badge">中止</span> <s>{text}</s>
+        </>
+      ) : (
+        <>{text}</>
+      )}
+      {movement && <small> {movement.label}</small>}
+    </>
   );
 }
 
@@ -82,11 +100,13 @@ export function splitEntryTime(text: string): {
  * is left as it is.
  */
 export function EntryText({
+  movement,
   cancelled,
   text,
   badge,
 }: {
   text: string;
+  movement?: EntryMarks["movement"];
   cancelled?: boolean | undefined;
   /** The entry's badge (Issue #251): it stands before the
    *  title — after the time, when the line carries one — so
@@ -102,7 +122,7 @@ export function EntryText({
             <BadgeMark badge={badge} />{" "}
           </>
         ) : null}
-        <EntryTitle text={text} cancelled={cancelled} />
+        <EntryTitle text={text} movement={movement} cancelled={cancelled} />
       </>
     );
   return (
@@ -117,7 +137,7 @@ export function EntryText({
         </>
       ) : null}
       <span className="entry-title">
-        <EntryTitle text={split.title} cancelled={cancelled} />
+        <EntryTitle text={split.title} movement={movement} cancelled={cancelled} />
       </span>
     </span>
   );
@@ -133,15 +153,20 @@ export function EntryText({
 export function BadgedText({
   text,
   badge,
+  movement,
   cancelled,
 }: {
+  movement?: EntryMarks["movement"];
   cancelled?: boolean;
   text: string;
   badge?: BadgeDefinitionData | null;
 }) {
-  if (!badge && !cancelled) return <>{text}</>;
+  if (!badge && !cancelled && !movement) return <>{text}</>;
   const split = splitEntryTime(text);
-  if (!split) return <EntryText text={text} badge={badge ?? null} cancelled={cancelled} />;
+  if (!split)
+    return (
+      <EntryText text={text} badge={badge ?? null} movement={movement} cancelled={cancelled} />
+    );
   return (
     <>
       {split.time}{" "}
@@ -150,7 +175,7 @@ export function BadgedText({
           <BadgeMark badge={badge} />{" "}
         </>
       )}
-      <EntryTitle text={split.title} cancelled={cancelled} />
+      <EntryTitle text={split.title} movement={movement} cancelled={cancelled} />
     </>
   );
 }

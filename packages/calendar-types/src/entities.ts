@@ -249,6 +249,7 @@ const eventFields = {
    *  drawn. Chosen per entry, in the input and detail screens. */
   badgeId: nonEmptyString.nullable(),
   cancelled: z.boolean().optional(),
+  movedFrom: dateStringSchema.nullable().optional(),
   certainty: certaintySchema,
   visibility: visibilitySchema,
   targets: z.array(targetRefSchema),
@@ -356,8 +357,11 @@ export const calendarEventInputSchema = z
   .superRefine(checkEventDates)
   // Provisional trips are stored as labelled "other" events until a traveller is chosen.
   .refine(
-    (v) => !v.cancelled || v.kind === "event" || (v.kind === "other" && v.kindLabel !== null),
-    "only events and provisional trips can be cancelled",
+    (v) =>
+      (!v.cancelled && !v.movedFrom) ||
+      v.kind === "event" ||
+      (v.kind === "other" && v.kindLabel !== null),
+    "only events and provisional trips can be cancelled or marked as moved",
   );
 export type CalendarEventInput = z.infer<typeof calendarEventInputSchema>;
 
@@ -402,6 +406,7 @@ const absenceBase = {
    *  (canViewAbsenceBadge). */
   badgeId: nonEmptyString.nullable(),
   cancelled: z.boolean().optional(),
+  movedFrom: dateStringSchema.nullable().optional(),
 };
 
 /** The absence's own texts. For a leave absence these are private in
@@ -469,7 +474,10 @@ export const absenceInputSchema = z
     ...absenceTexts,
     subdivisionKey: nonEmptyString.nullable(),
   })
-  .refine((v) => !v.cancelled || v.kind === "business_trip", "only trips can be cancelled")
+  .refine(
+    (v) => (!v.cancelled && !v.movedFrom) || v.kind === "business_trip",
+    "only trips can be cancelled or marked as moved",
+  )
   .refine((v) => v.toDate >= v.fromDate, { message: "toDate must not be before fromDate" });
 export type AbsenceInput = z.infer<typeof absenceInputSchema>;
 

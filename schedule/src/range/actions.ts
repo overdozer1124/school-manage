@@ -1,3 +1,4 @@
+import { movementOrigin } from "@school-manage/calendar-types";
 import { defineActions } from "@school-manage/platform-client";
 import {
   audienceColumns,
@@ -202,13 +203,15 @@ export async function computeRange(
     platformItems(platformClient, `${HOLIDAYS_PATH}?${range}`, input.cookie),
     platformItems(
       platformClient,
-      `${EVENTS_PATH}?${range}&audience=${view.audience}`,
+      `${EVENTS_PATH}?${range}&audience=${view.audience}&includeMoved=1`,
       input.cookie,
     ),
     // Absences are staff dynamics (DESIGN schedule 5.2
     // scenario 8): a non-staff view never receives them, so
     // the platform is not even asked.
-    staffView ? platformItems(platformClient, `${ABSENCES_PATH}?${range}`, input.cookie) : [],
+    staffView
+      ? platformItems(platformClient, `${ABSENCES_PATH}?${range}&includeMoved=1`, input.cookie)
+      : [],
     dailyValuesStore.getDailyValues(db, schoolId, {
       from: input.from,
       to: input.to,
@@ -328,6 +331,8 @@ export async function computeRange(
       endsOn: stringField(event, "endsOn"),
     });
     if (!span) continue;
+    const origin = movementOrigin(event, span.start);
+    if (origin) pushOn(origin.date, "events", origin.record);
     for (const date of dates) {
       if (date >= span.start && date <= span.end) pushOn(date, "events", event);
     }
@@ -340,6 +345,8 @@ export async function computeRange(
     const fromDate = stringField(absence, "fromDate");
     const toDate = stringField(absence, "toDate");
     if (!fromDate || !toDate) continue;
+    const origin = movementOrigin(absence, fromDate);
+    if (origin) pushOn(origin.date, "absences", origin.record);
     for (const date of dates) {
       if (date >= fromDate && date <= toDate) pushOn(date, "absences", absence);
     }

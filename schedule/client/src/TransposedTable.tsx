@@ -1,3 +1,4 @@
+import { entryMarks } from "@school-manage/calendar-types";
 import {
   useRef,
   useState,
@@ -464,11 +465,7 @@ export function TransposedTable({
                               onPointerDown={grabOf(event)}
                               onClick={openOf(event)}
                             >
-                              <EntryText
-                                cancelled={event["cancelled"] === true}
-                                text={label.text}
-                                badge={null}
-                              />
+                              <EntryText {...entryMarks(event)} text={label.text} badge={null} />
                             </button>
                           ) : (
                             <span
@@ -476,11 +473,7 @@ export function TransposedTable({
                               className={className}
                               style={labelStyle}
                             >
-                              <EntryText
-                                cancelled={event["cancelled"] === true}
-                                text={label.text}
-                                badge={null}
-                              />
+                              <EntryText {...entryMarks(event)} text={label.text} badge={null} />
                             </span>
                           );
                         })}
@@ -503,7 +496,7 @@ export function TransposedTable({
                             onClick={() => openEventDetail(event, day)}
                           >
                             <EntryText
-                              cancelled={event["cancelled"] === true}
+                              {...entryMarks(event)}
                               text={text}
                               badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
                             />
@@ -516,7 +509,7 @@ export function TransposedTable({
                             ref={entryNarrowRef}
                           >
                             <EntryText
-                              cancelled={event["cancelled"] === true}
+                              {...entryMarks(event)}
                               text={text}
                               badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
                             />

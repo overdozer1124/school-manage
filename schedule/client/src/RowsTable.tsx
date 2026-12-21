@@ -1,3 +1,4 @@
+import { entryMarks } from "@school-manage/calendar-types";
 import { COL_HEAD_CLASS, COL_HEAD_LABEL_CLASS, useHeadingFit } from "./headingFit";
 import { useRef, useState, type CSSProperties } from "react";
 import { AttachmentMark } from "./AttachmentMark";
@@ -685,7 +686,7 @@ export function TableBodyCell({
                       <BadgeMark badge={badge} />{" "}
                     </>
                   ) : null}
-                  <EntryTitle text={label.text} cancelled={entry.record["cancelled"] === true} />
+                  <EntryTitle text={label.text} {...entryMarks(entry.record)} />
                 </span>
               );
             })}
@@ -701,7 +702,7 @@ export function TableBodyCell({
                       <BadgeMark badge={badge} />{" "}
                     </>
                   ) : null}
-                  <EntryTitle text={entry.text} cancelled={entry.record["cancelled"] === true} />
+                  <EntryTitle text={entry.text} {...entryMarks(entry.record)} />
                 </span>
               );
             })}
@@ -740,11 +741,7 @@ export function TableBodyCell({
               className={`entry-line span-label${label.quiet ? " span-label-quiet" : ""} ${entryStyleClassName(entryStyleOf(entry.record))}`}
               ref={entryNarrowRef}
             >
-              <EntryText
-                cancelled={entry.record["cancelled"] === true}
-                text={label.text}
-                badge={null}
-              />
+              <EntryText {...entryMarks(entry.record)} text={label.text} badge={null} />
             </div>
           );
         })}
@@ -755,7 +752,7 @@ export function TableBodyCell({
             ref={entryNarrowRef}
           >
             <EntryText
-              cancelled={entry.record["cancelled"] === true}
+              {...entryMarks(entry.record)}
               text={entry.text}
               badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
             />
@@ -795,7 +792,12 @@ export function TableBodyCell({
                   className={`entry-line ${entryStyleClassName(line.style)}`}
                   ref={entryNarrowRef}
                 >
-                  <EntryText cancelled={line.style.cancelled} text={line.text} badge={line.badge} />
+                  <EntryText
+                    movement={line.style.movement}
+                    cancelled={line.style.cancelled}
+                    text={line.text}
+                    badge={line.badge}
+                  />
                   {/* The clip mark (Issue #253): the lines stand
                       in the events' own order, so each line's
                       event is at hand. */}
@@ -930,7 +932,7 @@ export function UndecidedSection({ events }: { events: Record<string, unknown>[]
                   text={
                     typeof event["title"] === "string" ? (event["title"] as string) : "（無題）"
                   }
-                  cancelled={event["cancelled"] === true}
+                  {...entryMarks(event)}
                 />
               </span>
               <span className="undecided-kind">

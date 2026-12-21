@@ -1818,6 +1818,18 @@ describe("entry badges in the issued document (Issue #251)", () => {
     return base;
   };
 
+  it("freezes movement marks at issue time", () => {
+    const data = docInput();
+    const event = data.range.days[0]!.events[0]!;
+    Object.assign(event, { startsOn: "2026-11-02", movedFrom: "2026-10-31", movementOrigin: true });
+    const source = renderPublicationDocument(data);
+    delete event["movementOrigin"];
+    const destination = renderPublicationDocument(data);
+    delete event["movedFrom"];
+    expect(renderPublicationDocument(data)).not.toContain("から移動");
+    expect(source).toContain("<s>避難訓練</s> <small>→ 11月2日へ移動</small>");
+    expect(destination).toContain("<small>10月31日から移動</small>");
+  });
   it("freezes cancellation in the issued HTML without striking the time or badge", () => {
     const data = docInput();
     const event = data.range.days[0]!.events[0]!;

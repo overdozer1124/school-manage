@@ -106,6 +106,7 @@ export const publicCalendarEventSchema = z.object({
   textColor: entryTextColorSchema.nullable(),
   bold: z.boolean(),
   cancelled: z.boolean().optional(),
+  movedFrom: dateStringSchema.nullable().optional(),
   /** The badge on the event (Issue #251): the id of one of the
    *  school's badge definitions, or null. The badge is a mark,
    *  not content — a word and a colour from the school's own

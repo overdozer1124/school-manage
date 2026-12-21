@@ -1,3 +1,4 @@
+import { movementOrigin, entryMarks } from "@school-manage/calendar-types";
 import {
   isGradeLunch,
   audienceColumns,
@@ -993,9 +994,14 @@ function fixtureProvisionals(): Record<string, unknown>[] {
  *  time stands in the fixed time column, so the dev document's
  *  titles line up the way the issued document's do (Issue
  *  #191). The line's text is unchanged. */
-function devEntryLineHtml(line: string, cancelled = false): string {
+function devEntryLineHtml(line: string, record: Record<string, unknown>): string {
+  const { cancelled, movement } = entryMarks(record);
   const title = (text: string) =>
-    cancelled ? `<span class="entry-badge">中止</span> <s>${escHtml(text)}</s>` : escHtml(text);
+    (movement?.origin
+      ? `<s>${escHtml(text)}</s>`
+      : cancelled
+        ? `<span class="entry-badge">中止</span> <s>${escHtml(text)}</s>`
+        : escHtml(text)) + (movement ? ` <small>${escHtml(movement.label)}</small>` : "");
   const split = splitEntryTime(line);
   if (!split) return title(line);
   const timeHtml =
@@ -1050,7 +1056,7 @@ function claimedEventKindsOf(
  * the dev document's texts.
  */
 function devCellLines(input: {
-  entry?: (text: string, cancelled: boolean) => string;
+  entry?: (text: string, record: Record<string, unknown>) => string;
   bootstrap: BootstrapData;
   staffView: boolean;
   claimedEventKinds: Set<string>;
@@ -1080,9 +1086,7 @@ function devCellLines(input: {
         const kind = typeof e["kind"] === "string" ? (e["kind"] as string) : null;
         return kind === null || !claimedEventKinds.has(kind);
       })
-      .map((e) =>
-        entry(`${eventTimeText(e, showEventTime)}${eventTitle(e)}`, e["cancelled"] === true),
-      );
+      .map((e) => entry(`${eventTimeText(e, showEventTime)}${eventTitle(e)}`, e));
   }
   if (column.sourceKind === "daily_item") {
     const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
@@ -1099,14 +1103,14 @@ function devCellLines(input: {
               const provisional = provisionalTemplateOf(e, bootstrap);
               return provisional !== null && provisional.key !== leave?.key;
             })
-            .map((e) => entry(provisionalLineText(e, bootstrap), e["cancelled"] === true)),
+            .map((e) => entry(provisionalLineText(e, bootstrap), e)),
           ...(staffView
             ? absenceDisplayEntries(
                 leave ? day.absences.filter((a) => a["kind"] !== leave.kindCode) : day.absences,
                 bootstrap,
                 day.date,
                 showEventTime,
-              ).map((e) => entry(e.text, e.record["cancelled"] === true))
+              ).map((e) => entry(e.text, e.record))
             : []),
         ];
       }
@@ -1116,23 +1120,21 @@ function devCellLines(input: {
         return [
           ...day.events
             .filter((e) => provisionalTemplateOf(e, bootstrap)?.key === bound.key)
-            .map((e) => entry(provisionalLineText(e, bootstrap), e["cancelled"] === true)),
+            .map((e) => entry(provisionalLineText(e, bootstrap), e)),
           ...(staffView
             ? absenceDisplayEntries(
                 day.absences.filter((a) => a["kind"] === bound.kindCode),
                 bootstrap,
                 day.date,
                 showEventTime,
-              ).map((e) => entry(e.text, e.record["cancelled"] === true))
+              ).map((e) => entry(e.text, e.record))
             : []),
         ];
       }
       const kindCode = bound?.kindCode ?? "event";
       return day.events
         .filter((e) => e["kind"] === kindCode)
-        .map((e) =>
-          entry(`${eventTimeText(e, showEventTime)}${eventTitle(e)}`, e["cancelled"] === true),
-        );
+        .map((e) => entry(`${eventTimeText(e, showEventTime)}${eventTitle(e)}`, e));
     }
     const text = dailyCellText(day, column, bootstrap);
     // A column whose parts stand one per line (Issue #240)
@@ -1181,12 +1183,10 @@ function devCalendarLines(input: {
     const text = provisionalTemplateOf(event, bootstrap)
       ? provisionalLineText(event, bootstrap)
       : `${eventTimeText(event, showEventTime)}${eventTitle(event)}`;
-    lines.push(input.html ? devEntryLineHtml(text, event["cancelled"] === true) : text);
+    lines.push(input.html ? devEntryLineHtml(text, event) : text);
   }
   for (const entry of absenceDisplayEntries(day.absences, bootstrap, day.date, showEventTime)) {
-    lines.push(
-      input.html ? devEntryLineHtml(entry.text, entry.record["cancelled"] === true) : entry.text,
-    );
+    lines.push(input.html ? devEntryLineHtml(entry.text, entry.record) : entry.text);
   }
   for (const column of columns) {
     if (column.sourceKind !== "daily_item") continue;
@@ -1511,7 +1511,7 @@ ${days.map(rowFor).join("\n")}
           .flatMap((group) =>
             group.events.map(
               (event) =>
-                `<li>${devEntryLineHtml(eventTitle(event), event["cancelled"] === true)}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`,
+                `<li>${devEntryLineHtml(eventTitle(event), event)}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`,
             ),
           )
           .join("")}</ul></section>`
@@ -2392,21 +2392,31 @@ export function createDevApi(
       return {
         ...base,
         events: state.events
+          .flatMap((e) => {
+            const origin = movementOrigin(e, String(e["startsOn"]));
+            return origin?.date === date ? [e, origin.record] : [e];
+          })
           .filter(
             (e) =>
-              typeof e["startsOn"] === "string" &&
-              typeof e["endsOn"] === "string" &&
-              (e["startsOn"] as string) <= date &&
-              date <= (e["endsOn"] as string),
+              e["movementOrigin"] === true ||
+              (typeof e["startsOn"] === "string" &&
+                typeof e["endsOn"] === "string" &&
+                (e["startsOn"] as string) <= date &&
+                date <= (e["endsOn"] as string)),
           )
           .map((e) => withAttachmentCount(e, "event")),
         absences: state.absences
+          .flatMap((a) => {
+            const origin = movementOrigin(a, String(a["fromDate"]));
+            return origin?.date === date ? [a, origin.record] : [a];
+          })
           .filter(
             (a) =>
-              typeof a["fromDate"] === "string" &&
-              typeof a["toDate"] === "string" &&
-              (a["fromDate"] as string) <= date &&
-              date <= (a["toDate"] as string),
+              a["movementOrigin"] === true ||
+              (typeof a["fromDate"] === "string" &&
+                typeof a["toDate"] === "string" &&
+                (a["fromDate"] as string) <= date &&
+                date <= (a["toDate"] as string)),
           )
           .map((a) => withAttachmentCount(a, "absence")),
         dailyValues: state.daily.get(date) ?? base.dailyValues,
@@ -2634,6 +2644,9 @@ export function createDevApi(
           input.event["textColor"] === undefined
             ? (existing["textColor"] ?? null)
             : input.event["textColor"],
+        movementOrigin: undefined,
+        movedFrom:
+          input.event["movedFrom"] === undefined ? existing["movedFrom"] : input.event["movedFrom"],
         cancelled: input.event["cancelled"] ?? existing["cancelled"] ?? false,
         bold: input.event["bold"] === undefined ? (existing["bold"] ?? false) : input.event["bold"],
         // An omitted badge keeps the stored one too (Issue #251).
@@ -2700,6 +2713,11 @@ export function createDevApi(
           input.absence["textColor"] === undefined
             ? (existing["textColor"] ?? null)
             : input.absence["textColor"],
+        movementOrigin: undefined,
+        movedFrom:
+          input.absence["movedFrom"] === undefined
+            ? existing["movedFrom"]
+            : input.absence["movedFrom"],
         cancelled: input.absence["cancelled"] ?? existing["cancelled"] ?? false,
         bold:
           input.absence["bold"] === undefined ? (existing["bold"] ?? false) : input.absence["bold"],

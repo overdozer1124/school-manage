@@ -1,3 +1,4 @@
+import { entryMarks } from "@school-manage/calendar-types";
 import {
   useEffect,
   useRef,
@@ -1156,12 +1157,12 @@ export function EntryCell({
               openDetail(subjectKind, record);
             }}
           >
-            <EntryText cancelled={record["cancelled"] === true} text={text} badge={badge} />
+            <EntryText {...entryMarks(record)} text={text} badge={badge} />
             <AttachmentMark record={markRecord} />
           </button>
         ) : (
           <span className={`entry-text${styleClass ? ` ${styleClass}` : ""}`}>
-            <EntryText cancelled={record["cancelled"] === true} text={text} badge={badge} />
+            <EntryText {...entryMarks(record)} text={text} badge={badge} />
             <AttachmentMark record={markRecord} />
           </span>
         )}
@@ -1504,7 +1505,7 @@ export function EntryCell({
                       }}
                     >
                       <EntryText
-                        cancelled={member["cancelled"] === true}
+                        {...entryMarks(member)}
                         text={absenceLineText(member, bootstrap, showEventTime !== false)}
                         badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(member))}
                       />

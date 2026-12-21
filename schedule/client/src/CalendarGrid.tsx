@@ -1,3 +1,4 @@
+import { entryMarks } from "@school-manage/calendar-types";
 import { Fragment, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
 import { AttachmentMark } from "./AttachmentMark";
@@ -96,6 +97,8 @@ function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
   const showTime = showEventTimeOf(range.view);
   const byId = new Map<string, GridEntry>();
   const add = (entry: GridEntry) => {
+    // Day lines draw the origin. It shares the actual bar's id.
+    if (entry.record["movementOrigin"]) return;
     const id = stringField(entry.record, "id") ?? `${entry.start}|${entry.text}`;
     if (!byId.has(id)) byId.set(id, entry);
   };
@@ -279,7 +282,10 @@ export function CalendarGrid({
    *  (they keep their own editors), and a Viewer changes no
    *  events at all. */
   const grabbable = (entry: GridEntry): boolean =>
-    drag !== undefined && entry.subjectKind === "event" && canOpen(entry);
+    drag !== undefined &&
+    !entry.record["movementOrigin"] &&
+    entry.subjectKind === "event" &&
+    canOpen(entry);
 
   /** The day a press on a period bar grabs: the bar is one
    *  element across its days, so the grabbed day is the week
@@ -429,7 +435,7 @@ export function CalendarGrid({
                           }}
                         >
                           <BadgedText
-                            cancelled={bar.record["cancelled"] === true}
+                            {...entryMarks(bar.record)}
                             text={bar.text}
                             badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(bar.record))}
                           />
@@ -444,7 +450,7 @@ export function CalendarGrid({
                           data-end={bar.end}
                         >
                           <BadgedText
-                            cancelled={bar.record["cancelled"] === true}
+                            {...entryMarks(bar.record)}
                             text={bar.text}
                             badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(bar.record))}
                           />
@@ -528,7 +534,7 @@ export function CalendarGrid({
                               }}
                             >
                               <BadgedText
-                                cancelled={line.record["cancelled"] === true}
+                                {...entryMarks(line.record)}
                                 text={line.text}
                                 badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
                               />
@@ -540,7 +546,7 @@ export function CalendarGrid({
                               className={`grid-entry ${entryStyleClassName(entryStyleOf(line.record))}`}
                             >
                               <BadgedText
-                                cancelled={line.record["cancelled"] === true}
+                                {...entryMarks(line.record)}
                                 text={line.text}
                                 badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
                               />

@@ -83,6 +83,7 @@ function dateField(record: Record<string, unknown>, key: string): string | null 
  *  range precision with an end after its start. A month or an
  *  undecided event never stands on a day, so it is never one. */
 export function eventSpanPeriod(record: Record<string, unknown>): SpanPeriod | null {
+  if (record["movementOrigin"]) return null;
   const precision = record["datePrecision"];
   if (precision === "month" || precision === "undecided") return null;
   const from = dateField(record, "startsOn");
@@ -93,6 +94,7 @@ export function eventSpanPeriod(record: Record<string, unknown>): SpanPeriod | n
 
 /** An absence's period when it covers more than one day. */
 export function absenceSpanPeriod(record: Record<string, unknown>): SpanPeriod | null {
+  if (record["movementOrigin"]) return null;
   const from = dateField(record, "fromDate");
   const to = dateField(record, "toDate");
   if (from === null || to === null || to <= from) return null;

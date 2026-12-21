@@ -152,8 +152,8 @@ export function createEventActions(db: Db, platformClient: PlatformApiClient) {
   }
 
   // Only schedule knows which school-defined label denotes a provisional trip.
-  async function checkProvisionalCancellation(schoolId: string, event: Record<string, unknown>) {
-    if (event["cancelled"] !== true || event["kind"] !== "other") return;
+  async function checkProvisionalMarks(schoolId: string, event: Record<string, unknown>) {
+    if ((event["cancelled"] !== true && !event["movedFrom"]) || event["kind"] !== "other") return;
     const templates = await templatesStore.getKindTemplates(db, schoolId);
     const template = templates.find(
       (t) => t.subjectKind === "absence" && t.name === event["kindLabel"],
@@ -172,7 +172,7 @@ export function createEventActions(db: Db, platformClient: PlatformApiClient) {
 
     createEvent: platformAction("event.write", async ({ auth, request }) => {
       const input = createEventInputSchema.parse(request);
-      await checkProvisionalCancellation(auth.schoolId, input.event);
+      await checkProvisionalMarks(auth.schoolId, input.event);
       const record = await relay("POST", EVENTS_PATH, input.cookie, input.event);
       const values = input.values
         ? await saveValuesAfterPlatformSave(auth, "event", input.event.id, input.values, record)
@@ -182,7 +182,7 @@ export function createEventActions(db: Db, platformClient: PlatformApiClient) {
 
     updateEvent: platformAction("event.write", async ({ auth, request }) => {
       const input = updateEventInputSchema.parse(request);
-      await checkProvisionalCancellation(auth.schoolId, input.event);
+      await checkProvisionalMarks(auth.schoolId, input.event);
       const body = { ...input.event, id: input.id, revision: input.revision };
       const record = await relay(
         "PUT",
