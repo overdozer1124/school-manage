@@ -544,7 +544,13 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       // certainty below.
       const stored = flags.isWriter
         ? input
-        : { ...input, textColor: undefined, bold: undefined, badgeId: undefined };
+        : {
+            ...input,
+            textColor: undefined,
+            bold: undefined,
+            badgeId: undefined,
+            cancelled: undefined,
+          };
       const created = await deps.absenceStore.create(
         stored,
         { userId: authed.claims.personId, via: "platform" },
@@ -614,6 +620,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
             textColor: existing.textColor,
             bold: existing.bold,
             badgeId: existing.badgeId,
+            cancelled: existing.cancelled,
           };
       const updated = await deps.absenceStore.update(
         { ...styledInput, revision },

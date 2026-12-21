@@ -143,6 +143,14 @@ describe("public viewing screen (Issue #41)", () => {
     expect(screen.queryByRole("button", { name: "発行・印刷" })).not.toBeInTheDocument();
   });
 
+  it("marks a cancelled event on the read-only public table", async () => {
+    const range = structuredClone(RANGE);
+    range.days[0]!.events[0]!["cancelled"] = true;
+    render(<PublicApp api={fakeApi({ getPublicRange: async () => range })} />);
+    expect(await screen.findByText("中止")).toHaveClass("entry-badge");
+    expect(screen.getByText("運動会").tagName).toBe("S");
+  });
+
   it("draws an entry's badge on the public table (Issue #251 review)", async () => {
     // The public bundle carries the school's badge definitions
     // and the entries' badge ids; the reshaped bootstrap must

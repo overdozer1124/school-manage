@@ -248,6 +248,7 @@ const eventFields = {
    *  its colour are read off the definition where the entry is
    *  drawn. Chosen per entry, in the input and detail screens. */
   badgeId: nonEmptyString.nullable(),
+  cancelled: z.boolean().optional(),
   certainty: certaintySchema,
   visibility: visibilitySchema,
   targets: z.array(targetRefSchema),
@@ -352,7 +353,12 @@ export const calendarEventInputSchema = z
     bold: z.boolean().optional(),
     badgeId: nonEmptyString.nullable().optional(),
   })
-  .superRefine(checkEventDates);
+  .superRefine(checkEventDates)
+  // Provisional trips are stored as labelled "other" events until a traveller is chosen.
+  .refine(
+    (v) => !v.cancelled || v.kind === "event" || (v.kind === "other" && v.kindLabel !== null),
+    "only events and provisional trips can be cancelled",
+  );
 export type CalendarEventInput = z.infer<typeof calendarEventInputSchema>;
 
 /** The fields every absence shape shares, before the text
@@ -395,6 +401,7 @@ const absenceBase = {
    *  hidden leave's badge is private under the same judgment
    *  (canViewAbsenceBadge). */
   badgeId: nonEmptyString.nullable(),
+  cancelled: z.boolean().optional(),
 };
 
 /** The absence's own texts. For a leave absence these are private in
@@ -462,6 +469,7 @@ export const absenceInputSchema = z
     ...absenceTexts,
     subdivisionKey: nonEmptyString.nullable(),
   })
+  .refine((v) => !v.cancelled || v.kind === "business_trip", "only trips can be cancelled")
   .refine((v) => v.toDate >= v.fromDate, { message: "toDate must not be before fromDate" });
 export type AbsenceInput = z.infer<typeof absenceInputSchema>;
 

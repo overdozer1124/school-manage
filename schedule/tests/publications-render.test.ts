@@ -1818,6 +1818,16 @@ describe("entry badges in the issued document (Issue #251)", () => {
     return base;
   };
 
+  it("freezes cancellation in the issued HTML without striking the time or badge", () => {
+    const data = docInput();
+    const event = data.range.days[0]!.events[0]!;
+    event["cancelled"] = true;
+    const issued = renderPublicationDocument(data);
+    event["cancelled"] = false;
+    expect(renderPublicationDocument(data)).not.toContain(">中止<");
+    expect(issued).toContain('<span class="entry-badge">中止</span> <s>避難訓練</s>');
+  });
+
   it("prints an event's badge between its time and its title, in the badge's colour frame", () => {
     const html = renderPublicationDocument(docInput());
     expect(html).toContain(

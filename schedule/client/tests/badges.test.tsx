@@ -32,6 +32,36 @@ async function renderApp(api: ScheduleApi) {
 }
 
 describe("entry badges on the screens (Issue #251)", () => {
+  for (const [date, column, name] of [
+    ["2026-11-12", 0, /遠足/],
+    ["2026-11-20", 7, /県教研大会/],
+  ] as const) {
+    it(`cancels and restores ${name}`, async () => {
+      await renderApp(createDevApi());
+      const line = () => within(cellFor(date, column)).getByRole("button", { name });
+      for (const cancel of [true, false]) {
+        fireEvent.click(line());
+        const dialog = within(await screen.findByRole("dialog"));
+        fireEvent.click(
+          dialog.getByRole("button", { name: cancel ? "中止にする" : "中止を解除する" }),
+        );
+        fireEvent.click(dialog.getByRole("button", { name: "保存する" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await waitFor(() => expect(line().textContent?.includes("中止")).toBe(cancel));
+        expect(Boolean(line().querySelector("s"))).toBe(cancel);
+      }
+    }, 20000);
+  }
+
+  it("does not offer cancellation for leave", async () => {
+    await renderApp(createDevApi());
+    fireEvent.click(
+      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "休暇の詳細" });
+    expect(within(dialog).queryByRole("button", { name: "中止にする" })).toBeNull();
+  }, 20000);
+
   it("stands a seeded event's badge before its title", async () => {
     const api = createDevApi();
     await renderApp(api);

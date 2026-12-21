@@ -1156,12 +1156,12 @@ export function EntryCell({
               openDetail(subjectKind, record);
             }}
           >
-            <EntryText text={text} badge={badge} />
+            <EntryText cancelled={record["cancelled"] === true} text={text} badge={badge} />
             <AttachmentMark record={markRecord} />
           </button>
         ) : (
           <span className={`entry-text${styleClass ? ` ${styleClass}` : ""}`}>
-            <EntryText text={text} badge={badge} />
+            <EntryText cancelled={record["cancelled"] === true} text={text} badge={badge} />
             <AttachmentMark record={markRecord} />
           </span>
         )}
@@ -1504,6 +1504,7 @@ export function EntryCell({
                       }}
                     >
                       <EntryText
+                        cancelled={member["cancelled"] === true}
                         text={absenceLineText(member, bootstrap, showEventTime !== false)}
                         badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(member))}
                       />

@@ -993,14 +993,16 @@ function fixtureProvisionals(): Record<string, unknown>[] {
  *  time stands in the fixed time column, so the dev document's
  *  titles line up the way the issued document's do (Issue
  *  #191). The line's text is unchanged. */
-function devEntryLineHtml(line: string): string {
+function devEntryLineHtml(line: string, cancelled = false): string {
+  const title = (text: string) =>
+    cancelled ? `<span class="entry-badge">中止</span> <s>${escHtml(text)}</s>` : escHtml(text);
   const split = splitEntryTime(line);
-  if (!split) return escHtml(line);
+  if (!split) return title(line);
   const timeHtml =
     split.timeEnd !== null
       ? `<span class="entry-time-start">${escHtml(split.timeStart)}</span><span class="entry-time-end">${escHtml(split.timeEnd)}</span>`
       : `<span class="entry-time-start">${escHtml(split.timeStart)}</span>`;
-  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> <span class="entry-title">${escHtml(split.title)}</span></span>`;
+  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> <span class="entry-title">${title(split.title)}</span></span>`;
 }
 
 function escHtml(text: string): string {
@@ -1048,6 +1050,7 @@ function claimedEventKindsOf(
  * the dev document's texts.
  */
 function devCellLines(input: {
+  entry?: (text: string, cancelled: boolean) => string;
   bootstrap: BootstrapData;
   staffView: boolean;
   claimedEventKinds: Set<string>;
@@ -1056,7 +1059,15 @@ function devCellLines(input: {
   day: RangeDayData;
   column: ViewDefinitionData["columns"][number];
 }): string[] {
-  const { bootstrap, staffView, claimedEventKinds, showEventTime, day, column } = input;
+  const {
+    bootstrap,
+    staffView,
+    claimedEventKinds,
+    showEventTime,
+    day,
+    column,
+    entry = (text: string) => text,
+  } = input;
   if (column.sourceKind === "event_category") {
     // Events only (Issue #217, 論点1 (b)): no absences and no
     // provisional entries print here, and an event whose kind
@@ -1069,7 +1080,9 @@ function devCellLines(input: {
         const kind = typeof e["kind"] === "string" ? (e["kind"] as string) : null;
         return kind === null || !claimedEventKinds.has(kind);
       })
-      .map((e) => `${eventTimeText(e, showEventTime)}${eventTitle(e)}`);
+      .map((e) =>
+        entry(`${eventTimeText(e, showEventTime)}${eventTitle(e)}`, e["cancelled"] === true),
+      );
   }
   if (column.sourceKind === "daily_item") {
     const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
@@ -1086,14 +1099,14 @@ function devCellLines(input: {
               const provisional = provisionalTemplateOf(e, bootstrap);
               return provisional !== null && provisional.key !== leave?.key;
             })
-            .map((e) => provisionalLineText(e, bootstrap)),
+            .map((e) => entry(provisionalLineText(e, bootstrap), e["cancelled"] === true)),
           ...(staffView
             ? absenceDisplayEntries(
                 leave ? day.absences.filter((a) => a["kind"] !== leave.kindCode) : day.absences,
                 bootstrap,
                 day.date,
                 showEventTime,
-              ).map((e) => e.text)
+              ).map((e) => entry(e.text, e.record["cancelled"] === true))
             : []),
         ];
       }
@@ -1103,21 +1116,23 @@ function devCellLines(input: {
         return [
           ...day.events
             .filter((e) => provisionalTemplateOf(e, bootstrap)?.key === bound.key)
-            .map((e) => provisionalLineText(e, bootstrap)),
+            .map((e) => entry(provisionalLineText(e, bootstrap), e["cancelled"] === true)),
           ...(staffView
             ? absenceDisplayEntries(
                 day.absences.filter((a) => a["kind"] === bound.kindCode),
                 bootstrap,
                 day.date,
                 showEventTime,
-              ).map((e) => e.text)
+              ).map((e) => entry(e.text, e.record["cancelled"] === true))
             : []),
         ];
       }
       const kindCode = bound?.kindCode ?? "event";
       return day.events
         .filter((e) => e["kind"] === kindCode)
-        .map((e) => `${eventTimeText(e, showEventTime)}${eventTitle(e)}`);
+        .map((e) =>
+          entry(`${eventTimeText(e, showEventTime)}${eventTitle(e)}`, e["cancelled"] === true),
+        );
     }
     const text = dailyCellText(day, column, bootstrap);
     // A column whose parts stand one per line (Issue #240)
@@ -1154,6 +1169,7 @@ function devCellLines(input: {
  * cell is the dev document's cell.
  */
 function devCalendarLines(input: {
+  html?: boolean;
   bootstrap: BootstrapData;
   day: RangeDayData;
   columns: ViewDefinitionData["columns"];
@@ -1162,21 +1178,25 @@ function devCalendarLines(input: {
   const { bootstrap, day, columns, showEventTime } = input;
   const lines: string[] = [];
   for (const event of day.events) {
-    lines.push(
-      provisionalTemplateOf(event, bootstrap)
-        ? provisionalLineText(event, bootstrap)
-        : `${eventTimeText(event, showEventTime)}${eventTitle(event)}`,
-    );
+    const text = provisionalTemplateOf(event, bootstrap)
+      ? provisionalLineText(event, bootstrap)
+      : `${eventTimeText(event, showEventTime)}${eventTitle(event)}`;
+    lines.push(input.html ? devEntryLineHtml(text, event["cancelled"] === true) : text);
   }
   for (const entry of absenceDisplayEntries(day.absences, bootstrap, day.date, showEventTime)) {
-    lines.push(entry.text);
+    lines.push(
+      input.html ? devEntryLineHtml(entry.text, entry.record["cancelled"] === true) : entry.text,
+    );
   }
   for (const column of columns) {
     if (column.sourceKind !== "daily_item") continue;
     const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (!item || (item.valueType !== "symbol" && item.valueType !== "boolean")) continue;
     const text = dailyCellText(day, column, bootstrap);
-    if (text) lines.push(`${item.name}：${text}`);
+    if (text) {
+      const line = `${item.name}：${text}`;
+      lines.push(input.html ? escHtml(line) : line);
+    }
   }
   return lines;
 }
@@ -1258,6 +1278,7 @@ function buildDevDocument(input: {
     showWeekdayOf(view) ? ` <span class="date-weekday">${weekdayLabel(date)}</span>` : "";
   const cellLines = (day: RangeDayData, column: (typeof columns)[number]): string[] =>
     devCellLines({
+      entry: devEntryLineHtml,
       bootstrap,
       staffView,
       claimedEventKinds,
@@ -1307,7 +1328,7 @@ function buildDevDocument(input: {
     }
     if (isEntryColumn(column)) {
       return `<span class="cell-vertical">${cellLines(day, column)
-        .map((line) => `<span class="v-strip">${devEntryLineHtml(line)}</span>`)
+        .map((line) => `<span class="v-strip">${line}</span>`)
         .join("")}</span>`;
     }
     // The cell's text, composed the way the server's
@@ -1336,7 +1357,7 @@ function buildDevDocument(input: {
       : cellLines(day, column)
           .map((line) =>
             isEntryColumn(column)
-              ? `<div class="entry-line${narrowColumns.has(column.id) ? " entry-narrow" : ""}">${devEntryLineHtml(line)}</div>`
+              ? `<div class="entry-line${narrowColumns.has(column.id) ? " entry-narrow" : ""}">${line}</div>`
               : `<div>${escHtml(line)}</div>`,
           )
           .join("");
@@ -1457,12 +1478,13 @@ ${days.map(rowFor).join("\n")}
               weekendColor: weekendColorOf(view),
             });
             const lines = devCalendarLines({
+              html: true,
               bootstrap,
               day,
               columns,
               showEventTime: showEventTimeOf(view),
             });
-            return `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${escHtml(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${escHtml(line)}</div>`).join("")}</td>`;
+            return `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${escHtml(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${line}</div>`).join("")}</td>`;
           })
           .join("");
         return `<tr>${cells}</tr>`;
@@ -1489,7 +1511,7 @@ ${days.map(rowFor).join("\n")}
           .flatMap((group) =>
             group.events.map(
               (event) =>
-                `<li>${escHtml(eventTitle(event))}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`,
+                `<li>${devEntryLineHtml(eventTitle(event), event["cancelled"] === true)}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`,
             ),
           )
           .join("")}</ul></section>`
@@ -1518,6 +1540,7 @@ tr.closed { background: #f3f4f6; }
 .kind-sat .date-num, .kind-sat .date-weekday { color: #2563eb; }
 .kind-holiday .date-num, .kind-holiday .date-weekday { color: #b91c1c; }
 .date-sub { display: block; font-size: 0.85em; color: #555; white-space: normal; }
+.entry-badge { border:1px solid; font-size:0.85em; white-space:nowrap; }
 .entry-timed { display: inline-flex; flex-wrap: nowrap; align-items: baseline; column-gap: 6px; max-width: 100%; vertical-align: top; }
 .entry-time { flex: none; width: 11ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .entry-title { flex: 1 1 0; min-width: 4em; overflow-wrap: anywhere; }
@@ -2611,6 +2634,7 @@ export function createDevApi(
           input.event["textColor"] === undefined
             ? (existing["textColor"] ?? null)
             : input.event["textColor"],
+        cancelled: input.event["cancelled"] ?? existing["cancelled"] ?? false,
         bold: input.event["bold"] === undefined ? (existing["bold"] ?? false) : input.event["bold"],
         // An omitted badge keeps the stored one too (Issue #251).
         badgeId:
@@ -2676,6 +2700,7 @@ export function createDevApi(
           input.absence["textColor"] === undefined
             ? (existing["textColor"] ?? null)
             : input.absence["textColor"],
+        cancelled: input.absence["cancelled"] ?? existing["cancelled"] ?? false,
         bold:
           input.absence["bold"] === undefined ? (existing["bold"] ?? false) : input.absence["bold"],
         badgeId:

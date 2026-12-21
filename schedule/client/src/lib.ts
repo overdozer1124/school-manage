@@ -579,6 +579,7 @@ function stringField(record: Record<string, unknown>, key: string): string | nul
 export interface EntryStyle {
   textColor: string | null;
   bold: boolean;
+  cancelled?: boolean;
 }
 
 export const PLAIN_ENTRY_STYLE: EntryStyle = { textColor: null, bold: false };
@@ -592,6 +593,7 @@ export function entryStyleOf(record: Record<string, unknown>): EntryStyle {
   return {
     textColor: raw !== null && raw in ENTRY_TEXT_COLOR_HEX ? raw : null,
     bold: record["bold"] === true,
+    ...(record["cancelled"] === true ? { cancelled: true } : {}),
   };
 }
 
@@ -1963,6 +1965,7 @@ function absenceGroupKey(absence: Record<string, unknown>): string | null {
     stringField(absence, "certainty") ?? "confirmed",
     style.textColor ?? "",
     style.bold ? "bold" : "",
+    style.cancelled ? "cancelled" : "",
     // The badge stands in the key too (Issue #251): a gathered
     // line wears one badge, so absences whose badges differ
     // never gather, exactly as a different style parts them.

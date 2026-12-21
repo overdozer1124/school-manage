@@ -340,6 +340,20 @@ export function DetailModal({
   const [textColor, setTextColor] = useState<string | null>(() =>
     stringField(target.record, "textColor"),
   );
+  const canCancel =
+    !request &&
+    !isViewer &&
+    (provisional
+      ? provisional.kindCode === "business_trip"
+      : subjectKind === "absence"
+        ? record["kind"] === "business_trip"
+        : chosenTemplate.kindCode === "event");
+  const [cancelled, setCancelled] = useState(record["cancelled"] === true);
+  const cancellation = canCancel
+    ? { cancelled }
+    : record["cancelled"] === true
+      ? { cancelled: false }
+      : {};
   const [bold, setBold] = useState(() => target.record["bold"] === true);
   // The entry's badge (Issue #251): the record's own badge id,
   // as opened — one state for every form of this modal, as the
@@ -654,6 +668,7 @@ export function DetailModal({
           textColor,
           bold,
           badgeId,
+          ...cancellation,
         },
       });
       setRecord(result.record);
@@ -781,6 +796,7 @@ export function DetailModal({
               description: description || null,
               textColor,
               bold,
+              ...cancellation,
               visibility,
               certainty: finalCertainty,
             },
@@ -850,8 +866,9 @@ export function DetailModal({
                       textColor,
                       bold,
                       badgeId,
+                      ...cancellation,
                     }
-                  : { ...built, textColor, bold, badgeId },
+                  : { ...built, textColor, bold, badgeId, ...cancellation },
             });
             conversionRef.current.absenceId =
               stringField(created.record, "id") ?? stringField(built, "id");
@@ -932,6 +949,7 @@ export function DetailModal({
             textColor,
             bold,
             badgeId,
+            ...cancellation,
             visibility,
             certainty: finalCertainty,
           },
@@ -1020,6 +1038,7 @@ export function DetailModal({
           textColor,
           bold,
           badgeId,
+          ...cancellation,
           certainty: finalCertainty,
           visibility,
           targets: [...keptTargets, ...chosenTargets],
@@ -1094,6 +1113,7 @@ export function DetailModal({
             textColor,
             bold,
             badgeId,
+            ...cancellation,
             roleId: eventRoleId,
             groupId,
           },
@@ -1411,6 +1431,18 @@ export function DetailModal({
             </div>
           )}
         </div>
+
+        {canCancel && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            aria-pressed={cancelled}
+            onClick={() => setCancelled(!cancelled)}
+          >
+            {cancelled ? "中止を解除する" : "中止にする"}
+          </button>
+        )}
 
         {groupSyncAsk && (
           <div className="detail-group-sync" role="group" aria-label="まとまりへの反映の確認">

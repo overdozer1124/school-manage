@@ -464,7 +464,11 @@ export function TransposedTable({
                               onPointerDown={grabOf(event)}
                               onClick={openOf(event)}
                             >
-                              <EntryText text={label.text} badge={null} />
+                              <EntryText
+                                cancelled={event["cancelled"] === true}
+                                text={label.text}
+                                badge={null}
+                              />
                             </button>
                           ) : (
                             <span
@@ -472,7 +476,11 @@ export function TransposedTable({
                               className={className}
                               style={labelStyle}
                             >
-                              <EntryText text={label.text} badge={null} />
+                              <EntryText
+                                cancelled={event["cancelled"] === true}
+                                text={label.text}
+                                badge={null}
+                              />
                             </span>
                           );
                         })}
@@ -495,6 +503,7 @@ export function TransposedTable({
                             onClick={() => openEventDetail(event, day)}
                           >
                             <EntryText
+                              cancelled={event["cancelled"] === true}
                               text={text}
                               badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
                             />
@@ -507,6 +516,7 @@ export function TransposedTable({
                             ref={entryNarrowRef}
                           >
                             <EntryText
+                              cancelled={event["cancelled"] === true}
                               text={text}
                               badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(event))}
                             />

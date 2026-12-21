@@ -165,6 +165,7 @@ describe.skipIf(!url)("public read path", () => {
         certainty: "confirmed",
         textColor: "red",
         bold: true,
+        cancelled: true,
         badgeId: "badge-important",
         visibility: "family",
         targets: [
@@ -294,6 +295,7 @@ describe.skipIf(!url)("public read path", () => {
     // and in the publications, so the public page draws the event
     // with the colour and bold it was given.
     expect(event["textColor"]).toBe("red");
+    expect(event["cancelled"]).toBe(true);
     expect(event["bold"]).toBe(true);
     // The badge id (Issue #251) rides along the same way: it is
     // an id into the school's own definitions, which the public

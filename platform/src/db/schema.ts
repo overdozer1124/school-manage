@@ -320,6 +320,7 @@ export const events = pgTable(
      *  live in the schedule product, so this is a bare id with
      *  no reference, as location_id is. */
     badgeId: text("badge_id"),
+    cancelled: boolean("cancelled").default(false).notNull(),
     certainty: text("certainty").notNull(),
     visibility: text("visibility").notNull(),
     revision: integer("revision").notNull(),
@@ -657,6 +658,7 @@ export const absences = pgTable(
      *  on the events, the definitions living in the schedule
      *  product. */
     badgeId: text("badge_id"),
+    cancelled: boolean("cancelled").default(false).notNull(),
     /** 確定度：仮／確定 (calendar-types certaintySchema). */
     certainty: text("certainty").notNull(),
     createdBy: text("created_by").notNull(),
