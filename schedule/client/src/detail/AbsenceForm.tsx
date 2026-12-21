@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { AbsenceSubdivisionData, BootstrapData, KindTemplateData } from "../types";
-import { BadgeField, EntryStyleFields } from "./EntryStyleFields";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
 /**
@@ -36,15 +35,6 @@ export function AbsenceForm({
   itemFields,
   note,
   onNoteChange,
-  textColor,
-  onTextColorChange,
-  bold,
-  onBoldChange,
-  canEditStyle,
-  badgeId,
-  onBadgeChange,
-  canEditBadge,
-  certaintyField,
 }: {
   template: KindTemplateData;
   bootstrap: BootstrapData;
@@ -72,24 +62,6 @@ export function AbsenceForm({
   itemFields: ReactNode;
   note: string;
   onNoteChange(value: string): void;
-  /** The absence's text style (Issue #250), and whether the
-   *  fields for it are offered at all: setting the style is an
-   *  Editor's or an Admin's work, and a hidden leave's style is
-   *  the person's and the Admins' to see — for a reader in
-   *  neither standing the modal keeps the fields away (ODN's
-   *  decisions, 2026-12-18). */
-  textColor: string | null;
-  onTextColorChange(value: string | null): void;
-  bold: boolean;
-  onBoldChange(value: boolean): void;
-  canEditStyle: boolean;
-  /** The entry's badge (Issue #251), under the style's own
-   *  gate: a Viewer is never offered it, and an absence whose
-   *  badge the reader may not see keeps the field away. */
-  badgeId: string | null;
-  onBadgeChange(value: string | null): void;
-  canEditBadge: boolean;
-  certaintyField: ReactNode;
 }) {
   return (
     <>
@@ -114,6 +86,7 @@ export function AbsenceForm({
             ))}
         </select>
       </div>
+      <h3>いつ・何を</h3>
       {!isLeaveAbsence && (
         <div>
           <label className="detail-label" htmlFor="detail-purpose">
@@ -124,19 +97,6 @@ export function AbsenceForm({
             aria-label="用務"
             value={purpose}
             onChange={(e) => onPurposeChange(e.target.value)}
-          />
-        </div>
-      )}
-      {!isLeaveAbsence && (
-        <div>
-          <label className="detail-label" htmlFor="detail-location">
-            場所
-          </label>
-          <input
-            id="detail-location"
-            aria-label="場所"
-            value={location}
-            onChange={(e) => onLocationChange(e.target.value)}
           />
         </div>
       )}
@@ -198,18 +158,20 @@ export function AbsenceForm({
             }
           : {})}
       />
+      {!isLeaveAbsence && (
+        <div>
+          <label className="detail-label" htmlFor="detail-location">
+            場所
+          </label>
+          <input
+            id="detail-location"
+            aria-label="場所"
+            value={location}
+            onChange={(e) => onLocationChange(e.target.value)}
+          />
+        </div>
+      )}
       {itemFields}
-      {canEditStyle && (
-        <EntryStyleFields
-          textColor={textColor}
-          bold={bold}
-          onTextColorChange={onTextColorChange}
-          onBoldChange={onBoldChange}
-        />
-      )}
-      {canEditBadge && (
-        <BadgeField badges={bootstrap.badges ?? []} value={badgeId} onChange={onBadgeChange} />
-      )}
       <div>
         <label className="detail-label" htmlFor="detail-note">
           メモ
@@ -222,7 +184,6 @@ export function AbsenceForm({
           onChange={(e) => onNoteChange(e.target.value)}
         />
       </div>
-      {certaintyField}
     </>
   );
 }

@@ -620,13 +620,13 @@ describe("editing a narrow column (Issue #241 re-review)", () => {
     const names = [...active.querySelectorAll(".daily-cell .daily-target-name")].map(
       (n) => n.textContent,
     );
-    expect(names).toEqual(["①便", "②便"]);
-    // One value control per target row (the style chooser's
-    // bold checkbox stands beside each control since Issue
-    // #250, so the count leaves the checkboxes out).
-    expect(
-      active.querySelectorAll('.daily-cell .daily-editor-row input:not([type="checkbox"])'),
-    ).toHaveLength(2);
+    expect(names).toEqual(["基本（全校一律）", "①便", "②便"]);
+    const rows = active.querySelectorAll(".daily-editor-row");
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row.querySelectorAll('input:not([type="checkbox"])')).toHaveLength(1);
+      expect(row.querySelector(".daily-style-toggle")).toHaveAttribute("aria-expanded", "false");
+    }
   });
 });
 

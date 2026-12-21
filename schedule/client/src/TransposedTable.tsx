@@ -8,7 +8,6 @@ import {
 } from "react";
 import {
   applyEntryOrder,
-  isGradeLunch,
   clockStartMinutes,
   spanColor,
   spanLabel,
@@ -41,6 +40,7 @@ import {
   type SpanCellModel,
 } from "./spans";
 import {
+  hasDailyBase,
   badgeDefinitionOf,
   dailyValueBadgeIdOf,
   dailyValueForTarget,
@@ -172,7 +172,7 @@ export function TransposedTable({
     );
   }
 
-  const hasBase = model.shown.some(({ item }) => isGradeLunch(item));
+  const hasBase = model.shown.some(({ item }) => hasDailyBase(item));
   const hasLooseValues =
     hasBase ||
     range.days.some((day) =>
@@ -211,18 +211,18 @@ export function TransposedTable({
   ) => {
     const key = `${day.date}|${column.id}|${targetId ?? ""}`;
     const active = activeKey === key;
-    // The lunch default row cannot write an untargeted dismissal time.
-    if (targetId === null && hasBase && !isGradeLunch(item) && !plainDailyValue(day, item))
+    // Only items that support a base may write the shared default row.
+    if (targetId === null && hasBase && !hasDailyBase(item) && !plainDailyValue(day, item))
       return null;
     const editable =
       editor !== undefined &&
       item.valueType !== "event_list" &&
-      (targetId !== null || isGradeLunch(item));
+      (targetId !== null || hasDailyBase(item));
     const value =
       targetId === null
         ? plainDailyValue(day, item)
         : (dailyValueForTarget(day, item, targetId) ??
-          (isGradeLunch(item) ? plainDailyValue(day, item) : undefined));
+          (hasDailyBase(item) ? plainDailyValue(day, item) : undefined));
     return (
       <div
         key={column.id}

@@ -157,7 +157,7 @@ export function TimeEditor({
     ...(!leaveSlots || state.mode === "am" ? [{ mode: "am" as TimeMode, text: "午前" }] : []),
     ...(!leaveSlots || state.mode === "pm" ? [{ mode: "pm" as TimeMode, text: "午後" }] : []),
     ...(leaveSlots ? [{ mode: "slots" as TimeMode, text: "区分" }] : []),
-    { mode: "clock", text: "時刻指定" },
+    { mode: "clock", text: "時間帯" },
     // A leave is not offered 時限指定 for new input (Issue #202);
     // a leave already stored by periods keeps its chip.
     ...((periods.length > 0 && !leaveSlots) || state.mode === "periods"
@@ -165,7 +165,7 @@ export function TimeEditor({
       : []),
   ];
   return (
-    <div>
+    <div className="detail-time">
       <span className="detail-label">{label}</span>
       <div className="kind-chips" role="group" aria-label={label}>
         {modes.map((m) => (
@@ -180,6 +180,9 @@ export function TimeEditor({
           </button>
         ))}
       </div>
+      {state.mode === "all_day" && (
+        <span className="detail-note">終日のため、時刻の入力は不要です</span>
+      )}
       {state.mode === "clock" && (
         <div className="detail-grid">
           <ClockPicker

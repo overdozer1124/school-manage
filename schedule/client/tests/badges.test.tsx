@@ -59,6 +59,12 @@ describe("entry badges on the screens (Issue #251)", () => {
       for (const cancel of [true, false]) {
         fireEvent.click(line());
         const dialog = within(await screen.findByRole("dialog"));
+        if (column === 7 && cancel) {
+          expect(dialog.getByText("この出張を削除")).toBeInTheDocument();
+          expect(
+            dialog.getByLabelText("確定度").parentElement!.nextElementSibling?.firstElementChild,
+          ).toBe(dialog.getByText("中止にする"));
+        }
         fireEvent.click(
           dialog.getByRole("button", { name: cancel ? "中止にする" : "中止を解除する" }),
         );
@@ -207,6 +213,7 @@ describe("entry badges on the screens (Issue #251)", () => {
     const lunchCell = cellFor("2026-11-16", lunchIndex - 1);
     fireEvent.click(lunchCell);
     const label = await within(lunchCell).findByText("基本（全校一律）");
+    fireEvent.click(within(label.parentElement!).getByText("見た目"));
     const select = within(label.closest<HTMLElement>(".daily-editor-row")!).getByLabelText(
       "バッジ",
     );

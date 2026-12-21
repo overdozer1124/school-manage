@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
 import type { KindTemplateData } from "../types";
-import { BadgeField, EntryStyleFields } from "./EntryStyleFields";
-import { VISIBILITY_OPTIONS } from "./shared";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
 /**
@@ -35,18 +33,6 @@ export function ProvisionalForm({
   itemFields,
   description,
   onDescriptionChange,
-  textColor,
-  onTextColorChange,
-  bold,
-  onBoldChange,
-  canEditStyle,
-  badgeId,
-  onBadgeChange,
-  canEditBadge,
-  badges,
-  visibility,
-  onVisibilityChange,
-  certaintyField,
 }: {
   template: KindTemplateData;
   /** The opening note, when the entry's shape needs its own
@@ -76,29 +62,6 @@ export function ProvisionalForm({
   itemFields: ReactNode;
   description: string;
   onDescriptionChange(value: string): void;
-  /** The entry's text style (Issue #250): the provisional entry
-   *  is an event, and its style is the event's own — a later
-   *  conversion into an absence carries it over. Whether the
-   *  fields are offered follows the same rule as every form:
-   *  an Editor's or an Admin's work alone (ODN's decision,
-   *  2026-12-18). */
-  textColor: string | null;
-  onTextColorChange(value: string | null): void;
-  bold: boolean;
-  onBoldChange(value: boolean): void;
-  canEditStyle: boolean;
-  /** The entry's badge (Issue #251), under the style's own
-   *  gate: a Viewer is never offered it, and an absence whose
-   *  badge the reader may not see keeps the field away. */
-  badgeId: string | null;
-  onBadgeChange(value: string | null): void;
-  canEditBadge: boolean;
-  /** The school's badge words (Issue #251): this form takes no
-   *  bootstrap, so the modal hands the list down. */
-  badges: { id: string; label: string }[];
-  visibility: string;
-  onVisibilityChange(value: string): void;
-  certaintyField: ReactNode;
 }) {
   return (
     <>
@@ -144,6 +107,7 @@ export function ProvisionalForm({
           />
         </div>
       )}
+      <h3>いつ・何を</h3>
       <div>
         <label className="detail-label" htmlFor="detail-provisional-date">
           日付
@@ -158,15 +122,6 @@ export function ProvisionalForm({
       </div>
       <TimeEditor label="時間" state={time} periods={periods} onChange={onTimeChange} />
       {itemFields}
-      {canEditStyle && (
-        <EntryStyleFields
-          textColor={textColor}
-          bold={bold}
-          onTextColorChange={onTextColorChange}
-          onBoldChange={onBoldChange}
-        />
-      )}
-      {canEditBadge && <BadgeField badges={badges} value={badgeId} onChange={onBadgeChange} />}
       <div>
         <label className="detail-label" htmlFor="detail-description">
           メモ
@@ -178,23 +133,6 @@ export function ProvisionalForm({
           value={description}
           onChange={(e) => onDescriptionChange(e.target.value)}
         />
-      </div>
-      <div className="detail-grid">
-        <div>
-          <span className="detail-label">見せる相手</span>
-          <select
-            aria-label="見せる相手"
-            value={visibility}
-            onChange={(e) => onVisibilityChange(e.target.value)}
-          >
-            {VISIBILITY_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        {certaintyField}
       </div>
     </>
   );

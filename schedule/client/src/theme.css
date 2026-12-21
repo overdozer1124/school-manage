@@ -1167,28 +1167,6 @@ button.transposed-event:focus-visible,
   padding-right: 3px;
 }
 
-/* A narrow column's editor (Issue #241 re-review): the daily
-   editor floats as a small card over the cells beside it —
-   the quick-entry popover's dress — wide enough for its
-   value and its controls to read: a choice's select shows
-   the value it holds, and a target's name stands beside its
-   control instead of spilling unwrapped over the next cell.
-   The editor stays in flow, so the row grows to its height
-   as in a wide column, and closing the edit puts the plain
-   cell back. */
-.rows-table td.col-narrow.cell-active .daily-cell {
-  position: relative;
-  z-index: 30;
-  width: max-content;
-  min-width: 140px;
-  max-width: 90vw;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
-}
-
 /* Vertical writing (Issue #241): a vertical column's heading
    stands upright over its values, and a cell's parts stand
    as upright strips side by side — a duty's two holders, a
@@ -5217,13 +5195,6 @@ ul.sx-rows:not(.sx-panel) {
   margin-top: 2px;
 }
 
-.detail-targets label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 14px;
-}
-
 .detail-actions {
   display: flex;
   flex-wrap: wrap;
@@ -6313,6 +6284,362 @@ ul.sx-rows:not(.sx-panel) {
   .table-display-toggle {
     display: none;
   }
+}
+
+/* Detailed entry editor */
+.detail-modal.duty-panel {
+  max-width: 1040px;
+  max-height: 96dvh;
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.4;
+}
+.detail-modal .duty-panel-head,
+.detail-modal > .detail-actions {
+  padding: 9px 20px;
+  margin: 0;
+}
+.detail-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dim);
+  font-size: 13px;
+  margin-top: 5px;
+}
+.detail-summary span {
+  background: #203d65;
+  color: white;
+  border-radius: 5px;
+  padding: 3px 10px;
+  font-weight: 700;
+}
+.detail-summary [data-kind="出張"] {
+  background: #157254;
+}
+.detail-summary [data-kind="休暇"] {
+  background: #734799;
+}
+.detail-summary [data-kind="〆切"] {
+  background: #b03543;
+}
+.detail-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  border-block: 1px solid var(--border);
+}
+.detail-form,
+.detail-side {
+  padding: 11px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.detail-side {
+  background: #f3f6fa;
+  gap: 7px;
+  border-left: 1px solid var(--border);
+}
+.detail-modal h3 {
+  margin: 0;
+  font-size: 14px;
+  color: #203d65;
+  padding-left: 9px;
+  border-left: 3px solid #416997;
+}
+.detail-modal h3:not(:first-child) {
+  margin-top: 5px;
+}
+.detail-modal .detail-label {
+  margin-bottom: 2px;
+  font-weight: 600;
+}
+.detail-columns :is(input:not([type="checkbox"]), select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 31px;
+  font-size: 14px;
+  padding: 3px 7px;
+}
+.detail-dates {
+  grid-template-columns: auto auto auto;
+}
+.detail-dates > * {
+  min-width: 0;
+}
+.detail-place {
+  display: flex;
+  gap: 12px;
+}
+.detail-place > div {
+  flex: 1;
+  min-width: 0;
+}
+.detail-time,
+.detail-target-group,
+.detail-targets,
+.detail-time .kind-chips,
+.detail-time .clock-picker {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+}
+.detail-time {
+  flex-wrap: wrap;
+}
+.detail-target-name {
+  min-width: 84px;
+  margin: 0;
+}
+.detail-time .detail-grid {
+  flex: 1;
+  gap: 6px;
+}
+.detail-time .clock-picker-row {
+  min-width: 0;
+}
+.detail-time .clock-picker-label {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.detail-modal .chip {
+  padding: 4px 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.detail-targets .chip[aria-pressed="true"] {
+  background: #25466e;
+  color: white;
+}
+.detail-target-group + .detail-target-group {
+  margin-top: 4px;
+}
+.detail-columns .detail-add-person {
+  flex-wrap: nowrap;
+}
+.detail-add-person .btn {
+  white-space: nowrap;
+}
+.detail-people:empty {
+  display: none;
+}
+.detail-modal .detail-note {
+  margin: 2px 0;
+  font-size: 12px;
+}
+.detail-preview {
+  padding: 12px;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.detail-modal .detail-delete {
+  margin: 0;
+}
+.detail-spacer {
+  flex: 1;
+}
+.detail-modal > .detail-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  z-index: 2;
+}
+.detail-modal > .cell-notice,
+.detail-modal > .detail-group-sync {
+  padding: 8px 20px;
+}
+.detail-modal .detail-attachments {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+@media (max-width: 920px) {
+  .detail-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail-dates {
+    grid-template-columns: 1fr;
+  }
+  .detail-time .detail-grid {
+    flex-basis: 100%;
+  }
+  .detail-target-group,
+  .detail-time .kind-chips {
+    flex-wrap: wrap;
+  }
+  .detail-modal > .detail-actions {
+    padding: 10px;
+  }
+}
+
+/* Floating daily editor stays inside the active cell for focus and leave guards. */
+.daily-cell {
+  position: fixed;
+  z-index: 70;
+  width: min(460px, calc(100vw - 16px));
+  max-width: none;
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 36px #14294833;
+  font-size: 14px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.4;
+}
+.daily-cell > strong {
+  display: block;
+  margin-bottom: 6px;
+}
+.daily-stage {
+  background: #eff4fa;
+  color: #244468;
+  font-weight: 600;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.daily-editor-row {
+  flex-wrap: wrap;
+  padding: 5px 0;
+  border-top: 1px solid #e6ecf3;
+}
+.daily-target-name {
+  width: 31%;
+  white-space: normal;
+  font-size: 13px;
+}
+.daily-editor-row > input,
+.daily-editor-row > select {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+}
+.daily-style-toggle {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 9px;
+  background: white;
+  font-size: 13px;
+  cursor: pointer;
+}
+.daily-style-toggle[aria-expanded="true"] {
+  background: #edf3fb;
+  border-color: #7895ba;
+}
+.daily-options {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+}
+.daily-options input[type="checkbox"] {
+  width: auto;
+}
+.daily-options .style-swatch {
+  width: 22px;
+  height: 22px;
+  font-size: 0;
+  padding: 0;
+  background: currentColor;
+  border-radius: 50%;
+  border: 3px solid white;
+  box-shadow: 0 0 0 1px #ccd5e0;
+}
+.daily-options .style-swatch:first-child {
+  background: linear-gradient(135deg, white 45%, #a54444 46% 54%, white 55%);
+}
+.daily-options .style-swatch[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px #213e63;
+}
+.detail-side .style-swatch {
+  padding: 3px 6px;
+}
+.detail-side .style-fields {
+  margin: 0;
+  gap: 4px;
+}
+.detail-side .detail-preview {
+  padding: 8px;
+}
+.detail-time .clock-picker {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.detail-time .clock-picker-row .clock-picker-input {
+  width: 62px;
+}
+.detail-time .clock-picker-row button {
+  white-space: nowrap;
+  padding: 4px;
+}
+.detail-time .clock-picker-clear {
+  font-size: 0;
+}
+.detail-time .clock-picker-clear::after {
+  content: "×";
+  font-size: 13px;
+}
+.detail-time > .detail-label {
+  margin: 0;
+  min-width: 44px;
+}
+.detail-time .detail-grid:has(.clock-dial-box) {
+  flex-basis: 100%;
+}
+.detail-time .clock-dial-box {
+  flex-basis: 100%;
+}
+@media (max-width: 580px) {
+  .detail-time .detail-grid,
+  .detail-dates .detail-grid {
+    grid-template-columns: 1fr;
+  }
+  .detail-columns .detail-add-person {
+    flex-wrap: wrap;
+  }
+  .detail-columns .detail-add-person select {
+    flex: 1;
+  }
+  .detail-place {
+    flex-direction: column;
+  }
+}
+.detail-targets .chip {
+  border: 1px solid #c6d3e3;
+  background: white;
+  color: #263f63;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.detail-marks {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.detail-marks:empty {
+  display: none;
+}
+.detail-marks .btn {
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.detail-marks label {
+  display: block;
+  font-size: 12px;
 }
 
 /* Paper: the heads print as dark letters on white with the table's

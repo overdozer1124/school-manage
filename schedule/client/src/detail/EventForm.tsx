@@ -1,8 +1,7 @@
+import type { Assignee } from "./shared";
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { matchStaffByName, normalizeName, roleNameOf } from "../lib";
 import type { BootstrapData, KindTemplateData } from "../types";
-import { BadgeField, EntryStyleFields } from "./EntryStyleFields";
-import { VISIBILITY_OPTIONS, type Assignee } from "./shared";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
 /**
@@ -11,8 +10,7 @@ import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
  * the place (chosen from the registered places or typed — a typed
  * place stays free text, 6.4), the people (chosen or typed, a
  * typed name matching the roster becomes that person), the
- * targets, the additional items, the memo, and the closing pair
- * of visibility and certainty. The field state lives in the
+ * targets, additional items and memo. The field state lives in the
  * modal; this is its rendering. Only the add-a-person scratch
  * state lives here, as nothing outside this form reads it.
  */
@@ -39,26 +37,16 @@ export function EventForm({
   onTimeChange,
   locationText,
   onLocationTextChange,
-  textColor,
-  onTextColorChange,
-  bold,
-  onBoldChange,
-  canEditStyle,
-  badgeId,
-  onBadgeChange,
-  canEditBadge,
   personLabel,
   assignees,
   setAssignees,
   offeredTargets,
   targetKeys,
   setTargetKeys,
+  destination,
   itemFields,
   description,
   onDescriptionChange,
-  visibility,
-  onVisibilityChange,
-  certaintyField,
 }: {
   bootstrap: BootstrapData;
   title: string;
@@ -83,32 +71,16 @@ export function EventForm({
   onTimeChange(state: TimeState): void;
   locationText: string;
   onLocationTextChange(value: string): void;
-  /** The entry's text style (Issue #250), and whether the
-   *  fields for it are offered: setting the style is an Editor's
-   *  or an Admin's work alone (ODN's decision, 2026-12-18). */
-  textColor: string | null;
-  onTextColorChange(value: string | null): void;
-  bold: boolean;
-  onBoldChange(value: boolean): void;
-  canEditStyle: boolean;
-  /** The entry's badge (Issue #251), under the style's own
-   *  gate: a Viewer is never offered it, and an absence whose
-   *  badge the reader may not see keeps the field away. */
-  badgeId: string | null;
-  onBadgeChange(value: string | null): void;
-  canEditBadge: boolean;
   personLabel: string;
   assignees: Assignee[];
   setAssignees: Dispatch<SetStateAction<Assignee[]>>;
   offeredTargets: { key: string; label: string; group: string }[];
   targetKeys: string[];
   setTargetKeys: Dispatch<SetStateAction<string[]>>;
+  destination: ReactNode;
   itemFields: ReactNode;
   description: string;
   onDescriptionChange(value: string): void;
-  visibility: string;
-  onVisibilityChange(value: string): void;
-  certaintyField: ReactNode;
 }) {
   const [addPersonId, setAddPersonId] = useState("");
   const [addFreeName, setAddFreeName] = useState("");
@@ -139,7 +111,7 @@ export function EventForm({
           onChange={(e) => onTitleChange(e.target.value)}
         />
       </div>
-      <div className="detail-grid">
+      <div className="detail-grid detail-dates">
         <div>
           <label className="detail-label" htmlFor="detail-kind">
             種別
@@ -157,6 +129,70 @@ export function EventForm({
             ))}
           </select>
         </div>
+        {precision === "day" && (
+          <div>
+            <label className="detail-label" htmlFor="detail-date">
+              日付
+            </label>
+            <input
+              id="detail-date"
+              type="date"
+              aria-label="日付"
+              value={startsOn}
+              onChange={(e) => onDayDateChange(e.target.value)}
+            />
+          </div>
+        )}
+        {precision === "range" && (
+          <div className="detail-grid">
+            <label>
+              <span className="detail-label">開始日</span>
+              <input
+                type="date"
+                aria-label="開始日"
+                value={startsOn}
+                onChange={(e) => onStartsOnChange(e.target.value)}
+              />
+            </label>
+            <label>
+              <span className="detail-label">終了日</span>
+              <input
+                type="date"
+                aria-label="終了日"
+                value={endsOn}
+                onChange={(e) => onEndsOnChange(e.target.value)}
+              />
+            </label>
+          </div>
+        )}
+        {precision === "month" && (
+          <div>
+            <label className="detail-label" htmlFor="detail-month">
+              対象月
+            </label>
+            <input
+              id="detail-month"
+              type="month"
+              aria-label="対象月"
+              value={monthVal}
+              onChange={(e) => onMonthValChange(e.target.value)}
+            />
+          </div>
+        )}
+        {precision === "undecided" && (
+          <div>
+            <label className="detail-label" htmlFor="detail-year">
+              年度（時期未定）
+            </label>
+            <input
+              id="detail-year"
+              aria-label="年度"
+              inputMode="numeric"
+              value={schoolYear}
+              onChange={(e) => onSchoolYearChange(e.target.value)}
+            />
+          </div>
+        )}
         <div>
           <label className="detail-label" htmlFor="detail-precision">
             日付の確定度
@@ -174,109 +210,38 @@ export function EventForm({
           </select>
         </div>
       </div>
-      {precision === "day" && (
-        <div>
-          <label className="detail-label" htmlFor="detail-date">
-            日付
-          </label>
-          <input
-            id="detail-date"
-            type="date"
-            aria-label="日付"
-            value={startsOn}
-            onChange={(e) => onDayDateChange(e.target.value)}
-          />
-        </div>
-      )}
-      {precision === "range" && (
-        <div className="detail-grid">
-          <label>
-            <span className="detail-label">開始日</span>
-            <input
-              type="date"
-              aria-label="開始日"
-              value={startsOn}
-              onChange={(e) => onStartsOnChange(e.target.value)}
-            />
-          </label>
-          <label>
-            <span className="detail-label">終了日</span>
-            <input
-              type="date"
-              aria-label="終了日"
-              value={endsOn}
-              onChange={(e) => onEndsOnChange(e.target.value)}
-            />
-          </label>
-        </div>
-      )}
-      {precision === "month" && (
-        <div>
-          <label className="detail-label" htmlFor="detail-month">
-            対象月
-          </label>
-          <input
-            id="detail-month"
-            type="month"
-            aria-label="対象月"
-            value={monthVal}
-            onChange={(e) => onMonthValChange(e.target.value)}
-          />
-        </div>
-      )}
-      {precision === "undecided" && (
-        <div>
-          <label className="detail-label" htmlFor="detail-year">
-            年度（時期未定）
-          </label>
-          <input
-            id="detail-year"
-            aria-label="年度"
-            inputMode="numeric"
-            value={schoolYear}
-            onChange={(e) => onSchoolYearChange(e.target.value)}
-          />
-        </div>
-      )}
       {precision !== "month" && precision !== "undecided" && (
         <TimeEditor label="時間" state={time} periods={periods} onChange={onTimeChange} />
       )}
-      <div>
-        <label className="detail-label" htmlFor="detail-location">
-          場所（登録済みの場所から選択、または直接入力）
-        </label>
-        <input
-          id="detail-location"
-          aria-label="場所"
-          value={locationText}
-          list="detail-location-list"
-          onChange={(e) => onLocationTextChange(e.target.value)}
-        />
-        <datalist id="detail-location-list">
-          {bootstrap.locations
-            .filter((l) => l.isActive)
-            .map((l) => (
-              <option key={l.id} value={l.name} />
-            ))}
-        </datalist>
-        {locationText.trim() !== "" &&
-          !bootstrap.locations.some(
-            (l) => normalizeName(l.name) === normalizeName(locationText.trim()),
-          ) && (
-            <p className="detail-note">未登録の場所です。テキストとして保存されます（§6.4）。</p>
-          )}
+      <div className="detail-place">
+        <div>
+          <label className="detail-label" htmlFor="detail-location">
+            場所
+          </label>
+          <input
+            id="detail-location"
+            aria-label="場所"
+            value={locationText}
+            list="detail-location-list"
+            onChange={(e) => onLocationTextChange(e.target.value)}
+          />
+          <datalist id="detail-location-list">
+            {bootstrap.locations
+              .filter((l) => l.isActive)
+              .map((l) => (
+                <option key={l.id} value={l.name} />
+              ))}
+          </datalist>
+          {locationText.trim() !== "" &&
+            !bootstrap.locations.some(
+              (l) => normalizeName(l.name) === normalizeName(locationText.trim()),
+            ) && (
+              <p className="detail-note">未登録の場所です。テキストとして保存されます（§6.4）。</p>
+            )}
+        </div>
+        {destination}
       </div>
-      {canEditStyle && (
-        <EntryStyleFields
-          textColor={textColor}
-          bold={bold}
-          onTextColorChange={onTextColorChange}
-          onBoldChange={onBoldChange}
-        />
-      )}
-      {canEditBadge && (
-        <BadgeField badges={bootstrap.badges ?? []} value={badgeId} onChange={onBadgeChange} />
-      )}
+      <h3>だれが・だれに</h3>
       <div>
         <span className="detail-label">{personLabel}（複数選択可・直接入力可）</span>
         <div className="detail-people">
@@ -303,7 +268,6 @@ export function EventForm({
               </span>
             );
           })}
-          {assignees.length === 0 && <span className="detail-note">未設定</span>}
         </div>
         <div className="detail-add-person">
           <select
@@ -367,20 +331,23 @@ export function EventForm({
                 {offeredTargets
                   .filter((o) => o.group === group)
                   .map((o) => (
-                    <label key={o.key}>
-                      <input
-                        type="checkbox"
-                        checked={targetKeys.includes(o.key)}
-                        onChange={(e) =>
-                          setTargetKeys(
-                            e.target.checked
-                              ? [...targetKeys, o.key]
-                              : targetKeys.filter((k) => k !== o.key),
-                          )
-                        }
-                      />{" "}
+                    <button
+                      type="button"
+                      className="chip"
+                      key={o.key}
+                      aria-label={o.label}
+                      aria-pressed={targetKeys.includes(o.key)}
+                      onClick={() =>
+                        setTargetKeys(
+                          targetKeys.includes(o.key)
+                            ? targetKeys.filter((k) => k !== o.key)
+                            : [...targetKeys, o.key],
+                        )
+                      }
+                    >
+                      {targetKeys.includes(o.key) && "✓ "}
                       {o.label}
-                    </label>
+                    </button>
                   ))}
               </div>
             </div>
@@ -399,23 +366,6 @@ export function EventForm({
           value={description}
           onChange={(e) => onDescriptionChange(e.target.value)}
         />
-      </div>
-      <div className="detail-grid">
-        <div>
-          <span className="detail-label">見せる相手</span>
-          <select
-            aria-label="見せる相手"
-            value={visibility}
-            onChange={(e) => onVisibilityChange(e.target.value)}
-          >
-            {VISIBILITY_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        {certaintyField}
       </div>
     </>
   );
