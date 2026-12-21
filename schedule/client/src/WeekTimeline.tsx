@@ -473,7 +473,7 @@ export function WeekTimeline({
 
         <div
           className="timeline-grid timeline-head"
-          style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
+          style={{ gridTemplateColumns: `44px repeat(7, minmax(0, 1fr))` }}
         >
           <div className="timeline-corner" />
           {range.days.map((day) => {
@@ -503,7 +503,7 @@ export function WeekTimeline({
 
         <div
           className="timeline-grid timeline-band-row"
-          style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
+          style={{ gridTemplateColumns: `44px repeat(7, minmax(0, 1fr))` }}
         >
           <div className="timeline-corner timeline-band-corner">終日</div>
           {range.days.map((day) => {
@@ -534,7 +534,7 @@ export function WeekTimeline({
         {axis === "time" ? (
           <div
             className="timeline-grid timeline-body"
-            style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
+            style={{ gridTemplateColumns: `44px repeat(7, minmax(0, 1fr))` }}
           >
             <div className="timeline-gutter" style={{ height: axisHeight }}>
               {hourMarks.map((m) => (
@@ -683,7 +683,7 @@ export function WeekTimeline({
               <div
                 key={row.period}
                 className="timeline-grid timeline-period-row"
-                style={{ gridTemplateColumns: `44px repeat(7, 1fr)` }}
+                style={{ gridTemplateColumns: `44px repeat(7, minmax(0, 1fr))` }}
               >
                 <div className="timeline-period-label">
                   <span className="timeline-period-name">{row.label}</span>

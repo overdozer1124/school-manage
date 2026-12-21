@@ -2003,6 +2003,7 @@ span.grid-entry {
 }
 
 .timeline-band-cell {
+  min-width: 0;
   min-height: 32px;
   padding: 3px 4px;
   border-bottom: 1px solid var(--table-border);
@@ -2161,6 +2162,7 @@ span.timeline-block {
 }
 
 .timeline-period-cell {
+  min-width: 0;
   min-height: 40px;
   padding: 3px 4px;
   border-right: 1px solid var(--table-border);
