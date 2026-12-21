@@ -13,8 +13,7 @@ import {
 
 // The login screens (Issue #129) against a fake API口: the flow's
 // steps — password login, the Google start and callback, the
-// school choice, the unconfirmed-membership notice, the invited
-// person's first password setup, and the change an
+// school choice, the unconfirmed-membership notice, passwordless Google login, and the change an
 // administrator-set password demands (Issue #140) — are walked
 // here without a server.
 
@@ -34,7 +33,6 @@ const meWithPassword: MeResult = {
   roles: [],
 };
 const meTwoSchools: MeResult = { ...meWithPassword, schools: [schoolA, schoolB] };
-const meNoPassword: MeResult = { ...meWithPassword, hasPassword: false };
 
 function fakeApi(overrides: Partial<LoginApi> = {}): LoginApi {
   return {
@@ -289,36 +287,32 @@ describe("Google login", () => {
   });
 });
 
-describe("the invited person's first password setup", () => {
-  it("offers the setup after a Google sign-in that has no password yet", async () => {
+describe("Google sessions (Issue #281)", () => {
+  it("continues directly after the callback without a password", async () => {
     const api = fakeApi({
       googleCallback: vi.fn(async () => sessionA),
-      me: vi.fn(async () => meNoPassword),
+      me: vi.fn(async () => ({ ...meWithPassword, googleSession: true, hasPassword: false })),
     });
     const { navigate } = renderApp(api, "/platform/login?code=fake-code&state=fake-state");
-    expect(await screen.findByRole("heading", { name: "パスワードの設定" })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("新しいパスワード"), {
-      target: { value: "new-password-1" },
-    });
-    fireEvent.change(screen.getByLabelText("新しいパスワード（確認）"), {
-      target: { value: "new-password-1" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "設定する" }));
-    await waitFor(() => expect(api.setPassword).toHaveBeenCalledWith("new-password-1"));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
-  });
-
-  it("lets the person skip the setup and move on", async () => {
-    const api = fakeApi({
-      googleCallback: vi.fn(async () => sessionA),
-      me: vi.fn(async () => meNoPassword),
-    });
-    const { navigate } = renderApp(api, "/platform/login?code=fake-code&state=fake-state");
-    expect(await screen.findByRole("heading", { name: "パスワードの設定" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "後で設定する" }));
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
+    expect(screen.queryByText(/パスワード/)).not.toBeInTheDocument();
     expect(api.setPassword).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    "shows no setup prompt on return with hasPassword=%s",
+    async (hasPassword) => {
+      renderApp(
+        fakeApi({
+          me: vi.fn(async () => ({ ...meWithPassword, googleSession: true, hasPassword })),
+        }),
+      );
+      expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeVisible();
+      if (hasPassword) expect(screen.getByText("パスワードを設定し直す")).not.toBeVisible();
+      expect(screen.queryByText(/入れる学校が限られています/)).toBeNull();
+      if (!hasPassword) expect(screen.queryByText(/パスワード/)).toBeNull();
+    },
+  );
 });
 
 describe("the change an administrator-set password demands (Issue #140)", () => {
@@ -409,7 +403,7 @@ describe("the signed-in screen's password re-set (Issue #143)", () => {
     expect(screen.getByText("パスワードを設定し直しました。")).toBeInTheDocument();
   });
 
-  it("shows the scope notice, and in a Google session the re-set needs no current password and lifts it", async () => {
+  it("keeps scope lifting available on request without prompting Google users", async () => {
     const scopedGoogle: MeResult = {
       ...meWithPassword,
       passwordScopeRestricted: true,
@@ -419,8 +413,9 @@ describe("the signed-in screen's password re-set (Issue #143)", () => {
     const api = fakeApi({ me });
     renderApp(api);
     expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
-    expect(screen.getByText(/入れる学校が限られています/)).toBeInTheDocument();
-    expect(screen.getByText(/設定し直すと、限りが外れます/)).toBeInTheDocument();
+    expect(screen.queryByText(/入れる学校が限られています/)).toBeNull();
+    expect(screen.getByText("パスワードを設定し直す")).not.toBeVisible();
+    fireEvent.click(screen.getByText("アカウント設定"));
     fireEvent.click(screen.getByRole("button", { name: "パスワードを設定し直す" }));
     expect(
       await screen.findByRole("heading", { name: "パスワードの設定し直し" }),
