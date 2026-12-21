@@ -52,6 +52,12 @@ afterAll(async () => {
   rmSync(fixtureDir, { recursive: true, force: true });
 });
 
+it("serves the public privacy policy entry without redirecting", async () => {
+  const response = await fetch(`${baseUrl}/platform/privacy-policy`, { redirect: "error" });
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe(INDEX_HTML);
+});
+
 describe("the login screens under /platform/login", () => {
   it("serves the entry page at /platform/login, query string included", async () => {
     // The Google callback returns to

@@ -88,6 +88,17 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+it("shows the public privacy policy without a session", () => {
+  const api = fakeApi();
+  const { navigate } = renderApp(api, "/platform/privacy-policy");
+
+  expect(screen.getByRole("heading", { name: "プライバシーポリシー" })).toBeVisible();
+  expect(screen.getByText("問い合わせ先：overdozer@gmail.com")).toBeVisible();
+  expect(screen.getByText("制定日：2026年12月21日")).toBeVisible();
+  expect(api.me).not.toHaveBeenCalled();
+  expect(navigate).not.toHaveBeenCalled();
+});
+
 describe("password login", () => {
   it("logs in and returns to the page the person came from", async () => {
     const api = fakeApi({
