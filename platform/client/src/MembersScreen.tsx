@@ -1,11 +1,12 @@
 import { BulkMembers } from "./BulkMembers";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import {
   ApiError,
   loginPageUrl,
   type MemberRoleView,
   type MembersApi,
   type MemberView,
+  type StaffChoice,
 } from "./api";
 
 /**
@@ -47,8 +48,39 @@ export interface MembersScreenProps {
 export function MembersScreen({ api, onBack }: MembersScreenProps) {
   const [items, setItems] = useState<MemberView[] | null>(null);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [rowError, setRowError] = useState<{ membershipId: string; message: string } | null>(null);
+
+  const [page, setPage] = useState<"list" | "invite" | "bulk" | { id: string }>("list");
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<MemberView["status"] | "all">("all");
+  const [staff, setStaff] = useState<StaffChoice[]>([]);
+  const [staffError, setStaffError] = useState(false);
+  const position = useRef<{ top: number; left: number } | null>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+  function open(next: typeof page) {
+    position.current = { top: window.scrollY, left: wrapper.current?.scrollLeft ?? 0 };
+    setPage(next);
+  }
+  useLayoutEffect(() => {
+    if (!position.current) return;
+    document.documentElement.scrollTop = page === "list" ? position.current.top : 0;
+    if (wrapper.current) wrapper.current.scrollLeft = position.current.left;
+  }, [page]);
+  const authorized = items !== null;
+  useEffect(() => {
+    if (!authorized) return;
+    let active = true;
+    void api.staff().then(
+      (list) => {
+        if (active) setStaff(list);
+      },
+      () => {
+        if (active) setStaffError(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api, authorized]);
   const [invited, setInvited] = useState<MemberView | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -92,19 +124,6 @@ export function MembersScreen({ api, onBack }: MembersScreenProps) {
     );
   }
 
-  async function runAction(member: MemberView, action: () => Promise<MemberView>, done: string) {
-    setRowError(null);
-    try {
-      replaceItem(await action());
-      setNotice(done);
-    } catch (cause) {
-      setRowError({
-        membershipId: member.membershipId,
-        message: cause instanceof Error ? cause.message : "操作できませんでした",
-      });
-    }
-  }
-
   async function copyLoginUrl() {
     try {
       await navigator.clipboard.writeText(loginPageUrl());
@@ -146,53 +165,160 @@ export function MembersScreen({ api, onBack }: MembersScreenProps) {
     );
   }
 
+  const back = (
+    <button className="secondary" onClick={() => setPage("list")}>
+      一覧に戻る
+    </button>
+  );
+  if (page === "bulk")
+    return (
+      <section className="card wide directory">
+        <BulkMembers api={api} refresh={refresh} />
+        {back}
+      </section>
+    );
+  if (page === "invite")
+    return (
+      <section className="card wide">
+        <InviteForm
+          api={api}
+          onInvited={(view) => {
+            setInvited(view);
+            setCopied(false);
+            void refresh();
+          }}
+        />
+        {invited ? (
+          <div className="invite-result">
+            <p>
+              {invited.displayName}（{invited.email}）を招待しました。下の URL
+              を招待した人に渡してください。その人がこの URL から Google
+              でログインすると、承認待ちの状態になります。承認すると使えるようになります。
+            </p>
+            <p className="invite-url">{loginPageUrl()}</p>
+            <button type="button" onClick={() => void copyLoginUrl()}>
+              {copied ? "コピーしました" : "URLをコピー"}
+            </button>
+          </div>
+        ) : null}
+
+        {back}
+      </section>
+    );
+  const rosterWarning = staffError && <p role="alert">職員名簿を読み込めませんでした。</p>;
+  if (typeof page === "object") {
+    const member = items.find((m) => m.membershipId === page.id);
+    if (!member) {
+      return (
+        <section className="card wide">
+          <h1>所属の編集</h1>
+          <p role="alert">この所属は見つかりませんでした。</p>
+          {back}
+        </section>
+      );
+    }
+    return (
+      <section className="card wide">
+        <h1>所属の編集</h1>
+        {rosterWarning}
+        <MemberEditor
+          key={member.membershipId}
+          member={member}
+          api={api}
+          staff={staff}
+          update={replaceItem}
+          back={() => setPage("list")}
+        />
+      </section>
+    );
+  }
+  const term = query.trim().toLowerCase();
+  const visible = items.filter(
+    (m) =>
+      (status === "all" || m.status === status) &&
+      [m.displayName, m.email].some((value) => value.toLowerCase().includes(term)),
+  );
+  const names = new Map(staff.map((t) => [t.id, t.name]));
   return (
-    <section className="card wide">
-      <h1>所属の管理</h1>
-      {notice ? (
-        <p className="notice" role="status">
-          {notice}
-        </p>
-      ) : null}
-
-      <BulkMembers api={api} refresh={refresh} />
-      <InviteForm
-        api={api}
-        onInvited={(view) => {
-          setInvited(view);
-          setCopied(false);
-          setNotice(null);
-          void refresh();
-        }}
+    <section className="card wide directory">
+      <div className="member-actions">
+        <h1>所属の管理</h1>
+        <button
+          onClick={() => {
+            setInvited(null);
+            open("invite");
+          }}
+        >
+          教職員を招待
+        </button>
+        <button className="secondary" onClick={() => open("bulk")}>
+          名簿から一括登録
+        </button>
+      </div>
+      {rosterWarning}
+      <input
+        type="search"
+        aria-label="名前・メールアドレスで検索"
+        placeholder="名前・メールアドレスで検索"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
       />
-      {invited ? (
-        <div className="invite-result">
-          <p>
-            {invited.displayName}（{invited.email}）を招待しました。下の URL
-            を招待した人に渡してください。その人がこの URL から Google
-            でログインすると、承認待ちの状態になります。承認すると使えるようになります。
-          </p>
-          <p className="invite-url">{loginPageUrl()}</p>
-          <button type="button" onClick={() => void copyLoginUrl()}>
-            {copied ? "コピーしました" : "URLをコピー"}
+      <div className="member-actions" role="group" aria-label="状態">
+        {(["all", "invited", "approved", "suspended"] as const).map((key) => (
+          <button
+            key={key}
+            aria-pressed={status === key}
+            className={status === key ? "" : "secondary"}
+            onClick={() => setStatus(key)}
+          >
+            {key === "all" ? "すべて" : STATUS_LABEL[key]}
           </button>
-        </div>
-      ) : null}
-
-      <h2>所属の一覧</h2>
-      {items.length === 0 ? <p>所属はまだありません。</p> : null}
-      <ul className="members">
-        {items.map((member) => (
-          <MemberRow
-            key={member.membershipId}
-            member={member}
-            api={api}
-            error={rowError?.membershipId === member.membershipId ? rowError.message : null}
-            onAction={runAction}
-          />
         ))}
-      </ul>
-      <button type="button" className="secondary" onClick={onBack}>
+        <span>{visible.length}人</span>
+      </div>
+      <div className="member-scroll" ref={wrapper}>
+        <table aria-label="所属の一覧">
+          <thead>
+            <tr>
+              {[
+                "名前",
+                "メールアドレス",
+                "状態",
+                "行事予定の役割",
+                "時間割の役割",
+                "教員との紐付け",
+                "操作",
+              ].map((title) => (
+                <th key={title}>{title}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((m) => (
+              <tr key={m.membershipId}>
+                <th scope="row">{m.displayName}</th>
+                <td>{m.email}</td>
+                <td>
+                  <span className={"member-status " + m.status}>{STATUS_LABEL[m.status]}</span>
+                </td>
+                {PRODUCTS.map(({ product }) => (
+                  <td key={product}>{roleOf(m, product) || "なし"}</td>
+                ))}
+                <td>{m.teacherId ? (names.get(m.teacherId) ?? "紐付け済み") : "なし"}</td>
+                <td>
+                  <button className="secondary" onClick={() => open({ id: m.membershipId })}>
+                    編集
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!visible.length && (
+        <p>{items.length ? "条件に一致する人はいません。" : "所属はまだありません。"}</p>
+      )}
+      <button className="secondary" onClick={onBack}>
         戻る
       </button>
     </section>
@@ -245,7 +371,7 @@ function InviteForm({ api, onInvited }: InviteFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="invite-form">
-      <h2>教職員の招待</h2>
+      <h1>教職員を招待</h1>
       <label>
         メールアドレス
         <input
@@ -299,164 +425,168 @@ function InviteForm({ api, onInvited }: InviteFormProps) {
   );
 }
 
-interface MemberRowProps {
-  member: MemberView;
-  api: MembersApi;
-  error: string | null;
-  onAction: (member: MemberView, action: () => Promise<MemberView>, done: string) => Promise<void>;
+function roleOf(member: MemberView, product: MemberRoleView["product"]) {
+  return member.roles.find((r) => r.product === product)?.role ?? "";
 }
 
-function MemberRow({ member, api, error, onAction }: MemberRowProps) {
-  const [teacherInput, setTeacherInput] = useState(member.teacherId ?? "");
-  const [endsOn, setEndsOn] = useState("");
-  const roleOf = (product: MemberRoleView["product"]) =>
-    member.roles.find((entry) => entry.product === product)?.role ?? "";
-
+function MemberEditor({
+  member,
+  api,
+  staff,
+  update,
+  back,
+}: {
+  member: MemberView;
+  api: MembersApi;
+  staff: StaffChoice[];
+  update: (m: MemberView) => void;
+  back: () => void;
+}) {
+  const [roles, setRoles] = useState<
+    Record<MemberRoleView["product"], MemberRoleView["role"] | "">
+  >({
+    schedule: roleOf(member, "schedule"),
+    timetable: roleOf(member, "timetable"),
+  });
+  const [teacher, setTeacher] = useState(member.teacherId ?? "");
+  const [search, setSearch] = useState("");
+  const [end, setEnd] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const id = member.membershipId;
+  const matches = staff
+    .filter((t) =>
+      [t.name, t.shortName].some((n) => n.toLowerCase().includes(search.trim().toLowerCase())),
+    )
+    .sort((a, b) => Number(b.name === member.displayName) - Number(a.name === member.displayName));
+  const [changeStatus, setChangeStatus] = useState(false);
+  const action = {
+    invited: { label: "承認する", run: api.approve },
+    approved: { label: "停止する", run: api.suspend },
+    suspended: { label: "停止を解除する", run: api.unsuspend },
+  }[member.status];
+  async function run(task: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await task();
+      setNotice("保存しました");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "操作できませんでした");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const changed = PRODUCTS.filter(({ product }) => roles[product] !== roleOf(member, product));
+  const linkChanged = teacher !== (member.teacherId ?? "");
+  async function save() {
+    // Each endpoint commits independently. Keep successful changes even if a later request fails.
+    for (const { product } of changed)
+      update(await api.setRole(id, product, roles[product] || null));
+    if (linkChanged) update(await api.setTeacher(id, teacher || null));
+    if (changeStatus) {
+      update(await action.run(id));
+      setChangeStatus(false);
+    }
+    if (end && !member.endsOn) {
+      update(await api.end(id, end));
+      setEnd("");
+    }
+  }
   return (
-    <li className="member">
-      <div className="member-head">
-        <strong>{member.displayName}</strong>
-        <span>{member.email}</span>
-        <span className="member-status">{STATUS_LABEL[member.status]}</span>
-      </div>
-      <p className="member-period">
-        在籍期間：{member.startsOn ?? "—"} 〜 {member.endsOn ?? "（終了日なし）"}
-        {member.teacherId ? `／教員ID：${member.teacherId}` : "／教員との紐付けなし"}
-      </p>
-      <div className="member-actions">
-        {member.status === "invited" ? (
+    <>
+      <fieldset disabled={busy} className="member-editor" onChange={() => setNotice("")}>
+        <div className="member-actions">
+          <strong>{member.displayName}</strong>
+          {member.email}
+          <span className={"member-status " + member.status}>{STATUS_LABEL[member.status]}</span>
           <button
-            type="button"
-            onClick={() =>
-              void onAction(member, () => api.approve(member.membershipId), "承認しました")
-            }
-          >
-            承認する
-          </button>
-        ) : null}
-        {member.status === "approved" ? (
-          <button
-            type="button"
             className="secondary"
-            onClick={() =>
-              void onAction(member, () => api.suspend(member.membershipId), "停止しました")
-            }
+            aria-pressed={changeStatus}
+            onClick={() => {
+              setNotice("");
+              setChangeStatus(!changeStatus);
+            }}
           >
-            停止する
+            {changeStatus ? "状態変更を取り消す" : action.label}
           </button>
-        ) : null}
-        {member.status === "suspended" ? (
-          <button
-            type="button"
-            onClick={() =>
-              void onAction(member, () => api.unsuspend(member.membershipId), "停止を解除しました")
-            }
-          >
-            停止を解除する
-          </button>
-        ) : null}
-      </div>
-      <div className="member-fields">
-        {PRODUCTS.map(({ product, label }) => (
-          <label key={product}>
-            {label}の役割
-            <select
-              aria-label={`${member.displayName}の${label}の役割`}
-              value={roleOf(product)}
-              onChange={(event) => {
-                const value = event.target.value;
-                void onAction(
-                  member,
-                  () =>
-                    api.setRole(
-                      member.membershipId,
-                      product,
-                      value === "" ? null : (value as MemberRoleView["role"]),
-                    ),
-                  "役割を変更しました",
-                );
-              }}
-            >
-              <option value="">役割なし</option>
-              {ROLE_NAMES.map((role) => (
-                <option key={role} value={role}>
-                  {role}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+        </div>
+        {changeStatus && <p>保存時の操作：{action.label}</p>}
+        <div className="member-fields">
+          {PRODUCTS.map(({ product, label }) => (
+            <label key={product}>
+              {label}の役割
+              <select
+                value={roles[product]}
+                onChange={(e) =>
+                  setRoles({ ...roles, [product]: e.target.value as MemberRoleView["role"] | "" })
+                }
+              >
+                <option value="">役割なし</option>
+                {ROLE_NAMES.map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
         <label>
-          教員ID
+          職員名簿を検索
           <input
-            type="text"
-            aria-label={`${member.displayName}の教員ID`}
-            value={teacherInput}
-            onChange={(event) => setTeacherInput(event.target.value)}
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="名前・略称"
           />
         </label>
+        <label>
+          教員との紐付け
+          <select value={teacher} onChange={(e) => setTeacher(e.target.value)}>
+            <option value="">紐付けなし</option>
+            {teacher && !matches.some((t) => t.id === teacher) && (
+              <option value={teacher}>
+                {staff.find((t) => t.id === teacher)?.name ?? "現在の紐付け"}
+              </option>
+            )}
+            {matches.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}（{t.shortName}・{t.id}）{t.name === member.displayName ? " 名前一致" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        {search && !matches.length && <p>一致する職員はいません。</p>}
+        <p>在籍開始日：{member.startsOn ?? "—"}</p>
+        {member.endsOn ? (
+          <p>在籍終了日：{member.endsOn}</p>
+        ) : (
+          <label>
+            在籍の終了日
+            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
+          </label>
+        )}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className="notice" role="status">
+            {notice}
+          </p>
+        )}
         <button
-          type="button"
-          className="secondary"
-          disabled={teacherInput.trim() === ""}
-          onClick={() =>
-            void onAction(
-              member,
-              () => api.setTeacher(member.membershipId, teacherInput.trim()),
-              "教員と紐付けました",
-            )
-          }
+          disabled={!changed.length && !linkChanged && !changeStatus && !end}
+          onClick={() => void run(save)}
         >
-          教員と紐付ける
+          保存する
         </button>
-        {member.teacherId ? (
-          <button
-            type="button"
-            className="secondary"
-            onClick={() =>
-              void onAction(
-                member,
-                () => api.setTeacher(member.membershipId, null),
-                "紐付けを解除しました",
-              )
-            }
-          >
-            紐付けを解除
-          </button>
-        ) : null}
-        {!member.endsOn ? (
-          <>
-            <label>
-              在籍の終了日
-              <input
-                type="date"
-                aria-label={`${member.displayName}の在籍の終了日`}
-                value={endsOn}
-                onChange={(event) => setEndsOn(event.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              className="secondary"
-              disabled={endsOn === ""}
-              onClick={() =>
-                void onAction(
-                  member,
-                  () => api.end(member.membershipId, endsOn),
-                  "在籍を終了しました",
-                )
-              }
-            >
-              在籍を終了する
-            </button>
-          </>
-        ) : null}
-      </div>
-      {error ? (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </li>
+        <button className="secondary" onClick={back}>
+          一覧に戻る
+        </button>
+      </fieldset>
+    </>
   );
 }

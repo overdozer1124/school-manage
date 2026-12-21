@@ -135,10 +135,11 @@ export interface BulkInput {
   approve: boolean;
   rows: (InviteMemberInput & { name: string; extraColumns?: boolean; teacherId?: string })[];
 }
+export type StaffChoice = { id: string; shortName: string; name: string };
 export interface BulkResult {
   reason?: string;
   member?: MemberView;
-  candidates?: { id: string; shortName: string; name: string }[];
+  candidates?: StaffChoice[];
 }
 
 export interface InviteMemberInput {
@@ -159,6 +160,7 @@ export interface InviteMemberInput {
  * the screens show it as it came.
  */
 export interface MembersApi {
+  staff(): Promise<StaffChoice[]>;
   bulk(input: BulkInput): Promise<{ items: BulkResult[]; startsOn: string }>;
   list(): Promise<MemberView[]>;
   invite(input: InviteMemberInput): Promise<MemberView>;
@@ -203,6 +205,10 @@ export function createMembersApi(fetchImpl: typeof fetch = fetch): MembersApi {
     body: JSON.stringify(payload ?? {}),
   });
   return {
+    async staff() {
+      return (await callApi<{ items: StaffChoice[] }>(fetchImpl, API_BASE, "/masters/staff")).body
+        .items;
+    },
     async list() {
       const { body } = await callApi<{ items: MemberView[] }>(fetchImpl, API_BASE, "/members");
       return body.items;
