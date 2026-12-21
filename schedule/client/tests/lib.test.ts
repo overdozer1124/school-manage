@@ -33,6 +33,7 @@ import {
   schoolYearOf,
   showEventTimeOf,
   showWeekdayOf,
+  truncateEntriesOf,
   weekendColorOf,
   stepAnchor,
   timelineNavLabel,
@@ -964,6 +965,19 @@ describe("event time text (Issue #191)", () => {
     expect(weekendColorOf({ ...monthView, layoutParams: null })).toBe(true);
     expect(showWeekdayOf({ ...monthView, layoutParams: { showWeekday: false } })).toBe(false);
     expect(weekendColorOf({ ...monthView, layoutParams: { weekendColor: false } })).toBe(false);
+  });
+
+  it("reads truncateEntries from the layout params, defaulting to off (Issue #310)", () => {
+    expect(truncateEntriesOf(monthView)).toBe(false);
+    expect(truncateEntriesOf({ ...monthView, layoutParams: null })).toBe(false);
+    expect(truncateEntriesOf({ ...monthView, layoutParams: {} })).toBe(false);
+    expect(truncateEntriesOf({ ...monthView, layoutParams: { truncateEntries: false } })).toBe(
+      false,
+    );
+    expect(truncateEntriesOf({ ...monthView, layoutParams: { truncateEntries: true } })).toBe(true);
+    expect(truncateEntriesOf({ ...monthView, layoutParams: { truncateEntries: "true" } })).toBe(
+      false,
+    );
   });
 });
 

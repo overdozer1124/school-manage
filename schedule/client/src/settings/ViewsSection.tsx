@@ -414,7 +414,9 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
             </Panel>
             {/* 表示のオプション (Issue #249): the view's display
                   choices, each a switch kept in the layout
-                  params — a view that never said shows each.
+                  params — a view that never said shows each
+                  (except truncateEntries, which defaults to
+                  off).
                   - 時刻を表示する (Issue #191): the entry lines'
                     times, the absences' too (Issue #225). The
                     timeline names no such switch: its times are
@@ -423,7 +425,11 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                     each date. The calendar's weekday heads are
                     its columns' names, so it names none.
                   - 土日を色で区別する (point 6): Saturdays and
-                    Sundays coloured; a holiday keeps its own. */}
+                    Sundays coloured; a holiday keeps its own.
+                  - 予定を省略する (Issue #310): calendar_grid
+                    only — caps each day cell to three lines with
+                    「他◯件」 when turned on; off (and unset)
+                    shows every entry in full. */}
             <Panel title="表示のオプション">
               <div className="sx-switchlist">
                 {form.layout !== "week_timeline" && (
@@ -448,6 +454,14 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                   checked={form.layoutParams?.["weekendColor"] !== false}
                   onChange={(next) => setLayoutParam("weekendColor", next)}
                 />
+                {form.layout === "calendar_grid" && (
+                  <Switch
+                    label="予定を省略する"
+                    hint="1日に予定が多い日は3件だけ出して、残りを「他◯件」にまとめます。切ると、すべての予定を出します。"
+                    checked={form.layoutParams?.["truncateEntries"] === true}
+                    onChange={(next) => setLayoutParam("truncateEntries", next)}
+                  />
+                )}
               </div>
             </Panel>
             <Panel title="表示する列">
