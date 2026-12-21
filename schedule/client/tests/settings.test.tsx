@@ -1432,3 +1432,74 @@ describe("the view's weekday and weekend-colour switches (Issue #249, point 6)",
     expect(inPage.getByRole("switch", { name: "土日を色で区別する" })).toBeInTheDocument();
   }, 20000);
 });
+
+describe("the calendar's entry-truncation switch (Issue #310)", () => {
+  it("defaults to off on a calendar view and saves truncateEntries in layoutParams", async () => {
+    const base = createDevApi();
+    const savedInputs: Record<string, unknown>[] = [];
+    const api: ScheduleApi = {
+      ...base,
+      upsertViewDefinition: async (input) => {
+        savedInputs.push(input as Record<string, unknown>);
+        return base.upsertViewDefinition(input);
+      },
+    };
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    fireEvent.click(inPage.getByRole("button", { name: "職員用カレンダー" }));
+    const toggle = inPage.getByRole("switch", { name: "予定を省略する" });
+    const saveButton = () => inPage.getByRole("button", { name: "表を保存" });
+    // An unset calendar view defaults to full display (switch off).
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(saveButton());
+    await waitFor(() => {
+      expect(savedInputs).toHaveLength(1);
+      expect(saveButton()).not.toBeDisabled();
+      expect(saveButton()).not.toHaveClass("btn-primary");
+    });
+    expect(savedInputs[0]?.["layoutParams"]).toMatchObject({ truncateEntries: true });
+
+    // Turning it back off saves false.
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(savedInputs).toHaveLength(2));
+    expect(savedInputs[1]?.["layoutParams"]).toMatchObject({ truncateEntries: false });
+  }, 20000);
+
+  it("offers the switch only on calendar_grid views, not on other layouts", async () => {
+    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openSettings();
+    goTo(inPage, "表");
+
+    for (const viewName of [
+      "職員用月表",
+      "職員用週表（2週間）",
+      "職員用年間表",
+      "職員用タイムライン",
+      "部活動表",
+      "生徒用月表",
+    ]) {
+      fireEvent.click(inPage.getByRole("button", { name: viewName }));
+      expect(inPage.queryByRole("switch", { name: "予定を省略する" })).not.toBeInTheDocument();
+      fireEvent.click(inPage.getByRole("button", { name: "一覧へ戻る" }));
+    }
+
+    // Switching the layout select to calendar_grid shows the switch.
+    fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
+    expect(inPage.queryByRole("switch", { name: "予定を省略する" })).not.toBeInTheDocument();
+    fireEvent.change(inPage.getByLabelText("形"), { target: { value: "calendar_grid" } });
+    expect(inPage.getByRole("switch", { name: "予定を省略する" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    fireEvent.change(inPage.getByLabelText("形"), { target: { value: "month_rows" } });
+    expect(inPage.queryByRole("switch", { name: "予定を省略する" })).not.toBeInTheDocument();
+  }, 20000);
+});

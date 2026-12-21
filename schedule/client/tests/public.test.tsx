@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import { datesInRange } from "@school-manage/calendar-types";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { PublicApp } from "../src/PublicApp";
@@ -270,5 +271,83 @@ describe("public viewing screen (Issue #41)", () => {
   it("the dev public adapter refuses an unknown token", async () => {
     const api = createDevPublicApi("no-such-token");
     await expect(api.getPublicBootstrap()).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("applies truncateEntries per public calendar view (Issue #310)", async () => {
+    const calendarApi = (layoutParams: Record<string, unknown> | null): PublicApi => {
+      const view = {
+        ...VIEW,
+        id: "view-public-calendar",
+        name: "公開カレンダー",
+        layout: "calendar_grid",
+        layoutParams,
+      };
+      return {
+        getPublicBootstrap: async () => ({
+          ...structuredClone(BOOT),
+          view,
+        }),
+        getPublicRange: async ({ from, to }) => {
+          const dates = datesInRange(from, to);
+          const targetDate = dates[10] ?? from;
+          return {
+            view,
+            from,
+            to,
+            days: dates.map((date) => ({
+              date,
+              day: {
+                date,
+                dayType: "class_day",
+                dayTypeLabel: null,
+                dayScheduleId: null,
+                weekdaySwap: null,
+                note: null,
+                source: "default",
+              },
+              holidays: [],
+              events:
+                date === targetDate
+                  ? ["朝会", "委員会", "避難訓練", "研究授業"].map((title, i) => ({
+                      id: `ev-${i}`,
+                      kind: "event",
+                      kindLabel: null,
+                      title,
+                      datePrecision: "day",
+                      startsOn: date,
+                      endsOn: date,
+                      time: null,
+                      certainty: "confirmed",
+                      visibility: "family",
+                      assignees: [],
+                    }))
+                  : [],
+              absences: [],
+              entryOrder: [],
+              dailyValues: [],
+              dutyAssignments: [],
+            })),
+            undecided: [],
+            eventValues: [],
+            conflicts: [],
+            monthNotes: [],
+            latestPublication: null,
+          };
+        },
+      };
+    };
+
+    // Unset: shows every entry in full with no 他○件.
+    const { unmount } = render(<PublicApp api={calendarApi(null)} />);
+    expect(await screen.findByText("研究授業")).toBeInTheDocument();
+    expect(screen.getByText("朝会")).toBeInTheDocument();
+    expect(screen.queryByText("他1件")).not.toBeInTheDocument();
+    unmount();
+
+    // truncateEntries: true: caps at 3 entries + 他1件.
+    render(<PublicApp api={calendarApi({ truncateEntries: true })} />);
+    expect(await screen.findByText("朝会")).toBeInTheDocument();
+    expect(screen.getByText("他1件")).toBeInTheDocument();
+    expect(screen.queryByText("研究授業")).not.toBeInTheDocument();
   });
 });

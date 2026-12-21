@@ -25,6 +25,7 @@ import {
   provisionalLineText,
   provisionalTemplateOf,
   showEventTimeOf,
+  truncateEntriesOf,
   weekendColorOf,
   templateForKind,
   weekdayLabel,
@@ -42,8 +43,11 @@ import type { BootstrapData, RangeData, RangeDayData } from "./types";
  * days at the edges belong to the neighbouring months and are
  * drawn dimmed.
  *
- * A day cell holds a capped number of entry lines — the cap is
- * the prototype's three — and the rest reads as 「他○件」.
+ * By default a day cell shows every entry of the day in full,
+ * growing with its content (Issue #310). A view that sets
+ * layout_params.truncateEntries = true caps each cell at
+ * MAX_CELL_ENTRIES lines (three) and folds the rest into
+ * 「他○件」.
  * Entries spanning more than one day are not lines: they are
  * period bars, drawn in lanes above the week's cells and
  * connected across the days they cover (a bar that runs over a
@@ -260,6 +264,7 @@ export function CalendarGrid({
 
   const month = anchor.slice(0, 7);
   const isViewer = bootstrap.role === "Viewer";
+  const truncate = truncateEntriesOf(range.view);
 
   /** Whether an entry may open its detail modal from the grid,
    *  under the same rule as the entry cells (cells.tsx): a
@@ -469,7 +474,7 @@ export function CalendarGrid({
                       weekendColor: weekendColorOf(range.view),
                     });
                     const lines = dayLines(day, bootstrap, showEventTimeOf(range.view));
-                    const shown = lines.slice(0, MAX_CELL_ENTRIES);
+                    const shown = truncate ? lines.slice(0, MAX_CELL_ENTRIES) : lines;
                     const hidden = lines.length - shown.length;
                     const holidayNames = day.holidays
                       .map((h) => (typeof h["name"] === "string" ? (h["name"] as string) : null))

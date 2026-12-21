@@ -20,13 +20,14 @@ import type {
 afterEach(cleanup);
 
 // Calendar grid tests (Issue #43): the L4 calendar_grid view —
-// a month folded at the week, each day cell capped with the
-// rest as 「他○件」, multi-day entries connected by period
-// bars, and input that starts by selecting a day cell and then
-// follows the other layouts' flow (DESIGN schedule 4.8.1). The
-// fixtures follow year.test.tsx's shapes; the range is built
-// date by date the way getRange bundles it — a spanning entry
-// stands in every day of its span, as the server places it.
+// a month folded at the week, each day cell showing every entry
+// in full by default or capped with 「他○件」 when configured
+// (Issue #310), multi-day entries connected by period bars, and
+// input that starts by selecting a day cell and then follows
+// the other layouts' flow (DESIGN schedule 4.8.1). The fixtures
+// follow year.test.tsx's shapes; the range is built date by date
+// the way getRange bundles it — a spanning entry stands in every
+// day of its span, as the server places it.
 
 const STAFF = [
   { id: "staff-1", name: "田中一郎" },
@@ -81,6 +82,12 @@ const sundayView: ViewDefinitionData = {
   ...calendarView,
   id: "view-calendar-sun",
   layoutParams: { weekStart: 0 },
+};
+
+const truncatedCalendarView: ViewDefinitionData = {
+  ...calendarView,
+  id: "view-calendar-truncated",
+  layoutParams: { truncateEntries: true },
 };
 
 function makeBootstrap(views: ViewDefinitionData[] = [calendarView]): BootstrapData {
@@ -351,15 +358,51 @@ describe("CalendarGrid: the month's shape", () => {
   });
 });
 
-describe("CalendarGrid: the cell cap and 「他○件」", () => {
-  it("shows three entries and counts the rest as 他○件", () => {
-    const events = ["朝会", "委員会", "避難訓練", "研究授業", "PTA総会"].map((title, i) =>
+describe("CalendarGrid: full display and the optional 「他○件」 cap (Issue #310)", () => {
+  const fiveEvents = () =>
+    ["朝会", "委員会", "避難訓練", "研究授業", "PTA総会"].map((title, i) =>
       eventOn(`ev-${i}`, "2026-11-16", "2026-11-16", title),
     );
+
+  it("shows every entry in full with no 他○件 when truncateEntries is unset", () => {
     render(
       <CalendarGrid
         bootstrap={makeBootstrap()}
-        range={makeRange(calendarView, { events })}
+        range={makeRange(calendarView, { events: fiveEvents() })}
+        anchor="2026-11-15"
+      />,
+    );
+    const c = cell("2026-11-16");
+    for (const title of ["朝会", "委員会", "避難訓練", "研究授業", "PTA総会"]) {
+      expect(within(c).getByText(title)).toBeInTheDocument();
+    }
+    expect(within(c).queryByText(/他\d+件/)).not.toBeInTheDocument();
+    expect(document.querySelector(".grid-more")).not.toBeInTheDocument();
+  });
+
+  it("shows every entry in full when truncateEntries is false", () => {
+    const view: ViewDefinitionData = {
+      ...calendarView,
+      layoutParams: { truncateEntries: false },
+    };
+    render(
+      <CalendarGrid
+        bootstrap={makeBootstrap([view])}
+        range={makeRange(view, { events: fiveEvents() })}
+        anchor="2026-11-15"
+      />,
+    );
+    const c = cell("2026-11-16");
+    expect(within(c).getByText("研究授業")).toBeInTheDocument();
+    expect(within(c).getByText("PTA総会")).toBeInTheDocument();
+    expect(document.querySelector(".grid-more")).not.toBeInTheDocument();
+  });
+
+  it("shows three entries and counts the rest as 他○件 when truncateEntries is true", () => {
+    render(
+      <CalendarGrid
+        bootstrap={makeBootstrap([truncatedCalendarView])}
+        range={makeRange(truncatedCalendarView, { events: fiveEvents() })}
         anchor="2026-11-15"
       />,
     );
@@ -371,12 +414,12 @@ describe("CalendarGrid: the cell cap and 「他○件」", () => {
     expect(within(c).queryByText("PTA総会")).not.toBeInTheDocument();
   });
 
-  it("shows no overflow line when the day fits the cap", () => {
+  it("shows no overflow line when the day fits the cap under truncateEntries", () => {
     const events = [eventOn("ev-1", "2026-11-16", "2026-11-16", "朝会")];
     render(
       <CalendarGrid
-        bootstrap={makeBootstrap()}
-        range={makeRange(calendarView, { events })}
+        bootstrap={makeBootstrap([truncatedCalendarView])}
+        range={makeRange(truncatedCalendarView, { events })}
         anchor="2026-11-15"
       />,
     );
@@ -478,7 +521,7 @@ describe("CalendarGrid: period bars", () => {
 });
 
 describe("CalendarGrid: the day detail and input", () => {
-  function renderWithEditor(fixture: RangeFixture = {}) {
+  function renderWithEditor(fixture: RangeFixture = {}, view: ViewDefinitionData = calendarView) {
     const createEvent = vi.fn(async (input: { event: Record<string, unknown> }) => ({
       record: { ...input.event, revision: 1 },
       values: [],
@@ -492,8 +535,8 @@ describe("CalendarGrid: the day detail and input", () => {
     };
     render(
       <CalendarGrid
-        bootstrap={makeBootstrap()}
-        range={makeRange(calendarView, fixture)}
+        bootstrap={makeBootstrap([view])}
+        range={makeRange(view, fixture)}
         anchor="2026-11-15"
         editor={editor}
       />,
@@ -567,7 +610,7 @@ describe("CalendarGrid: the day detail and input", () => {
     const events = ["朝会", "委員会", "避難訓練", "研究授業"].map((title, i) =>
       eventOn(`ev-${i}`, "2026-11-16", "2026-11-16", title),
     );
-    renderWithEditor({ events });
+    renderWithEditor({ events }, truncatedCalendarView);
     fireEvent.click(within(cell("2026-11-16")).getByText("他1件"));
     const dialog = await screen.findByRole("dialog", { name: "11/16（月） の詳細" });
     // In the detail, every entry of the day reads — including

@@ -740,6 +740,18 @@ export function weekendColorOf(view: ViewDefinitionData): boolean {
   return view.layoutParams?.["weekendColor"] !== false;
 }
 
+/**
+ * Whether a calendar_grid view caps each day cell to
+ * MAX_CELL_ENTRIES lines and folds the rest into 「他○件」
+ * (Issue #310): layout_params.truncateEntries, chosen on the
+ * settings 表 screen. Unlike the switches above, a view that
+ * never said shows every entry in full; truncation applies only
+ * when the view explicitly asks for it (`=== true`).
+ */
+export function truncateEntriesOf(view: ViewDefinitionData): boolean {
+  return view.layoutParams?.["truncateEntries"] === true;
+}
+
 /** The text one daily value shows, before any target grouping. */
 export function dailyValueText(value: DailyValueData, item: ItemDefinitionData): string {
   if (value.valueOptionId) {
