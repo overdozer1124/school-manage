@@ -11,6 +11,7 @@ import {
   dailyCellParts,
   dailyCellStyledParts,
   dailyCellText,
+  dayAttributeText,
   dayMark,
   dayPeriodBands,
   entryClockSpan,
@@ -328,6 +329,62 @@ describe("day marks (colour plus text, DESIGN 9.1)", () => {
     );
     expect(mark.sub).toContain("行事日");
     expect(mark.sub).toContain("A日課");
+  });
+
+  // Issue #315: the sub-line leaves 休業日 out — and only 休業日.
+  const typed = (date: string, dayType: string, extra: Record<string, unknown> = {}) =>
+    day({
+      date,
+      day: {
+        date,
+        dayType,
+        dayTypeLabel: null,
+        dayScheduleId: null,
+        weekdaySwap: null,
+        note: null,
+        source: "recorded",
+        ...extra,
+      },
+    });
+
+  it("a closed day's sub-line does not name 休業日, while the tint's closed flag stays (Issue #315)", () => {
+    const sunday = dayMark(typed("2026-11-15", "closed_day"), []);
+    expect(sunday.sub).toBe("");
+    expect(sunday.closed).toBe(true);
+    expect(sunday.kind).toBe("holiday");
+    const saturday = dayMark(typed("2026-11-14", "closed_day"), []);
+    expect(saturday.sub).not.toContain("休業日");
+    expect(saturday.kind).toBe("sat");
+    expect(saturday.closed).toBe(true);
+    // A weekday closed day keeps its closed tint without the word.
+    const weekday = dayMark(typed("2026-11-16", "closed_day"), []);
+    expect(weekday.sub).toBe("");
+    expect(weekday.closed).toBe(true);
+  });
+
+  it("a closed day keeps the holiday name, the school's own label and the pattern code (Issue #315)", () => {
+    const mark = dayMark(
+      {
+        ...typed("2026-11-03", "closed_day", {
+          dayTypeLabel: "創立記念日",
+          dayScheduleId: "pattern-a",
+        }),
+        holidays: [{ id: "h1", date: "2026-11-03", name: "文化の日", kind: "national_holiday" }],
+      },
+      [{ id: "pattern-a", code: "A", name: "A日課" }],
+    );
+    expect(mark.sub).toBe("文化の日 創立記念日 A日課");
+  });
+
+  it("the other day types still stand in the sub-line (Issue #315)", () => {
+    expect(dayMark(typed("2026-11-16", "event_day"), []).sub).toBe("行事日");
+    expect(dayMark(typed("2026-11-16", "exam_day"), []).sub).toBe("試験日");
+    expect(dayMark(typed("2026-11-16", "long_vacation"), []).sub).toBe("長期休業");
+    expect(dayMark(typed("2026-11-16", "make_up_day"), []).sub).toBe("振替授業日");
+  });
+
+  it("the 日の種別 column still names 休業日 (Issue #315 changes the date's sub-line only)", () => {
+    expect(dayAttributeText(typed("2026-11-16", "closed_day"))).toBe("休業日");
   });
 });
 

@@ -11,15 +11,15 @@ import {
   VerticalParts,
 } from "./cellText";
 import {
-  DATE_COLUMN_WIDTH,
-  WEEK_DATE_COLUMN_WIDTH,
   columnMayStandNarrow,
+  dateColumnWidthOf,
   dutyStandsTight,
   fixedColumnWidths,
   fixedTableMinWidth,
   headingStandsVertical,
   isShortValueItem,
   useColumnResize,
+  useDateColumnResize,
   useWrapperWidth,
   type ColumnResizeContext,
 } from "./columnWidth";
@@ -48,6 +48,7 @@ import {
   entryStyleOf,
   eventCellStyledLines,
   localToday,
+  pinDateColumnOf,
   showEventTimeOf,
   showWeekdayOf,
   weekendColorOf,
@@ -122,10 +123,21 @@ import type {
  * #242): 「◀ 2026年度 12月 ▶」 in two lines (Issue #252) in
  * place of the plain 「日」, stepping by the view's period
  * and opening the month and year lists, so the move stays at
- * hand under the stuck head. The dated column stands at
- * 112px for it — 164px on the week rows, whose word is the
- * week's span (columnWidth's DATE_COLUMN_WIDTH /
- * WEEK_DATE_COLUMN_WIDTH).
+ * hand under the stuck head.
+ *
+ * The dated column (Issue #315): its width is the view's own
+ * setting (layout_params.dateColumnWidth, columnWidth's
+ * dateColumnWidthOf) — 100px on a view that never set one,
+ * 120px on the week rows, whose word is the week's span — and
+ * stands in the automatic layout as in the fixed one (the
+ * table's date-sized class and its --date-col-width). With a
+ * resize context carrying onSaveDateWidth its heading's right
+ * edge drags it, saved once at the let-go, as the columns'
+ * edges are. On a view that pins it (layout_params
+ * .pinDateColumn, on unless turned off) the dated column stays
+ * at the left edge while the table scrolls sideways — the
+ * date-pinned class, whose sticky rules stand in the staff
+ * screen's stylesheet (.app-shell) and on the screen only.
  *
  * Reading aids for a long month: the first day of each week
  * (Monday, the school default of weekStartOf) opens with a
@@ -178,9 +190,13 @@ export function RowsTable({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const wrapWidth = useWrapperWidth(wrapRef);
   useHeadingFit(wrapRef);
-  // The week rows' dated column stands wider: its head
-  // carries the week's span (columnWidth's note).
-  const dateWidth = range.view.layout === "week_rows" ? WEEK_DATE_COLUMN_WIDTH : DATE_COLUMN_WIDTH;
+  // The dated column's width (Issue #315): the view's own, else
+  // its layout's default (the week rows' is wider: its head
+  // carries the week's span) — or the drag's number while the
+  // heading's edge moves.
+  const dateResize = useDateColumnResize(dateColumnWidthOf(range.view), columnResize);
+  const dateWidth = dateResize.width;
+  const pinDate = pinDateColumnOf(range.view);
   const spanPlans = drawSpans
     ? rowsSpanPlans(range, columns, bootstrap, showEventTime, editor !== undefined)
     : null;
@@ -203,22 +219,32 @@ export function RowsTable({
     : null;
 
   return (
-    <div ref={wrapRef} className={`rows-table-wrap${resize.resizingId ? " col-resizing" : ""}`}>
+    <div
+      ref={wrapRef}
+      className={`rows-table-wrap${resize.resizingId || dateResize.resizing ? " col-resizing" : ""}`}
+    >
       <table
-        className={`rows-table day-rows${fixed ? " cols-fixed" : ""}`}
+        className={`rows-table day-rows date-sized${fixed ? " cols-fixed" : ""}${
+          pinDate ? " date-pinned" : ""
+        }`}
         style={
-          fixed
-            ? {
-                minWidth: fixedTableMinWidth(
-                  columns,
-                  resize.widthOf,
-                  showEventTime,
-                  bootstrap.itemDefinitions,
-                  dateWidth,
-                  spanRoomOf,
-                ),
-              }
-            : undefined
+          {
+            // The dated column's width in the automatic layout
+            // too (Issue #315; theme.css's .date-sized).
+            "--date-col-width": `${dateWidth}px`,
+            ...(fixed
+              ? {
+                  minWidth: fixedTableMinWidth(
+                    columns,
+                    resize.widthOf,
+                    showEventTime,
+                    bootstrap.itemDefinitions,
+                    dateWidth,
+                    spanRoomOf,
+                  ),
+                }
+              : {}),
+          } as CSSProperties
         }
       >
         {fixed && colWidths && (
@@ -231,8 +257,16 @@ export function RowsTable({
         )}
         <thead>
           <tr>
-            <th scope="col" className="date-col">
+            <th scope="col" className={`date-col${dateResize.enabled ? " col-resizable" : ""}`}>
               {periodNav ? <PeriodNav nav={periodNav} /> : "日"}
+              {dateResize.enabled && (
+                <span
+                  className="date-resize-handle"
+                  aria-hidden="true"
+                  title="ドラッグで日付の列の幅を変える"
+                  onPointerDown={dateResize.startResize}
+                />
+              )}
             </th>
             {columns.map((column, columnIndex) => (
               <th

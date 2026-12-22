@@ -683,6 +683,25 @@ export function App({
     [api, view, handleError],
   );
 
+  // The dated column's width (Issue #315): the same save as a
+  // column's width, into the view's layout params — read back
+  // with the range and the bootstrap, so the settings form opened
+  // afterwards shows the dragged width.
+  const saveDateColumnWidth = useCallback(
+    async (width: number) => {
+      if (!view) return;
+      try {
+        await api.updateViewDateColumnWidth({ viewId: view.id, dateColumnWidth: width });
+        setReloadTick((t) => t + 1);
+        setBootstrapTick((t) => t + 1);
+      } catch (e) {
+        handleError(e);
+        throw e;
+      }
+    },
+    [api, view, handleError],
+  );
+
   const clearDragNotice = drag.clearNotice;
   useEffect(() => {
     clearDragNotice();
@@ -1725,7 +1744,7 @@ export function App({
                 periodNav={periodNav}
                 columnResize={
                   bootstrap.permissions.includes("view.layout")
-                    ? { onSave: saveColumnWidth }
+                    ? { onSave: saveColumnWidth, onSaveDateWidth: saveDateColumnWidth }
                     : undefined
                 }
               />

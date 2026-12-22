@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import {
   viewColumns,
@@ -6,7 +6,11 @@ import {
   type ViewColumnRow,
   type ViewDefinitionRow,
 } from "./schema.js";
-import type { UpdateColumnWidthInput, ViewDefinitionInput } from "../views/types.js";
+import type {
+  UpdateColumnWidthInput,
+  UpdateDateColumnWidthInput,
+  ViewDefinitionInput,
+} from "../views/types.js";
 import { PlatformRelayError } from "../platformClient.js";
 
 /**
@@ -151,6 +155,40 @@ export async function setViewArchived(
     .select()
     .from(viewColumns)
     .where(and(eq(viewColumns.schoolId, schoolId), eq(viewColumns.viewDefinitionId, id)))
+    .orderBy(asc(viewColumns.sort), asc(viewColumns.id));
+  return { ...definition, columns };
+}
+
+/**
+ * Changes a view's dated-column width (Issue #315): the
+ * dateColumnWidth key of its layout params, a view.layout write
+ * like a column's width (updateColumnWidth below) — the rest of
+ * the layout params and the definition stay as they are. The
+ * key is merged in (or taken out, for null) inside the one
+ * UPDATE, so a display choice saved at the same moment from the
+ * settings screen is not overwritten by a stale read. Returns
+ * the updated view, or null when it is not this school's.
+ */
+export async function updateDateColumnWidth(
+  db: Db,
+  schoolId: string,
+  input: UpdateDateColumnWidthInput,
+): Promise<ViewDefinitionWithColumns | null> {
+  const layoutParams =
+    input.dateColumnWidth === null
+      ? sql`${viewDefinitions.layoutParams} - 'dateColumnWidth'`
+      : sql`coalesce(${viewDefinitions.layoutParams}, '{}'::jsonb) || jsonb_build_object('dateColumnWidth', ${input.dateColumnWidth}::int)`;
+  const rows = await db
+    .update(viewDefinitions)
+    .set({ layoutParams })
+    .where(and(eq(viewDefinitions.schoolId, schoolId), eq(viewDefinitions.id, input.viewId)))
+    .returning();
+  const definition = rows[0] as ViewDefinitionRow | undefined;
+  if (!definition) return null;
+  const columns = await db
+    .select()
+    .from(viewColumns)
+    .where(and(eq(viewColumns.schoolId, schoolId), eq(viewColumns.viewDefinitionId, input.viewId)))
     .orderBy(asc(viewColumns.sort), asc(viewColumns.id));
   return { ...definition, columns };
 }

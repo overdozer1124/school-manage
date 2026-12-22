@@ -194,6 +194,9 @@ const ACTION_NAMES = [
   "deleteViewDefinition",
   "setViewArchived",
   "updateViewColumnWidth",
+  // Issue #315: the dated column's width, kept in the view's
+  // layout params (view.layout, as the columns' widths).
+  "updateViewDateColumnWidth",
   // Issue #46: a view's monthly accompanying notes (the student
   // table's 生活目標・健康目標), written through the view
   // actions with daily.write.

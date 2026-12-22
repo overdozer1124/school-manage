@@ -1110,7 +1110,9 @@ button.transposed-event:focus-visible,
 /* The dated head cell carries the period move (Issue #242):
    its side padding narrows so the step line and the stacked
    out-of-year word fit the pinned date column's content
-   (columnWidth's DATE_COLUMN_WIDTH; Issue #252 review). */
+   (columnWidth's DATE_COLUMN_WIDTH; Issue #252 review). Since
+   Issue #315 the column's width is the view's own setting
+   (columnWidth's dateColumnWidthOf). */
 .rows-table thead th.date-col {
   padding-left: 6px;
   padding-right: 6px;
@@ -1366,8 +1368,11 @@ button.transposed-event:focus-visible,
    reaching over the border would put its outer half under
    the next heading (the headings are sticky, so the later
    one paints over the earlier one's overhang), and the
-   press would land on the neighbour instead. */
-.col-resize-handle {
+   press would land on the neighbour instead. The dated
+   heading's edge (Issue #315) is the same strip under its own
+   name, so a column's edge is still the first .col-resize-handle. */
+.col-resize-handle,
+.date-resize-handle {
   position: absolute;
   top: 0;
   right: 0;
@@ -1378,7 +1383,8 @@ button.transposed-event:focus-visible,
   z-index: 3;
 }
 
-.col-resize-handle::after {
+.col-resize-handle::after,
+.date-resize-handle::after {
   content: "";
   position: absolute;
   top: 25%;
@@ -1389,7 +1395,8 @@ button.transposed-event:focus-visible,
   background: transparent;
 }
 
-.rows-table thead th:hover .col-resize-handle::after {
+.rows-table thead th:hover .col-resize-handle::after,
+.rows-table thead th:hover .date-resize-handle::after {
   background: var(--head-text);
   opacity: 0.75;
 }
@@ -1407,6 +1414,18 @@ button.transposed-event:focus-visible,
      about 59px with the cell's padding outside them; a wider cell
      left a large empty band right of the weekday (Issue #198). */
   width: 80px;
+}
+
+/* The dated column's width as the view sets it (Issue #315): a
+   table that names its dated column's width (the rows tables
+   and the year table, through --date-col-width) stands the
+   column at that whole width — padding included, the terms a
+   <col>'s width speaks in the fixed layout — in the automatic
+   layout as well. The 80px above is the default's content. */
+.rows-table.date-sized th.date-col,
+.rows-table.date-sized th.date-cell {
+  box-sizing: border-box;
+  width: var(--date-col-width);
 }
 
 /* The day number sits in a fixed two-digit box, right-aligned, so the
@@ -3810,6 +3829,78 @@ span.transposed-event.span-label-quiet {
   z-index: 3;
 }
 
+/* The pinned dated column (Issue #315): on a month or week rows
+   table or the two-column table whose view pins it (the
+   date-pinned class, on unless the view turns it off), the
+   dated column stays at the left edge while the table scrolls
+   sideways — the transposed table's target column's way. The
+   rules stand on the staff screen only (.app-shell; the public
+   screen is as it was) and on the screen only (paper keeps the
+   plain sheet, as the stuck heads' own print rules give their
+   places back).
+   - The dated head stands above the other stuck heads, and the
+     dated body cells above the body cells (whose span frames
+     stand at z-index 1) but under the head; the other heads
+     rise one step for it.
+   - The row's tint is the row's own background (the closed
+     day's lavender, the weekend's blue and pink, today's
+     yellow), which a stuck cell would let the scrolled cells
+     show through: the dated cell carries the same tint itself,
+     in the same order as the rows' rules, today last.
+   - A stuck cell does not carry its collapsed borders with it,
+     and its background covers them: the right line, the line
+     under each day and the week's firmer opening line are drawn
+     as inset shadows, as the stuck heads draw their bottom line
+     — and today's accent bar keeps its place among them. */
+@media screen {
+  .app-shell .day-rows.date-pinned thead th {
+    z-index: 3;
+  }
+
+  .app-shell .day-rows.date-pinned thead th.date-col {
+    left: 0;
+    z-index: 4;
+    box-shadow:
+      inset 0 -1px 0 var(--head-line),
+      inset -1px 0 0 var(--head-line);
+  }
+
+  .app-shell .day-rows.date-pinned tbody th.date-cell {
+    --pin-lead: 0 0 0 transparent;
+    --pin-top: 0 0 0 transparent;
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background-color: var(--surface);
+    box-shadow:
+      var(--pin-lead),
+      var(--pin-top),
+      inset -1px 0 0 var(--table-line-soft),
+      inset 0 -1px 0 var(--table-line);
+  }
+
+  .app-shell .day-rows.date-pinned tbody tr.closed > th.date-cell {
+    background-color: var(--closed-bg);
+  }
+
+  .app-shell .day-rows.date-pinned tbody tr.kind-sat > th.date-cell {
+    background-color: var(--sat-bg);
+  }
+
+  .app-shell .day-rows.date-pinned tbody tr.kind-holiday > th.date-cell {
+    background-color: var(--sun-bg);
+  }
+
+  .app-shell .day-rows.date-pinned tbody tr.is-today > th.date-cell {
+    --pin-lead: inset 3px 0 0 var(--accent);
+    background-color: var(--today-bg);
+  }
+
+  .app-shell .day-rows.date-pinned tbody tr.week-start > th.date-cell {
+    --pin-top: inset 0 2px 0 var(--table-border);
+  }
+}
+
 .app-shell .grid-week-head {
   position: sticky;
   top: 0;
@@ -6102,7 +6193,8 @@ ul.sx-rows:not(.sx-panel) {
 /* A column's row: the name, its width and its switches on one
    line, the moving buttons at its right end; each row framed
    like the mockups' list rows. */
-.settings-page .sx-columns .settings-column-row {
+.settings-page .sx-columns .settings-column-row,
+.settings-page .sx-columns .settings-date-column-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -6114,7 +6206,8 @@ ul.sx-rows:not(.sx-panel) {
   margin-bottom: 8px;
 }
 
-.settings-page .sx-columns .settings-column-row label {
+.settings-page .sx-columns .settings-column-row label,
+.settings-page .sx-columns .settings-date-column-row label {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
@@ -6141,7 +6234,8 @@ ul.sx-rows:not(.sx-panel) {
   margin-left: auto;
 }
 
-.settings-page .sx-columns .settings-column-row .settings-column-name {
+.settings-page .sx-columns .settings-column-row .settings-column-name,
+.settings-page .sx-columns .settings-date-column-row .settings-column-name {
   flex: 0 0 9em;
 }
 

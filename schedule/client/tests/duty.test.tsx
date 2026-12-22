@@ -142,6 +142,9 @@ const unusedWrites = {
   updateViewColumnWidth: async (): Promise<never> => {
     throw new Error("not used");
   },
+  updateViewDateColumnWidth: async (): Promise<never> => {
+    throw new Error("not used");
+  },
   deleteViewDefinition: async (): Promise<never> => {
     throw new Error("not used");
   },
