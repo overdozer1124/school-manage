@@ -2207,8 +2207,7 @@ describe("a title's leading 【名前】 in the issued document (Issue #317)", (
 
   it("prints each style's characters or frame", () => {
     const expected: Record<string, string> = {
-      none: '<span class="name-mark name-mark-none">佐藤</span>出張',
-      dot: '<span class="name-mark name-mark-dot">佐藤・</span>出張',
+      corner: '<span class="name-mark name-mark-corner">【佐藤】</span>出張',
       paren: '<span class="name-mark name-mark-paren">（佐藤）</span>出張',
       bracket: '<span class="name-mark name-mark-bracket">［佐藤］</span>出張',
       box: '<span class="name-mark name-mark-box">佐藤</span>出張',

@@ -2820,14 +2820,11 @@ td.span-across .span-frame-text {
    the staff roster: drawn in the school's frame instead of the
    brackets. The framed styles borrow the badge's frame (above)
    in the entry's own colour, with no tint, so a name never
-   reads as a badge; 「なし」 keeps a small gap where the 】 was.
+   reads as a badge.
    The issued documents carry the same rules. Logical sides,
    so a strip in vertical writing frames the name the same way. */
 .name-mark {
   white-space: nowrap;
-}
-.name-mark-none {
-  margin-inline-end: 0.3em;
 }
 .name-mark-box,
 .name-mark-rounded,

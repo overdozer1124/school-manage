@@ -16,8 +16,7 @@ import { z } from "zod";
  * 【名前】 that does not stand at the very head of the title.
  */
 export const nameMarkStyleSchema = z.enum([
-  "none",
-  "dot",
+  "corner",
   "paren",
   "bracket",
   "box",
@@ -28,8 +27,7 @@ export type NameMarkStyle = z.infer<typeof nameMarkStyleSchema>;
 
 /** The choices in the settings screen's order. */
 export const NAME_MARK_STYLES: readonly NameMarkStyle[] = [
-  "none",
-  "dot",
+  "corner",
   "paren",
   "bracket",
   "box",
@@ -41,7 +39,9 @@ export const NAME_MARK_STYLES: readonly NameMarkStyle[] = [
 export const DEFAULT_NAME_MARK_STYLE: NameMarkStyle = "rounded";
 
 /** A stored frame read back: one of the choices, or the default
- *  for anything else (no settings row, an unknown word). */
+ *  for anything else (no settings row, an unknown word — including
+ *  retired values such as "none" / "dot", which fall back to
+ *  "rounded" without migration since this feature is unreleased). */
 export function parseNameMarkStyle(value: unknown): NameMarkStyle {
   const parsed = nameMarkStyleSchema.safeParse(value);
   return parsed.success ? parsed.data : DEFAULT_NAME_MARK_STYLE;
@@ -49,8 +49,7 @@ export function parseNameMarkStyle(value: unknown): NameMarkStyle {
 
 /** The settings screen's words for each frame. */
 export const NAME_MARK_STYLE_LABELS: Record<NameMarkStyle, string> = {
-  none: "なし",
-  dot: "・",
+  corner: "【】",
   paren: "（）",
   bracket: "［］",
   box: "四角",
@@ -66,23 +65,19 @@ export function isFramedNameMark(style: NameMarkStyle): boolean {
 
 /**
  * The characters a character style writes around the name: an
- * opening and a closing string. 「・」 stands after the name, as
- * the separator before the rest of the title (「山田・出張」), and
- * is left out when nothing follows; 「なし」 writes nothing at
- * all. The framed styles write no characters either — the frame
- * is the stylesheet's.
+ * opening and a closing string. `corner` writes the original 【】
+ * brackets, `paren` writes （）, and `bracket` writes ［］. The
+ * framed styles write no characters — the frame is the
+ * stylesheet's.
  */
-export function nameMarkChars(
-  style: NameMarkStyle,
-  hasRest: boolean,
-): { open: string; close: string } {
+export function nameMarkChars(style: NameMarkStyle): { open: string; close: string } {
   switch (style) {
+    case "corner":
+      return { open: "【", close: "】" };
     case "paren":
       return { open: "（", close: "）" };
     case "bracket":
       return { open: "［", close: "］" };
-    case "dot":
-      return { open: "", close: hasRest ? "・" : "" };
     default:
       return { open: "", close: "" };
   }

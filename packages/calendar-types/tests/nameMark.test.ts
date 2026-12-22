@@ -78,20 +78,11 @@ describe("staffNameKeys / normalizeName", () => {
 });
 
 describe("the frame setting (Issue #317)", () => {
-  it("offers seven choices, the rounded box by default", () => {
-    expect(NAME_MARK_STYLES).toEqual([
-      "none",
-      "dot",
-      "paren",
-      "bracket",
-      "box",
-      "rounded",
-      "ellipse",
-    ]);
+  it("offers six choices, the rounded box by default", () => {
+    expect(NAME_MARK_STYLES).toEqual(["corner", "paren", "bracket", "box", "rounded", "ellipse"]);
     expect(DEFAULT_NAME_MARK_STYLE).toBe("rounded");
     expect(NAME_MARK_STYLES.map((s) => NAME_MARK_STYLE_LABELS[s])).toEqual([
-      "なし",
-      "・",
+      "【】",
       "（）",
       "［］",
       "四角",
@@ -101,10 +92,16 @@ describe("the frame setting (Issue #317)", () => {
   });
 
   it("validates stored values and falls back to the default", () => {
+    expect(nameMarkStyleSchema.safeParse("corner").success).toBe(true);
     expect(nameMarkStyleSchema.safeParse("ellipse").success).toBe(true);
+    expect(nameMarkStyleSchema.safeParse("none").success).toBe(false);
+    expect(nameMarkStyleSchema.safeParse("dot").success).toBe(false);
     expect(nameMarkStyleSchema.safeParse("circle").success).toBe(false);
     expect(parseNameMarkStyle("box")).toBe("box");
+    expect(parseNameMarkStyle("corner")).toBe("corner");
     expect(parseNameMarkStyle(undefined)).toBe("rounded");
+    expect(parseNameMarkStyle("none")).toBe("rounded");
+    expect(parseNameMarkStyle("dot")).toBe("rounded");
     expect(parseNameMarkStyle("circle")).toBe("rounded");
     expect(parseNameMarkStyle(null)).toBe("rounded");
   });
@@ -114,11 +111,9 @@ describe("the frame setting (Issue #317)", () => {
   });
 
   it("writes the characters each character style stands for", () => {
-    expect(nameMarkChars("paren", true)).toEqual({ open: "（", close: "）" });
-    expect(nameMarkChars("bracket", true)).toEqual({ open: "［", close: "］" });
-    expect(nameMarkChars("dot", true)).toEqual({ open: "", close: "・" });
-    expect(nameMarkChars("dot", false)).toEqual({ open: "", close: "" });
-    expect(nameMarkChars("none", true)).toEqual({ open: "", close: "" });
-    expect(nameMarkChars("rounded", true)).toEqual({ open: "", close: "" });
+    expect(nameMarkChars("corner")).toEqual({ open: "【", close: "】" });
+    expect(nameMarkChars("paren")).toEqual({ open: "（", close: "）" });
+    expect(nameMarkChars("bracket")).toEqual({ open: "［", close: "］" });
+    expect(nameMarkChars("rounded")).toEqual({ open: "", close: "" });
   });
 });

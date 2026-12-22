@@ -49,20 +49,10 @@ export function NameMarkOff({ children }: { children: ReactNode }) {
 
 /** The leading name in its frame (Issue #317): a framed style's
  *  box (.name-mark-box / -rounded / -ellipse, the badge's frame
- *  in the entry's colour), a character style's characters
- *  around the name, or 「なし」's name alone. */
-export function NameMark({
-  style,
-  name,
-  hasRest,
-}: {
-  style: NameMarkStyle;
-  name: string;
-  hasRest: boolean;
-}) {
-  const { open, close } = isFramedNameMark(style)
-    ? { open: "", close: "" }
-    : nameMarkChars(style, hasRest);
+ *  in the entry's colour) or a character style's characters
+ *  around the name (【】 / （） / ［］). */
+export function NameMark({ style, name }: { style: NameMarkStyle; name: string }) {
+  const { open, close } = isFramedNameMark(style) ? { open: "", close: "" } : nameMarkChars(style);
   return (
     <span className={`name-mark name-mark-${style}`}>
       {open}
@@ -85,7 +75,7 @@ export function NamedTitle({ text }: { text: string }) {
   if (!setting || !split) return <>{text}</>;
   return (
     <>
-      <NameMark style={setting.style} name={split.name} hasRest={split.rest !== ""} />
+      <NameMark style={setting.style} name={split.name} />
       {split.rest}
     </>
   );

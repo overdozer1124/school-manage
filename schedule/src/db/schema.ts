@@ -70,7 +70,7 @@ export const schoolSettings = pgTable(
     /**
      * How the 【名前】 at the head of an entry's title is drawn
      * on the tables, the calendar and the issued documents
-     * (Issue #317): "none", "dot" （・）, "paren" （（）),
+     * (Issue #317): "corner" （【】）, "paren" （（））,
      * "bracket" （［］）, "box", "rounded" (the default) or
      * "ellipse". Display only — the stored titles keep 【】.
      */
@@ -91,7 +91,7 @@ export const schoolSettings = pgTable(
     check("school_settings_span_style_check", sql`${t.spanStyle} in ('line', 'arrow', 'frame')`),
     check(
       "school_settings_name_mark_style_check",
-      sql`${t.nameMarkStyle} in ('none', 'dot', 'paren', 'bracket', 'box', 'rounded', 'ellipse')`,
+      sql`${t.nameMarkStyle} in ('corner', 'paren', 'bracket', 'box', 'rounded', 'ellipse')`,
     ),
     check(
       "school_settings_request_visibility_check",

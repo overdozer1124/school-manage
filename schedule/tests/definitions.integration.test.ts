@@ -566,7 +566,7 @@ describe.skipIf(!url)("schedule definitions", () => {
     set = await actions.getDefinitions.run(admin, null);
     expect(set.settings?.nameMarkStyle).toBe("paren");
     expect(set.settings?.spanStyle).toBe("arrow");
-    for (const style of ["none", "dot", "paren", "bracket", "box", "rounded", "ellipse"]) {
+    for (const style of ["corner", "paren", "bracket", "box", "rounded", "ellipse"]) {
       const row = await actions.saveSettings.run(admin, {
         inputOpener: "popover",
         nameMarkStyle: style,
@@ -575,6 +575,12 @@ describe.skipIf(!url)("schedule definitions", () => {
     }
     await expect(
       actions.saveSettings.run(admin, { inputOpener: "popover", nameMarkStyle: "circle" }),
+    ).rejects.toThrow();
+    await expect(
+      actions.saveSettings.run(admin, { inputOpener: "popover", nameMarkStyle: "none" }),
+    ).rejects.toThrow();
+    await expect(
+      actions.saveSettings.run(admin, { inputOpener: "popover", nameMarkStyle: "dot" }),
     ).rejects.toThrow();
     await expect(
       actions.saveSettings.run(auth(school, "Editor"), {

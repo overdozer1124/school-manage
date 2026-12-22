@@ -341,8 +341,8 @@ function nameMarkOf(ctx: PrintContext): PrintNameMark | null {
  * A title as HTML, its leading 【名前】 drawn in the school's
  * frame when the name is on the roster (Issue #317): a framed
  * style puts the name in the badge's kind of frame (the
- * document stylesheet's .name-mark), a character style writes
- * its characters around it, 「なし」 the name alone. Any other
+ * document stylesheet's .name-mark), and a character style
+ * writes its characters around it (【】 / （） / ［］). Any other
  * title — no mark, a mark naming no one (【中】), a mark not at
  * the head — is escaped as it stands.
  */
@@ -351,7 +351,7 @@ function titleHtml(text: string, names: PrintNameMark | null | undefined): strin
   if (!names || !split) return esc(text);
   const { open, close } = isFramedNameMark(names.style)
     ? { open: "", close: "" }
-    : nameMarkChars(names.style, split.rest !== "");
+    : nameMarkChars(names.style);
   return `<span class="name-mark name-mark-${names.style}">${esc(open)}${esc(split.name)}${esc(close)}</span>${esc(split.rest)}`;
 }
 
@@ -2074,7 +2074,6 @@ th.col-vertical .v-head { writing-mode: vertical-rl; }
 .entry-badge-purple { color: #7e22ce; border-color: #7e22ce; background: #f3e8fd; }
 .entry-badge-pink { color: #be185d; border-color: #be185d; background: #fde7f1; }
 .name-mark { white-space: nowrap; }
-.name-mark-none { margin-inline-end: 0.3em; }
 .name-mark-box, .name-mark-rounded, .name-mark-ellipse { display: inline-block; border: 1px solid; padding-inline: 4px; line-height: 1.35; margin-inline-end: 0.25em; vertical-align: baseline; }
 .name-mark-box { border-radius: 0; }
 .name-mark-rounded { border-radius: 5px; }

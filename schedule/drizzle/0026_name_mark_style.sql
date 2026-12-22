@@ -1,2 +1,2 @@
 ALTER TABLE "school_settings" ADD COLUMN "name_mark_style" text DEFAULT 'rounded' NOT NULL;--> statement-breakpoint
-ALTER TABLE "school_settings" ADD CONSTRAINT "school_settings_name_mark_style_check" CHECK ("school_settings"."name_mark_style" in ('none', 'dot', 'paren', 'bracket', 'box', 'rounded', 'ellipse'));
+ALTER TABLE "school_settings" ADD CONSTRAINT "school_settings_name_mark_style_check" CHECK ("school_settings"."name_mark_style" in ('corner', 'paren', 'bracket', 'box', 'rounded', 'ellipse'));

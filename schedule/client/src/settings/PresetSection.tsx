@@ -389,7 +389,7 @@ export function NameMarkStyleSection({ ctx }: { ctx: SectionCtx }) {
                 />{" "}
                 {NAME_MARK_STYLE_LABELS[option]}
                 <span className="name-mark-sample" aria-hidden="true">
-                  <NameMark style={option} name={NAME_MARK_SAMPLE.name} hasRest />
+                  <NameMark style={option} name={NAME_MARK_SAMPLE.name} />
                   {NAME_MARK_SAMPLE.rest}
                 </span>
               </label>

@@ -58,8 +58,7 @@ describe("the name frame on screen (Issue #317)", () => {
   });
 
   const drawn: Record<NameMarkStyle, string> = {
-    none: "佐藤出張",
-    dot: "佐藤・出張",
+    corner: "【佐藤】出張",
     paren: "（佐藤）出張",
     bracket: "［佐藤］出張",
     box: "佐藤出張",
@@ -72,13 +71,15 @@ describe("the name frame on screen (Issue #317)", () => {
       const mark = out().querySelector(".name-mark");
       expect(mark).toHaveClass(`name-mark-${style}`);
       expect(out().textContent).toBe(drawn[style]);
-      expect(out().textContent).not.toContain("【");
+      if (style !== "corner") {
+        expect(out().textContent).not.toContain("【");
+      }
     });
   }
 
-  it("writes no trailing ・ when the mark is the whole title", () => {
-    withMarks("dot", <EntryTitle text="【佐藤】" />);
-    expect(out().textContent).toBe("佐藤");
+  it("keeps 【】 around the name when the mark is the whole title", () => {
+    withMarks("corner", <EntryTitle text="【佐藤】" />);
+    expect(out().textContent).toBe("【佐藤】");
   });
 
   it("leaves classification marks, names not on the roster and later marks alone", () => {
@@ -187,7 +188,7 @@ describe("the name frame in the app (Issue #317)", () => {
     expect((inPage.getByLabelText("角丸の四角") as HTMLInputElement).checked).toBe(true);
     expect(
       NAME_MARK_STYLES.map((s) => inPage.getByRole("radio", { name: radioName(s) })),
-    ).toHaveLength(7);
+    ).toHaveLength(6);
     fireEvent.click(ellipse);
     fireEvent.click(inPage.getByRole("button", { name: "囲み方を保存" }));
     await waitFor(async () => expect((await api.getBootstrap()).nameMarkStyle).toBe("ellipse"));
@@ -200,8 +201,7 @@ describe("the name frame in the app (Issue #317)", () => {
 
 function radioName(style: NameMarkStyle): string {
   return {
-    none: "なし",
-    dot: "・",
+    corner: "【】",
     paren: "（）",
     bracket: "［］",
     box: "四角",
