@@ -2,8 +2,11 @@ import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from "r
 import { COL_HEAD_CLASS, COL_HEAD_LABEL_CLASS, useHeadingFit } from "../headingFit";
 import {
   COLUMN_WIDTH_MAX,
-  DATE_COLUMN_WIDTH,
+  DATE_COLUMN_WIDTH_FLOOR,
   clampColumnWidth,
+  clampDateColumnWidth,
+  dateColumnWidthOf,
+  defaultDateColumnWidth,
   headingStandsVertical,
   minColumnWidth,
   columnMayStandNarrow,
@@ -12,7 +15,7 @@ import { NavIcon } from "../NavIcon";
 import { EmptyState, Panel, ScreenHead, Switch, useListReturn } from "./ui";
 import { NameMarkStyleSection, SpanStyleSection } from "./PresetSection";
 import { VerticalParts } from "../cellText";
-import { columnLabel, formatIssuedAt } from "../lib";
+import { PIN_DATE_COLUMN_LAYOUTS, columnLabel, formatIssuedAt } from "../lib";
 import type {
   BootstrapData,
   ItemDefinitionData,
@@ -46,6 +49,18 @@ import {
  *  settings (the paper and its kin, kept on the table screen's
  *  発行・印刷） are one press away from here. */
 type ViewTab = "columns" | "public" | "archive";
+
+/** The layouts with a dated column whose width a view sets
+ *  (Issue #315): the month and week rows, the two-column
+ *  table, and the year table, whose month blocks share the one
+ *  width. The calendar, the timeline and the transposed table
+ *  have no dated column of this kind. */
+const DATE_COLUMN_LAYOUTS: ReadonlySet<string> = new Set([
+  "month_rows",
+  "week_rows",
+  "two_column",
+  "year_columns",
+]);
 
 /** Who a view is shown to, in the audience buttons' own
  *  words (shared.tsx's ViewAudienceButtons). */
@@ -247,6 +262,21 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
     setForm({ ...form, layoutParams: { ...(form.layoutParams ?? {}), [key]: value } });
   };
 
+  // The dated column's width (Issue #315), kept in the layout
+  // params as dateColumnWidth: empty is the layout's default
+  // (the month 100px, the week 120px), and 初期値に戻す takes a
+  // set one out again — the column widths' hand (Issue #223).
+  const rawDateWidth = form?.layoutParams?.["dateColumnWidth"];
+  const formDateWidth = typeof rawDateWidth === "number" ? rawDateWidth : null;
+  const setDateColumnWidth = (width: number | null) => {
+    if (!form) return;
+    const params = { ...(form.layoutParams ?? {}) };
+    if (width === null) delete params["dateColumnWidth"];
+    else params["dateColumnWidth"] = width;
+    setForm({ ...form, layoutParams: params });
+  };
+  const formHasDateColumn = form !== null && DATE_COLUMN_LAYOUTS.has(form.layout);
+
   const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(formOf(selected));
 
   const setColumnWidth = (index: number, widthHint: number | null) => {
@@ -280,7 +310,12 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
         id: form.id ?? newRowId("view"),
         name: form.name,
         layout: form.layout,
-        layoutParams: form.layoutParams,
+        // A dated column's width typed here is stored inside its
+        // bounds, as the table's drag keeps it (Issue #315).
+        layoutParams:
+          formDateWidth === null
+            ? form.layoutParams
+            : { ...form.layoutParams, dateColumnWidth: clampDateColumnWidth(formDateWidth) },
         audience: form.audience,
         periodScope: form.periodScope,
         printSettings: form.printSettings,
@@ -462,11 +497,71 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                     onChange={(next) => setLayoutParam("truncateEntries", next)}
                   />
                 )}
+                {/* 日付列を固定する (Issue #315): the month and
+                    week rows and the two-column table keep their
+                    dated column at the left edge while the table
+                    scrolls sideways; on unless turned off. The
+                    year table has a dated column per month and
+                    names no such switch. */}
+                {PIN_DATE_COLUMN_LAYOUTS.has(form.layout) && (
+                  <Switch
+                    label="日付列を固定する"
+                    hint="表を横にスクロールしても、日付の列を左端に残します。印刷には影響しません。"
+                    checked={form.layoutParams?.["pinDateColumn"] !== false}
+                    onChange={(next) => setLayoutParam("pinDateColumn", next)}
+                  />
+                )}
               </div>
             </Panel>
             <Panel title="表示する列">
               <fieldset className="settings-checks sx-columns">
                 <legend>列（上から順に左から並びます。ドラッグでも並び替えられます）</legend>
+                {/* The dated column's width (Issue #315): it
+                    always stands first and does not move, so its
+                    row carries the width alone. Empty is the
+                    layout's default; the table's heading drag
+                    saves into the same setting. */}
+                {formHasDateColumn && (
+                  <div className="settings-date-column-row">
+                    <span className="settings-column-name">日付</span>
+                    <span className="settings-column-width">
+                      <label>
+                        幅{" "}
+                        <input
+                          type="number"
+                          aria-label="日付の列の幅（px）"
+                          placeholder={`初期値 ${defaultDateColumnWidth(form.layout)}`}
+                          min={DATE_COLUMN_WIDTH_FLOOR}
+                          max={COLUMN_WIDTH_MAX}
+                          step={1}
+                          value={formDateWidth ?? ""}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const parsed = raw === "" ? null : Number.parseInt(raw, 10);
+                            setDateColumnWidth(
+                              parsed === null || Number.isNaN(parsed) ? null : parsed,
+                            );
+                          }}
+                          onBlur={() => {
+                            if (formDateWidth === null) return;
+                            const clamped = clampDateColumnWidth(formDateWidth);
+                            if (clamped !== formDateWidth) setDateColumnWidth(clamped);
+                          }}
+                        />{" "}
+                        px
+                      </label>
+                      {formDateWidth !== null && (
+                        <button
+                          type="button"
+                          className="btn btn-small btn-quiet"
+                          onClick={() => setDateColumnWidth(null)}
+                        >
+                          初期値に戻す
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                )}
                 {form.columns.map((column, i) => {
                   const columnItem =
                     column.sourceKind === "daily_item"
@@ -714,7 +809,9 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                 >
                   {form.columns.some((c) => c.widthHint != null) && (
                     <colgroup>
-                      <col style={{ width: DATE_COLUMN_WIDTH }} />
+                      {/* The form's dated column width, inside its
+                          bounds (Issue #315). */}
+                      <col style={{ width: dateColumnWidthOf(form) }} />
                       {form.columns.map((column) => (
                         <col
                           key={column.id}

@@ -497,8 +497,12 @@ export function stepAnchor(view: ViewDefinitionData, anchor: string, dir: 1 | -1
 /**
  * How a day is marked in the table. Colour is never the only signal:
  * Saturdays carry （土）, Sundays and holidays carry （日）/ the
- * holiday's name, and a closed day is also named in the sub-line, so
- * a monochrome print still tells the days apart.
+ * holiday's name, and the day type is named in the sub-line, so
+ * a monochrome print still tells the days apart. The one day type
+ * the sub-line leaves out is 休業日 (Issue #315, ODN's decision):
+ * nearly every weekend carries it, so the word stood under most
+ * dates and said little; the row's tint still marks the closed
+ * day, and the 日の種別 column (dayAttributeText) still names it.
  */
 export interface DayMark {
   /** CSS class key: "sat" | "sun" | "holiday" | "" */
@@ -518,6 +522,13 @@ const DAY_TYPE_LABELS: Record<string, string> = {
   make_up_day: "振替授業日",
 };
 
+/** The day types the date's sub-line does not name (Issue #315):
+ *  休業日 alone. The other words — 行事日, 試験日, 長期休業,
+ *  振替授業日 — and the holiday names, the school's own label and
+ *  the day-pattern code stand as before. The publications keep
+ *  the same rule (publications/render.ts dayMark). */
+const DATE_SUB_HIDDEN_DAY_TYPES = new Set(["closed_day"]);
+
 export function dayMark(
   day: RangeDayData,
   dayPatterns: BootstrapData["masters"]["dayPatterns"],
@@ -534,7 +545,8 @@ export function dayMark(
   const isHoliday = holidayNames.length > 0;
   const dayType = typeof day.day["dayType"] === "string" ? (day.day["dayType"] as string) : null;
   const parts: string[] = [...holidayNames];
-  if (dayType && DAY_TYPE_LABELS[dayType]) parts.push(DAY_TYPE_LABELS[dayType] as string);
+  if (dayType && DAY_TYPE_LABELS[dayType] && !DATE_SUB_HIDDEN_DAY_TYPES.has(dayType))
+    parts.push(DAY_TYPE_LABELS[dayType] as string);
   const label =
     typeof day.day["dayTypeLabel"] === "string" ? (day.day["dayTypeLabel"] as string) : null;
   if (label) parts.push(label);
@@ -750,6 +762,27 @@ export function weekendColorOf(view: ViewDefinitionData): boolean {
  */
 export function truncateEntriesOf(view: ViewDefinitionData): boolean {
   return view.layoutParams?.["truncateEntries"] === true;
+}
+
+/** The layouts whose dated column may stay pinned at the left
+ *  edge (Issue #315): the month and week rows and the
+ *  two-column table. The year table is not one — its dated
+ *  column repeats in each of its twelve month blocks. */
+export const PIN_DATE_COLUMN_LAYOUTS: ReadonlySet<string> = new Set([
+  "month_rows",
+  "week_rows",
+  "two_column",
+]);
+
+/**
+ * Whether a view keeps its dated column pinned at the left edge
+ * while the table scrolls sideways (Issue #315):
+ * layout_params.pinDateColumn, chosen on the settings 表
+ * screen. A view that never said pins it (ODN's decision); a
+ * layout without a single dated column never does.
+ */
+export function pinDateColumnOf(view: ViewDefinitionData): boolean {
+  return PIN_DATE_COLUMN_LAYOUTS.has(view.layout) && view.layoutParams?.["pinDateColumn"] !== false;
 }
 
 /** The text one daily value shows, before any target grouping. */

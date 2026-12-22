@@ -254,6 +254,52 @@ describe("renderPublicationDocument: the weekday and weekend colour switches (Is
   });
 });
 
+describe("renderPublicationDocument: the date's sub-line leaves 休業日 out (Issue #315)", () => {
+  const typed = (date: string, dayType: string, extra: Record<string, unknown> = {}): RangeDay => ({
+    ...day(date),
+    day: { date, dayType, ...extra },
+  });
+
+  it("prints no 休業日 under a closed day's date, keeping the closed tint", () => {
+    // 2026-11-15 is a Sunday, 2026-11-16 a Monday.
+    const html = renderPublicationDocument(
+      input("month_rows", [typed("2026-11-15", "closed_day"), typed("2026-11-16", "closed_day")]),
+    );
+    expect(html).not.toContain('<span class="date-sub">休業日</span>');
+    expect(html).not.toMatch(/class="date-sub">[^<]*休業日/);
+    expect(html).toContain('<tr class="closed">');
+  });
+
+  it("keeps the other day types, the holiday name and the school's own label", () => {
+    const holiday: RangeDay = {
+      ...typed("2026-11-03", "closed_day", { dayTypeLabel: "創立記念日" }),
+      holidays: [{ id: "h1", date: "2026-11-03", name: "文化の日" }],
+    };
+    const html = renderPublicationDocument(
+      input("month_rows", [
+        holiday,
+        typed("2026-11-04", "event_day"),
+        typed("2026-11-05", "exam_day"),
+        typed("2026-11-06", "long_vacation"),
+        typed("2026-11-09", "make_up_day"),
+      ]),
+    );
+    expect(html).toContain('<span class="date-sub">文化の日 創立記念日</span>');
+    expect(html).toContain('<span class="date-sub">行事日</span>');
+    expect(html).toContain('<span class="date-sub">試験日</span>');
+    expect(html).toContain('<span class="date-sub">長期休業</span>');
+    expect(html).toContain('<span class="date-sub">振替授業日</span>');
+  });
+
+  it("the year table's date cells leave it out too", () => {
+    const html = renderPublicationDocument(
+      input("year_columns", [typed("2026-04-05", "closed_day"), typed("2026-04-06", "exam_day")]),
+    );
+    expect(html).not.toMatch(/class="date-sub">[^<]*休業日/);
+    expect(html).toContain('<span class="date-sub">試験日</span>');
+  });
+});
+
 describe("entry lines in the issued document (Issue #191)", () => {
   const timedDay = () => {
     const d = day("2026-11-16");

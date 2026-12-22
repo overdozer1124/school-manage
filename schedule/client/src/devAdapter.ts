@@ -3388,6 +3388,19 @@ export function createDevApi(
       return structuredClone(column);
     },
 
+    // The dated column's width (Issue #315): merged into the
+    // adapter's view's layout params (or taken out, for null),
+    // the rest of them untouched — the server's contract.
+    async updateViewDateColumnWidth(input) {
+      const view = boot.views.find((v) => v.id === input.viewId);
+      if (!view) throw new Error(`view definition not found: ${input.viewId}`);
+      const params = { ...(view.layoutParams ?? {}) };
+      if (input.dateColumnWidth === null) delete params["dateColumnWidth"];
+      else params["dateColumnWidth"] = input.dateColumnWidth;
+      view.layoutParams = params;
+      return structuredClone(view);
+    },
+
     // A view's month notes (Issue #46): the write lands in the
     // adapter's note store, and the next getRange for that view
     // and month reads it back — the server's contract, with the

@@ -186,6 +186,7 @@ const EXPECTED_ACTIONS = [
   "upsertViewDefinition",
   "deleteViewDefinition",
   "updateViewColumnWidth",
+  "updateViewDateColumnWidth",
   "getDutyDefinitions",
   "upsertDutyDefinition",
   "deleteDutyDefinition",

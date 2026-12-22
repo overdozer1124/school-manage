@@ -6,7 +6,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
-import type { ItemDefinitionData, ViewColumnData } from "./types";
+import type { ItemDefinitionData, ViewColumnData, ViewDefinitionData } from "./types";
 
 /**
  * Column widths (Issue #223): a view's columns carry a width
@@ -125,14 +125,63 @@ export function columnMayStandNarrow(column: ViewColumnData, items: ItemDefiniti
  *  (PeriodNav), and on coarse pointers the step buttons grow
  *  to 32px: the column now stands at 128, and the head cell's
  *  side padding narrows to 6px (theme.css), so the content
- *  holds 116px (Issue #252 review). */
-export const DATE_COLUMN_WIDTH = 128;
+ *  holds 116px (Issue #252 review).
+ *
+ *  Issue #315 makes the dated column's width a view's own
+ *  setting (layout_params.dateColumnWidth, dateColumnWidthOf
+ *  below). The head's step buttons have since moved to the
+ *  sidebar (#291), so the head carries only the period's words,
+ *  and the width a view that never set one stands at is ODN's
+ *  decided default: 100px on the month-shaped tables — the
+ *  automatic layout's own width for the column (.date-cell's
+ *  80px content and its padding) — and 120px on the week rows
+ *  below. */
+export const DATE_COLUMN_WIDTH = 100;
 
 /** The week rows table's dated column: its head's second line
- *  carries the week's span (「◀ 12/14〜12/20 ▶」), wider than
- *  a month word, so the column stands wider by the span's
- *  measure (Issues #242 / #252). */
-export const WEEK_DATE_COLUMN_WIDTH = 164;
+ *  carries the week's span (「12/14〜12/20」), wider than a
+ *  month word, so the column stands wider by default (Issues
+ *  #242 / #252; 120px since Issue #315). */
+export const WEEK_DATE_COLUMN_WIDTH = 120;
+
+/** The dated column's bounds (Issue #315): the shared column
+ *  floor — the date's number and weekday at 18px need about
+ *  80px with the cell's padding (.date-cell) — and the columns'
+ *  cap. The server holds the same range (views/types.ts). */
+export const DATE_COLUMN_WIDTH_FLOOR = COLUMN_WIDTH_FLOOR;
+
+/** The dated column's width when the view never set one: the
+ *  week rows' wider default, else the month's (the month rows,
+ *  the two-column table, each month block of the year table). */
+export function defaultDateColumnWidth(layout: string): number {
+  return layout === "week_rows" ? WEEK_DATE_COLUMN_WIDTH : DATE_COLUMN_WIDTH;
+}
+
+/** A dated column's width as it may be stored: a whole number
+ *  of pixels between the floor and the cap. */
+export function clampDateColumnWidth(width: number): number {
+  return Math.min(COLUMN_WIDTH_MAX, Math.max(DATE_COLUMN_WIDTH_FLOOR, Math.round(width)));
+}
+
+/** The width the view sets its dated column at, or null while
+ *  it sets none (Issue #315): layout_params.dateColumnWidth,
+ *  inside the bounds on every read as a column's width is
+ *  (effectiveColumnWidth) — a stray stored value is read back
+ *  clamped, never trusted. */
+export function storedDateColumnWidth(
+  view: Pick<ViewDefinitionData, "layoutParams">,
+): number | null {
+  const raw = view.layoutParams?.["dateColumnWidth"];
+  return typeof raw === "number" && Number.isFinite(raw) ? clampDateColumnWidth(raw) : null;
+}
+
+/** The width a view's dated column stands at (Issue #315): its
+ *  own setting, else its layout's default. */
+export function dateColumnWidthOf(
+  view: Pick<ViewDefinitionData, "layout" | "layoutParams">,
+): number {
+  return storedDateColumnWidth(view) ?? defaultDateColumnWidth(view.layout);
+}
 
 /** The narrowest width a column may be set to: the narrow
  *  floor for the columns that may stand narrow (Issue #241),
@@ -367,6 +416,80 @@ export function useWrapperWidth(ref: RefObject<HTMLElement | null>): number | nu
  *  Admin and Editor), so a viewer never sees the handles. */
 export interface ColumnResizeContext {
   onSave: (columnId: string, width: number) => Promise<void>;
+  /** Saving the dated column's width (Issue #315), into the
+   *  view's layout params. Without it the dated heading carries
+   *  no drag edge; the view columns' edges stand as before. */
+  onSaveDateWidth?: (width: number) => Promise<void>;
+}
+
+/**
+ * The dated heading's edge drag (Issue #315): the same hand as
+ * the view columns' (useColumnResize below) — a mouse drag on
+ * the heading's right edge moves the width as the pointer
+ * moves, inside the dated column's bounds, and letting go saves
+ * once; a touch or pen press never starts it (the settings
+ * screen's number is the touch way in). `width` is the width
+ * the column stands at: the drag's own number while it moves,
+ * else the view's stored or default width handed in.
+ */
+export function useDateColumnResize(storedWidth: number, resize: ColumnResizeContext | undefined) {
+  const [override, setOverride] = useState<number | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const dragRef = useRef<{
+    startX: number;
+    startWidth: number;
+    width: number;
+    moved: boolean;
+  } | null>(null);
+
+  // A fresh read of the view carrying another width gives the
+  // drag's own number its place up, as the columns' drag does.
+  const storedRef = useRef(storedWidth);
+  useEffect(() => {
+    if (storedRef.current !== storedWidth) {
+      storedRef.current = storedWidth;
+      setOverride(null);
+    }
+  }, [storedWidth]);
+
+  const width = override ?? storedWidth;
+  const onSaveDateWidth = resize?.onSaveDateWidth;
+
+  const startResize = (event: ReactPointerEvent) => {
+    if (!onSaveDateWidth || event.pointerType !== "mouse" || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragRef.current = { startX: event.clientX, startWidth: width, width, moved: false };
+    setResizing(true);
+
+    const onMove = (move: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      drag.moved = true;
+      drag.width = clampDateColumnWidth(drag.startWidth + (move.clientX - drag.startX));
+      setOverride(drag.width);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      const drag = dragRef.current;
+      dragRef.current = null;
+      setResizing(false);
+      if (!drag) return;
+      // A press that never moved was not a resize.
+      if (drag.moved && drag.width !== storedRef.current) {
+        void onSaveDateWidth(drag.width).catch(() => setOverride(null));
+      } else {
+        setOverride(null);
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  return { width, resizing, startResize, enabled: onSaveDateWidth !== undefined };
 }
 
 /**
