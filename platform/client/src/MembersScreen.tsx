@@ -32,7 +32,15 @@ import {
  * asks first; a failed save shows the server's wording beside the
  * row and puts the choice back. A staff link that another
  * membership shares is pointed out beside the row but not refused.
- * State changes and the enrolment end stay in the editor.
+ *
+ * An invited person can also be approved from the list (Issue
+ * #326): one at a time with the row's 承認 button, or several at
+ * once by ticking them (or 招待中をすべて選択 for the invited people
+ * currently shown) and approving after a count confirmation. The
+ * bulk approval calls the same approve endpoint person by person in
+ * list order, replaces each row as it succeeds, and stops at the
+ * first refusal, saying how far it got. Suspending, resuming and
+ * the enrolment end stay in the editor (as does approving there).
  */
 
 const PRODUCTS: { product: MemberRoleView["product"]; label: string }[] = [
@@ -97,6 +105,29 @@ export function MembersScreen({ api, selfPersonId, onBack }: MembersScreenProps)
   }, [api, authorized]);
   const [invited, setInvited] = useState<MemberView | null>(null);
   const [copied, setCopied] = useState(false);
+  // The invited people ticked for a bulk approval (Issue #326).
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [bulkAsking, setBulkAsking] = useState(false);
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkResult, setBulkResult] = useState<
+    { ok: true; count: number } | { ok: false; done: number; total: number; message: string } | null
+  >(null);
+
+  function unselect(id: string) {
+    setSelected((current) => {
+      if (!current.has(id)) return current;
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  function toggle(id: string, on: boolean) {
+    setBulkResult(null);
+    setBulkAsking(false);
+    if (on) setSelected((current) => new Set(current).add(id));
+    else unselect(id);
+  }
 
   async function refresh() {
     try {
@@ -252,6 +283,46 @@ export function MembersScreen({ api, selfPersonId, onBack }: MembersScreenProps)
       (status === "all" || m.status === status) &&
       [m.displayName, m.email].some((value) => value.toLowerCase().includes(term)),
   );
+  const anyInvited = items.some((m) => m.status === "invited");
+  // Those ticked and still invited, in list order (the order shown).
+  const chosen = items.filter((m) => m.status === "invited" && selected.has(m.membershipId));
+
+  function selectAllShown() {
+    setBulkResult(null);
+    setBulkAsking(false);
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const m of visible) if (m.status === "invited") next.add(m.membershipId);
+      return next;
+    });
+  }
+
+  async function approveChosen() {
+    const targets = chosen;
+    setBulkAsking(false);
+    setBulkResult(null);
+    setBulkRunning(true);
+    let done = 0;
+    try {
+      for (const m of targets) {
+        replaceItem(await api.approve(m.membershipId));
+        unselect(m.membershipId);
+        done += 1;
+      }
+      setSelected(new Set());
+      setBulkResult({ ok: true, count: done });
+    } catch (cause) {
+      setBulkResult({
+        ok: false,
+        done,
+        total: targets.length,
+        message: cause instanceof Error ? cause.message : "承認できませんでした",
+      });
+    } finally {
+      setBulkRunning(false);
+    }
+  }
+
   return (
     <section className="card wide directory">
       <div className="member-actions">
@@ -289,10 +360,57 @@ export function MembersScreen({ api, selfPersonId, onBack }: MembersScreenProps)
         ))}
         <span>{visible.length}人</span>
       </div>
+      {(anyInvited || bulkRunning || bulkResult) && (
+        <div className="member-bulk" role="group" aria-label="招待中の一括承認">
+          {anyInvited && (
+            <div className="member-actions">
+              <button className="secondary" disabled={bulkRunning} onClick={selectAllShown}>
+                招待中をすべて選択
+              </button>
+              <span>{chosen.length}人を選択中</span>
+              <button
+                disabled={bulkRunning || !chosen.length}
+                onClick={() => {
+                  setBulkResult(null);
+                  setBulkAsking(true);
+                }}
+              >
+                選択した人を承認する
+              </button>
+            </div>
+          )}
+          {bulkAsking && chosen.length > 0 && (
+            <div className="notice member-confirm" role="alertdialog" aria-label="承認の確認">
+              <p>{chosen.length}人を承認します。よろしいですか？</p>
+              <button disabled={bulkRunning} onClick={() => void approveChosen()}>
+                承認する
+              </button>
+              <button
+                className="secondary"
+                disabled={bulkRunning}
+                onClick={() => setBulkAsking(false)}
+              >
+                やめる
+              </button>
+            </div>
+          )}
+          {bulkRunning && <p role="status">承認しています…</p>}
+          {bulkResult?.ok === true && <p role="status">{bulkResult.count}人を承認しました</p>}
+          {bulkResult?.ok === false && (
+            <div role="alert" className="error">
+              <p>
+                {bulkResult.total}人中{bulkResult.done}人まで承認しました
+              </p>
+              <p>{bulkResult.message}</p>
+            </div>
+          )}
+        </div>
+      )}
       <div className="member-scroll" ref={wrapper}>
         <table aria-label="所属の一覧">
           <thead>
             <tr>
+              <th className="member-check" aria-label="選択" />
               {[
                 "名前",
                 "メールアドレス",
@@ -322,6 +440,10 @@ export function MembersScreen({ api, selfPersonId, onBack }: MembersScreenProps)
                 )}
                 update={replaceItem}
                 edit={() => open({ id: m.membershipId })}
+                selected={selected.has(m.membershipId)}
+                select={(on) => toggle(m.membershipId, on)}
+                approved={() => unselect(m.membershipId)}
+                locked={bulkRunning}
               />
             ))}
           </tbody>
@@ -487,7 +609,9 @@ type RoleChoice = MemberRoleView["role"] | "";
  * in flight the chosen value is shown, and afterwards the row is
  * whatever the server answered (replaced through `update`) or, on a
  * refusal, the saved value again with the server's wording beside
- * it. Taking Admin away asks first.
+ * it. Taking Admin away asks first. An invited row also carries a
+ * checkbox for the bulk approval and its own 承認 button (Issue
+ * #326), whose refusal is shown on the same note line.
  */
 function MemberRow({
   member,
@@ -497,6 +621,10 @@ function MemberRow({
   sharedWith,
   update,
   edit,
+  selected,
+  select,
+  approved,
+  locked,
 }: {
   member: MemberView;
   api: MembersApi;
@@ -505,6 +633,13 @@ function MemberRow({
   sharedWith: MemberView[];
   update: (m: MemberView) => void;
   edit: () => void;
+  /** Ticked for the bulk approval. */
+  selected: boolean;
+  select: (on: boolean) => void;
+  /** Called once this row's own approval has succeeded. */
+  approved: () => void;
+  /** A bulk approval is running: hold the approval controls. */
+  locked: boolean;
 }) {
   const id = member.membershipId;
   const [draft, setDraft] = useState<{ field: Product | "teacher"; value: string } | null>(null);
@@ -543,6 +678,22 @@ function MemberRow({
     }
   }
 
+  async function approve() {
+    setConfirming(null);
+    setDraft(null);
+    setBusy(true);
+    setError("");
+    setSaved(false);
+    try {
+      update(await api.approve(id));
+      approved();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "承認できませんでした");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function chooseRole(product: Product, role: RoleChoice) {
     setError("");
     setSaved(false);
@@ -572,10 +723,22 @@ function MemberRow({
       : `${member.displayName}さんの${label(confirming.product)}の役割を Admin から${confirming.role || "役割なし"}に変更します。よろしいですか？`);
   const noMatch = search !== "" && !matches.length;
   const note = Boolean(confirming || error || saved || sharedWith.length || noMatch);
+  const invited = member.status === "invited";
 
   return (
     <>
       <tr className={note ? "member-row has-note" : "member-row"}>
+        <td className="member-check">
+          {invited && (
+            <input
+              type="checkbox"
+              aria-label={`${member.displayName}を選択`}
+              checked={selected}
+              disabled={busy || locked}
+              onChange={(e) => select(e.target.checked)}
+            />
+          )}
+        </td>
         <th scope="row">{member.displayName}</th>
         <td>{member.email}</td>
         <td>
@@ -622,14 +785,25 @@ function MemberRow({
           </div>
         </td>
         <td>
-          <button className="secondary" onClick={edit}>
-            編集
-          </button>
+          <div className="member-ops">
+            <button className="secondary" onClick={edit} disabled={busy}>
+              編集
+            </button>
+            {invited && (
+              <button
+                aria-label={`${member.displayName}を承認`}
+                disabled={busy || locked}
+                onClick={() => void approve()}
+              >
+                承認
+              </button>
+            )}
+          </div>
         </td>
       </tr>
       {note && (
         <tr className="member-note">
-          <td colSpan={7}>
+          <td colSpan={8}>
             {confirming && (
               <div className="notice member-confirm" role="alertdialog" aria-label="変更の確認">
                 <p>{question}</p>
