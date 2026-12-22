@@ -789,6 +789,7 @@ export function TableBodyCell({
             (column.verticalWriting ? (
               <StyledVerticalParts
                 parts={eventCellStyledLines(eventDay, showEventTime, bootstrap)}
+                titles
               />
             ) : (
               eventCellStyledLines(eventDay, showEventTime, bootstrap).map((line, i) => (

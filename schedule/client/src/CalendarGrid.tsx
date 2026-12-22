@@ -2,7 +2,7 @@ import { entryMarks } from "@school-manage/calendar-types";
 import { Fragment, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
 import { AttachmentMark } from "./AttachmentMark";
-import { BadgedText } from "./cellText";
+import { BadgedText, NameMarkOff } from "./cellText";
 import type { CellEditorContext } from "./cells";
 import { DayDetail } from "./DayDetail";
 import type { EventDragContext } from "./drag";
@@ -565,12 +565,16 @@ export function CalendarGrid({
                             {line.parts.some((p) => p.badge) ? (
                               <>
                                 {line.itemName}：
-                                {line.parts.map((part, i) => (
-                                  <Fragment key={i}>
-                                    {i > 0 && "／"}
-                                    <BadgedText text={part.text} badge={part.badge} />
-                                  </Fragment>
-                                ))}
+                                {/* A daily value is not an entry's title:
+                                    its 【…】 stays as written (Issue #317). */}
+                                <NameMarkOff>
+                                  {line.parts.map((part, i) => (
+                                    <Fragment key={i}>
+                                      {i > 0 && "／"}
+                                      <BadgedText text={part.text} badge={part.badge} />
+                                    </Fragment>
+                                  ))}
+                                </NameMarkOff>
                               </>
                             ) : (
                               line.text

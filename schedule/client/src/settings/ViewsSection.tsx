@@ -10,7 +10,7 @@ import {
 } from "../columnWidth";
 import { NavIcon } from "../NavIcon";
 import { EmptyState, Panel, ScreenHead, Switch, useListReturn } from "./ui";
-import { SpanStyleSection } from "./PresetSection";
+import { NameMarkStyleSection, SpanStyleSection } from "./PresetSection";
 import { VerticalParts } from "../cellText";
 import { columnLabel, formatIssuedAt } from "../lib";
 import type {
@@ -1001,6 +1001,9 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
       {/* The school's span drawing (Issue #267): one choice for
           every table, an Admin's to change. */}
       {bootstrap.isSchoolAdmin === true && <SpanStyleSection ctx={ctx} />}
+      {/* The school's frame for a title's leading 【名前】 (Issue
+          #317): beside the span drawing, an Admin's to change. */}
+      {bootstrap.isSchoolAdmin === true && <NameMarkStyleSection ctx={ctx} />}
     </div>
   );
 }

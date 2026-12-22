@@ -2816,6 +2816,40 @@ td.span-across .span-frame-text {
   margin-bottom: 3px;
 }
 
+/* A title's leading 【名前】 (Issue #317), when the name is on
+   the staff roster: drawn in the school's frame instead of the
+   brackets. The framed styles borrow the badge's frame (above)
+   in the entry's own colour, with no tint, so a name never
+   reads as a badge; 「なし」 keeps a small gap where the 】 was.
+   The issued documents carry the same rules. Logical sides,
+   so a strip in vertical writing frames the name the same way. */
+.name-mark {
+  white-space: nowrap;
+}
+.name-mark-none {
+  margin-inline-end: 0.3em;
+}
+.name-mark-box,
+.name-mark-rounded,
+.name-mark-ellipse {
+  display: inline-block;
+  padding-inline: 4px;
+  border: 1px solid;
+  line-height: 1.35;
+  margin-inline-end: 0.25em;
+  vertical-align: baseline;
+}
+.name-mark-box {
+  border-radius: 0;
+}
+.name-mark-rounded {
+  border-radius: 5px;
+}
+.name-mark-ellipse {
+  padding-inline: 0.8em;
+  border-radius: 50%;
+}
+
 .span-frame-text .entry-badge {
   padding: 3px 0;
   font-size: 11px;
@@ -3990,6 +4024,13 @@ span.transposed-event.span-label-quiet {
   display: block;
   margin-left: 22px;
   font-size: 12px;
+}
+
+/* The name frame's choices (Issue #317): each choice shows a
+   sample title drawn in it, after the choice's name. */
+.name-mark-sample {
+  margin-left: 12px;
+  font-size: 14px;
 }
 
 .settings-preview {

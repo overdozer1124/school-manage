@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
 import {
+  DEFAULT_NAME_MARK_STYLE,
   DEFAULT_SPAN_STYLE,
+  NAME_MARK_STYLES,
+  NAME_MARK_STYLE_LABELS,
   SPAN_STYLES,
   SPAN_STYLE_LABELS,
   SPAN_STYLE_NOTES,
+  parseNameMarkStyle,
   parseSpanStyle,
+  type NameMarkStyle,
   type SpanStyle,
 } from "@school-manage/calendar-types";
+import { NameMark } from "../cellText";
 import type { KindTemplateData } from "../types";
 import { ABSENCE_KINDS, DetailsNote, PRESETS, type SectionCtx } from "./shared";
 import { Field, Panel, SaveBar, ScreenHead } from "./ui";
@@ -336,6 +342,79 @@ export function SpanStyleSection({ ctx }: { ctx: SectionCtx }) {
           );
         }}
         saveLabel="表し方を保存"
+      />
+    </>
+  );
+}
+
+/** The sample the name-frame choices draw (Issue #317). */
+const NAME_MARK_SAMPLE = { name: "山田", rest: "出張" };
+
+/**
+ * The school's frame for a title's leading 【名前】 (Issue
+ * #317): when the bracketed word is a name on the staff
+ * roster, the tables, the calendar, the week timeline, the day
+ * detail and the issued documents draw it the one way chosen
+ * here — the rounded box by default. A display choice only:
+ * the titles keep their 【】 as written. A school setting, so
+ * the save is an Admin's, and it stands on the 表 screen beside
+ * the span drawing (Issue #267), as that one does.
+ */
+export function NameMarkStyleSection({ ctx }: { ctx: SectionCtx }) {
+  const { defs, api, run, busy, reloadDefinitions, setNotice } = ctx;
+  const settings = defs?.settings ?? null;
+  const stored = parseNameMarkStyle(settings?.nameMarkStyle ?? DEFAULT_NAME_MARK_STYLE);
+  const [style, setStyle] = useState<NameMarkStyle>(stored);
+  useEffect(() => {
+    setStyle(stored);
+  }, [stored]);
+  const dirty = settings !== null && style !== stored;
+  return (
+    <>
+      <Panel title="予定の題名の【名前】の囲み方">
+        <div className="sx-panelbody">
+          <fieldset className="settings-checks name-mark-choice">
+            <legend>
+              「【山田】出張」のように題名の先頭にある【】の中身が職員名簿の名前のとき、表・カレンダー・印刷でその名前をどう囲むかを選びます。題名そのもの（入力画面の文字）は【】のままです。
+            </legend>
+            {NAME_MARK_STYLES.map((option) => (
+              <label key={option}>
+                <input
+                  type="radio"
+                  name="name-mark-style"
+                  aria-label={NAME_MARK_STYLE_LABELS[option]}
+                  value={option}
+                  checked={style === option}
+                  onChange={() => setStyle(option)}
+                />{" "}
+                {NAME_MARK_STYLE_LABELS[option]}
+                <span className="name-mark-sample" aria-hidden="true">
+                  <NameMark style={option} name={NAME_MARK_SAMPLE.name} hasRest />
+                  {NAME_MARK_SAMPLE.rest}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        </div>
+      </Panel>
+      <SaveBar
+        dirty={dirty}
+        busy={busy}
+        onCancel={() => setStyle(stored)}
+        onSave={() => {
+          void run(
+            async () => {
+              await api.saveSettings({
+                inputOpener: settings?.inputOpener ?? "popover",
+                dutyConflictAbsenceKinds: settings?.dutyConflictAbsenceKinds ?? null,
+                nameMarkStyle: style,
+              });
+              await reloadDefinitions();
+            },
+            () => setNotice("【名前】の囲み方を保存しました"),
+          );
+        }}
+        saveLabel="囲み方を保存"
       />
     </>
   );

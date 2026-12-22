@@ -2091,3 +2091,154 @@ describe("entries covering several days in the issued document (Issue #267, 論�
     expect(text).toContain("修学旅行");
   });
 });
+
+describe("a title's leading 【名前】 in the issued document (Issue #317)", () => {
+  const STAFF = [
+    { id: "t1", name: "佐藤" },
+    { id: "t2", name: "田中 一郎" },
+  ];
+
+  const namedDay = () => {
+    const d = day("2026-11-16");
+    d.events = [
+      {
+        id: "ev-named",
+        kind: "event",
+        title: "【佐藤】出張",
+        time: { kind: "clock", startsAt: "09:00", endsAt: "10:00" },
+        badgeId: null,
+      },
+      { id: "ev-class", kind: "event", title: "【中】職員会議", time: null, badgeId: null },
+      { id: "ev-spaced", kind: "event", title: "【田中一郎】研修", time: null, badgeId: null },
+      { id: "ev-later", kind: "event", title: "研修【佐藤】", time: null, badgeId: null },
+    ] as never;
+    d.dailyValues = [
+      {
+        id: "dv-1",
+        date: "2026-11-16",
+        itemDefinitionId: "item-note",
+        targetId: null,
+        targetRef: null,
+        slot: "all_day",
+        valueText: "【佐藤】が担当",
+        valueTime: null,
+        valueTimeEnd: null,
+        valueNumber: null,
+        valueBoolean: null,
+        valueOptionId: null,
+        valuePersonId: null,
+        textColor: null,
+        bold: false,
+        badgeId: null,
+      },
+    ] as never;
+    return d;
+  };
+
+  const docInput = (
+    layout = "month_rows",
+    style: PrintContext["nameMarkStyle"] | null = "rounded",
+  ): RenderPublicationInput => {
+    const base = input(layout, [namedDay()]);
+    base.range.view = {
+      ...base.range.view,
+      columns: [
+        {
+          id: "col-events",
+          sourceKind: "event_category",
+          itemDefinitionId: null,
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          lineBreakParts: false,
+          verticalWriting: false,
+          widthHint: null,
+          sort: 1,
+        },
+        {
+          id: "col-note",
+          sourceKind: "daily_item",
+          itemDefinitionId: "item-note",
+          dutyDefinitionId: null,
+          targetGroupId: null,
+          groupSameValues: false,
+          lineBreakParts: false,
+          verticalWriting: false,
+          widthHint: null,
+          sort: 2,
+        },
+      ],
+    } as unknown as ViewDefinitionWithColumns;
+    base.context.itemDefinitions = [
+      {
+        id: "item-note",
+        key: "note",
+        name: "連絡",
+        valueType: "text",
+        targetGroupId: null,
+        targetPlatformAxis: null,
+        options: [],
+      },
+    ] as never;
+    base.context.staff = STAFF as never;
+    if (style) base.context.nameMarkStyle = style;
+    return base;
+  };
+
+  it("prints a roster name in the rounded box, after the time column", () => {
+    const html = renderPublicationDocument(docInput());
+    expect(html).toContain(
+      '<span class="entry-time-end">10:00</span></span> ' +
+        '<span class="entry-title"><span class="name-mark name-mark-rounded">佐藤</span>出張</span>',
+    );
+    // Matched as typed names are: blanks do not count.
+    expect(html).toContain('<span class="name-mark name-mark-rounded">田中一郎</span>研修');
+    // The stylesheet draws the frame.
+    expect(html).toMatch(/\.name-mark-rounded\s*\{[^}]*border-radius:\s*5px/);
+  });
+
+  it("leaves classification marks, later marks and daily values as written", () => {
+    const html = renderPublicationDocument(docInput());
+    expect(html).toContain("【中】職員会議");
+    expect(html).toContain("研修【佐藤】");
+    expect(html).toContain("【佐藤】が担当");
+    expect(html.match(/<span class="name-mark /g)).toHaveLength(2);
+  });
+
+  it("prints each style's characters or frame", () => {
+    const expected: Record<string, string> = {
+      none: '<span class="name-mark name-mark-none">佐藤</span>出張',
+      dot: '<span class="name-mark name-mark-dot">佐藤・</span>出張',
+      paren: '<span class="name-mark name-mark-paren">（佐藤）</span>出張',
+      bracket: '<span class="name-mark name-mark-bracket">［佐藤］</span>出張',
+      box: '<span class="name-mark name-mark-box">佐藤</span>出張',
+      ellipse: '<span class="name-mark name-mark-ellipse">佐藤</span>出張',
+    };
+    for (const [style, html] of Object.entries(expected)) {
+      expect(renderPublicationDocument(docInput("month_rows", style as never))).toContain(html);
+    }
+  });
+
+  it("prints titles as written for a caller that names no frame", () => {
+    const html = renderPublicationDocument(docInput("month_rows", null));
+    expect(html).toContain("【佐藤】出張");
+    expect(html).not.toContain('<span class="name-mark ');
+  });
+
+  it("frames the calendar's lines too, their time left as text", () => {
+    const html = renderPublicationDocument(docInput("calendar_grid"));
+    expect(html).toContain(
+      '09:00〜10:00 <span class="name-mark name-mark-rounded">佐藤</span>出張',
+    );
+  });
+
+  it("keeps the snapshot text as stored", () => {
+    const rendered = docInput();
+    const d = rendered.range.days[0] as RangeDay;
+    const columns = rendered.range.view.columns as never[];
+    expect(cellText(d, columns[0] as never, columns as never, rendered.context)).toContain(
+      "09:00〜10:00 【佐藤】出張",
+    );
+    expect(calendarDayText(d, columns as never, rendered.context)).toContain("【佐藤】出張");
+  });
+});

@@ -9,6 +9,7 @@ import {
   type ScheduleApi,
 } from "./api";
 import { CalendarGrid } from "./CalendarGrid";
+import { NameMarkProvider } from "./cellText";
 import type { CellEditorContext } from "./cells";
 import { MoveConfirmDialog, useEventDrag } from "./drag";
 import { DutyPanel } from "./DutyPanel";
@@ -1396,520 +1397,528 @@ export function App({
   const listedViews = bootstrap.views.filter((v) => !v.isArchived);
 
   return (
-    <main className="schedule-app app-shell" style={display.style}>
-      {display.panel}
-      <div className={`app-layout${effectiveSidebarMode === "auto" ? " is-auto" : ""}`}>
-        {effectiveSidebarMode === "auto" && (
-          <button
-            type="button"
-            className="sidebar-edge"
-            aria-label="メニューを開く"
-            onMouseEnter={openSidebar}
-            onFocus={openSidebar}
-            onClick={openSidebar}
+    // Every title the screen draws gets the school's frame for its
+    // leading 【名前】 (Issue #317), matched against the roster.
+    <NameMarkProvider bootstrap={bootstrap}>
+      <main className="schedule-app app-shell" style={display.style}>
+        {display.panel}
+        <div className={`app-layout${effectiveSidebarMode === "auto" ? " is-auto" : ""}`}>
+          {effectiveSidebarMode === "auto" && (
+            <button
+              type="button"
+              className="sidebar-edge"
+              aria-label="メニューを開く"
+              onMouseEnter={openSidebar}
+              onFocus={openSidebar}
+              onClick={openSidebar}
+            >
+              <span aria-hidden="true">≡</span>
+            </button>
+          )}
+          <aside
+            ref={asideRef}
+            className={`app-sidebar${effectiveSidebarMode === "auto" ? " is-overlay" : ""}${
+              effectiveSidebarMode === "auto" && sidebarOpen ? " is-open" : ""
+            }${railActive ? " is-rail" : ""}`}
+            onMouseEnter={cancelSidebarClose}
+            onMouseLeave={scheduleSidebarClose}
+            onFocus={() => {
+              if (effectiveSidebarMode === "auto") openSidebar();
+            }}
+            onBlur={(e) => {
+              if (
+                effectiveSidebarMode === "auto" &&
+                !e.currentTarget.contains(e.relatedTarget as Node)
+              ) {
+                scheduleSidebarClose();
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && effectiveSidebarMode === "auto") {
+                cancelSidebarClose();
+                setSidebarOpen(false);
+                contentRef.current?.focus();
+              }
+            }}
           >
-            <span aria-hidden="true">≡</span>
-          </button>
-        )}
-        <aside
-          ref={asideRef}
-          className={`app-sidebar${effectiveSidebarMode === "auto" ? " is-overlay" : ""}${
-            effectiveSidebarMode === "auto" && sidebarOpen ? " is-open" : ""
-          }${railActive ? " is-rail" : ""}`}
-          onMouseEnter={cancelSidebarClose}
-          onMouseLeave={scheduleSidebarClose}
-          onFocus={() => {
-            if (effectiveSidebarMode === "auto") openSidebar();
-          }}
-          onBlur={(e) => {
-            if (
-              effectiveSidebarMode === "auto" &&
-              !e.currentTarget.contains(e.relatedTarget as Node)
-            ) {
-              scheduleSidebarClose();
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && effectiveSidebarMode === "auto") {
-              cancelSidebarClose();
-              setSidebarOpen(false);
-              contentRef.current?.focus();
-            }
-          }}
-        >
-          {/* The head (Issue #227 論点2・5): the school name —
+            {/* The head (Issue #227 論点2・5): the school name —
               or, folded, its first letter in a disc — and the
               fold button beside it, in the same place in both
               forms. The button is a wide-screen choice, like
               the pin toggle below. */}
-          {railActive ? (
-            <div className="sidebar-head">
-              <span
-                className="rail-mark"
-                role="img"
-                aria-label={schoolName}
-                tabIndex={0}
-                {...railTipProps(schoolName)}
-              >
-                {[...schoolName][0]}
-              </span>
-              <button
-                type="button"
-                className="btn btn-quiet rail-toggle"
-                aria-label="メニューを展開する"
-                onClick={toggleSidebarRail}
-                {...railTipProps("メニューを展開する")}
-              >
-                {"»"}
-              </button>
-            </div>
-          ) : (
-            <div className="sidebar-head">
-              <div className="sidebar-school">{schoolName}</div>
-              {!narrowScreen && (
+            {railActive ? (
+              <div className="sidebar-head">
+                <span
+                  className="rail-mark"
+                  role="img"
+                  aria-label={schoolName}
+                  tabIndex={0}
+                  {...railTipProps(schoolName)}
+                >
+                  {[...schoolName][0]}
+                </span>
                 <button
                   type="button"
                   className="btn btn-quiet rail-toggle"
-                  aria-label="メニューを折りたたむ"
+                  aria-label="メニューを展開する"
                   onClick={toggleSidebarRail}
+                  {...railTipProps("メニューを展開する")}
                 >
-                  {"«"}
+                  {"»"}
                 </button>
+              </div>
+            ) : (
+              <div className="sidebar-head">
+                <div className="sidebar-school">{schoolName}</div>
+                {!narrowScreen && (
+                  <button
+                    type="button"
+                    className="btn btn-quiet rail-toggle"
+                    aria-label="メニューを折りたたむ"
+                    onClick={toggleSidebarRail}
+                  >
+                    {"«"}
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="sidebar-items">
+              {visibleOrder.map((id) =>
+                railActive ? renderRailSidebarItem(id) : renderSidebarItem(id),
               )}
             </div>
-          )}
-          <div className="sidebar-items">
-            {visibleOrder.map((id) =>
-              railActive ? renderRailSidebarItem(id) : renderSidebarItem(id),
-            )}
-          </div>
-          <div className="sidebar-foot">
-            {display.button(railActive)}
-            {railActive ? (
-              <>
-                {/* The foot's tools fold with the rest (Issue
+            <div className="sidebar-foot">
+              {display.button(railActive)}
+              {railActive ? (
+                <>
+                  {/* The foot's tools fold with the rest (Issue
                     #227 論点4): the pin and the reorder stand as
                     icons, and the reader's own mark opens the
                     session menu (論点6). */}
-                {!narrowScreen && (
+                  {!narrowScreen && (
+                    <button
+                      type="button"
+                      className="btn rail-btn"
+                      aria-pressed={sidebarMode === "pinned"}
+                      aria-label={sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}
+                      onClick={toggleSidebarMode}
+                      {...railTipProps(sidebarMode === "pinned" ? "常に出す" : "自動で隠す")}
+                    >
+                      <NavIcon name="pin" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn rail-btn"
-                    aria-pressed={sidebarMode === "pinned"}
-                    aria-label={sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}
-                    onClick={toggleSidebarMode}
-                    {...railTipProps(sidebarMode === "pinned" ? "常に出す" : "自動で隠す")}
+                    aria-label="並びを変える"
+                    onClick={() => setReorderOpen(true)}
+                    {...railTipProps("並びを変える")}
                   >
-                    <NavIcon name="pin" />
+                    <NavIcon name="swap" />
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="btn rail-btn"
-                  aria-label="並びを変える"
-                  onClick={() => setReorderOpen(true)}
-                  {...railTipProps("並びを変える")}
-                >
-                  <NavIcon name="swap" />
-                </button>
-                <button
-                  type="button"
-                  className="btn rail-btn"
-                  aria-label="利用者メニュー"
-                  aria-haspopup="true"
-                  aria-expanded={railPanel?.kind === "user"}
-                  onClick={(e) => toggleRailPanel("user", e)}
-                  {...railTipProps(
-                    bootstrap.user.name ? `${bootstrap.user.name} さん` : "利用者メニュー",
+                  <button
+                    type="button"
+                    className="btn rail-btn"
+                    aria-label="利用者メニュー"
+                    aria-haspopup="true"
+                    aria-expanded={railPanel?.kind === "user"}
+                    onClick={(e) => toggleRailPanel("user", e)}
+                    {...railTipProps(
+                      bootstrap.user.name ? `${bootstrap.user.name} さん` : "利用者メニュー",
+                    )}
+                  >
+                    {bootstrap.user.name ? (
+                      <span className="rail-mark" aria-hidden="true">
+                        {[...bootstrap.user.name][0]}
+                      </span>
+                    ) : (
+                      <NavIcon name="user" />
+                    )}
+                  </button>
+                </>
+              ) : (
+                <>
+                  {!narrowScreen && (
+                    <button
+                      type="button"
+                      className="btn btn-quiet sidebar-tool"
+                      aria-pressed={sidebarMode === "pinned"}
+                      title="縦帯の出し方を切り替える"
+                      onClick={toggleSidebarMode}
+                    >
+                      <NavIcon name="pin" />
+                      <span>{sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}</span>
+                    </button>
                   )}
-                >
-                  {bootstrap.user.name ? (
-                    <span className="rail-mark" aria-hidden="true">
-                      {[...bootstrap.user.name][0]}
-                    </span>
-                  ) : (
-                    <NavIcon name="user" />
-                  )}
-                </button>
-              </>
-            ) : (
-              <>
-                {!narrowScreen && (
                   <button
                     type="button"
                     className="btn btn-quiet sidebar-tool"
-                    aria-pressed={sidebarMode === "pinned"}
-                    title="縦帯の出し方を切り替える"
-                    onClick={toggleSidebarMode}
+                    onClick={() => setReorderOpen(true)}
                   >
-                    <NavIcon name="pin" />
-                    <span>{sidebarMode === "pinned" ? "常に出す" : "自動で隠す"}</span>
+                    <span aria-hidden="true">↕</span>
+                    <span>並びを変える</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-quiet sidebar-tool"
-                  onClick={() => setReorderOpen(true)}
-                >
-                  <span aria-hidden="true">↕</span>
-                  <span>並びを変える</span>
-                </button>
-                <div className="sidebar-session">
-                  {bootstrap.user.name && (
-                    <span className="user-name">{bootstrap.user.name} さん</span>
-                  )}
-                  {bootstrap.schools.length >= 2 && <a href="/platform/login">学校を選び直す</a>}
-                  <button
-                    type="button"
-                    className="btn btn-quiet"
-                    onClick={() => void handleLogout()}
-                  >
-                    ログアウト
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </aside>
-        {/* The rail's fly-outs and tooltip (Issue #227 論点4〜6)
+                  <div className="sidebar-session">
+                    {bootstrap.user.name && (
+                      <span className="user-name">{bootstrap.user.name} さん</span>
+                    )}
+                    {bootstrap.schools.length >= 2 && <a href="/platform/login">学校を選び直す</a>}
+                    <button
+                      type="button"
+                      className="btn btn-quiet"
+                      onClick={() => void handleLogout()}
+                    >
+                      ログアウト
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </aside>
+          {/* The rail's fly-outs and tooltip (Issue #227 論点4〜6)
             stand outside the aside: fixed at the pressed icon's
             side, where the sidebar's own scrolling cannot clip
             them. */}
-        {railActive && railPanel && (
-          <div
-            ref={flyoutRef}
-            className="sidebar-flyout"
-            style={{ top: railPanel.top, left: railPanel.left }}
-            role="group"
-            aria-label={railPanel.kind === "period" ? "期間" : "利用者メニュー"}
-          >
-            {railPanel.kind === "period" && (
-              <>
-                <div className="flyout-title">期間</div>
-                {/* The fly-out carries the same move as the
+          {railActive && railPanel && (
+            <div
+              ref={flyoutRef}
+              className="sidebar-flyout"
+              style={{ top: railPanel.top, left: railPanel.left }}
+              role="group"
+              aria-label={railPanel.kind === "period" ? "期間" : "利用者メニュー"}
+            >
+              {railPanel.kind === "period" && (
+                <>
+                  <div className="flyout-title">期間</div>
+                  {/* The fly-out carries the same move as the
                     sidebar's period (Issue #252 論点2). */}
-                <PeriodNav nav={periodNav} side />
-              </>
-            )}
-            {railPanel.kind === "user" && (
-              <>
-                {bootstrap.user.name && (
-                  <div className="flyout-user">{bootstrap.user.name} さん</div>
-                )}
-                {bootstrap.schools.length >= 2 && (
-                  <a className="btn flyout-item" href="/platform/login">
-                    学校を選び直す
-                  </a>
-                )}
-                <button
-                  type="button"
-                  className="btn flyout-item"
-                  onClick={() => {
-                    setRailPanel(null);
-                    void handleLogout();
-                  }}
-                >
-                  <NavIcon name="logout" />
-                  <span>ログアウト</span>
-                </button>
-              </>
-            )}
-          </div>
-        )}
-        {railActive && railTip && !railPanel && (
-          <div
-            className="sidebar-tooltip"
-            style={{ top: railTip.top, left: railTip.left }}
-            role="tooltip"
-          >
-            {railTip.label}
-          </div>
-        )}
-        <div className="app-content" ref={contentRef} tabIndex={-1}>
-          {/* The undo notice stands before the drag notices:
+                  <PeriodNav nav={periodNav} side />
+                </>
+              )}
+              {railPanel.kind === "user" && (
+                <>
+                  {bootstrap.user.name && (
+                    <div className="flyout-user">{bootstrap.user.name} さん</div>
+                  )}
+                  {bootstrap.schools.length >= 2 && (
+                    <a className="btn flyout-item" href="/platform/login">
+                      学校を選び直す
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="btn flyout-item"
+                    onClick={() => {
+                      setRailPanel(null);
+                      void handleLogout();
+                    }}
+                  >
+                    <NavIcon name="logout" />
+                    <span>ログアウト</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          {railActive && railTip && !railPanel && (
+            <div
+              className="sidebar-tooltip"
+              style={{ top: railTip.top, left: railTip.left }}
+              role="tooltip"
+            >
+              {railTip.label}
+            </div>
+          )}
+          <div className="app-content" ref={contentRef} tabIndex={-1}>
+            {/* The undo notice stands before the drag notices:
               Issue #234 adds the landed move's own notice right
               after the failed move's, and keeping this block
               out of that seam lets the two changes land in any
               order. */}
-          {undoNotice && (
-            <p className="move-notice" role="status">
-              {undoNotice}{" "}
-              <button
-                type="button"
-                className="btn btn-quiet btn-small"
-                aria-label="お知らせを閉じる"
-                onClick={() => setUndoNotice(null)}
-              >
-                閉じる
-              </button>
-            </p>
-          )}
-          {drag.notice && (
-            <p className="move-notice" role="alert">
-              {drag.notice}{" "}
-              <button
-                type="button"
-                className="btn btn-quiet btn-small"
-                aria-label="お知らせを閉じる"
-                onClick={drag.clearNotice}
-              >
-                閉じる
-              </button>
-            </p>
-          )}
-          {drag.movedNotice && (
-            <p className="move-notice move-notice-done" role="status">
-              {drag.movedNotice}{" "}
-              <button
-                type="button"
-                className="btn btn-quiet btn-small"
-                aria-label="お知らせを閉じる"
-                onClick={drag.clearNotice}
-              >
-                閉じる
-              </button>
-            </p>
-          )}
-          {!supported && (
-            <p className="unsupported">
-              このレイアウト（{view.layout}）は今後の Issue で対応します。
-            </p>
-          )}
-          {supported && range && view.layout === "year_columns" && (
-            <YearTable
-              bootstrap={bootstrap}
-              range={range}
-              editor={editor}
-              drag={drag}
-              periodNav={periodNav}
-            />
-          )}
-          {supported && range && view.layout === "year_columns" && summary && (
-            <SummaryTable summary={summary} />
-          )}
-          {supported && range && view.layout === "calendar_grid" && (
-            <CalendarGrid
-              bootstrap={bootstrap}
-              range={range}
-              anchor={anchor}
-              editor={editor}
-              drag={drag}
-              periodNav={periodNav}
-            />
-          )}
-          {supported && range && view.layout === "week_timeline" && (
-            <WeekTimeline
-              bootstrap={bootstrap}
-              range={range}
-              editor={editor}
-              drag={drag}
-              periodNav={periodNav}
-            />
-          )}
-          {supported && range && view.layout === "transposed" && (
-            <TransposedTable
-              bootstrap={bootstrap}
-              range={range}
-              editor={editor}
-              drag={drag}
-              periodNav={periodNav}
-            />
-          )}
-          {rowsLayout && range && (
-            <>
-              <RowsTable
+            {undoNotice && (
+              <p className="move-notice" role="status">
+                {undoNotice}{" "}
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-small"
+                  aria-label="お知らせを閉じる"
+                  onClick={() => setUndoNotice(null)}
+                >
+                  閉じる
+                </button>
+              </p>
+            )}
+            {drag.notice && (
+              <p className="move-notice" role="alert">
+                {drag.notice}{" "}
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-small"
+                  aria-label="お知らせを閉じる"
+                  onClick={drag.clearNotice}
+                >
+                  閉じる
+                </button>
+              </p>
+            )}
+            {drag.movedNotice && (
+              <p className="move-notice move-notice-done" role="status">
+                {drag.movedNotice}{" "}
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-small"
+                  aria-label="お知らせを閉じる"
+                  onClick={drag.clearNotice}
+                >
+                  閉じる
+                </button>
+              </p>
+            )}
+            {!supported && (
+              <p className="unsupported">
+                このレイアウト（{view.layout}）は今後の Issue で対応します。
+              </p>
+            )}
+            {supported && range && view.layout === "year_columns" && (
+              <YearTable
                 bootstrap={bootstrap}
                 range={range}
                 editor={editor}
                 drag={drag}
                 periodNav={periodNav}
-                columnResize={
-                  bootstrap.permissions.includes("view.layout")
-                    ? { onSave: saveColumnWidth }
-                    : undefined
-                }
               />
-              <UndecidedSection events={undecidedForMonth(range, anchor)} />
-              {view.layout === "month_rows" && summary && (
-                <SummarySection period={summary.months[0] ?? summary.total} />
-              )}
-            </>
-          )}
-          {supported && range && view.layout === "two_column" && (
-            <>
-              <MonthNotesHeader
-                key={`${range.view.id}:${anchor.slice(0, 7)}`}
+            )}
+            {supported && range && view.layout === "year_columns" && summary && (
+              <SummaryTable summary={summary} />
+            )}
+            {supported && range && view.layout === "calendar_grid" && (
+              <CalendarGrid
+                bootstrap={bootstrap}
                 range={range}
                 anchor={anchor}
-                api={screenApi}
-                canEdit={bootstrap.permissions.includes("daily.write")}
-                onSaved={editor.onSaved}
+                editor={editor}
+                drag={drag}
+                periodNav={periodNav}
               />
-              <TwoColumnTable
+            )}
+            {supported && range && view.layout === "week_timeline" && (
+              <WeekTimeline
                 bootstrap={bootstrap}
                 range={range}
                 editor={editor}
                 drag={drag}
                 periodNav={periodNav}
               />
-              <UndecidedSection events={undecidedForMonth(range, anchor)} />
-              {summary && <SummarySection period={summary.months[0] ?? summary.total} />}
-            </>
-          )}
-          {supported &&
-            range &&
-            !summary &&
-            summaryError &&
-            (view.layout === "month_rows" ||
-              view.layout === "two_column" ||
-              view.layout === "year_columns") && <SummaryFailure message={summaryError} />}
-          {supported && !range && <p>読み込み中…</p>}
-          <div className="sheet-tabs">
-            <ViewTabs views={listedViews} currentViewId={view.id} onSelect={setViewId} />
-            {supported && !yearForm && <MonthTabs nav={periodNav} />}
+            )}
+            {supported && range && view.layout === "transposed" && (
+              <TransposedTable
+                bootstrap={bootstrap}
+                range={range}
+                editor={editor}
+                drag={drag}
+                periodNav={periodNav}
+              />
+            )}
+            {rowsLayout && range && (
+              <>
+                <RowsTable
+                  bootstrap={bootstrap}
+                  range={range}
+                  editor={editor}
+                  drag={drag}
+                  periodNav={periodNav}
+                  columnResize={
+                    bootstrap.permissions.includes("view.layout")
+                      ? { onSave: saveColumnWidth }
+                      : undefined
+                  }
+                />
+                <UndecidedSection events={undecidedForMonth(range, anchor)} />
+                {view.layout === "month_rows" && summary && (
+                  <SummarySection period={summary.months[0] ?? summary.total} />
+                )}
+              </>
+            )}
+            {supported && range && view.layout === "two_column" && (
+              <>
+                <MonthNotesHeader
+                  key={`${range.view.id}:${anchor.slice(0, 7)}`}
+                  range={range}
+                  anchor={anchor}
+                  api={screenApi}
+                  canEdit={bootstrap.permissions.includes("daily.write")}
+                  onSaved={editor.onSaved}
+                />
+                <TwoColumnTable
+                  bootstrap={bootstrap}
+                  range={range}
+                  editor={editor}
+                  drag={drag}
+                  periodNav={periodNav}
+                />
+                <UndecidedSection events={undecidedForMonth(range, anchor)} />
+                {summary && <SummarySection period={summary.months[0] ?? summary.total} />}
+              </>
+            )}
+            {supported &&
+              range &&
+              !summary &&
+              summaryError &&
+              (view.layout === "month_rows" ||
+                view.layout === "two_column" ||
+                view.layout === "year_columns") && <SummaryFailure message={summaryError} />}
+            {supported && !range && <p>読み込み中…</p>}
+            <div className="sheet-tabs">
+              <ViewTabs views={listedViews} currentViewId={view.id} onSelect={setViewId} />
+              {supported && !yearForm && <MonthTabs nav={periodNav} />}
+            </div>
           </div>
         </div>
-      </div>
-      {panelOpen && range && (
-        <DutyPanel
-          bootstrap={bootstrap}
-          range={range}
-          api={screenApi}
-          onClose={() => setPanelOpen(false)}
-          onChanged={() => setReloadTick((t) => t + 1)}
-        />
-      )}
-      {pendingOpen && (
-        <PendingPanel
-          bootstrap={bootstrap}
-          api={screenApi}
-          onClose={() => setPendingOpen(false)}
-          onChanged={() => setReloadTick((t) => t + 1)}
-          onUnauthorizedError={() => handleError(new UnauthorizedError())}
-        />
-      )}
-      {myRequestsOpen && (
-        <MyRequestsPanel
-          bootstrap={bootstrap}
-          api={screenApi}
-          onClose={() => setMyRequestsOpen(false)}
-          onChanged={() => setReloadTick((t) => t + 1)}
-          onUnauthorizedError={() => handleError(new UnauthorizedError())}
-        />
-      )}
-      {publishOpen && (
-        <PublishPanel
-          bootstrap={bootstrap}
-          api={screenApi}
-          view={view}
-          period={publicationPeriodFor(view, anchor)}
-          periodLabel={publicationPeriodLabel(view, publicationPeriodFor(view, anchor))}
-          onClose={() => setPublishOpen(false)}
-        />
-      )}
-      {reorderOpen && (
-        <div
-          className="duty-panel-overlay"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setReorderOpen(false);
-          }}
-        >
-          <section
-            className="duty-panel sidebar-order-panel"
-            role="dialog"
-            aria-label="縦帯の並び順"
+        {panelOpen && range && (
+          <DutyPanel
+            bootstrap={bootstrap}
+            range={range}
+            api={screenApi}
+            onClose={() => setPanelOpen(false)}
+            onChanged={() => setReloadTick((t) => t + 1)}
+          />
+        )}
+        {pendingOpen && (
+          <PendingPanel
+            bootstrap={bootstrap}
+            api={screenApi}
+            onClose={() => setPendingOpen(false)}
+            onChanged={() => setReloadTick((t) => t + 1)}
+            onUnauthorizedError={() => handleError(new UnauthorizedError())}
+          />
+        )}
+        {myRequestsOpen && (
+          <MyRequestsPanel
+            bootstrap={bootstrap}
+            api={screenApi}
+            onClose={() => setMyRequestsOpen(false)}
+            onChanged={() => setReloadTick((t) => t + 1)}
+            onUnauthorizedError={() => handleError(new UnauthorizedError())}
+          />
+        )}
+        {publishOpen && (
+          <PublishPanel
+            bootstrap={bootstrap}
+            api={screenApi}
+            view={view}
+            period={publicationPeriodFor(view, anchor)}
+            periodLabel={publicationPeriodLabel(view, publicationPeriodFor(view, anchor))}
+            onClose={() => setPublishOpen(false)}
+          />
+        )}
+        {reorderOpen && (
+          <div
+            className="duty-panel-overlay"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setReorderOpen(false);
+            }}
           >
-            <div className="duty-panel-head">
-              <h2>縦帯の並び順</h2>
-              <button type="button" className="btn btn-quiet" onClick={() => setReorderOpen(false)}>
-                閉じる
-              </button>
-            </div>
-            <p className="sidebar-order-note">
-              ドラッグか「上へ」「下へ」で入れ替えます。並びはこの端末のブラウザに保存されます。
-            </p>
-            <ul className="sidebar-order-list">
-              {visibleOrder.map((id, i) => (
-                <li
-                  key={id}
-                  className={`sidebar-order-row${orderDragIndex === i ? " dragging" : ""}`}
-                  draggable
-                  onDragStart={(e) => {
-                    setOrderDragIndex(i);
-                    e.dataTransfer?.setData("text/plain", sidebarItemLabel(id));
-                    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-                  }}
-                  onDragEnd={() => setOrderDragIndex(null)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const moved =
-                      orderDragIndex !== null ? visibleOrder[orderDragIndex] : undefined;
-                    if (orderDragIndex !== null && orderDragIndex !== i && moved !== undefined) {
-                      const nextVisible = [...visibleOrder];
-                      nextVisible.splice(orderDragIndex, 1);
-                      nextVisible.splice(i, 0, moved);
-                      applyVisibleOrder(nextVisible);
-                    }
-                    setOrderDragIndex(null);
-                  }}
-                >
-                  <span
-                    className="settings-drag-handle"
-                    aria-hidden="true"
-                    title="ドラッグで並び替え"
-                  >
-                    ⠿
-                  </span>
-                  <span className="sidebar-order-label">{sidebarItemLabel(id)}</span>
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    aria-label={`${sidebarItemLabel(id)}を上へ`}
-                    disabled={i === 0}
-                    onClick={() => moveVisibleItem(i, -1)}
-                  >
-                    上へ
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    aria-label={`${sidebarItemLabel(id)}を下へ`}
-                    disabled={i === visibleOrder.length - 1}
-                    onClick={() => moveVisibleItem(i, 1)}
-                  >
-                    下へ
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => applySidebarOrder([...SIDEBAR_ITEM_IDS])}
+            <section
+              className="duty-panel sidebar-order-panel"
+              role="dialog"
+              aria-label="縦帯の並び順"
             >
-              標準の並びに戻す
-            </button>
-          </section>
-        </div>
-      )}
-      {drag.ghost && (
-        <div
-          className="drag-ghost"
-          style={{ left: drag.ghost.x, top: drag.ghost.y }}
-          aria-hidden="true"
-        >
-          {drag.ghost.label}
-        </div>
-      )}
-      {drag.pendingMove && (
-        <MoveConfirmDialog
-          pending={drag.pendingMove}
-          onConfirm={drag.confirmMove}
-          onCancel={drag.cancelMove}
-        />
-      )}
-    </main>
+              <div className="duty-panel-head">
+                <h2>縦帯の並び順</h2>
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  onClick={() => setReorderOpen(false)}
+                >
+                  閉じる
+                </button>
+              </div>
+              <p className="sidebar-order-note">
+                ドラッグか「上へ」「下へ」で入れ替えます。並びはこの端末のブラウザに保存されます。
+              </p>
+              <ul className="sidebar-order-list">
+                {visibleOrder.map((id, i) => (
+                  <li
+                    key={id}
+                    className={`sidebar-order-row${orderDragIndex === i ? " dragging" : ""}`}
+                    draggable
+                    onDragStart={(e) => {
+                      setOrderDragIndex(i);
+                      e.dataTransfer?.setData("text/plain", sidebarItemLabel(id));
+                      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragEnd={() => setOrderDragIndex(null)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const moved =
+                        orderDragIndex !== null ? visibleOrder[orderDragIndex] : undefined;
+                      if (orderDragIndex !== null && orderDragIndex !== i && moved !== undefined) {
+                        const nextVisible = [...visibleOrder];
+                        nextVisible.splice(orderDragIndex, 1);
+                        nextVisible.splice(i, 0, moved);
+                        applyVisibleOrder(nextVisible);
+                      }
+                      setOrderDragIndex(null);
+                    }}
+                  >
+                    <span
+                      className="settings-drag-handle"
+                      aria-hidden="true"
+                      title="ドラッグで並び替え"
+                    >
+                      ⠿
+                    </span>
+                    <span className="sidebar-order-label">{sidebarItemLabel(id)}</span>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      aria-label={`${sidebarItemLabel(id)}を上へ`}
+                      disabled={i === 0}
+                      onClick={() => moveVisibleItem(i, -1)}
+                    >
+                      上へ
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      aria-label={`${sidebarItemLabel(id)}を下へ`}
+                      disabled={i === visibleOrder.length - 1}
+                      onClick={() => moveVisibleItem(i, 1)}
+                    >
+                      下へ
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => applySidebarOrder([...SIDEBAR_ITEM_IDS])}
+              >
+                標準の並びに戻す
+              </button>
+            </section>
+          </div>
+        )}
+        {drag.ghost && (
+          <div
+            className="drag-ghost"
+            style={{ left: drag.ghost.x, top: drag.ghost.y }}
+            aria-hidden="true"
+          >
+            {drag.ghost.label}
+          </div>
+        )}
+        {drag.pendingMove && (
+          <MoveConfirmDialog
+            pending={drag.pendingMove}
+            onConfirm={drag.confirmMove}
+            onCancel={drag.cancelMove}
+          />
+        )}
+      </main>
+    </NameMarkProvider>
   );
 }
 

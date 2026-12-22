@@ -1,4 +1,4 @@
-import { entryMarks, type EntryMarks } from "@school-manage/calendar-types";
+import { entryMarks, normalizeName, type EntryMarks } from "@school-manage/calendar-types";
 import {
   ENTRY_TEXT_COLOR_HEX,
   addDays,
@@ -1676,10 +1676,12 @@ export type { RangeData };
  * typed text against the people list exactly this way; DESIGN
  * schedule 6.4 keeps direct typing and list choice side by side,
  * and a typed name that matches nobody stays free text (6.3.1).
+ * The rule itself lives in @school-manage/calendar-types since
+ * Issue #317, so the title's 【名前】 frame — drawn by the screen
+ * and the issued documents alike — matches the roster exactly
+ * the way typed names do.
  */
-export function normalizeName(name: string): string {
-  return name.replace(/[\s\u3000]/g, "");
-}
+export { normalizeName };
 
 /** The staff member a typed name refers to, or null when no staff
  *  name matches after blank-stripping. */

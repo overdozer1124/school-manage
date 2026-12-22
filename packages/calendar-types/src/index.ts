@@ -16,3 +16,4 @@ export * from "./spanLayout.js";
 export * from "./requests.js";
 export * from "./lunch.js";
 export * from "./movement.js";
+export * from "./nameMark.js";

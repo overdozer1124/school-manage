@@ -1,7 +1,109 @@
-import { type EntryMarks } from "@school-manage/calendar-types";
-import { Fragment } from "react";
+import {
+  isFramedNameMark,
+  nameMarkChars,
+  parseNameMarkStyle,
+  splitLeadingName,
+  staffNameKeys,
+  type EntryMarks,
+  type NameMarkStyle,
+} from "@school-manage/calendar-types";
+import { createContext, Fragment, useContext, useMemo, type ReactNode } from "react";
 import { entryStyleClassName, type DailyCellPart } from "./lib";
-import type { BadgeDefinitionData } from "./types";
+import type { BadgeDefinitionData, BootstrapData } from "./types";
+
+/**
+ * The school's frame for a title's leading 【名前】 (Issue #317)
+ * with the roster it matches against, for every title the
+ * tables, the calendar, the week timeline and the day detail
+ * draw. Null — outside a provider, or under NameMarkOff —
+ * draws every title as written.
+ */
+export interface NameMarkSetting {
+  style: NameMarkStyle;
+  names: ReadonlySet<string>;
+}
+
+const NameMarkContext = createContext<NameMarkSetting | null>(null);
+
+/** Gives the titles below it the school's name frame and the
+ *  staff roster, both read from the bootstrap. The roster's
+ *  names are made comparable once, not per title. */
+export function NameMarkProvider({
+  bootstrap,
+  children,
+}: {
+  bootstrap: Pick<BootstrapData, "nameMarkStyle" | "masters">;
+  children: ReactNode;
+}) {
+  const style = parseNameMarkStyle(bootstrap.nameMarkStyle);
+  const staff = bootstrap.masters.staff;
+  const value = useMemo(() => ({ style, names: staffNameKeys(staff) }), [style, staff]);
+  return <NameMarkContext.Provider value={value}>{children}</NameMarkContext.Provider>;
+}
+
+/** Turns the frame off below it: a daily value's text is not an
+ *  entry's title, so a 【…】 in it stays as written. */
+export function NameMarkOff({ children }: { children: ReactNode }) {
+  return <NameMarkContext.Provider value={null}>{children}</NameMarkContext.Provider>;
+}
+
+/** The leading name in its frame (Issue #317): a framed style's
+ *  box (.name-mark-box / -rounded / -ellipse, the badge's frame
+ *  in the entry's colour), a character style's characters
+ *  around the name, or 「なし」's name alone. */
+export function NameMark({
+  style,
+  name,
+  hasRest,
+}: {
+  style: NameMarkStyle;
+  name: string;
+  hasRest: boolean;
+}) {
+  const { open, close } = isFramedNameMark(style)
+    ? { open: "", close: "" }
+    : nameMarkChars(style, hasRest);
+  return (
+    <span className={`name-mark name-mark-${style}`}>
+      {open}
+      {name}
+      {close}
+    </span>
+  );
+}
+
+/**
+ * A title with its leading 【名前】 drawn in the school's frame
+ * when the bracketed word is a roster name (Issue #317) — only
+ * the drawing changes; the title itself, as stored and as the
+ * edit screens show it, keeps its brackets. Any other title is
+ * the text as it is.
+ */
+export function NamedTitle({ text }: { text: string }) {
+  const setting = useContext(NameMarkContext);
+  const split = setting ? splitLeadingName(text, setting.names) : null;
+  if (!setting || !split) return <>{text}</>;
+  return (
+    <>
+      <NameMark style={setting.style} name={split.name} hasRest={split.rest !== ""} />
+      {split.rest}
+    </>
+  );
+}
+
+/** A line drawn without the time column: its leading time, if
+ *  any, stays plain text and the title after it gets its name
+ *  frame. */
+function NamedLine({ text }: { text: string }) {
+  const match = TIME_PREFIX.exec(text);
+  if (!match) return <NamedTitle text={text} />;
+  return (
+    <>
+      {match[0]}
+      <NamedTitle text={text.slice(match[0].length)} />
+    </>
+  );
+}
 
 /**
  * One entry's badge (Issue #251): the school's registered word
@@ -26,16 +128,22 @@ export function EntryTitle({
 }) {
   return movement?.origin ? (
     <>
-      <s>{text}</s> <small>{movement.label}</small>
+      <s>
+        <NamedTitle text={text} />
+      </s>{" "}
+      <small>{movement.label}</small>
     </>
   ) : (
     <>
       {cancelled ? (
         <>
-          <span className="entry-badge">中止</span> <s>{text}</s>
+          <span className="entry-badge">中止</span>{" "}
+          <s>
+            <NamedTitle text={text} />
+          </s>
         </>
       ) : (
-        <>{text}</>
+        <NamedTitle text={text} />
       )}
       {movement && <small> {movement.label}</small>}
     </>
@@ -161,7 +269,7 @@ export function BadgedText({
   text: string;
   badge?: BadgeDefinitionData | null;
 }) {
-  if (!badge && !cancelled && !movement) return <>{text}</>;
+  if (!badge && !cancelled && !movement) return <NamedLine text={text} />;
   const split = splitEntryTime(text);
   if (!split)
     return (
@@ -389,6 +497,7 @@ export function StyledPartsText({
 export function StyledVerticalParts({
   parts,
   split = false,
+  titles = false,
 }: {
   parts: DailyCellPart[];
   /** A daily cell's parts split at their own "／" as well
@@ -398,6 +507,10 @@ export function StyledVerticalParts({
    *  prose — so a text item's caller leaves this off, and an
    *  entry line's caller does too: a title's "／" is its own. */
   split?: boolean;
+  /** The parts are entries' lines (Issue #317): their titles'
+   *  leading 【名前】 get the school's frame. A daily value's
+   *  parts are not titles and keep their text as written. */
+  titles?: boolean;
 }) {
   const strips = split
     ? parts.flatMap((part) =>
@@ -406,7 +519,7 @@ export function StyledVerticalParts({
           .map((text, i) => ({ text, style: part.style, badge: i === 0 ? part.badge : null })),
       )
     : parts;
-  return (
+  const drawn = (
     <span className="cell-vertical">
       {strips.map((part, i) => (
         <span key={i} className={`v-strip ${entryStyleClassName(part.style)}`}>
@@ -420,4 +533,5 @@ export function StyledVerticalParts({
       ))}
     </span>
   );
+  return titles ? drawn : <NameMarkOff>{drawn}</NameMarkOff>;
 }

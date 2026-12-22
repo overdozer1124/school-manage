@@ -116,6 +116,7 @@ export function createDefinitionActions(db: Db) {
         input.dutyConflictAbsenceKinds,
         input.spanStyle,
         input.requestVisibility,
+        input.nameMarkStyle,
       );
     }),
 
