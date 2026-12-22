@@ -549,6 +549,166 @@ describe("in-place changes in the member list (Issue #318)", () => {
   });
 });
 
+describe("approval from the member list (Issue #326)", () => {
+  const invite = (n: number, name: string): MemberView => ({
+    ...invitedMember,
+    membershipId: `m-inv${n}`,
+    personId: `p-inv${n}`,
+    email: `inv${n}@example.jp`,
+    displayName: name,
+  });
+  const first = invite(1, "井上");
+  const second = invite(2, "上田");
+  const third = invite(3, "江藤");
+  const rowOf = (email: string) => screen.getByText(email).closest("tr")!;
+
+  function openList(api: MembersApi) {
+    renderApp(adminMe, api, "/platform/login?members");
+    return screen.findByRole("table");
+  }
+
+  // A fake whose approvals answer with the member's own row approved.
+  function approvingApi(members: MemberView[], approve?: MembersApi["approve"]) {
+    const rows = new Map(members.map((m) => [m.membershipId, m]));
+    return fakeMembersApi({
+      list: vi.fn(async () => [...rows.values()]),
+      approve:
+        approve ?? vi.fn(async (id: string) => ({ ...rows.get(id)!, status: "approved" as const })),
+    });
+  }
+
+  it("approves one invited row in place, without opening the editor", async () => {
+    const api = approvingApi([adminMember, first, second]);
+    await openList(api);
+    // Only the invited rows carry the approve button and the checkbox.
+    expect(within(rowOf(adminMember.email)).queryByRole("button", { name: /を承認$/ })).toBeNull();
+    expect(within(rowOf(adminMember.email)).queryByRole("checkbox")).toBeNull();
+    expect(screen.getAllByRole("button", { name: /を承認$/ })).toHaveLength(2);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+
+    fireEvent.click(screen.getByLabelText("井上を選択"));
+    expect(screen.getByText("1人を選択中")).toBeInTheDocument();
+    fireEvent.click(within(rowOf(first.email)).getByRole("button", { name: "井上を承認" }));
+    await waitFor(() => expect(within(rowOf(first.email)).getByText("承認済み")).toBeVisible());
+    expect(api.approve).toHaveBeenCalledTimes(1);
+    expect(api.approve).toHaveBeenCalledWith("m-inv1");
+    expect(screen.queryByRole("heading", { name: "所属の編集" })).toBeNull();
+    // The approved row loses its approval controls and leaves the selection.
+    expect(within(rowOf(first.email)).queryByRole("button", { name: /を承認$/ })).toBeNull();
+    expect(within(rowOf(first.email)).queryByRole("checkbox")).toBeNull();
+    expect(screen.getByText("0人を選択中")).toBeInTheDocument();
+    // The other invited row is left as it was; the list is not reloaded.
+    expect(within(rowOf(second.email)).getByText("招待中")).toBeVisible();
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a refused single approval beside the row", async () => {
+    const approve = vi.fn(async () => {
+      throw new ApiError(409, "この所属は承認できません");
+    });
+    await openList(approvingApi([adminMember, first], approve));
+    fireEvent.click(screen.getByRole("button", { name: "井上を承認" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("この所属は承認できません");
+    expect(rowOf(first.email).nextElementSibling).toContainElement(alert);
+    expect(within(rowOf(first.email)).getByText("招待中")).toBeVisible();
+    expect(screen.getByRole("button", { name: "井上を承認" })).toBeEnabled();
+  });
+
+  it("selects the invited people shown and approves them after a count check", async () => {
+    const api = approvingApi([adminMember, first, second, third]);
+    await openList(api);
+    expect(screen.getByRole("button", { name: "選択した人を承認する" })).toBeDisabled();
+
+    // Only those currently shown are selected.
+    change("名前・メールアドレスで検索", "井上");
+    fireEvent.click(screen.getByRole("button", { name: "招待中をすべて選択" }));
+    expect(screen.getByText("1人を選択中")).toBeInTheDocument();
+    change("名前・メールアドレスで検索", "");
+    expect(screen.getByLabelText("井上を選択")).toBeChecked();
+    expect(screen.getByLabelText("上田を選択")).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "招待中をすべて選択" }));
+    expect(screen.getByText("3人を選択中")).toBeInTheDocument();
+
+    // Giving up at the question approves no one.
+    fireEvent.click(screen.getByRole("button", { name: "選択した人を承認する" }));
+    let dialog = screen.getByRole("alertdialog", { name: "承認の確認" });
+    expect(dialog).toHaveTextContent("3人を承認します。よろしいですか？");
+    fireEvent.click(within(dialog).getByText("やめる"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.approve).not.toHaveBeenCalled();
+    expect(screen.getByText("3人を選択中")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "選択した人を承認する" }));
+    dialog = screen.getByRole("alertdialog", { name: "承認の確認" });
+    fireEvent.click(within(dialog).getByText("承認する"));
+    expect(await screen.findByText("3人を承認しました")).toHaveAttribute("role", "status");
+    expect(vi.mocked(api.approve).mock.calls.map(([id]) => id)).toEqual([
+      "m-inv1",
+      "m-inv2",
+      "m-inv3",
+    ]);
+    for (const m of [first, second, third])
+      expect(within(rowOf(m.email)).getByText("承認済み")).toBeVisible();
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops at the first refusal and says how far it got", async () => {
+    let calls = 0;
+    const approve = vi.fn(async (id: string) => {
+      calls += 1;
+      if (calls === 2) throw new ApiError(409, "承認できない状態です");
+      return { ...first, membershipId: id, status: "approved" as const };
+    });
+    const api = approvingApi([adminMember, first, second, third], approve);
+    await openList(api);
+    fireEvent.click(screen.getByRole("button", { name: "招待中をすべて選択" }));
+    fireEvent.click(screen.getByRole("button", { name: "選択した人を承認する" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByText("承認する"));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("3人中1人まで承認しました");
+    expect(alert).toHaveTextContent("承認できない状態です");
+    expect(approve).toHaveBeenCalledTimes(2);
+    expect(approve).not.toHaveBeenCalledWith("m-inv3");
+    expect(within(rowOf(first.email)).getByText("承認済み")).toBeVisible();
+    expect(within(rowOf(second.email)).getByText("招待中")).toBeVisible();
+    expect(within(rowOf(third.email)).getByText("招待中")).toBeVisible();
+    // The ones not approved stay selected for another try.
+    expect(screen.getByText("2人を選択中")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "選択した人を承認する" })).toBeEnabled();
+  });
+
+  it("locks the rows' controls, 編集 included, while a bulk approval runs", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const byId = new Map([first, second].map((m) => [m.membershipId, m]));
+    const approve = vi.fn(async (id: string) => {
+      await gate;
+      return { ...byId.get(id)!, status: "approved" as const };
+    });
+    const api = approvingApi([adminMember, first, second], approve);
+    await openList(api);
+    fireEvent.click(screen.getByRole("button", { name: "招待中をすべて選択" }));
+    fireEvent.click(screen.getByRole("button", { name: "選択した人を承認する" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByText("承認する"));
+    await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+    // While the run is in flight, no row can be edited or re-approved.
+    for (const m of [first, second]) {
+      expect(within(rowOf(m.email)).getByRole("button", { name: "編集" })).toBeDisabled();
+      expect(within(rowOf(m.email)).getByRole("checkbox")).toBeDisabled();
+    }
+    expect(within(rowOf(first.email)).getByRole("button", { name: "井上を承認" })).toBeDisabled();
+    release();
+    expect(await screen.findByText("2人を承認しました")).toBeInTheDocument();
+    expect(within(rowOf(first.email)).getByRole("button", { name: "編集" })).toBeEnabled();
+  });
+
+  function change(label: string, value: string) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+});
+
 it("applies common roles, allows overrides and sends only selected links and eligible rows", async () => {
   const bulk = vi
     .fn()

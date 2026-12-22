@@ -238,6 +238,24 @@ main {
 .card .warning {
   color: #815006;
 }
+/* Approval from the list (Issue #326): a checkbox column for the
+   invited rows, the approve button beside 編集, and the bulk
+   controls above the table. */
+.member-scroll .member-check {
+  width: 1px;
+}
+.card .member-check input {
+  padding: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.member-ops {
+  display: flex;
+  gap: 0.4rem;
+}
+.card .member-bulk {
+  margin: 0.4rem 0;
+}
 .member-status {
   border-radius: 1rem;
   padding: 0.2rem 0.6rem;
