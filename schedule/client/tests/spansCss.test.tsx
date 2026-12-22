@@ -50,3 +50,49 @@ it("keeps the arrowhead and underline without a start dot in either layout (Issu
     /\.span-arrow \.span-label \{[^}]*text-decoration: underline 2px var\(--span-color\)/,
   );
 });
+
+// Issue #314: a timed label splits into the time column and a
+// title column that wraps over several lines, so the shaft
+// anchored under the whole label started a label's height below
+// the name. In the rows tables (span-down) a timed label hands
+// its anchor to its time column — the label's first line, plus
+// the stacked end of a narrow cell — and an untimed label keeps
+// the anchor on itself. The transposed table (span-across) and
+// the vertical strips are left as they were.
+describe("案A starts a timed label's shaft under its first line (Issue #314)", () => {
+  const rulesFor = (selectorEnd: string): string[] =>
+    [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+      .filter((m) => (m[1] ?? "").trim().endsWith(selectorEnd))
+      .map((m) => `${(m[1] ?? "").trim()}{${m[2] ?? ""}}`);
+
+  it("moves the anchor from a timed label to its time column in the rows tables only", () => {
+    const off = rulesFor(".span-label:has(.entry-time)");
+    expect(off).toHaveLength(1);
+    expect(off[0]).toContain(
+      ".span-arrow.span-down .entry-list:not(.entry-list-vertical) .span-label:has(.entry-time)",
+    );
+    expect(off[0]).toContain(".span-arrow.span-down > .entry-line.span-label:has(.entry-time)");
+    expect(off[0]).toMatch(/anchor-name: none;/);
+    expect(off[0]).not.toContain("span-across");
+
+    const on = rulesFor(".span-label .entry-time");
+    expect(on).toHaveLength(1);
+    expect(on[0]).toContain(
+      ".span-arrow.span-down .entry-list:not(.entry-list-vertical) .span-label .entry-time",
+    );
+    expect(on[0]).toContain(".span-arrow.span-down > .entry-line.span-label .entry-time");
+    expect(on[0]).toMatch(/anchor-name: var\(--origin\);/);
+    expect(on[0]).not.toContain("span-across");
+  });
+
+  it("keeps the whole label as the anchor of an untimed label", () => {
+    expect(css).toMatch(/\.span-arrow \.span-label \{[^}]*anchor-name: var\(--origin\);/);
+  });
+
+  it("stacks a narrow cell's end inside the time column the anchor sits on", () => {
+    // The shaft starts under the time column; the narrow escape
+    // relies on the end standing inside that column as a block.
+    expect(css).toMatch(/\.entry-narrow \.entry-time-end \{\s*display: block;/);
+    expect(css).toMatch(/\.entry-narrow \.entry-time \{\s*width: 64px;/);
+  });
+});
