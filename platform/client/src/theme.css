@@ -198,6 +198,46 @@ main {
 .card .member-scroll button {
   padding: 0.3rem 0.8rem;
 }
+/* In-place changes in the list (Issue #318): the role and staff
+   link controls sit in their cells, and a row's confirmation,
+   refusal or shared-link notice goes on a full-width line below. */
+.member-scroll td select {
+  padding: 0.3rem 0.5rem;
+}
+.member-link {
+  display: flex;
+  gap: 0.4rem;
+}
+.member-link input {
+  width: 7rem;
+  padding: 0.3rem 0.5rem;
+}
+.member-link select {
+  max-width: 14rem;
+}
+.member-scroll tr.has-note th,
+.member-scroll tr.has-note td {
+  border-bottom: 0;
+}
+.member-scroll tr.member-note td {
+  white-space: normal;
+  padding-top: 0;
+}
+.member-note p {
+  margin: 0.2rem 0;
+}
+.card .member-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.card .member-confirm p {
+  flex-basis: 100%;
+}
+.card .warning {
+  color: #815006;
+}
 .member-status {
   border-radius: 1rem;
   padding: 0.2rem 0.6rem;

@@ -25,6 +25,14 @@ import {
  * membership, and the administrator passes the login page's URL to
  * the invitee themselves (Issue #128), so a successful invite
  * shows that URL with a copy button.
+ *
+ * The list itself changes the two per-product roles and the staff
+ * link in place (Issue #318): a choice is saved at once and only
+ * that row is replaced. Taking Admin away (from oneself or anyone)
+ * asks first; a failed save shows the server's wording beside the
+ * row and puts the choice back. A staff link that another
+ * membership shares is pointed out beside the row but not refused.
+ * State changes and the enrolment end stay in the editor.
  */
 
 const PRODUCTS: { product: MemberRoleView["product"]; label: string }[] = [
@@ -42,10 +50,16 @@ const STATUS_LABEL: Record<MemberView["status"], string> = {
 
 export interface MembersScreenProps {
   api: MembersApi;
+  /**
+   * The signed-in person's id (/me's user.id), compared with each
+   * row's personId to tell whether an Admin removal is the
+   * administrator's own (Issue #318).
+   */
+  selfPersonId: string;
   onBack: () => void;
 }
 
-export function MembersScreen({ api, onBack }: MembersScreenProps) {
+export function MembersScreen({ api, selfPersonId, onBack }: MembersScreenProps) {
   const [items, setItems] = useState<MemberView[] | null>(null);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
 
@@ -238,7 +252,6 @@ export function MembersScreen({ api, onBack }: MembersScreenProps) {
       (status === "all" || m.status === status) &&
       [m.displayName, m.email].some((value) => value.toLowerCase().includes(term)),
   );
-  const names = new Map(staff.map((t) => [t.id, t.name]));
   return (
     <section className="card wide directory">
       <div className="member-actions">
@@ -295,22 +308,21 @@ export function MembersScreen({ api, onBack }: MembersScreenProps) {
           </thead>
           <tbody>
             {visible.map((m) => (
-              <tr key={m.membershipId}>
-                <th scope="row">{m.displayName}</th>
-                <td>{m.email}</td>
-                <td>
-                  <span className={"member-status " + m.status}>{STATUS_LABEL[m.status]}</span>
-                </td>
-                {PRODUCTS.map(({ product }) => (
-                  <td key={product}>{roleOf(m, product) || "なし"}</td>
-                ))}
-                <td>{m.teacherId ? (names.get(m.teacherId) ?? "紐付け済み") : "なし"}</td>
-                <td>
-                  <button className="secondary" onClick={() => open({ id: m.membershipId })}>
-                    編集
-                  </button>
-                </td>
-              </tr>
+              <MemberRow
+                key={m.membershipId}
+                member={m}
+                api={api}
+                staff={staff}
+                self={m.personId === selfPersonId}
+                sharedWith={items.filter(
+                  (other) =>
+                    m.teacherId !== null &&
+                    other.membershipId !== m.membershipId &&
+                    other.teacherId === m.teacherId,
+                )}
+                update={replaceItem}
+                edit={() => open({ id: m.membershipId })}
+              />
             ))}
           </tbody>
         </table>
@@ -429,6 +441,226 @@ function roleOf(member: MemberView, product: MemberRoleView["product"]) {
   return member.roles.find((r) => r.product === product)?.role ?? "";
 }
 
+/** The roster entries a search finds, the one named like the member first. */
+function staffMatches(staff: StaffChoice[], search: string, displayName: string) {
+  const term = search.trim().toLowerCase();
+  return staff
+    .filter((t) => [t.name, t.shortName].some((n) => n.toLowerCase().includes(term)))
+    .sort((a, b) => Number(b.name === displayName) - Number(a.name === displayName));
+}
+
+/** The staff-link choices, shared by the editor and the list rows. */
+function TeacherOptions({
+  staff,
+  matches,
+  current,
+  displayName,
+}: {
+  staff: StaffChoice[];
+  matches: StaffChoice[];
+  current: string;
+  displayName: string;
+}) {
+  return (
+    <>
+      <option value="">紐付けなし</option>
+      {current && !matches.some((t) => t.id === current) && (
+        <option value={current}>
+          {staff.find((t) => t.id === current)?.name ?? "現在の紐付け"}
+        </option>
+      )}
+      {matches.map((t) => (
+        <option key={t.id} value={t.id}>
+          {t.name}（{t.shortName}・{t.id}）{t.name === displayName ? " 名前一致" : ""}
+        </option>
+      ))}
+    </>
+  );
+}
+
+type Product = MemberRoleView["product"];
+type RoleChoice = MemberRoleView["role"] | "";
+
+/**
+ * One row of the member list (Issue #318). The two roles and the
+ * staff link are saved the moment they are chosen; while a save is
+ * in flight the chosen value is shown, and afterwards the row is
+ * whatever the server answered (replaced through `update`) or, on a
+ * refusal, the saved value again with the server's wording beside
+ * it. Taking Admin away asks first.
+ */
+function MemberRow({
+  member,
+  api,
+  staff,
+  self,
+  sharedWith,
+  update,
+  edit,
+}: {
+  member: MemberView;
+  api: MembersApi;
+  staff: StaffChoice[];
+  self: boolean;
+  sharedWith: MemberView[];
+  update: (m: MemberView) => void;
+  edit: () => void;
+}) {
+  const id = member.membershipId;
+  const [draft, setDraft] = useState<{ field: Product | "teacher"; value: string } | null>(null);
+  const [confirming, setConfirming] = useState<{ product: Product; role: RoleChoice } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [search, setSearch] = useState("");
+  const shown = (field: Product | "teacher") =>
+    draft?.field === field
+      ? draft.value
+      : field === "teacher"
+        ? (member.teacherId ?? "")
+        : roleOf(member, field);
+  const teacher = shown("teacher");
+  const matches = staffMatches(staff, search, member.displayName);
+
+  async function save(field: Product | "teacher", value: string) {
+    setDraft({ field, value });
+    setConfirming(null);
+    setBusy(true);
+    setError("");
+    setSaved(false);
+    try {
+      update(
+        field === "teacher"
+          ? await api.setTeacher(id, value || null)
+          : await api.setRole(id, field, (value || null) as MemberRoleView["role"] | null),
+      );
+      setSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "保存できませんでした");
+    } finally {
+      setDraft(null);
+      setBusy(false);
+    }
+  }
+
+  function chooseRole(product: Product, role: RoleChoice) {
+    setError("");
+    setSaved(false);
+    const before = roleOf(member, product);
+    if (role === before) {
+      // Back to the saved value while asking: nothing to save.
+      setDraft(null);
+      setConfirming(null);
+    } else if (before === "Admin") {
+      setDraft({ field: product, value: role });
+      setConfirming({ product, role });
+    } else {
+      void save(product, role);
+    }
+  }
+
+  function cancel() {
+    setDraft(null);
+    setConfirming(null);
+  }
+
+  const label = (product: Product) => PRODUCTS.find((p) => p.product === product)!.label;
+  const question =
+    confirming &&
+    (self
+      ? `自分の${label(confirming.product)}の役割から Admin を外し、${confirming.role || "役割なし"}にします。管理の操作ができなくなることがあります。変更しますか？`
+      : `${member.displayName}さんの${label(confirming.product)}の役割を Admin から${confirming.role || "役割なし"}に変更します。よろしいですか？`);
+  const noMatch = search !== "" && !matches.length;
+  const note = Boolean(confirming || error || saved || sharedWith.length || noMatch);
+
+  return (
+    <>
+      <tr className={note ? "member-row has-note" : "member-row"}>
+        <th scope="row">{member.displayName}</th>
+        <td>{member.email}</td>
+        <td>
+          <span className={"member-status " + member.status}>{STATUS_LABEL[member.status]}</span>
+        </td>
+        {PRODUCTS.map(({ product, label }) => (
+          <td key={product}>
+            <select
+              aria-label={`${member.displayName}の${label}の役割`}
+              value={shown(product)}
+              disabled={busy}
+              onChange={(e) => chooseRole(product, e.target.value as RoleChoice)}
+            >
+              <option value="">役割なし</option>
+              {ROLE_NAMES.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+          </td>
+        ))}
+        <td>
+          <div className="member-link">
+            <input
+              type="search"
+              aria-label={`${member.displayName}の職員名簿を検索`}
+              placeholder="名前・略称"
+              value={search}
+              disabled={busy}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select
+              aria-label={`${member.displayName}の教員との紐付け`}
+              value={teacher}
+              disabled={busy}
+              onChange={(e) => void save("teacher", e.target.value)}
+            >
+              <TeacherOptions
+                staff={staff}
+                matches={matches}
+                current={teacher}
+                displayName={member.displayName}
+              />
+            </select>
+          </div>
+        </td>
+        <td>
+          <button className="secondary" onClick={edit}>
+            編集
+          </button>
+        </td>
+      </tr>
+      {note && (
+        <tr className="member-note">
+          <td colSpan={7}>
+            {confirming && (
+              <div className="notice member-confirm" role="alertdialog" aria-label="変更の確認">
+                <p>{question}</p>
+                <button onClick={() => void save(confirming.product, confirming.role)}>
+                  変更する
+                </button>
+                <button className="secondary" onClick={cancel}>
+                  やめる
+                </button>
+              </div>
+            )}
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+            {saved && <p role="status">保存しました</p>}
+            {sharedWith.length > 0 && (
+              <p className="warning">
+                この教員は別の人にも紐付いています（
+                {sharedWith.map((other) => other.displayName).join("、")}）。
+              </p>
+            )}
+            {noMatch && <p>一致する職員はいません。</p>}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
 function MemberEditor({
   member,
   api,
@@ -455,11 +687,7 @@ function MemberEditor({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const id = member.membershipId;
-  const matches = staff
-    .filter((t) =>
-      [t.name, t.shortName].some((n) => n.toLowerCase().includes(search.trim().toLowerCase())),
-    )
-    .sort((a, b) => Number(b.name === member.displayName) - Number(a.name === member.displayName));
+  const matches = staffMatches(staff, search, member.displayName);
   const [changeStatus, setChangeStatus] = useState(false);
   const action = {
     invited: { label: "承認する", run: api.approve },
@@ -544,17 +772,12 @@ function MemberEditor({
         <label>
           教員との紐付け
           <select value={teacher} onChange={(e) => setTeacher(e.target.value)}>
-            <option value="">紐付けなし</option>
-            {teacher && !matches.some((t) => t.id === teacher) && (
-              <option value={teacher}>
-                {staff.find((t) => t.id === teacher)?.name ?? "現在の紐付け"}
-              </option>
-            )}
-            {matches.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}（{t.shortName}・{t.id}）{t.name === member.displayName ? " 名前一致" : ""}
-              </option>
-            ))}
+            <TeacherOptions
+              staff={staff}
+              matches={matches}
+              current={teacher}
+              displayName={member.displayName}
+            />
           </select>
         </label>
         {search && !matches.length && <p>一致する職員はいません。</p>}

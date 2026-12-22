@@ -1,4 +1,4 @@
-import { entryMarks, type EntryMarks } from "@school-manage/calendar-types";
+import { entryMarks, normalizeName, type EntryMarks } from "@school-manage/calendar-types";
 import {
   ENTRY_TEXT_COLOR_HEX,
   addDays,
@@ -845,6 +845,54 @@ export function axisEntries(
     return bootstrap.masters.grades.map((g) => ({ id: g.id, name: g.name ?? g.id }));
   }
   return [];
+}
+
+/** One 課程 of the grade axis (Issue #319): the stage's name as
+ *  the grade master records it, or null for the grades that
+ *  carry none, and its grades in the axis's order. */
+export interface GradeStageGroup {
+  stage: string | null;
+  entries: { id: string; name: string }[];
+}
+
+/**
+ * The grade axis's 課程 groups, read from the grade master's
+ * own stage data (Issue #319) rather than from the grades'
+ * positions. Null when no grade of the axis carries a stage —
+ * a school without 課程 data shows no 課程 headings at all.
+ * Grades sharing a stage form one group, the groups in the
+ * order their first grade appears and the grades in the axis's
+ * order within each; when only some grades carry a stage, the
+ * ones that carry none gather in a last group whose stage is
+ * null, so they never read as part of the group above them.
+ */
+export function gradeStageGroups(
+  entries: { id: string; name: string }[],
+  bootstrap: BootstrapData,
+): GradeStageGroup[] | null {
+  const stageOf = new Map<string, string>();
+  for (const grade of bootstrap.masters.grades) {
+    const stage = typeof grade.stage === "string" ? grade.stage.trim() : "";
+    if (stage) stageOf.set(grade.id, stage);
+  }
+  if (!entries.some((entry) => stageOf.has(entry.id))) return null;
+  const groups: GradeStageGroup[] = [];
+  const unstaged: { id: string; name: string }[] = [];
+  for (const entry of entries) {
+    const stage = stageOf.get(entry.id);
+    if (!stage) {
+      unstaged.push(entry);
+      continue;
+    }
+    let group = groups.find((g) => g.stage === stage);
+    if (!group) {
+      group = { stage, entries: [] };
+      groups.push(group);
+    }
+    group.entries.push(entry);
+  }
+  if (unstaged.length > 0) groups.push({ stage: null, entries: unstaged });
+  return groups;
 }
 
 /**
@@ -1709,10 +1757,12 @@ export type { RangeData };
  * typed text against the people list exactly this way; DESIGN
  * schedule 6.4 keeps direct typing and list choice side by side,
  * and a typed name that matches nobody stays free text (6.3.1).
+ * The rule itself lives in @school-manage/calendar-types since
+ * Issue #317, so the title's 【名前】 frame — drawn by the screen
+ * and the issued documents alike — matches the roster exactly
+ * the way typed names do.
  */
-export function normalizeName(name: string): string {
-  return name.replace(/[\s\u3000]/g, "");
-}
+export { normalizeName };
 
 /** The staff member a typed name refers to, or null when no staff
  *  name matches after blank-stripping. */

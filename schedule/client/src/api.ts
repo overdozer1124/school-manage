@@ -1,4 +1,4 @@
-import type { SpanStyle } from "@school-manage/calendar-types";
+import type { NameMarkStyle, SpanStyle } from "@school-manage/calendar-types";
 import type {
   AbsenceSubdivisionData,
   ApplyRotationResultData,
@@ -251,6 +251,9 @@ export interface ScheduleApi {
      *  stands. */
     spanStyle?: SpanStyle;
     requestVisibility?: RequestVisibilityData;
+    /** The name frame (Issue #317); left out, the stored one
+     *  stands. */
+    nameMarkStyle?: NameMarkStyle;
   }): Promise<unknown>;
   applyPreset(input: {
     preset: "elementary_no_bus" | "elementary_bus" | "junior_high" | "compulsory";

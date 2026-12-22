@@ -712,9 +712,19 @@ it("shows inherited lunch in grade rows and writes only the selected grade", asy
   expect(cell(date, "")).toHaveTextContent("○");
   expect(cell(date, "grade-1")).toHaveTextContent("○");
   fireEvent.click(cell(date, "grade-2"));
-  const control = await screen.findByLabelText("給食（2年）");
-  expect(control).toHaveValue("");
-  fireEvent.change(control, { target: { value: "no" } });
+  // A grade row's three choices are buttons (Issue #319): with
+  // no value of its own, 基本に従う is the pressed one.
+  const control = await screen.findByRole("group", { name: "給食（2年）" });
+  expect(
+    within(control)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual(["基本に従う", "○", "×"]);
+  expect(within(control).getByRole("button", { name: "基本に従う" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  fireEvent.click(within(control).getByRole("button", { name: "×" }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({

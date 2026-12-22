@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   absenceKindSchema,
+  nameMarkStyleSchema,
   requestVisibilitySchema,
   spanStyleSchema,
 } from "@school-manage/calendar-types";
@@ -155,6 +156,12 @@ export const saveSettingsInputSchema = z.object({
    * stored value.
    */
   requestVisibility: requestVisibilitySchema.optional(),
+  /**
+   * How the 【名前】 at the head of a title is drawn (Issue
+   * #317). Optional like the span drawing: leaving it out keeps
+   * the stored frame.
+   */
+  nameMarkStyle: nameMarkStyleSchema.optional(),
 });
 export type SaveSettingsInput = z.infer<typeof saveSettingsInputSchema>;
 

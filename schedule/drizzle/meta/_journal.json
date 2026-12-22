@@ -183,6 +183,13 @@
       "when": 1797648590361,
       "tag": "0025_span_style",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797920279347,
+      "tag": "0026_name_mark_style",
+      "breakpoints": true
     }
   ]
 }
