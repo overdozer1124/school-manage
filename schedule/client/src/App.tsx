@@ -677,7 +677,9 @@ export function App({
   // screen first loaded. The table is offered the drag only
   // when the person's permissions carry view.layout, as the
   // server judges it.
-  const { clearColumn: clearPersonalColumn, clearDate: clearPersonalDate } = personalWidths;
+  // A school-shared save never clears this device's personal
+  // widths (Issue #329): a personal width always stands over the
+  // school-shared one.
   const saveColumnWidth = useCallback(
     async (columnId: string, width: number) => {
       if (!view) return;
@@ -687,10 +689,6 @@ export function App({
           columnId,
           widthHint: width,
         });
-        // A personal width this device kept for the column
-        // (Issue #320) would stand over the width just saved:
-        // the school-shared save takes its place.
-        clearPersonalColumn(view.id, columnId);
         setReloadTick((t) => t + 1);
         setBootstrapTick((t) => t + 1);
       } catch (e) {
@@ -698,7 +696,7 @@ export function App({
         throw e;
       }
     },
-    [api, view, handleError, clearPersonalColumn],
+    [api, view, handleError],
   );
 
   // The dated column's width (Issue #315): the same save as a
@@ -710,7 +708,6 @@ export function App({
       if (!view) return;
       try {
         await api.updateViewDateColumnWidth({ viewId: view.id, dateColumnWidth: width });
-        clearPersonalDate(view.id);
         setReloadTick((t) => t + 1);
         setBootstrapTick((t) => t + 1);
       } catch (e) {
@@ -718,7 +715,7 @@ export function App({
         throw e;
       }
     },
-    [api, view, handleError, clearPersonalDate],
+    [api, view, handleError],
   );
 
   // A Viewer's drag (Issue #320): the width stays on this device

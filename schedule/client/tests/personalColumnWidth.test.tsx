@@ -216,29 +216,48 @@ describe("an Admin / Editor's drag stays the school's (Issue #320)", () => {
     20000,
   );
 
-  it("a server save replaces a personal width this device kept for the same column", async () => {
-    const { api, inner } = recording("Editor");
-    const columnId = await eventColumnId(inner);
-    localStorage.setItem(
-      PERSONAL_COLUMN_WIDTH_KEY,
-      JSON.stringify({ [VIEW]: { columns: { [columnId]: 400 }, date: 170 } }),
-    );
-    render(<App api={api} initialAnchor="2026-11-15" />);
-    // The personal widths stand first (the read's priority).
-    await waitFor(() => expect(eventColWidth()).toBe("400px"));
-    expect(dateWidth()).toBe("170px");
-    drag(await handle(".col-resize-handle"), 100, 50);
-    drag(await handle(".date-resize-handle"), 100, 80);
-    await waitFor(async () => {
-      const boot = await inner.getBootstrap();
-      const view = boot.views.find((v) => v.id === VIEW)!;
-      expect(view.columns.find((c) => c.id === columnId)?.widthHint).toBe(350);
-      expect(view.layoutParams?.["dateColumnWidth"]).toBe(150);
-    });
-    await waitFor(() => expect(eventColWidth()).toBe("350px"));
-    expect(dateWidth()).toBe("150px");
-    expect(stored()).toEqual({});
-  }, 20000);
+  it.each(["Admin", "Editor"] as const)(
+    "%s: a server save keeps this device's personal widths, which still stand (Issue #329)",
+    async (role) => {
+      const { api, inner, calls } = recording(role);
+      const columnId = await eventColumnId(inner);
+      const personal = { [VIEW]: { columns: { [columnId]: 400 }, date: 170 } };
+      localStorage.setItem(PERSONAL_COLUMN_WIDTH_KEY, JSON.stringify(personal));
+      const first = render(<App api={api} initialAnchor="2026-11-15" />);
+      // The personal widths stand first (the read's priority).
+      await waitFor(() => expect(eventColWidth()).toBe("400px"));
+      expect(dateWidth()).toBe("170px");
+      calls.length = 0;
+      drag(await handle(".col-resize-handle"), 100, 50);
+      drag(await handle(".date-resize-handle"), 100, 80);
+      // The drags are saved as the school's widths.
+      await waitFor(async () => {
+        const boot = await inner.getBootstrap();
+        const view = boot.views.find((v) => v.id === VIEW)!;
+        expect(view.columns.find((c) => c.id === columnId)?.widthHint).toBe(350);
+        expect(view.layoutParams?.["dateColumnWidth"]).toBe(150);
+      });
+      expect(calls).toContain("updateViewColumnWidth");
+      expect(calls).toContain("updateViewDateColumnWidth");
+      // The device's personal widths are untouched, even after the
+      // saves have been read back…
+      await waitFor(() =>
+        expect(calls.lastIndexOf("getRange")).toBeGreaterThan(
+          calls.lastIndexOf("updateViewDateColumnWidth"),
+        ),
+      );
+      expect(stored()).toEqual(personal);
+      first.unmount();
+
+      // …and a fresh page on the same device shows them over the
+      // school's widths just saved.
+      render(<App api={api} initialAnchor="2026-11-15" />);
+      await waitFor(() => expect(eventColWidth()).toBe("400px"));
+      expect(dateWidth()).toBe("170px");
+      expect(stored()).toEqual(personal);
+    },
+    20000,
+  );
 });
 
 describe("the public screen (Issue #320)", () => {
