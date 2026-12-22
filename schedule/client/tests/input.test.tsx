@@ -1425,8 +1425,8 @@ describe("daily-value cells (Issue #35)", () => {
     expect(hint).toHaveClass("input-hint");
     // Under the field, as decided (point 6): the field comes
     // first in the document.
-    const field =
-      within(lunchCell).getAllByRole("combobox")[0] ?? within(lunchCell).getAllByRole("button")[0];
+    // 給食's two choices are buttons now (Issue #319).
+    const field = within(lunchCell).getByRole("group", { name: "給食" });
     expect(field).toBeDefined();
     expect(field!.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -1436,15 +1436,60 @@ describe("daily-value cells (Issue #35)", () => {
     const lunchCell = cell(DATE, 1);
     expect(lunchCell).toHaveTextContent("×");
     fireEvent.click(lunchCell);
-    const select = within(lunchCell).getByLabelText("給食");
-    fireEvent.change(select, { target: { value: "yes" } });
+    // Three choices in all — （なし）／○／× — so buttons, not a
+    // drop-down (Issue #319).
+    const group = within(lunchCell).getByRole("group", { name: "給食" });
+    expect(within(lunchCell).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(
+      within(group)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["（なし）", "○", "×"]);
+    expect(within(group).getByRole("button", { name: "×" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(within(group).getByRole("button", { name: "○" }));
     await waitFor(() => expect(calls.setDailyValue).toHaveLength(1));
     expect(calls.setDailyValue[0]).toMatchObject({
       date: DATE,
       itemDefinitionId: "item-lunch",
       value: "yes",
     });
-    await waitFor(() => expect(within(cell(DATE, 1)).getByLabelText("給食")).toHaveValue("yes"));
+    await waitFor(() =>
+      expect(
+        within(within(cell(DATE, 1)).getByRole("group", { name: "給食" })).getByRole("button", {
+          name: "○",
+        }),
+      ).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(
+      within(within(cell(DATE, 1)).getByRole("group", { name: "給食" })).getByRole("button", {
+        name: "×",
+      }),
+    ).toHaveAttribute("aria-pressed", "false");
+    // Pressing the choice already made writes nothing more.
+    fireEvent.click(
+      within(within(cell(DATE, 1)).getByRole("group", { name: "給食" })).getByRole("button", {
+        name: "○",
+      }),
+    );
+    expect(calls.setDailyValue).toHaveLength(1);
+  });
+
+  it("（なし）on a button clears the value (Issue #319)", async () => {
+    const { calls } = await renderApp();
+    const lunchCell = cell(DATE, 1);
+    fireEvent.click(lunchCell);
+    const group = within(lunchCell).getByRole("group", { name: "給食" });
+    fireEvent.click(within(group).getByRole("button", { name: "（なし）" }));
+    await waitFor(() => expect(calls.deleteDailyValue).toHaveLength(1));
+    expect(calls.deleteDailyValue[0]).toMatchObject({
+      date: DATE,
+      itemDefinitionId: "item-lunch",
+      target: null,
+    });
+    expect(calls.setDailyValue).toHaveLength(0);
   });
 
   it("a time column takes a typed time per target", async () => {
@@ -1738,14 +1783,25 @@ describe("daily-value cells (Issue #35)", () => {
     control.failSetDailyValue = new ForbiddenError();
     const lunchCell = cell(DATE, 1);
     fireEvent.click(lunchCell);
-    const select = within(lunchCell).getByLabelText("給食");
-    expect(select).toHaveValue("no");
-    fireEvent.change(select, { target: { value: "yes" } });
+    const group = within(lunchCell).getByRole("group", { name: "給食" });
+    expect(within(group).getByRole("button", { name: "×" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(within(group).getByRole("button", { name: "○" }));
     await waitFor(() => expect(calls.setDailyValue).toHaveLength(1));
     await waitFor(() =>
       expect(within(cell(DATE, 1)).getByRole("alert")).toHaveTextContent(/権限がありません/),
     );
-    expect(within(cell(DATE, 1)).getByLabelText("給食")).toHaveValue("no");
+    const after = within(cell(DATE, 1)).getByRole("group", { name: "給食" });
+    expect(within(after).getByRole("button", { name: "×" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(after).getByRole("button", { name: "○" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
   });
 });
 

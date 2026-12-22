@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import {
   applyEntryOrder,
   clockStartMinutes,
+  isGradeLunch,
   isValidTimeString,
   spanColor,
   spanLabel,
@@ -42,6 +43,8 @@ import {
   absenceDisplayEntries,
   absenceLineText,
   axisEntries,
+  gradeStageGroups,
+  type GradeStageGroup,
   hasDailyBase,
   badgeDefinitionOf,
   columnLabel,
@@ -1763,6 +1766,9 @@ export function DailyCell({
     };
   }, [editorShown]);
   const [expanded, setExpanded] = useState<string | null>(null);
+  // A 課程's 一括指定 under way (Issue #319): its buttons stay
+  // disabled until the last grade's write has come back.
+  const [bulkBusy, setBulkBusy] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = panel.current;
@@ -1969,6 +1975,15 @@ export function DailyCell({
   const hasAxis =
     entries.length > 0 && (item.targetGroupId !== null || item.targetPlatformAxis !== null);
   const base = { id: null, name: "基本（全校一律）" };
+  // The 課程 headings (Issue #319) come from the grade master's
+  // stage data: each 課程's grades sit under its heading, and a
+  // school whose grades carry no stage shows no heading at all.
+  const stageGroups =
+    !single && hasAxis && item.targetPlatformAxis === "grade"
+      ? gradeStageGroups(entries, bootstrap)
+      : null;
+  const axisFields = stageGroups ? stageGroups.flatMap((g) => g.entries) : entries;
+  const stageGroupAt = new Map((stageGroups ?? []).map((g) => [g.entries[0]?.id, g] as const));
   const fields = single
     ? [
         {
@@ -1979,8 +1994,90 @@ export function DailyCell({
     : !hasAxis
       ? [base]
       : hasDailyBase(item)
-        ? [base, ...entries]
-        : entries;
+        ? [base, ...axisFields]
+        : axisFields;
+
+  /** The option code a row holds, or "" for none. */
+  const codeOf = (row: DailyValueData | undefined): string =>
+    item.options.find((o) => o.id === row?.valueOptionId)?.code ?? "";
+  // A 課程's 一括指定 (Issue #319, 給食 only): the chosen value
+  // goes to each grade of the 課程 in turn, through the very
+  // per-grade save (or clear, for 基本に従う) a row's own
+  // control uses — no 課程-level value is stored. The writes
+  // are gathered into one undo entry; a grade already holding
+  // the value is left as it is. A write that fails stops the
+  // run, and the notice says how far it got.
+  const bulkOptions = [
+    { code: "", label: hasDailyBase(item) ? "基本に従う" : "（なし）" },
+    ...item.options.map((o) => ({ code: o.code, label: o.label })),
+  ];
+  const applyStageBulk = async (stage: string, group: GradeStageGroup["entries"], code: string) => {
+    const plan = group.map((entry) => ({
+      entry,
+      target: targetRefForTarget(item, bootstrap, entry.id),
+      current: codeOf(dailyValueForTarget(day, item, entry.id)),
+    }));
+    setBulkBusy(true);
+    editor.api.beginOperation?.();
+    let reached: string | null = null;
+    try {
+      for (const step of plan) {
+        if (!step.target) continue;
+        if (step.current !== code) {
+          const target = step.target;
+          const landed =
+            code === ""
+              ? await clear(target)
+              : await save(
+                  target,
+                  code,
+                  styleDraftsRef.current[styleKeyOf(target)],
+                  badgeDraftOf(target),
+                );
+          if (!landed) {
+            const failed = step.entry.name;
+            const done = reached;
+            // An expired sign-in has no notice of its own (the
+            // screen takes over); any other failure keeps its
+            // reason, after how far the run got.
+            setNotice((reason) =>
+              reason === null
+                ? null
+                : done
+                  ? `${stage}の一括指定は${done}まで保存しました。${failed}から後は保存されていません（${reason}）`
+                  : `${stage}の一括指定は保存できませんでした。どの学年も変わっていません（${reason}）`,
+            );
+            return;
+          }
+        }
+        reached = step.entry.name;
+      }
+    } finally {
+      editor.api.endOperation?.();
+      setBulkBusy(false);
+    }
+  };
+  const stageHeading = (group: GradeStageGroup) => {
+    const name = group.stage ?? "課程の指定なし";
+    const stage = group.stage;
+    if (stage === null || !isGradeLunch(item)) {
+      return <div className="daily-stage">{name}</div>;
+    }
+    const codes = group.entries.map((e) => codeOf(dailyValueForTarget(day, item, e.id)));
+    const shared = codes.every((c) => c === codes[0]) ? (codes[0] ?? null) : null;
+    return (
+      <div className="daily-stage daily-stage-bulk">
+        <span className="daily-stage-name">{name}</span>
+        <ChoiceButtons
+          label={`${item.name}（${name}を一括指定）`}
+          options={bulkOptions}
+          value={shared}
+          disabled={bulkBusy}
+          onChange={(code) => void applyStageBulk(stage, group.entries, code)}
+        />
+      </div>
+    );
+  };
   return (
     <div ref={panel} className="daily-cell" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
       <strong>{item.name}</strong>
@@ -1990,17 +2087,12 @@ export function DailyCell({
           entry.id === null ? plainDailyValue(day, item) : dailyValueForTarget(day, item, entry.id);
         const key = styleKeyOf(target);
         const style = styleDrafts[key] ?? (row ? dailyValueStyleOf(row) : PLAIN_ENTRY_STYLE);
-        const grade =
-          item.targetPlatformAxis === "grade" && entry.id !== null
-            ? entries.findIndex((e) => e.id === entry.id) + 1
-            : 0;
+        const stageGroup = entry.id === null ? undefined : stageGroupAt.get(entry.id);
         const inherited =
           target !== null && hasDailyBase(item) ? plainDailyValue(day, item) : undefined;
         return (
           <div key={key}>
-            {!single && (grade === 1 || grade === 7) && (
-              <div className="daily-stage">{grade === 1 ? "前期課程" : "後期課程"}</div>
-            )}
+            {stageGroup && stageHeading(stageGroup)}
             <div className="daily-editor-row">
               <span className="daily-target-name">{entry.name}</span>
               <DailyValueControl
@@ -2048,6 +2140,56 @@ export function DailyCell({
           {notice}
         </p>
       )}
+    </div>
+  );
+}
+
+/** The most choices, 基本に従う / （なし） included, a symbol
+ *  item may have and still be offered as buttons (Issue #319). */
+const SYMBOL_BUTTONS_MAX = 3;
+
+/**
+ * A few choices as a row of buttons (Issue #319), in the shape
+ * of the settings' AudienceButtons: the chosen button carries
+ * aria-pressed, so the choice reads the same to a keyboard and
+ * a screen reader as on the screen. A null value presses none
+ * (a 課程 whose grades differ). Focus, when asked for, lands on
+ * the chosen button, or the first.
+ */
+function ChoiceButtons({
+  label,
+  options,
+  value,
+  onChange,
+  disabled,
+  autoFocus,
+}: {
+  label: string;
+  options: { code: string; label: string }[];
+  value: string | null;
+  onChange: (code: string) => void;
+  disabled?: boolean;
+  autoFocus?: boolean | undefined;
+}) {
+  const focusIndex = Math.max(
+    0,
+    options.findIndex((o) => o.code === value),
+  );
+  return (
+    <div className="daily-choice-buttons" role="group" aria-label={label}>
+      {options.map((option, index) => (
+        <button
+          key={option.code}
+          type="button"
+          className="btn btn-small"
+          aria-pressed={value === option.code}
+          disabled={disabled}
+          autoFocus={autoFocus && index === focusIndex}
+          onClick={() => onChange(option.code)}
+        >
+          {option.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -2193,6 +2335,27 @@ function DailyValueControl({
     if (!ok) setSel(currentSelect);
   };
 
+  // A symbol item with few choices (Issue #319): three or fewer
+  // in all, counting 基本に従う / （なし）, are offered as buttons
+  // rather than a drop-down — one press chooses, and saves, just
+  // as a drop-down choice does. Pressing the choice already made
+  // writes nothing, as re-choosing it in a drop-down would not.
+  if (item.valueType === "symbol" && item.options.length + 1 <= SYMBOL_BUTTONS_MAX) {
+    return (
+      <ChoiceButtons
+        label={label}
+        options={[
+          { code: "", label: inherit ? "基本に従う" : "（なし）" },
+          ...item.options.map((o) => ({ code: o.code, label: o.label })),
+        ]}
+        value={selectValue}
+        autoFocus={autoFocus}
+        onChange={(next) => {
+          if (next !== selectValue) void onSelect(next);
+        }}
+      />
+    );
+  }
   if (item.valueType === "symbol" || item.valueType === "code") {
     return (
       <select

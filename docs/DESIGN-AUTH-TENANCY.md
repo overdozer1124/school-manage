@@ -191,7 +191,7 @@ type AuthContext = {
 | `duty.write` | setDutyAssignment, previewRotation, applyRotation, applyDutyChange, waiveConflict | ○ | ○ | △自分の割当の交代の申し出だけ |
 | `import.events` | importEvents | ○ | ○ | － |
 | `publish` | createPublication, updatePublication, deletePublication | ○ | ○ | － |
-| `view.layout` | setViewColumnWidths | ○ | ○ | －（列幅はビューの共有設定なので。個人ごとの幅にするなら別の扱い） |
+| `view.layout` | setViewColumnWidths | ○ | ○ | －（列幅はビューの共有設定なので。個人ごとの幅にするなら別の扱い）。2026-12-22 Issue #320：Viewer は表の見出しの端のドラッグで、自分の端末だけの列幅（列の幅と日付列の幅）を持てる。保存先は端末の localStorage（`schedule.columnWidths.v1`）で、サーバーには送らない。職員画面だけで読み書きし、個人の幅があれば学校共有の幅より優先する。表の表示調整パネルの「列幅を初期値に戻す」で消せる |
 | `master.write` | upsert／delete の Person, Location, Holiday | ○ | ○（場所・祝日） | － |
 | `definition.write` | upsert／delete の ItemDefinition, TargetGroup, Target, PeriodPattern, DutyDefinition, View | ○ | － | － |
 | `school.admin` | saveSettings, saveLeaveTypes, applyPreset, exportTemplate, importTemplate, saveLinkSettings, upsert／deleteMasterLink、公開トークンの発行・無効化 | ○ | － | － |

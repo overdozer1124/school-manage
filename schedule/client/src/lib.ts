@@ -847,6 +847,54 @@ export function axisEntries(
   return [];
 }
 
+/** One 課程 of the grade axis (Issue #319): the stage's name as
+ *  the grade master records it, or null for the grades that
+ *  carry none, and its grades in the axis's order. */
+export interface GradeStageGroup {
+  stage: string | null;
+  entries: { id: string; name: string }[];
+}
+
+/**
+ * The grade axis's 課程 groups, read from the grade master's
+ * own stage data (Issue #319) rather than from the grades'
+ * positions. Null when no grade of the axis carries a stage —
+ * a school without 課程 data shows no 課程 headings at all.
+ * Grades sharing a stage form one group, the groups in the
+ * order their first grade appears and the grades in the axis's
+ * order within each; when only some grades carry a stage, the
+ * ones that carry none gather in a last group whose stage is
+ * null, so they never read as part of the group above them.
+ */
+export function gradeStageGroups(
+  entries: { id: string; name: string }[],
+  bootstrap: BootstrapData,
+): GradeStageGroup[] | null {
+  const stageOf = new Map<string, string>();
+  for (const grade of bootstrap.masters.grades) {
+    const stage = typeof grade.stage === "string" ? grade.stage.trim() : "";
+    if (stage) stageOf.set(grade.id, stage);
+  }
+  if (!entries.some((entry) => stageOf.has(entry.id))) return null;
+  const groups: GradeStageGroup[] = [];
+  const unstaged: { id: string; name: string }[] = [];
+  for (const entry of entries) {
+    const stage = stageOf.get(entry.id);
+    if (!stage) {
+      unstaged.push(entry);
+      continue;
+    }
+    let group = groups.find((g) => g.stage === stage);
+    if (!group) {
+      group = { stage, entries: [] };
+      groups.push(group);
+    }
+    group.entries.push(entry);
+  }
+  if (unstaged.length > 0) groups.push({ stage: null, entries: unstaged });
+  return groups;
+}
+
 /**
  * The transposed table's reading of a view (Issue #45; DESIGN
  * schedule 4.8: layout=transposed ＋ the view's target axis):
