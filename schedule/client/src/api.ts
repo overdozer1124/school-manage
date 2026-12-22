@@ -1,4 +1,4 @@
-import type { SpanStyle } from "@school-manage/calendar-types";
+import type { NameMarkStyle, SpanStyle } from "@school-manage/calendar-types";
 import type {
   AbsenceSubdivisionData,
   ApplyRotationResultData,
@@ -251,6 +251,9 @@ export interface ScheduleApi {
      *  stands. */
     spanStyle?: SpanStyle;
     requestVisibility?: RequestVisibilityData;
+    /** The name frame (Issue #317); left out, the stored one
+     *  stands. */
+    nameMarkStyle?: NameMarkStyle;
   }): Promise<unknown>;
   applyPreset(input: {
     preset: "elementary_no_bus" | "elementary_bus" | "junior_high" | "compulsory";
@@ -271,6 +274,14 @@ export interface ScheduleApi {
     columnId: string;
     widthHint: number | null;
   }): Promise<ViewColumnData>;
+  // Issue #315: the dated column's width, kept in the view's
+  // layout params (dateColumnWidth) — from the rows table's
+  // heading drag; null clears it back to the layout's default.
+  // view.layout on the server, as a column's width.
+  updateViewDateColumnWidth(input: {
+    viewId: string;
+    dateColumnWidth: number | null;
+  }): Promise<ViewDefinitionData>;
   deleteViewDefinition(input: { id: string }): Promise<{ deleted: true }>;
   setViewArchived(input: { id: string; archived: boolean }): Promise<ViewDefinitionData>;
   // Issue #46: a view's monthly accompanying notes （生活目標・
@@ -667,6 +678,8 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     applyStandardSetup: () => call<StandardSetupSummaryData>("applyStandardSetup", {}),
     upsertViewDefinition: (input) => call<ViewDefinitionData>("upsertViewDefinition", input),
     updateViewColumnWidth: (input) => call<ViewColumnData>("updateViewColumnWidth", input),
+    updateViewDateColumnWidth: (input) =>
+      call<ViewDefinitionData>("updateViewDateColumnWidth", input),
     deleteViewDefinition: (input) => call<{ deleted: true }>("deleteViewDefinition", input),
     setViewArchived: (input) => call<ViewDefinitionData>("setViewArchived", input),
     setViewMonthNote: (input) => call<ViewMonthNoteData>("setViewMonthNote", input),

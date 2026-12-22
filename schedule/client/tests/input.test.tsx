@@ -590,6 +590,9 @@ function makeFakeApi(
     updateViewColumnWidth: async (): Promise<never> => {
       throw new Error("not used");
     },
+    updateViewDateColumnWidth: async (): Promise<never> => {
+      throw new Error("not used");
+    },
     setViewArchived: async (): Promise<never> => {
       throw new Error("not used");
     },

@@ -312,9 +312,11 @@ describe("membership administration (Issue #130)", () => {
     change("教員との紐付け", "t2");
     change("在籍の終了日", "2027-03-31");
     click("一覧に戻る");
-    const row = screen.getByText("yamada@example.jp").closest("tr")!;
-    expect(within(row).getByText("Admin")).toBeVisible();
-    expect(within(row).getAllByText("なし")).toHaveLength(2);
+    // (The list now shows the saved values in its in-place
+    // controls, Issue #318.)
+    expect(screen.getByLabelText("山田先生の行事予定の役割")).toHaveValue("Admin");
+    expect(screen.getByLabelText("山田先生の時間割の役割")).toHaveValue("");
+    expect(screen.getByLabelText("山田先生の教員との紐付け")).toHaveValue("");
     expect(membersApi.setRole).not.toHaveBeenCalled();
     expect(membersApi.setTeacher).not.toHaveBeenCalled();
     expect(membersApi.end).not.toHaveBeenCalled();
@@ -348,6 +350,202 @@ describe("membership administration (Issue #130)", () => {
     renderApp(editorMe, fakeMembersApi());
     expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "所属の管理" })).not.toBeInTheDocument();
+  });
+});
+
+describe("in-place changes in the member list (Issue #318)", () => {
+  const editorMember: MemberView = {
+    ...invitedMember,
+    membershipId: "m-editor",
+    personId: "p-3",
+    email: "tanaka@example.jp",
+    displayName: "田中",
+    status: "approved",
+    roles: [{ product: "schedule", role: "Editor" }],
+  };
+  const otherAdmin: MemberView = {
+    ...adminMember,
+    membershipId: "m-admin2",
+    personId: "p-4",
+    email: "kato@example.jp",
+    displayName: "加藤",
+    roles: [
+      { product: "schedule", role: "Admin" },
+      { product: "timetable", role: "Admin" },
+    ],
+  };
+  const select = (label: string) => screen.getByLabelText(label);
+  const choose = (label: string, value: string) =>
+    fireEvent.change(select(label), { target: { value } });
+
+  // A fake whose saves answer with the member's own row changed.
+  function liveApi(members: MemberView[]) {
+    const rows = new Map(members.map((m) => [m.membershipId, m]));
+    const keep = (m: MemberView) => {
+      rows.set(m.membershipId, m);
+      return m;
+    };
+    return fakeMembersApi({
+      list: vi.fn(async () => [...rows.values()]),
+      setRole: vi.fn(async (id: string, product: "schedule" | "timetable", role) => {
+        const m = rows.get(id)!;
+        const others = m.roles.filter((r) => r.product !== product);
+        return keep({ ...m, roles: role ? [...others, { product, role }] : others });
+      }),
+      setTeacher: vi.fn(async (id: string, teacherId: string | null) =>
+        keep({ ...rows.get(id)!, teacherId }),
+      ),
+    });
+  }
+
+  function openList(api: MembersApi) {
+    renderApp(adminMe, api, "/platform/login?members");
+    return screen.findByRole("table");
+  }
+
+  it("saves a role at once and replaces only that row", async () => {
+    const api = liveApi([adminMember, editorMember]);
+    await openList(api);
+    choose("田中の時間割の役割", "Viewer");
+    // No confirmation for a change that takes no Admin away.
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() =>
+      expect(api.setRole).toHaveBeenCalledWith("m-editor", "timetable", "Viewer"),
+    );
+    const status = await screen.findByText("保存しました");
+    const row = screen.getByText("tanaka@example.jp").closest("tr")!;
+    expect(row.nextElementSibling).toContainElement(status);
+    expect(select("田中の時間割の役割")).toHaveValue("Viewer");
+    expect(select("田中の行事予定の役割")).toHaveValue("Editor");
+    // The other rows are left as they were; the list is not reloaded.
+    expect(select("山田先生の行事予定の役割")).toHaveValue("Admin");
+    expect(api.list).toHaveBeenCalledTimes(1);
+    // Clearing a role is saved as no role, also without asking.
+    choose("田中の行事予定の役割", "");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(api.setRole).toHaveBeenLastCalledWith("m-editor", "schedule", null));
+    // The editor stays for the state and the enrolment end.
+    expect(screen.getAllByText("編集")).toHaveLength(2);
+  });
+
+  it("shows the server's refusal beside the row and puts the choice back", async () => {
+    const refusal = new ApiError(
+      409,
+      "この学校の最後の管理者のため、この操作はできません。先に別の管理者を用意してください。",
+    );
+    let reject!: (cause: unknown) => void;
+    const setRole = vi.fn(() => new Promise<MemberView>((_resolve, fail) => (reject = fail)));
+    const api = fakeMembersApi({ setRole });
+    await openList(api);
+    choose("山田先生の行事予定の役割", "Viewer");
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByText("変更する"));
+    // While the save is in flight the choice is shown and the row is held.
+    await waitFor(() => expect(setRole).toHaveBeenCalledWith("m-admin", "schedule", "Viewer"));
+    expect(select("山田先生の行事予定の役割")).toHaveValue("Viewer");
+    expect(select("山田先生の行事予定の役割")).toBeDisabled();
+    reject(refusal);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("この学校の最後の管理者");
+    // Beside the row: on the note line right below it.
+    const row = screen.getByText("yamada@example.jp").closest("tr")!;
+    expect(row.nextElementSibling).toContainElement(alert);
+    expect(select("山田先生の行事予定の役割")).toHaveValue("Admin");
+    expect(select("山田先生の行事予定の役割")).toBeEnabled();
+    // The staff link's refusal is shown and undone the same way.
+    const setTeacher = vi.fn(async () => {
+      throw new ApiError(409, "紐付けできませんでした");
+    });
+    cleanup();
+    await openList(fakeMembersApi({ setTeacher }));
+    choose("山田先生の教員との紐付け", "t2");
+    expect(await screen.findByRole("alert")).toHaveTextContent("紐付けできませんでした");
+    expect(select("山田先生の教員との紐付け")).toHaveValue("");
+  });
+
+  it("asks only before taking Admin away", async () => {
+    const api = liveApi([adminMember, otherAdmin, editorMember]);
+    await openList(api);
+
+    // Raising someone to Admin, or moving between lower roles: no question.
+    choose("田中の時間割の役割", "Admin");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(api.setRole).toHaveBeenCalledTimes(1));
+
+    // Lowering another administrator: asked, with the change spelled out.
+    choose("加藤の時間割の役割", "Editor");
+    let dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("加藤さんの時間割の役割を Admin からEditorに変更します");
+    expect(api.setRole).toHaveBeenCalledTimes(1);
+    // The choice is shown while asking; giving up puts it back unsaved.
+    expect(select("加藤の時間割の役割")).toHaveValue("Editor");
+    fireEvent.click(within(dialog).getByText("やめる"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(select("加藤の時間割の役割")).toHaveValue("Admin");
+    expect(api.setRole).toHaveBeenCalledTimes(1);
+
+    // Taking Admin to no role is asked as well, and saved on yes.
+    choose("加藤の行事予定の役割", "");
+    dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Admin から役割なしに変更します");
+    fireEvent.click(within(dialog).getByText("変更する"));
+    await waitFor(() => expect(api.setRole).toHaveBeenLastCalledWith("m-admin2", "schedule", null));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    // Removing one's own Admin: asked with the own-account wording.
+    choose("山田先生の行事予定の役割", "Editor");
+    dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("自分の行事予定の役割から Admin を外し");
+    expect(api.setRole).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(dialog).getByText("変更する"));
+    await waitFor(() =>
+      expect(api.setRole).toHaveBeenLastCalledWith("m-admin", "schedule", "Editor"),
+    );
+
+    // Choosing the saved value again while asking just withdraws the question.
+    choose("加藤の時間割の役割", "Viewer");
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    choose("加藤の時間割の役割", "Admin");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.setRole).toHaveBeenCalledTimes(3);
+  });
+
+  it("points out a staff link another member shares, and saves it", async () => {
+    const linked = { ...editorMember, teacherId: "t2" };
+    const api = liveApi([adminMember, linked]);
+    await openList(api);
+    // The candidates are the whole roster, searchable in the row.
+    const picker = select("山田先生の教員との紐付け");
+    await waitFor(() =>
+      expect(within(picker).getAllByRole("option")[1]).toHaveTextContent("名前一致"),
+    );
+    fireEvent.change(screen.getByLabelText("山田先生の職員名簿を検索"), {
+      target: { value: "佐" },
+    });
+    expect(within(picker).getAllByRole("option")).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText("山田先生の職員名簿を検索"), {
+      target: { value: "存在しない" },
+    });
+    expect(screen.getByText("一致する職員はいません。")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("山田先生の職員名簿を検索"), {
+      target: { value: "" },
+    });
+
+    choose("山田先生の教員との紐付け", "t2");
+    await waitFor(() => expect(api.setTeacher).toHaveBeenCalledWith("m-admin", "t2"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(select("山田先生の教員との紐付け")).toHaveValue("t2");
+    // Both rows now say so, each naming the other.
+    const notice = await screen.findByText("この教員は別の人にも紐付いています（田中）。");
+    const own = screen.getByText("yamada@example.jp").closest("tr")!;
+    expect(own.nextElementSibling).toContainElement(notice);
+    const theirs = screen.getByText("tanaka@example.jp").closest("tr")!.nextElementSibling!;
+    expect(theirs).toHaveTextContent("この教員は別の人にも紐付いています（山田先生）");
+
+    // Unlinking takes the notice away again.
+    choose("山田先生の教員との紐付け", "");
+    await waitFor(() => expect(api.setTeacher).toHaveBeenLastCalledWith("m-admin", null));
+    await waitFor(() => expect(screen.queryByText(/別の人にも紐付いています/)).toBeNull());
   });
 });
 

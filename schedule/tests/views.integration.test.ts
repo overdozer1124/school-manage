@@ -349,6 +349,82 @@ describe.skipIf(!url)("schedule views", () => {
     ).rejects.toThrow(/view column not found/);
   });
 
+  it("stores the dated column's width in the layout params, for view.layout (Issue #315)", async () => {
+    const admin = auth(A, "Admin");
+    const editor = auth(A, "Editor");
+    const viewer = auth(A, "Viewer");
+    await views.upsertViewDefinition.run(admin, {
+      id: "view-date-width",
+      name: "日付列の幅テスト",
+      layout: "month_rows",
+      layoutParams: { showEventTime: false, pinDateColumn: false },
+      audience: "staff",
+      periodScope: "month",
+      columns: [{ id: "col-date-width", sourceKind: "event_category", sort: 1 }],
+    });
+
+    // Editor may set it; the other layout params stay.
+    const set = await views.updateViewDateColumnWidth.run(editor, {
+      viewId: "view-date-width",
+      dateColumnWidth: 140,
+    });
+    expect(set.layoutParams).toEqual({
+      showEventTime: false,
+      pinDateColumn: false,
+      dateColumnWidth: 140,
+    });
+    expect(set.name).toBe("日付列の幅テスト");
+    expect(set.columns).toHaveLength(1);
+    const read = (await views.getViews.run(admin, null)).find((v) => v.id === "view-date-width");
+    expect(read?.layoutParams?.["dateColumnWidth"]).toBe(140);
+
+    // Outside the bounds is an input error, not a stored value.
+    for (const bad of [0, 79, 1201, 100.5]) {
+      await expect(
+        views.updateViewDateColumnWidth.run(editor, {
+          viewId: "view-date-width",
+          dateColumnWidth: bad,
+        }),
+      ).rejects.toMatchObject({ name: "ZodError" });
+    }
+
+    // Null clears it, back to the layout's default.
+    const cleared = await views.updateViewDateColumnWidth.run(editor, {
+      viewId: "view-date-width",
+      dateColumnWidth: null,
+    });
+    expect(cleared.layoutParams).toEqual({ showEventTime: false, pinDateColumn: false });
+
+    // A view with no layout params at all takes the key.
+    await views.upsertViewDefinition.run(admin, {
+      id: "view-date-width-bare",
+      name: "日付列の幅テスト2",
+      layout: "week_rows",
+      audience: "staff",
+      periodScope: "week",
+      columns: [],
+    });
+    const bare = await views.updateViewDateColumnWidth.run(admin, {
+      viewId: "view-date-width-bare",
+      dateColumnWidth: 80,
+    });
+    expect(bare.layoutParams).toEqual({ dateColumnWidth: 80 });
+
+    await expect(
+      views.updateViewDateColumnWidth.run(viewer, {
+        viewId: "view-date-width",
+        dateColumnWidth: 120,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    // Another school's view is not found, not leaked.
+    await expect(
+      views.updateViewDateColumnWidth.run(auth(B, "Admin"), {
+        viewId: "view-date-width",
+        dateColumnWidth: 120,
+      }),
+    ).rejects.toThrow(/view definition not found/);
+  });
+
   it("stores a column's vertical writing and reads it back, defaulting to off (Issue #241)", async () => {
     const admin = auth(A, "Admin");
     await views.upsertViewDefinition.run(admin, {

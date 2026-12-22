@@ -1,10 +1,10 @@
-import { Fragment, useRef } from "react";
+import { Fragment, useRef, type CSSProperties } from "react";
 import { COL_HEAD_CLASS, COL_HEAD_LABEL_CLASS, useHeadingFit } from "./headingFit";
 import type { CellEditorContext } from "./cells";
 import {
-  DATE_COLUMN_WIDTH,
   columnMayStandNarrow,
   columnsUseFixedLayout,
+  dateColumnWidthOf,
   effectiveColumnWidth,
   fixedColumnWidths,
   fixedTableMinWidth,
@@ -86,11 +86,18 @@ export function YearTable({
   // too (effectiveColumnWidth, Issue #241 review).
   const widthOf = (c: (typeof columns)[number]) =>
     effectiveColumnWidth(c, showEventTimeOf(range.view), bootstrap.itemDefinitions);
+  // The dated column's width is the view's own setting (Issue
+  // #315), the same in every month block; the year table is
+  // month-shaped, so a view that never set one stands at the
+  // month's default. Its dated columns are never pinned — there
+  // are twelve of them.
+  const dateWidth = dateColumnWidthOf(range.view);
   const blockMinWidth = fixedTableMinWidth(
     columns,
     widthOf,
     showEventTimeOf(range.view),
     bootstrap.itemDefinitions,
+    dateWidth,
   );
   // Each block names every column's width, as the rows tables
   // do: a block is exactly its minimum wide, so the unsized
@@ -105,6 +112,7 @@ export function YearTable({
         showEventTimeOf(range.view),
         blockMinWidth,
         bootstrap.itemDefinitions,
+        dateWidth,
       )
     : null;
   // The column headings' size (Issue #271).
@@ -116,18 +124,21 @@ export function YearTable({
       {periodNav && <PeriodNav nav={periodNav} bar />}
       <div ref={headRef} className="rows-table-wrap year-table-wrap">
         <table
-          className={`rows-table year-table${fixed ? " cols-fixed" : ""}`}
+          className={`rows-table year-table date-sized${fixed ? " cols-fixed" : ""}`}
           style={
-            fixed
-              ? { width: months.length * blockMinWidth, minWidth: months.length * blockMinWidth }
-              : undefined
+            {
+              "--date-col-width": `${dateWidth}px`,
+              ...(fixed
+                ? { width: months.length * blockMinWidth, minWidth: months.length * blockMinWidth }
+                : {}),
+            } as CSSProperties
           }
         >
           {fixed && colWidths && (
             <colgroup>
               {months.map(({ year, month }) => (
                 <Fragment key={`${year}-${month}`}>
-                  <col style={{ width: DATE_COLUMN_WIDTH }} />
+                  <col style={{ width: dateWidth }} />
                   {columns.map((column, i) => (
                     <col key={column.id} style={{ width: colWidths[i] }} />
                   ))}

@@ -82,6 +82,27 @@ export const updateColumnWidthInputSchema = z.object({
 });
 export type UpdateColumnWidthInput = z.infer<typeof updateColumnWidthInputSchema>;
 
+/** The dated column's width (Issue #315): a whole number of
+ *  pixels kept in the view's layout params as dateColumnWidth,
+ *  between the shared column floor (80px — the date's number
+ *  and weekday need about that) and the columns' cap, the
+ *  bounds the screens hold (the client's clampDateColumnWidth,
+ *  schedule/client/src/columnWidth.ts). Null clears it, back to
+ *  the layout's default (the month 100px, the week 120px). */
+export const DATE_COLUMN_WIDTH_MIN = 80;
+export const DATE_COLUMN_WIDTH_MAX = 1200;
+
+export const updateDateColumnWidthInputSchema = z.object({
+  viewId: nonEmptyString,
+  dateColumnWidth: z
+    .number()
+    .int()
+    .min(DATE_COLUMN_WIDTH_MIN)
+    .max(DATE_COLUMN_WIDTH_MAX)
+    .nullable(),
+});
+export type UpdateDateColumnWidthInput = z.infer<typeof updateDateColumnWidthInputSchema>;
+
 export const deleteViewInputSchema = z.object({
   id: nonEmptyString,
 });

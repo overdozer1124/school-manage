@@ -68,6 +68,14 @@ export const schoolSettings = pgTable(
      */
     spanStyle: text("span_style").default("line").notNull(),
     /**
+     * How the 【名前】 at the head of an entry's title is drawn
+     * on the tables, the calendar and the issued documents
+     * (Issue #317): "corner" （【】）, "paren" （（））,
+     * "bracket" （［］）, "box", "rounded" (the default) or
+     * "ellipse". Display only — the stored titles keep 【】.
+     */
+    nameMarkStyle: text("name_mark_style").default("rounded").notNull(),
+    /**
      * Who may see the staff's requests (Issue #266 論点4, ODN's
      * decision 2026-12-19: 「公開範囲は設定で変えられるように」):
      * "requester_and_editors" — the person who sent it, the
@@ -81,6 +89,10 @@ export const schoolSettings = pgTable(
   (t) => [
     check("school_settings_input_opener_check", sql`${t.inputOpener} in ('popover', 'modal')`),
     check("school_settings_span_style_check", sql`${t.spanStyle} in ('line', 'arrow', 'frame')`),
+    check(
+      "school_settings_name_mark_style_check",
+      sql`${t.nameMarkStyle} in ('corner', 'paren', 'bracket', 'box', 'rounded', 'ellipse')`,
+    ),
     check(
       "school_settings_request_visibility_check",
       sql`${t.requestVisibility} in ('requester_and_editors', 'all_staff')`,

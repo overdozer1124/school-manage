@@ -909,6 +909,7 @@ describe("401 / 403 handling", () => {
       applyStandardSetup: fail,
       upsertViewDefinition: fail,
       updateViewColumnWidth: fail,
+      updateViewDateColumnWidth: fail,
       deleteViewDefinition: fail,
       setViewArchived: fail,
       setViewMonthNote: fail,

@@ -9,6 +9,7 @@ import {
   setViewArchivedInputSchema,
   setViewMonthNoteInputSchema,
   updateColumnWidthInputSchema,
+  updateDateColumnWidthInputSchema,
   viewDefinitionInputSchema,
 } from "./types.js";
 
@@ -75,6 +76,19 @@ export function createViewActions(db: Db) {
         throw new Error(`view column not found: ${input.viewId}/${input.columnId}`);
       }
       return column;
+    }),
+
+    // The dated column's width (Issue #315): kept in the view's
+    // layout params, and a layout tweak like a column's width —
+    // view.layout (Admin and Editor), so the heading drag on the
+    // rows table saves for the same people as the columns' own.
+    updateViewDateColumnWidth: scheduleAction("view.layout", async ({ auth, request }) => {
+      const input = updateDateColumnWidthInputSchema.parse(request);
+      const view = await store.updateDateColumnWidth(db, auth.schoolId, input);
+      if (!view) {
+        throw new Error(`view definition not found: ${input.viewId}`);
+      }
+      return view;
     }),
 
     // A view's monthly accompanying notes (Issue #46): the

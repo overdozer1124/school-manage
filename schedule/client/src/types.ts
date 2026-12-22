@@ -1,4 +1,4 @@
-import type { SpanStyle } from "@school-manage/calendar-types";
+import type { NameMarkStyle, SpanStyle } from "@school-manage/calendar-types";
 
 /**
  * The shapes the schedule screens read (Issue #34). These mirror the
@@ -324,6 +324,12 @@ export interface BootstrapData {
    *  choice. Optional because older fixtures and the public
    *  screen omit it; a missing one reads as 案C ("line"). */
   spanStyle?: SpanStyle;
+  /** How a title's leading 【名前】 is drawn when the name is on
+   *  the staff roster (Issue #317): the school's choice.
+   *  Optional because older fixtures omit it; a missing one
+   *  reads as the rounded box. The public screen carries no
+   *  roster, so its titles stay as written. */
+  nameMarkStyle?: NameMarkStyle;
   masters: {
     staff: MasterEntry[];
     grades: MasterEntry[];
@@ -449,6 +455,9 @@ export interface SchoolSettingsData {
   /** The span drawing (Issue #267); optional for older
    *  fixtures, missing reads as 案C. */
   spanStyle?: SpanStyle;
+  /** The name frame (Issue #317); optional for older
+   *  fixtures, missing reads as the rounded box. */
+  nameMarkStyle?: NameMarkStyle;
   /** Who may see the staff's requests (Issue #266 論点4). A
    *  server that predates the setting leaves it out. */
   requestVisibility?: RequestVisibilityData;

@@ -735,6 +735,8 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     // The span drawing (Issue #267): 案C for a school with no
     // settings row yet.
     expect(result.spanStyle).toBe("line");
+    // The name frame (Issue #317): the rounded box likewise.
+    expect(result.nameMarkStyle).toBe("rounded");
   });
 
   it("bootstrap's first school year follows the platform's oldest record (Issue #252 review)", async () => {
@@ -800,6 +802,15 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
       cookie: COOKIE,
     });
     expect(result.spanStyle).toBe("arrow");
+  });
+
+  it("bootstrap reports the school's name frame (Issue #317)", async () => {
+    const defs = createDefinitionActions(dbHandle);
+    await defs.saveSettings.run(auth(B, "Admin"), { inputOpener: "modal", nameMarkStyle: "box" });
+    const result = await range.getBootstrap.run(auth(B, "Editor", "teacher-a1"), {
+      cookie: COOKIE,
+    });
+    expect(result.nameMarkStyle).toBe("box");
   });
 
   it("bootstrap passes a day pattern with no periods through (Issue #104)", async () => {
