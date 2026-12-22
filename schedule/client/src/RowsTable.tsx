@@ -164,9 +164,10 @@ export function RowsTable({
   /** Drag & drop moving (Issue #50): the day rows are drop
    *  targets, and their event lines are grabbable. */
   drag?: EventDragContext;
-  /** Column widths (Issue #223): given only to a person who
-   *  may change the layout, it puts a drag edge on each view
-   *  column's heading; letting go saves the width once. */
+  /** Column widths (Issue #223): it puts a drag edge on each
+   *  view column's heading; letting go saves the width once —
+   *  to the school's view for a person who may change the
+   *  layout, to this device for a Viewer (Issue #320). */
   columnResize?: ColumnResizeContext | undefined;
   /** The period move in the head's dated cell (Issue #242):
    *  the App hands it to its own tables; a table without one

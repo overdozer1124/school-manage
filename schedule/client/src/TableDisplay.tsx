@@ -67,7 +67,14 @@ export function tableStyle(width: number, prefs: typeof defaults) {
   };
 }
 
-export function useTableDisplay() {
+/** The personal column widths (Issue #320), cleared from this
+ *  panel: whether any are kept on the device, and the clearing. */
+export interface PersonalColumnWidthReset {
+  hasPersonalColumnWidths: boolean;
+  resetPersonalColumnWidths: () => void;
+}
+
+export function useTableDisplay(columnWidths?: PersonalColumnWidthReset) {
   const [prefs, setPrefs] = useState(restore);
   const [width, setWidth] = useState(() => window.innerWidth);
   const [open, setOpen] = useState(false);
@@ -151,6 +158,19 @@ export function useTableDisplay() {
         <button className="btn" type="button" onClick={() => save(defaults)}>
           初期値に戻す
         </button>
+        {columnWidths && (
+          <>
+            <p>この端末で変えた列の幅（日付の列を含む）を消して、学校で共有の幅に戻します。</p>
+            <button
+              className="btn"
+              type="button"
+              disabled={!columnWidths.hasPersonalColumnWidths}
+              onClick={columnWidths.resetPersonalColumnWidths}
+            >
+              列幅を初期値に戻す
+            </button>
+          </>
+        )}
       </section>
     ),
   };

@@ -1,4 +1,9 @@
 import { useTableDisplay } from "./TableDisplay";
+import {
+  hasPersonalWidths,
+  usePersonalColumnWidths,
+  withPersonalWidths,
+} from "./personalColumnWidth";
 import { readLocal, writeLocal } from "./local";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
@@ -171,7 +176,14 @@ export function App({
   /** Tests observe the move to /platform/login after a logout. */
   onLogout?: () => void;
 }) {
-  const display = useTableDisplay();
+  // Personal column widths (Issue #320): kept on this device,
+  // laid over the range's view before any table reads it, and
+  // cleared from the display panel (#276's 初期値に戻す's side).
+  const personalWidths = usePersonalColumnWidths();
+  const display = useTableDisplay({
+    hasPersonalColumnWidths: hasPersonalWidths(personalWidths.widths),
+    resetPersonalColumnWidths: personalWidths.clearAll,
+  });
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   // The latest bootstrap, for the undo history's labels (Issue
   // #224): the history is created once per API口, before the
@@ -664,6 +676,7 @@ export function App({
   // screen first loaded. The table is offered the drag only
   // when the person's permissions carry view.layout, as the
   // server judges it.
+  const { clearColumn: clearPersonalColumn, clearDate: clearPersonalDate } = personalWidths;
   const saveColumnWidth = useCallback(
     async (columnId: string, width: number) => {
       if (!view) return;
@@ -673,6 +686,10 @@ export function App({
           columnId,
           widthHint: width,
         });
+        // A personal width this device kept for the column
+        // (Issue #320) would stand over the width just saved:
+        // the school-shared save takes its place.
+        clearPersonalColumn(view.id, columnId);
         setReloadTick((t) => t + 1);
         setBootstrapTick((t) => t + 1);
       } catch (e) {
@@ -680,7 +697,7 @@ export function App({
         throw e;
       }
     },
-    [api, view, handleError],
+    [api, view, handleError, clearPersonalColumn],
   );
 
   // The dated column's width (Issue #315): the same save as a
@@ -692,6 +709,7 @@ export function App({
       if (!view) return;
       try {
         await api.updateViewDateColumnWidth({ viewId: view.id, dateColumnWidth: width });
+        clearPersonalDate(view.id);
         setReloadTick((t) => t + 1);
         setBootstrapTick((t) => t + 1);
       } catch (e) {
@@ -699,7 +717,50 @@ export function App({
         throw e;
       }
     },
-    [api, view, handleError],
+    [api, view, handleError, clearPersonalDate],
+  );
+
+  // A Viewer's drag (Issue #320): the width stays on this device
+  // only — no request reaches the server — and stands over the
+  // school-shared width from then on. The table reads it back at
+  // once through the range below, which clears the drag's own
+  // number as a landed server save does.
+  const { saveColumn: savePersonalColumn, saveDate: savePersonalDate } = personalWidths;
+  const savePersonalColumnWidth = useCallback(
+    async (columnId: string, width: number) => {
+      if (view) savePersonalColumn(view.id, columnId, width);
+    },
+    [view, savePersonalColumn],
+  );
+  const savePersonalDateColumnWidth = useCallback(
+    async (width: number) => {
+      if (view) savePersonalDate(view.id, width);
+    },
+    [view, savePersonalDate],
+  );
+  const canSaveSharedLayout = bootstrap?.permissions.includes("view.layout") ?? false;
+  const columnResize = useMemo(
+    () =>
+      canSaveSharedLayout
+        ? { onSave: saveColumnWidth, onSaveDateWidth: saveDateColumnWidth }
+        : { onSave: savePersonalColumnWidth, onSaveDateWidth: savePersonalDateColumnWidth },
+    [
+      canSaveSharedLayout,
+      saveColumnWidth,
+      saveDateColumnWidth,
+      savePersonalColumnWidth,
+      savePersonalDateColumnWidth,
+    ],
+  );
+
+  // The range as the tables read it (Issue #320): the personal
+  // widths laid over its view, so every table — rows, two-column,
+  // year, the calendar's day table — honours the same widths.
+  // The other readers of the range (duties, notes, the undecided
+  // list) keep the range as read.
+  const tableRange = useMemo(
+    () => (range ? withPersonalWidths(range, personalWidths.widths) : null),
+    [range, personalWidths.widths],
   );
 
   const clearDragNotice = drag.clearNotice;
@@ -1697,7 +1758,7 @@ export function App({
           {supported && range && view.layout === "year_columns" && (
             <YearTable
               bootstrap={bootstrap}
-              range={range}
+              range={tableRange ?? range}
               editor={editor}
               drag={drag}
               periodNav={periodNav}
@@ -1709,7 +1770,7 @@ export function App({
           {supported && range && view.layout === "calendar_grid" && (
             <CalendarGrid
               bootstrap={bootstrap}
-              range={range}
+              range={tableRange ?? range}
               anchor={anchor}
               editor={editor}
               drag={drag}
@@ -1719,7 +1780,7 @@ export function App({
           {supported && range && view.layout === "week_timeline" && (
             <WeekTimeline
               bootstrap={bootstrap}
-              range={range}
+              range={tableRange ?? range}
               editor={editor}
               drag={drag}
               periodNav={periodNav}
@@ -1728,7 +1789,7 @@ export function App({
           {supported && range && view.layout === "transposed" && (
             <TransposedTable
               bootstrap={bootstrap}
-              range={range}
+              range={tableRange ?? range}
               editor={editor}
               drag={drag}
               periodNav={periodNav}
@@ -1738,15 +1799,11 @@ export function App({
             <>
               <RowsTable
                 bootstrap={bootstrap}
-                range={range}
+                range={tableRange ?? range}
                 editor={editor}
                 drag={drag}
                 periodNav={periodNav}
-                columnResize={
-                  bootstrap.permissions.includes("view.layout")
-                    ? { onSave: saveColumnWidth, onSaveDateWidth: saveDateColumnWidth }
-                    : undefined
-                }
+                columnResize={columnResize}
               />
               <UndecidedSection events={undecidedForMonth(range, anchor)} />
               {view.layout === "month_rows" && summary && (
@@ -1766,7 +1823,7 @@ export function App({
               />
               <TwoColumnTable
                 bootstrap={bootstrap}
-                range={range}
+                range={tableRange ?? range}
                 editor={editor}
                 drag={drag}
                 periodNav={periodNav}
