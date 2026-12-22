@@ -76,16 +76,25 @@ export function MembersScreen({ api, selfPersonId, onBack }: MembersScreenProps)
   const [status, setStatus] = useState<MemberView["status"] | "all">("all");
   const [staff, setStaff] = useState<StaffChoice[]>([]);
   const [staffError, setStaffError] = useState(false);
-  const position = useRef<{ top: number; left: number } | null>(null);
+  const position = useRef<{ top: number; left: number; inner: number } | null>(null);
   const wrapper = useRef<HTMLDivElement>(null);
   function open(next: typeof page) {
-    position.current = { top: window.scrollY, left: wrapper.current?.scrollLeft ?? 0 };
+    // The list scrolls inside its own box (Issue #328), so its
+    // vertical position is kept alongside the page's.
+    position.current = {
+      top: window.scrollY,
+      left: wrapper.current?.scrollLeft ?? 0,
+      inner: wrapper.current?.scrollTop ?? 0,
+    };
     setPage(next);
   }
   useLayoutEffect(() => {
     if (!position.current) return;
     document.documentElement.scrollTop = page === "list" ? position.current.top : 0;
-    if (wrapper.current) wrapper.current.scrollLeft = position.current.left;
+    if (wrapper.current) {
+      wrapper.current.scrollLeft = position.current.left;
+      wrapper.current.scrollTop = position.current.inner;
+    }
   }, [page]);
   const authorized = items !== null;
   useEffect(() => {
@@ -324,7 +333,7 @@ export function MembersScreen({ api, selfPersonId, onBack }: MembersScreenProps)
   }
 
   return (
-    <section className="card wide directory">
+    <section className="card wide directory member-list">
       <div className="member-actions">
         <h1>所属の管理</h1>
         <button
