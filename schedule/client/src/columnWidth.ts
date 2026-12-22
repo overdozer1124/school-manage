@@ -411,9 +411,13 @@ export function useWrapperWidth(ref: RefObject<HTMLElement | null>): number | nu
   return width;
 }
 
-/** Saving one column's width from the table: the App supplies
- *  it only to a person the server would allow (view.layout —
- *  Admin and Editor), so a viewer never sees the handles. */
+/** Saving one column's width from the table. The App picks the
+ *  saving by the person's permissions (Issue #320): with
+ *  view.layout (Admin and Editor) the width is the school's,
+ *  saved on the server; without it (a Viewer) the width is the
+ *  person's own, kept on this device only (personalColumnWidth).
+ *  A table handed no context (the public screen) offers no
+ *  handles. */
 export interface ColumnResizeContext {
   onSave: (columnId: string, width: number) => Promise<void>;
   /** Saving the dated column's width (Issue #315), into the
