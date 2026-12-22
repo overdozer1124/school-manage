@@ -344,7 +344,11 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
     const { me } = phase;
     return (
       <main>
-        <MembersScreen api={membersApi} onBack={() => setPhase({ name: "signed-in", me })} />
+        <MembersScreen
+          api={membersApi}
+          selfPersonId={me.user.id}
+          onBack={() => setPhase({ name: "signed-in", me })}
+        />
       </main>
     );
   }
