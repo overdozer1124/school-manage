@@ -786,7 +786,7 @@ function MemberRow({
         </td>
         <td>
           <div className="member-ops">
-            <button className="secondary" onClick={edit} disabled={busy}>
+            <button className="secondary" onClick={edit} disabled={busy || locked}>
               編集
             </button>
             {invited && (

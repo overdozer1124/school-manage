@@ -679,6 +679,31 @@ describe("approval from the member list (Issue #326)", () => {
     expect(screen.getByRole("button", { name: "選択した人を承認する" })).toBeEnabled();
   });
 
+  it("locks the rows' controls, 編集 included, while a bulk approval runs", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const byId = new Map([first, second].map((m) => [m.membershipId, m]));
+    const approve = vi.fn(async (id: string) => {
+      await gate;
+      return { ...byId.get(id)!, status: "approved" as const };
+    });
+    const api = approvingApi([adminMember, first, second], approve);
+    await openList(api);
+    fireEvent.click(screen.getByRole("button", { name: "招待中をすべて選択" }));
+    fireEvent.click(screen.getByRole("button", { name: "選択した人を承認する" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByText("承認する"));
+    await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+    // While the run is in flight, no row can be edited or re-approved.
+    for (const m of [first, second]) {
+      expect(within(rowOf(m.email)).getByRole("button", { name: "編集" })).toBeDisabled();
+      expect(within(rowOf(m.email)).getByRole("checkbox")).toBeDisabled();
+    }
+    expect(within(rowOf(first.email)).getByRole("button", { name: "井上を承認" })).toBeDisabled();
+    release();
+    expect(await screen.findByText("2人を承認しました")).toBeInTheDocument();
+    expect(within(rowOf(first.email)).getByRole("button", { name: "編集" })).toBeEnabled();
+  });
+
   function change(label: string, value: string) {
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   }
