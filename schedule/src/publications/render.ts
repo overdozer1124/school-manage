@@ -193,6 +193,11 @@ const DAY_TYPE_LABELS: Record<string, string> = {
   make_up_day: "振替授業日",
 };
 
+/** The day types the date's sub-line does not name (Issue #315,
+ *  the screen's rule in client/src/lib.ts dayMark): 休業日 alone.
+ *  The 日の種別 column still names it. */
+const DATE_SUB_HIDDEN_DAY_TYPES = new Set(["closed_day"]);
+
 interface DayMark {
   kind: "sat" | "sun" | "holiday" | "";
   sub: string;
@@ -210,7 +215,8 @@ function dayMark(day: RangeDay, ctx: PrintContext): DayMark {
   const isHoliday = holidayNames.length > 0;
   const dayType = stringField(day.day, "dayType");
   const parts: string[] = [...holidayNames];
-  if (dayType && DAY_TYPE_LABELS[dayType]) parts.push(DAY_TYPE_LABELS[dayType] as string);
+  if (dayType && DAY_TYPE_LABELS[dayType] && !DATE_SUB_HIDDEN_DAY_TYPES.has(dayType))
+    parts.push(DAY_TYPE_LABELS[dayType] as string);
   const label = stringField(day.day, "dayTypeLabel");
   if (label) parts.push(label);
   const scheduleId = stringField(day.day, "dayScheduleId");
