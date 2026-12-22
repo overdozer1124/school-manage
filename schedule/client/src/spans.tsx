@@ -19,7 +19,7 @@ import {
   type SpanStyle,
 } from "@school-manage/calendar-types";
 import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
-import { BadgeMark } from "./cellText";
+import { BadgeMark, NamedTitle } from "./cellText";
 import { badgeDefinitionOf, entryBadgeIdOf } from "./lib";
 import type { BootstrapData } from "./types";
 
@@ -330,7 +330,15 @@ export function SpanSegment({
       {spanFrameCopies(piece).map((i) => (
         <span key={i} className="span-frame-text" aria-hidden={i > 0}>
           {i === 0 ? marks : null}
-          {record["cancelled"] === true ? <s>{i ? text : chunk}</s> : i ? text : chunk}
+          {/* The frame's name gets its 【名前】 frame too (Issue
+              #317) when its chunk carries the whole mark. */}
+          {record["cancelled"] === true ? (
+            <s>
+              <NamedTitle text={i ? text : chunk} />
+            </s>
+          ) : (
+            <NamedTitle text={i ? text : chunk} />
+          )}
         </span>
       ))}
     </span>

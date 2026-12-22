@@ -1,5 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
+import type { NameMarkStyle } from "@school-manage/calendar-types";
 import {
   badgeDefinitions,
   dailyValues,
@@ -588,6 +589,7 @@ export async function saveSettings(
   dutyConflictAbsenceKinds?: string[] | null,
   spanStyle?: "line" | "arrow" | "frame",
   requestVisibility?: "requester_and_editors" | "all_staff",
+  nameMarkStyle?: NameMarkStyle,
 ): Promise<SchoolSettingsRow> {
   // The conflict-kinds setting (Issue #31) is only written when
   // the caller names it: saveSettings also serves callers that
@@ -610,6 +612,12 @@ export async function saveSettings(
   if (requestVisibility !== undefined) {
     set.requestVisibility = requestVisibility;
     values.requestVisibility = requestVisibility;
+  }
+  // The name frame (Issue #317) too: only a caller who names
+  // it changes it.
+  if (nameMarkStyle !== undefined) {
+    set.nameMarkStyle = nameMarkStyle;
+    values.nameMarkStyle = nameMarkStyle;
   }
   const rows = await db
     .insert(schoolSettings)
