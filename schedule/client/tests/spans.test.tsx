@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiError } from "../src/api";
 import { RowsTable } from "../src/RowsTable";
+import { TransposedTable } from "../src/TransposedTable";
 import { App } from "../src/App";
 import { createDevApi } from "../src/devAdapter";
 
@@ -460,5 +461,67 @@ describe("案B's marks stand on the frame's first shown day only (Issue #267 re-
     expect(within(frameOf("2026-11-04")).getByText("重要！")).toBeInTheDocument();
     expect(frameOf("2026-11-05")).toBeUndefined();
     expect(frameOf("2026-11-06")).toBeUndefined();
+  });
+});
+
+describe("案A anchors startsBefore spans on the first shown day (Issue #312)", () => {
+  it("anchors top on day 1 of a startsBefore span and keeps day 2 full-height", async () => {
+    const api = createDevApi();
+    const bootstrap = { ...(await api.getBootstrap()), spanStyle: "arrow" as const };
+    const range = await api.getRange({
+      from: "2026-11-01",
+      to: "2026-11-06",
+      viewId: "view-month-staff",
+    });
+    render(<RowsTable bootstrap={bootstrap} range={range} />);
+
+    // 秋の作品展 (10/29–11/2): startsBefore on 11/1 (shownIndex 0), ends on 11/2 (shownIndex 1).
+    const first = cellWith("2026-11-01", "秋の作品展（10月29日から）");
+    const firstSeg = first.querySelector<HTMLElement>(".span-seg-arrow");
+    expect(firstSeg).toHaveClass("span-cut-head");
+    expect(firstSeg?.style.top).toBe("anchor(--arrow-0 bottom, 6px)");
+
+    const second = rowOf("2026-11-02");
+    const secondSeg = second.querySelector<HTMLElement>("td.span-arrow .span-seg-arrow");
+    expect(secondSeg).toHaveClass("span-tail");
+    expect(secondSeg?.style.top).toBe("");
+
+    // 修学旅行 (11/4–11/6): isStart on 11/4 still anchors and day 2 stays full-height.
+    const start = cellWith("2026-11-04", "修学旅行");
+    const startSeg = start.querySelector<HTMLElement>(".span-seg-arrow");
+    expect(startSeg?.style.top).toBe("anchor(--arrow-0 bottom, 6px)");
+    const day5 = cellWith("2026-11-05", "読書週間");
+    const day5Segs = day5.querySelectorAll<HTMLElement>(":scope > .span-seg-arrow");
+    expect(day5Segs[0]?.style.top).toBe("");
+    expect(day5Segs[1]?.style.top).toBe("anchor(--arrow-1 bottom, 6px)");
+  });
+
+  it("anchors left on day 1 of a startsBefore span in the transposed table", async () => {
+    const api = createDevApi();
+    const bootstrap = { ...(await api.getBootstrap()), spanStyle: "arrow" as const };
+    // Starting on 11/8 cuts 吹奏楽部 合宿 (11/7–11/9) at its head (startsBefore, lane 0)
+    // while 定期演奏会準備 (11/8–11/9) starts on 11/8 (isStart, lane 1).
+    const range = await api.getRange({
+      from: "2026-11-08",
+      to: "2026-11-09",
+      viewId: "view-club-staff",
+    });
+    render(<TransposedTable bootstrap={bootstrap} range={range} />);
+
+    const brass = document.querySelector('tbody tr[data-target="tgt-club-brass"]') as HTMLElement;
+    const [day1, day2] = [...brass.querySelectorAll<HTMLElement>("td")];
+    const day1Segs = [...(day1?.querySelectorAll<HTMLElement>(":scope > .span-seg-arrow") ?? [])];
+    expect(day1Segs).toHaveLength(2);
+    expect(day1Segs[0]).toHaveClass("span-cut-head");
+    expect(day1Segs[0]?.style.left).toContain("anchor(--arrow-0 left, 0px)");
+    expect(day1Segs[0]?.style.left).toContain("6px");
+    expect(day1Segs[1]).toHaveClass("span-head");
+    expect(day1Segs[1]?.style.left).toContain("anchor(--arrow-1 left, 0px)");
+    expect(day1Segs[1]?.style.left).toContain("6px");
+
+    const day2Segs = [...(day2?.querySelectorAll<HTMLElement>(":scope > .span-seg-arrow") ?? [])];
+    expect(day2Segs).toHaveLength(2);
+    expect(day2Segs[0]?.style.left).toBe("");
+    expect(day2Segs[1]?.style.left).toBe("");
   });
 });

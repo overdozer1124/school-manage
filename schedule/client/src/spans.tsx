@@ -309,7 +309,7 @@ export function SpanSegment({
     if (model.direction === "across")
       style.top = `calc(anchor(${spanAnchor(model.track, model.day)} top) + ${offset})`;
   }
-  if (model.style === "arrow" && piece.isStart) {
+  if (model.style === "arrow" && piece.shownIndex === 0) {
     if (model.direction === "down") style.top = `anchor(--arrow-${piece.lane} bottom, 6px)`;
     else style.left = `calc(anchor(--arrow-${piece.lane} left, 0px) + 6px)`;
   }

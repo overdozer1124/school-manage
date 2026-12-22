@@ -1322,12 +1322,17 @@ function spanGutter(style: SpanStyle, lanes: number): string {
 }
 
 /** The classes that say where a piece stands in its period. */
-function spanPieceClasses(piece: SpanPiece): string {
+function spanPieceClasses(piece: SpanPiece, style: SpanStyle): string {
   const last = piece.shownIndex === piece.shownCount - 1;
+  // An arrow's first shown day anchors its shaft under the label
+  // (Issue #312), so a period starting before the table uses
+  // span-head instead of span-cut-head (whose upward dotted stub
+  // would reach into the label text).
+  const arrowHead = style === "arrow" && piece.shownIndex === 0;
   return [
-    piece.isStart ? " span-head" : "",
+    piece.isStart || arrowHead ? " span-head" : "",
     piece.isEnd ? " span-tail" : "",
-    piece.shownIndex === 0 && piece.startsBefore ? " span-cut-head" : "",
+    !arrowHead && piece.shownIndex === 0 && piece.startsBefore ? " span-cut-head" : "",
     last && piece.endsAfter ? " span-cut-tail" : "",
   ].join("");
 }
@@ -1393,8 +1398,10 @@ function spanCellHtml(
         return `<div class="span-seg span-seg-frame ${piece.startsBefore ? "span-cut-head" : "span-head"} ${piece.endsAfter ? "span-cut-tail" : "span-tail"}" style="left:${bounds.left};top:${bounds.top};bottom:${bounds.bottom};color:${color}" title="${esc(spanAccessibleText(piece, line.text))}"><span class="span-frame-flow">${copies}</span></div>`;
       }
       const origin =
-        style === "arrow" && piece.isStart ? `;top:anchor(--arrow-${piece.lane} bottom,3px)` : "";
-      return `<div class="span-seg span-seg-${style}${spanPieceClasses(piece)}" style="left:${spanLaneLeft(style, piece.lane)};color:${color}${origin}" title="${esc(spanAccessibleText(piece, line.text))}"></div>`;
+        style === "arrow" && piece.shownIndex === 0
+          ? `;top:anchor(--arrow-${piece.lane} bottom,3px)`
+          : "";
+      return `<div class="span-seg span-seg-${style}${spanPieceClasses(piece, style)}" style="left:${spanLaneLeft(style, piece.lane)};color:${color}${origin}" title="${esc(spanAccessibleText(piece, line.text))}"></div>`;
     })
     .join("");
   const labels = spans
