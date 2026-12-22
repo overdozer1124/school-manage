@@ -20,7 +20,9 @@ import type { RangeData, ViewDefinitionData } from "./types";
  * table, the year table and the calendar's day table all read
  * the same widths through their usual readers
  * (effectiveColumnWidth / dateColumnWidthOf), clamped as any
- * stored width is.
+ * stored width is. A school-shared save by Admin / Editor never
+ * clears the personal widths (Issue #329); only the display
+ * panel's reset does.
  *
  * Staff screen only, like the #276 display preferences: the
  * public screen (PublicApp) never reads or writes this key.
@@ -160,32 +162,10 @@ export function usePersonalColumnWidths() {
     [update],
   );
 
-  const clearColumn = useCallback(
-    (viewId: string, columnId: string) =>
-      update((prev) => {
-        const entry = prev[viewId];
-        if (!entry || !(columnId in entry.columns)) return prev;
-        const columns = { ...entry.columns };
-        delete columns[columnId];
-        return setEntry(prev, viewId, { ...entry, columns });
-      }),
-    [update],
-  );
-
-  const clearDate = useCallback(
-    (viewId: string) =>
-      update((prev) => {
-        const entry = prev[viewId];
-        if (!entry || entry.date === undefined) return prev;
-        return setEntry(prev, viewId, { columns: entry.columns });
-      }),
-    [update],
-  );
-
   const clearAll = useCallback(
     () => update((prev) => (hasPersonalWidths(prev) ? {} : prev)),
     [update],
   );
 
-  return { widths, saveColumn, saveDate, clearColumn, clearDate, clearAll };
+  return { widths, saveColumn, saveDate, clearAll };
 }
