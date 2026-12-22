@@ -3,6 +3,10 @@ import {
   ENTRY_TEXT_COLOR_HEX,
   addDays,
   applyEntryOrder,
+  isFramedNameMark,
+  nameMarkChars,
+  splitLeadingName,
+  staffNameKeys,
   clockStartMinutes,
   formatGroupedValues,
   groupSameValues,
@@ -29,6 +33,7 @@ import {
   type LeaveSlotsTime,
   type SpanItem,
   type SpanPiece,
+  type NameMarkStyle,
   type SpanStyle,
   type Weekday,
 } from "@school-manage/calendar-types";
@@ -136,6 +141,11 @@ export interface PrintContext {
    *  speak for a school — keeps the long-standing repetition on
    *  every day. */
   spanStyle?: SpanStyle;
+  /** The school's frame for a title's leading 【名前】 (Issue
+   *  #317): a roster name in the brackets prints in it, as on
+   *  screen. Undefined — a caller that does not speak for a
+   *  school — prints the title as written. */
+  nameMarkStyle?: NameMarkStyle;
 }
 
 export interface RenderPublicationInput {
@@ -311,18 +321,68 @@ const TIME_RANGE_PARTS = /^(\d{1,2}:\d{2}〜)(\d{1,2}:\d{2})$/;
  *  range's two boxes join with no characters between them. */
 const CANCEL_MARK = '<span class="entry-badge">中止</span>';
 
+/** The school's name frame with the roster it matches against
+ *  (Issue #317), or null when the document draws titles as
+ *  written. */
+interface PrintNameMark {
+  style: NameMarkStyle;
+  names: ReadonlySet<string>;
+}
+
+const nameMarkCache = new WeakMap<PrintContext, PrintNameMark | null>();
+
+/** The context's name frame, its roster keys built once per
+ *  context: every title of the document looks them up. */
+function nameMarkOf(ctx: PrintContext): PrintNameMark | null {
+  const cached = nameMarkCache.get(ctx);
+  if (cached !== undefined) return cached;
+  const mark = ctx.nameMarkStyle
+    ? { style: ctx.nameMarkStyle, names: staffNameKeys(ctx.staff) }
+    : null;
+  nameMarkCache.set(ctx, mark);
+  return mark;
+}
+
+/**
+ * A title as HTML, its leading 【名前】 drawn in the school's
+ * frame when the name is on the roster (Issue #317): a framed
+ * style puts the name in the badge's kind of frame (the
+ * document stylesheet's .name-mark), and a character style
+ * writes its characters around it (【】 / （） / ［］). Any other
+ * title — no mark, a mark naming no one (【中】), a mark not at
+ * the head — is escaped as it stands.
+ */
+function titleHtml(text: string, names: PrintNameMark | null | undefined): string {
+  const split = names ? splitLeadingName(text, names.names) : null;
+  if (!names || !split) return esc(text);
+  const { open, close } = isFramedNameMark(names.style)
+    ? { open: "", close: "" }
+    : nameMarkChars(names.style);
+  return `<span class="name-mark name-mark-${names.style}">${esc(open)}${esc(split.name)}${esc(close)}</span>${esc(split.rest)}`;
+}
+
+/** A line whose leading time, if any, stays plain text: the
+ *  title after it gets its name frame (the calendar's lines,
+ *  which carry no time column). */
+function lineTextHtml(line: string, names: PrintNameMark | null | undefined): string {
+  const match = TIME_PREFIX.exec(line);
+  if (!match) return titleHtml(line, names);
+  return `${esc(match[0])}${titleHtml(line.slice(match[0].length), names)}`;
+}
+
 function entryLineHtml(
   line: string,
   badge?: PrintBadge | null,
   style: PrintEntryStyle = PLAIN_PRINT_STYLE,
+  names?: PrintNameMark | null,
 ): string {
   const { cancelled, movement } = style;
   const title = (text: string) =>
     (movement?.origin
-      ? `<s>${esc(text)}</s>`
+      ? `<s>${titleHtml(text, names)}</s>`
       : cancelled
-        ? `${CANCEL_MARK} <s>${esc(text)}</s>`
-        : esc(text)) + (movement ? ` <small>${esc(movement.label)}</small>` : "");
+        ? `${CANCEL_MARK} <s>${titleHtml(text, names)}</s>`
+        : titleHtml(text, names)) + (movement ? ` <small>${esc(movement.label)}</small>` : "");
   const badgePart = badge ? `${badgeHtml(badge)} ` : "";
   const match = TIME_PREFIX.exec(line);
   if (!match) return `${badgePart}${title(line)}`;
@@ -461,7 +521,7 @@ export interface StyledPrintLine {
  *  span — or, a daily one-liner, its parts each in their own
  *  style joined by an unstyled "／", under the item name the
  *  prefix carries. */
-function styledCalendarLineHtml(line: StyledPrintLine): string {
+function styledCalendarLineHtml(line: StyledPrintLine, names?: PrintNameMark | null): string {
   const prefix = line.prefix ? esc(line.prefix) : "";
   if (line.parts) {
     return (
@@ -478,11 +538,12 @@ function styledCalendarLineHtml(line: StyledPrintLine): string {
   }
   const cls = styleClassOf(line.style);
   if (line.style.cancelled || line.style.movement) {
-    const html = entryLineHtml(line.text, line.badge, line.style);
+    const html = entryLineHtml(line.text, line.badge, line.style, names);
     return prefix + (cls ? `<span class="${cls}">${html}</span>` : html);
   }
   const badge = line.badge ? `${badgeHtml(line.badge)} ` : "";
-  return `${prefix}${badge}${cls ? `<span class="${cls}">${esc(line.text)}</span>` : esc(line.text)}`;
+  const text = lineTextHtml(line.text, names);
+  return `${prefix}${badge}${cls ? `<span class="${cls}">${text}</span>` : text}`;
 }
 
 function staffName(ctx: PrintContext, personId: string | null): string {
@@ -1166,6 +1227,7 @@ function cellHtml(
   narrowColumns: ReadonlySet<string>,
 ): string {
   const lineClass = narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line";
+  const names = nameMarkOf(ctx);
   if (column.sourceKind === "event_category") {
     const lines = entryStyledLines(day, column, columns, ctx);
     // Vertical writing (Issue #241): the lines stand as
@@ -1175,14 +1237,14 @@ function cellHtml(
       return `<span class="cell-vertical">${lines
         .map(
           (line) =>
-            `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</span>`,
+            `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</span>`,
         )
         .join("")}</span>`;
     }
     return lines
       .map(
         (line) =>
-          `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</div>`,
+          `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</div>`,
       )
       .join("");
   }
@@ -1194,14 +1256,14 @@ function cellHtml(
         return `<span class="cell-vertical">${lines
           .map(
             (line) =>
-              `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</span>`,
+              `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</span>`,
           )
           .join("")}</span>`;
       }
       return lines
         .map(
           (line) =>
-            `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</div>`,
+            `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</div>`,
         )
         .join("");
     }
@@ -1362,6 +1424,7 @@ function spanCellHtml(
   day: number,
   lineClass: string,
   vertical = false,
+  names: PrintNameMark | null = null,
 ): { attrs: string; inner: string } {
   const pieceByKey = new Map(pieces.map((p) => [p.key, p]));
   const indexed = dayLines.map((line, i) => ({ line, key: dayKeys[i] ?? null }));
@@ -1397,7 +1460,9 @@ function spanCellHtml(
         const bounds = spanFrameBounds(piece, track, day);
         const copies = spanFrameCopies(piece)
           .map((i) => {
-            const name = esc(i ? line.text : chunk);
+            // The frame's name gets its 【名前】 frame too (Issue
+            // #317) when its chunk carries the whole mark.
+            const name = titleHtml(i ? line.text : chunk, names);
             return `<span class="span-frame-text">${i ? "" : (badge ? badgeHtml(badge) : "") + mark}${line.style.cancelled ? `<s>${name}</s>` : name}</span>`;
           })
           .join("");
@@ -1418,15 +1483,15 @@ function spanCellHtml(
       const own = line.style.textColor ? ENTRY_TEXT_COLOR_HEX[line.style.textColor] : null;
       const tag = vertical ? "span" : "div";
       if (style === "arrow")
-        return `<${tag} class="${vertical ? "v-strip " : ""}span-label${styleSuffix(line.style)}" style="--lane:${piece.lane};--origin:--arrow-${piece.lane};--span-color:${spanColor(piece.lane, own)}">${entryLineHtml(label.text, line.badge, line.style)}</${tag}>`;
-      return `<${tag} class="${vertical ? "v-strip " : ""}span-label${label.quiet ? " span-label-quiet" : ""}${styleSuffix(line.style)}"><span class="span-dot" style="color:${spanColor(piece.lane, own)}"></span>${entryLineHtml(label.text, label.quiet ? null : line.badge, line.style)}</${tag}>`;
+        return `<${tag} class="${vertical ? "v-strip " : ""}span-label${styleSuffix(line.style)}" style="--lane:${piece.lane};--origin:--arrow-${piece.lane};--span-color:${spanColor(piece.lane, own)}">${entryLineHtml(label.text, line.badge, line.style, names)}</${tag}>`;
+      return `<${tag} class="${vertical ? "v-strip " : ""}span-label${label.quiet ? " span-label-quiet" : ""}${styleSuffix(line.style)}"><span class="span-dot" style="color:${spanColor(piece.lane, own)}"></span>${entryLineHtml(label.text, label.quiet ? null : line.badge, line.style, names)}</${tag}>`;
     })
     .join("");
   const restHtml = rest
     .map(({ line }) =>
       vertical
-        ? `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</span>`
-        : `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style)}</div>`,
+        ? `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</span>`
+        : `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</div>`,
     )
     .join("");
   // A column in vertical writing (Issue #241) stands the labels
@@ -1795,6 +1860,7 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
                 dayIndex,
                 narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line",
                 column.verticalWriting === true,
+                nameMarkOf(ctx),
               );
               return `<td${cell.attrs}>${cell.inner}</td>`;
             }
@@ -1893,7 +1959,7 @@ ${rows}
         const mark = dayMark(day, ctx);
         const lines = calendarDayStyledLines(day, columns, ctx).filter((line) => line.text !== "");
         cells.push(
-          `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${esc(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${styledCalendarLineHtml(line)}</div>`).join("")}</td>`,
+          `<td class="cal-cell kind-${mark.kind}${mark.closed ? " closed" : ""}"><div class="cal-date">${Number(day.date.slice(8, 10))}</div>${mark.sub ? `<div class="cal-sub">${esc(mark.sub)}</div>` : ""}${lines.map((line) => `<div class="cal-entry">${styledCalendarLineHtml(line, nameMarkOf(ctx))}</div>`).join("")}</td>`,
         );
       }
       weeks.push(`<tr>${cells.join("")}</tr>`);
@@ -1948,7 +2014,12 @@ ${rows}
               // too (Issue #250); the precision note after it
               // is the document's own, unstyled.
               const cls = styleClassOf(recordStyle(event));
-              const content = entryLineHtml(eventTitle(event), null, recordStyle(event));
+              const content = entryLineHtml(
+                eventTitle(event),
+                null,
+                recordStyle(event),
+                nameMarkOf(ctx),
+              );
               const title = cls ? `<span class="${cls}">${content}</span>` : content;
               return `<li>${title}（${event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}）</li>`;
             }),
@@ -2008,6 +2079,11 @@ th.col-vertical .v-head { writing-mode: vertical-rl; }
 .entry-badge-orange { color: #c2410c; border-color: #c2410c; background: #fdeee2; }
 .entry-badge-purple { color: #7e22ce; border-color: #7e22ce; background: #f3e8fd; }
 .entry-badge-pink { color: #be185d; border-color: #be185d; background: #fde7f1; }
+.name-mark { white-space: nowrap; }
+.name-mark-box, .name-mark-rounded, .name-mark-ellipse { display: inline-block; border: 1px solid; padding-inline: 4px; line-height: 1.35; margin-inline-end: 0.25em; vertical-align: baseline; }
+.name-mark-box { border-radius: 0; }
+.name-mark-rounded { border-radius: 5px; }
+.name-mark-ellipse { border-radius: 50%; padding-inline: 0.8em; }
 .part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
 .part-sep { color: #555; }
 th.year-month-head { text-align: center; font-size: 1.15em; }

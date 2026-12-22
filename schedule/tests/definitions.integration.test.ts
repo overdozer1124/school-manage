@@ -546,4 +546,47 @@ describe.skipIf(!url)("schedule definitions", () => {
       }),
     ).rejects.toBeTruthy();
   });
+
+  it("saves the name frame on its own, the rounded box by default (Issue #317)", async () => {
+    const school = "school-name-mark";
+    const admin = auth(school, "Admin");
+    const first = await actions.saveSettings.run(admin, { inputOpener: "popover" });
+    expect(first.nameMarkStyle).toBe("rounded");
+    const saved = await actions.saveSettings.run(admin, {
+      inputOpener: "popover",
+      nameMarkStyle: "ellipse",
+    });
+    expect(saved.nameMarkStyle).toBe("ellipse");
+    // A save that names only the span drawing keeps the frame,
+    // and the frame's save keeps the drawing.
+    await actions.saveSettings.run(admin, { inputOpener: "modal", spanStyle: "arrow" });
+    let set = await actions.getDefinitions.run(admin, null);
+    expect(set.settings?.nameMarkStyle).toBe("ellipse");
+    await actions.saveSettings.run(admin, { inputOpener: "modal", nameMarkStyle: "paren" });
+    set = await actions.getDefinitions.run(admin, null);
+    expect(set.settings?.nameMarkStyle).toBe("paren");
+    expect(set.settings?.spanStyle).toBe("arrow");
+    for (const style of ["corner", "paren", "bracket", "box", "rounded", "ellipse"]) {
+      const row = await actions.saveSettings.run(admin, {
+        inputOpener: "popover",
+        nameMarkStyle: style,
+      });
+      expect(row.nameMarkStyle).toBe(style);
+    }
+    await expect(
+      actions.saveSettings.run(admin, { inputOpener: "popover", nameMarkStyle: "circle" }),
+    ).rejects.toThrow();
+    await expect(
+      actions.saveSettings.run(admin, { inputOpener: "popover", nameMarkStyle: "none" }),
+    ).rejects.toThrow();
+    await expect(
+      actions.saveSettings.run(admin, { inputOpener: "popover", nameMarkStyle: "dot" }),
+    ).rejects.toThrow();
+    await expect(
+      actions.saveSettings.run(auth(school, "Editor"), {
+        inputOpener: "popover",
+        nameMarkStyle: "box",
+      }),
+    ).rejects.toBeTruthy();
+  });
 });

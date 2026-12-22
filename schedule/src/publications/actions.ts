@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { defineActions } from "@school-manage/platform-client";
-import { addDays, parseSpanStyle, weekStartOf } from "@school-manage/calendar-types";
+import {
+  addDays,
+  parseNameMarkStyle,
+  parseSpanStyle,
+  weekStartOf,
+} from "@school-manage/calendar-types";
 import * as definitionsStore from "../db/definitions.js";
 import * as dutiesStore from "../db/duties.js";
 import * as templatesStore from "../db/kindTemplates.js";
@@ -221,6 +226,9 @@ export function createPublicationActions(
         // The school's span drawing (Issue #267, 論点6): paper
         // draws a multi-day entry the way the screen does.
         spanStyle: parseSpanStyle(definitionSet.settings?.spanStyle),
+        // The school's frame for a title's leading 【名前】 (Issue
+        // #317): paper draws it the way the screen does.
+        nameMarkStyle: parseNameMarkStyle(definitionSet.settings?.nameMarkStyle),
       };
       const printSettings = resolvePrintSettings(
         view.printSettings,

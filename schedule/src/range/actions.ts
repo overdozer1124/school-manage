@@ -26,7 +26,11 @@ import { deriveDutyConflictsForRange, deriveDutyWarningsForRange } from "../duti
 import type { DutyPlatformSource } from "../duties/platformSource.js";
 import { scheduleAction, schedulePermissions } from "../permissions.js";
 import { maybeAutoApplyStandardSetup } from "../standardSetup.js";
-import { STANDARD_OPENING_VIEW_NAME, parseSpanStyle } from "@school-manage/calendar-types";
+import {
+  STANDARD_OPENING_VIEW_NAME,
+  parseNameMarkStyle,
+  parseSpanStyle,
+} from "@school-manage/calendar-types";
 import { unwrapPlatformResult, type PlatformApiClient } from "../platformClient.js";
 import {
   MAX_RANGE_DAYS,
@@ -641,6 +645,10 @@ export function createRangeActions(
         // tables (Issue #267): the school's choice, or 案C for a
         // school with no settings row yet.
         spanStyle: parseSpanStyle(definitionSet.settings?.spanStyle),
+        // How a title's leading 【名前】 is drawn (Issue #317):
+        // the school's choice, or the rounded box for a school
+        // with no settings row yet.
+        nameMarkStyle: parseNameMarkStyle(definitionSet.settings?.nameMarkStyle),
         masters: { staff, grades, dayPatterns },
         // The oldest school year with a dated record anywhere
         // (Issue #252 論点3): the year list in the period move

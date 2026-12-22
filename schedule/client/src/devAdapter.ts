@@ -1742,6 +1742,7 @@ export function createDevApi(
     inputOpener: "popover",
     dutyConflictAbsenceKinds: null,
     spanStyle: "line",
+    nameMarkStyle: "rounded",
     requestVisibility: "requester_and_editors",
   };
   const mastersState: MastersData = {
@@ -1836,6 +1837,8 @@ export function createDevApi(
       // The school's span drawing (Issue #267), as the settings
       // screen last saved it.
       spanStyle: settingsState.spanStyle ?? "line",
+      // The school's name frame (Issue #317), likewise.
+      nameMarkStyle: settingsState.nameMarkStyle ?? "rounded",
       roles: mastersState.role.map((role) => ({
         id: String(role["id"]),
         name: String(role["name"] ?? ""),
@@ -3262,6 +3265,7 @@ export function createDevApi(
         // Kept when the save leaves it out, as on the server
         // (Issue #267).
         spanStyle: input.spanStyle ?? settingsState.spanStyle ?? "line",
+        nameMarkStyle: input.nameMarkStyle ?? settingsState.nameMarkStyle ?? "rounded",
         requestVisibility:
           input.requestVisibility ?? settingsState.requestVisibility ?? "requester_and_editors",
       };
