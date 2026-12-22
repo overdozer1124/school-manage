@@ -198,6 +198,41 @@ main {
 .card .member-scroll button {
   padding: 0.3rem 0.8rem;
 }
+/* Only the roster moves in the list (Issue #328): the card fits the
+   screen (main's 3rem top and bottom padding taken off) and the
+   table box takes what is left and scrolls inside, so the heading,
+   search, filters, bulk controls and 戻る stay put. Short lists keep
+   their natural height. On a screen too short for the controls the
+   table keeps a few rows and the card scrolls as a whole. Only the
+   list carries member-list; the bulk and invite pages are as before. */
+.card.member-list {
+  max-height: calc(100vh - 6rem);
+  max-height: calc(100dvh - 6rem);
+  overflow-y: auto;
+}
+.card.member-list > * {
+  flex-shrink: 0;
+}
+.card.member-list > .member-scroll {
+  flex: 0 1 auto;
+  min-height: 8rem;
+}
+/* Chrome does not keep sticky header cells in a collapsed-border
+   table, so the list's table uses separate borders with no spacing.
+   The cells only carry a bottom line, so nothing doubles up and the
+   lines look as before. Only the list's table changes. */
+.member-list .member-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.member-list .member-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #eff4fa;
+  border-bottom: 0;
+  box-shadow: inset 0 -1px #dfe5ed;
+}
 /* In-place changes in the list (Issue #318): the role and staff
    link controls sit in their cells, and a row's confirmation,
    refusal or shared-link notice goes on a full-width line below. */
