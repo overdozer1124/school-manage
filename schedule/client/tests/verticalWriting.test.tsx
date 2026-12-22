@@ -579,7 +579,7 @@ describe("editing a narrow column (Issue #241 re-review)", () => {
     return { editor, onSaved, setDailyValue };
   }
 
-  it("opens a 24px choice column's editor in its cell, the select holding the value, and saves a change", async () => {
+  it("opens a 24px choice column's editor in its cell, the chosen button holding the value, and saves a change", async () => {
     const { editor, onSaved, setDailyValue } = narrowEditor();
     const view = viewWith([
       column("col-lunch", "daily_item", 1, { itemDefinitionId: "item-lunch", widthHint: 24 }),
@@ -589,12 +589,17 @@ describe("editing a narrow column (Issue #241 re-review)", () => {
     const active = document.querySelector("td.col-narrow.cell-active") as HTMLElement;
     expect(active).not.toBeNull();
     // The editor stands in the cell under the class the theme
-    // floats as a card, its select wide enough to read: it
-    // holds the day's value.
-    const select = active.querySelector(".daily-cell select") as HTMLSelectElement;
-    expect(select).not.toBeNull();
-    expect(select.value).toBe("yes");
-    fireEvent.change(select, { target: { value: "no" } });
+    // floats as a card; 給食's few choices are buttons there
+    // (Issue #319), the day's value the pressed one.
+    const buttons = active.querySelector(".daily-cell .daily-choice-buttons") as HTMLElement;
+    expect(buttons).not.toBeNull();
+    expect(active.querySelector(".daily-cell select")).toBeNull();
+    expect(
+      [...buttons.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent),
+    ).toEqual(["○"]);
+    fireEvent.click(
+      [...buttons.querySelectorAll("button")].find((b) => b.textContent === "×") as HTMLElement,
+    );
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(setDailyValue).toHaveBeenCalledWith(
       expect.objectContaining({ itemDefinitionId: "item-lunch", value: "no" }),
