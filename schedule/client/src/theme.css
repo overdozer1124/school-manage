@@ -6639,6 +6639,26 @@ ul.sx-rows:not(.sx-panel) {
   min-width: 0;
   height: 30px;
 }
+/* A symbol item's few choices as buttons (Issue #319), in the
+   drop-down's place; the pressed one takes the shared
+   .btn[aria-pressed="true"] look. */
+.daily-choice-buttons {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+/* A 課程 heading carrying its 一括指定 (Issue #319). */
+.daily-stage-bulk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.daily-stage-bulk .daily-stage-name {
+  width: 31%;
+}
 .daily-style-toggle {
   border: 1px solid var(--border);
   border-radius: 6px;
