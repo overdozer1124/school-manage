@@ -1995,6 +1995,32 @@ describe("entries covering several days in the issued document (Issue #267, 論�
     expect(rowOf(early, 14)).toContain("（5月15日まで続く）");
   });
 
+  it("案A anchors a startsBefore span under its label without span-cut-head (Issue #312)", () => {
+    const html = renderPublicationDocument(docInput("arrow", mayDays(14, 20)));
+    const firstRow = rowOf(html, 14);
+    expect(firstRow).toContain("修学旅行（5月13日から）");
+    expect(firstRow).toContain("span-seg-arrow span-head");
+    expect(firstRow).not.toContain("span-cut-head");
+    expect(firstRow).toContain(";top:anchor(--arrow-0 bottom,3px)");
+
+    // Day 2 (shownIndex 1) keeps a full-height shaft without top anchor.
+    const secondRow = rowOf(html, 15);
+    expect(secondRow).toContain("span-seg-arrow span-tail");
+    expect(secondRow).not.toContain("top:anchor(");
+    expect(secondRow).not.toContain("span-label");
+
+    // A 1-day slice that starts before and ends after keeps span-cut-tail while using span-head.
+    const singleHtml = renderPublicationDocument(docInput("arrow", mayDays(14, 14)));
+    const singleRow = rowOf(singleHtml, 14);
+    expect(singleRow).toContain("span-seg-arrow span-head span-cut-tail");
+    expect(singleRow).not.toContain("span-cut-head");
+    expect(singleRow).toContain(";top:anchor(--arrow-0 bottom,3px)");
+
+    // 案B (frame) is unaffected and still uses span-cut-head when cut at the start.
+    const frameHtml = renderPublicationDocument(docInput("frame", mayDays(14, 20)));
+    expect(rowOf(frameHtml, 14)).toContain("span-seg-frame span-cut-head");
+  });
+
   it("leaves the two-column student table repeating, as its screen does", () => {
     const html = renderPublicationDocument(docInput("line", mayDays(12, 16), "two_column"));
     expect(html).not.toContain('class="span-cell');
