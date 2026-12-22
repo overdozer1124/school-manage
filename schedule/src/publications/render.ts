@@ -2037,6 +2037,8 @@ td.span-arrow { anchor-scope: all; }
   text-underline-offset: 0.18em;
 }
 .span-arrow .span-label:not(.v-strip) { margin-left:calc(2px + var(--lane) * 8px - var(--gutter)); }
+.span-arrow .span-label:not(.v-strip):has(.entry-time) { anchor-name: none; }
+.span-arrow .span-label:not(.v-strip) .entry-time { anchor-name: var(--origin); }
 td.span-frame .span-seg-frame { z-index: 1; }
 /* Mask day rules even when the printer omits backgrounds. */
 .span-seg-frame::before { content: ""; position: absolute; inset: 0; z-index: -1; border-left: calc(1.5em - 3px) solid white; }

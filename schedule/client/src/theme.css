@@ -2885,6 +2885,27 @@ td.span-arrow {
 .span-arrow.span-down > .entry-line.span-label {
   margin-left: calc(2px + var(--lane) * 8px - var(--gutter));
 }
+/* A timed label's shaft starts under its first line (Issue #314):
+   the label splits into the time column and the title column,
+   and the title wraps over several lines, so anchoring the shaft
+   under the whole label started it a label's height below the
+   name. The anchor moves to the time column, which stands at the
+   label's left edge — the shaft's own lane — and holds only the
+   first line (the time), so the shaft starts beside the name and
+   runs down the empty space under the time. In a narrow cell the
+   range's end stacks under its start (.entry-narrow
+   .entry-time-end), the column grows by that line, and the shaft
+   starts under the end, never through it. An untimed label keeps
+   the anchor on the whole label: its wrapped lines start at the
+   lane's edge, so a shaft beside them would cross the text. */
+.span-arrow.span-down .entry-list:not(.entry-list-vertical) .span-label:has(.entry-time),
+.span-arrow.span-down > .entry-line.span-label:has(.entry-time) {
+  anchor-name: none;
+}
+.span-arrow.span-down .entry-list:not(.entry-list-vertical) .span-label .entry-time,
+.span-arrow.span-down > .entry-line.span-label .entry-time {
+  anchor-name: var(--origin);
+}
 
 .span-arrow .span-label::before {
   display: none;

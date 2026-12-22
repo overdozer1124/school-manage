@@ -525,3 +525,46 @@ describe("案A anchors startsBefore spans on the first shown day (Issue #312)", 
     expect(day2Segs[1]?.style.left).toBe("");
   });
 });
+
+// Issue #314: the stylesheet moves a timed label's anchor to its
+// time column, so the shaft starts under the label's first line
+// (the time) instead of under the whole wrapped label. That rule
+// needs the time column inside the label and the label carrying
+// its lane's anchor name; the shaft's own inline top is unchanged.
+describe("案A gives a timed label's time column to its shaft (Issue #314)", () => {
+  it("renders the time column inside the anchored label and keeps the shaft's top", async () => {
+    const api = createDevApi();
+    const bootstrap = { ...(await api.getBootstrap()), spanStyle: "arrow" as const };
+    const range = await api.getRange({
+      from: "2026-11-01",
+      to: "2026-11-06",
+      viewId: "view-month-staff",
+    });
+    const timed = {
+      ...range,
+      days: range.days.map((d) => ({
+        ...d,
+        events: d.events.map((e) =>
+          (e as { id?: string }).id === "ev-span-trip"
+            ? { ...e, time: { kind: "clock", startsAt: "09:00", endsAt: "16:30" } }
+            : e,
+        ),
+      })),
+    } as typeof range;
+    render(<RowsTable bootstrap={bootstrap} range={timed} />);
+
+    const start = cellWith("2026-11-04", "修学旅行");
+    const label = start.querySelector<HTMLElement>(".span-label");
+    expect(label?.style.getPropertyValue("--origin")).toBe("--arrow-0");
+    const time = label?.querySelector(".entry-time");
+    expect(time).not.toBeNull();
+    expect(time).toHaveTextContent("09:00〜16:30");
+    const seg = start.querySelector<HTMLElement>(":scope > .span-seg-arrow");
+    expect(seg?.style.top).toBe("anchor(--arrow-0 bottom, 6px)");
+    // Day 2 keeps its full-height shaft: on 11/5 the trip's shaft
+    // (lane 0) stands in the same cell as 読書週間's label, with no top.
+    const day5 = cellWith("2026-11-05", "読書週間");
+    const day5Segs = day5.querySelectorAll<HTMLElement>(":scope > .span-seg-arrow");
+    expect(day5Segs[0]?.style.top).toBe("");
+  });
+});

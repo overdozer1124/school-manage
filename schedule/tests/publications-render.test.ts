@@ -2021,6 +2021,36 @@ describe("entries covering several days in the issued document (Issue #267, 論�
     expect(rowOf(frameHtml, 14)).toContain("span-seg-frame span-cut-head");
   });
 
+  it("案A starts a timed label's shaft under its first line, the time column (Issue #314)", () => {
+    // The trip timed: its label splits into the time column and
+    // a title column that may wrap, so the document hands the
+    // label's anchor to the time column and the shaft starts
+    // under the label's first line instead of under the whole
+    // label. An untimed label keeps the anchor on itself.
+    const timedTrip = { ...trip, time: { kind: "clock", startsAt: "09:00", endsAt: "16:30" } };
+    const days = mayDays(12, 16).map((d) => ({
+      ...d,
+      events: d.events.map((e) =>
+        (e as { id: string }).id === "ev-trip" ? timedTrip : e,
+      ) as never,
+    }));
+    const html = renderPublicationDocument(docInput("arrow", days));
+    const start = rowOf(html, 13);
+    expect(start).toMatch(
+      /<div class="span-label" style="--lane:0;--origin:--arrow-0;[^"]*"><span class="entry-timed"><span class="entry-time">/,
+    );
+    expect(start).toContain(";top:anchor(--arrow-0 bottom,3px)");
+    expect(rowOf(html, 14)).not.toContain("top:anchor(");
+    expect(html).toContain(
+      ".span-arrow .span-label:not(.v-strip):has(.entry-time) { anchor-name: none; }",
+    );
+    expect(html).toContain(
+      ".span-arrow .span-label:not(.v-strip) .entry-time { anchor-name: var(--origin); }",
+    );
+    // The whole label stays the anchor of an untimed label.
+    expect(html).toMatch(/\.span-arrow \.span-label \{\s*anchor-name: var\(--origin\);/);
+  });
+
   it("leaves the two-column student table repeating, as its screen does", () => {
     const html = renderPublicationDocument(docInput("line", mayDays(12, 16), "two_column"));
     expect(html).not.toContain('class="span-cell');
