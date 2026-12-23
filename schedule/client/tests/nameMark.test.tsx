@@ -97,6 +97,29 @@ describe("the name frame on screen (Issue #317)", () => {
     }
   });
 
+  it("frames a bare roster name at the head too (Issue #334)", () => {
+    withMarks("rounded", <EntryText text="9:00〜 佐藤 GIGA校内研修" />);
+    const mark = out().querySelector(".name-mark-rounded");
+    expect(mark).toHaveTextContent(/^佐藤$/);
+    expect(out().querySelector(".entry-time")).toHaveTextContent("9:00〜");
+    expect(out().textContent).toBe("9:00〜 佐藤 GIGA校内研修");
+    cleanup();
+    // Written with the roster's inner blank, ended by a full-width blank;
+    // a character style writes its characters around the bare name.
+    withMarks("paren", <EntryTitle text={"田中 一郎\u3000出張"} />);
+    expect(out().querySelector(".name-mark-paren")).toHaveTextContent(/^（田中 一郎）$/);
+    expect(out().textContent).toBe("（田中 一郎）\u3000出張");
+  });
+
+  it("leaves a bare family name, a run-on name and other words alone (Issue #334)", () => {
+    for (const text of ["田中 出張", "佐藤先生 出張", "佐藤出張", "職員会議"]) {
+      cleanup();
+      withMarks("rounded", <EntryTitle text={text} />);
+      expect(out().querySelector(".name-mark")).toBeNull();
+      expect(out().textContent).toBe(text);
+    }
+  });
+
   it("draws the title as written outside a provider", () => {
     render(
       <div data-testid="out">
