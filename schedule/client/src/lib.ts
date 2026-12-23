@@ -1183,6 +1183,9 @@ export function slotLabel(slot: string): string {
  */
 export interface DutyCellLine {
   assignmentId: string | null;
+  /** The staff member who holds it; null for an unassigned line
+   *  and for a holder who is not staff. */
+  personId: string | null;
   slot: string;
   text: string;
   swapped: boolean;
@@ -1220,6 +1223,7 @@ export function dutyCellLines(
     const prefix = a.slot === "am" ? "午前 " : a.slot === "pm" ? "午後 " : "";
     return {
       assignmentId: a.id,
+      personId: a.personId,
       slot: a.slot,
       text: `${prefix}${staffName(bootstrap, a.personId)}`,
       swapped: a.origin === "swap",
@@ -1232,6 +1236,7 @@ export function dutyCellLines(
     const label = slotLabel(conflict.slot);
     lines.push({
       assignmentId: null,
+      personId: null,
       slot: conflict.slot,
       text: label,
       swapped: false,

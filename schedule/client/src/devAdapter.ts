@@ -3077,6 +3077,14 @@ export function createDevApi(
       return { waived: true };
     },
 
+    async getDutyAssignments(input) {
+      if (input.dutyDefinitionId && input.dutyDefinitionId !== "duty-day") return [];
+      return datesInRange(input.from, input.to).flatMap((date) => {
+        const assignment = ensureAssignment(date);
+        return assignment ? [structuredClone(assignment)] : [];
+      });
+    },
+
     async getDutyChangeCandidates(input) {
       const a = findAssignment(input.assignmentId);
       const absent = new Set(

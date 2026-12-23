@@ -3491,6 +3491,168 @@ span.transposed-event.span-label-quiet {
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
 }
 
+/* A duty holder's name on a staff table (Issue #358): a button
+ * that takes exactly the room of the text it replaces — inheriting
+ * every text property a button resets — so the rows keep their
+ * heights. The dotted line says it can be pressed; paper, where
+ * nothing can, prints the bare name. */
+.duty-holder {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  writing-mode: inherit;
+  cursor: pointer;
+}
+
+@media screen {
+  .duty-holder {
+    text-decoration: underline dotted var(--dim);
+    text-underline-offset: 3px;
+  }
+
+  .duty-holder:hover,
+  .duty-holder[aria-expanded="true"] {
+    text-decoration: underline solid var(--accent);
+  }
+}
+
+.duty-holder:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+/* The change popup, floated beside the name as the dial and the
+ * roster are. It opens from the day detail too, so it stands
+ * above the dialogs (50). */
+.duty-change-overlay {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  font-size: 13px;
+  line-height: 1.5;
+  outline: none;
+}
+
+.duty-change-overlay.up {
+  transform: translateY(-100%);
+}
+
+.duty-change-overlay > * {
+  flex: none;
+}
+
+.duty-change-overlay p {
+  margin: 0;
+}
+
+.duty-change-overlay .duty-change-head {
+  font-weight: 600;
+}
+
+.duty-change-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+
+.duty-change-overlay label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.duty-change-overlay li label:hover {
+  background: var(--tint);
+}
+
+.duty-change-overlay input[type="radio"] {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+.duty-change-field {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.duty-change-people,
+.duty-change-turns {
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-y: auto;
+}
+
+.duty-change-people {
+  max-height: 150px;
+}
+
+.duty-change-turns {
+  max-height: 88px;
+}
+
+.duty-change-overlay ul {
+  list-style: none;
+  margin: 0;
+}
+
+.duty-change-people ul {
+  padding: 0;
+}
+
+.duty-change-group,
+.duty-change-note {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.duty-change-people > p {
+  padding: 2px 4px;
+}
+
+.duty-change-error {
+  color: var(--danger);
+}
+
+.duty-change-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+@media print {
+  .duty-change-overlay {
+    display: none;
+  }
+}
+
 /* The settings rows hold a clock picker per period time; the
  * picker's own top margin would misalign the row. */
 .settings-row .clock-picker {

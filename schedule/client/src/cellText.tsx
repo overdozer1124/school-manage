@@ -359,7 +359,7 @@ export function SegmentedText({ text, lineBreak = false }: { text: string; lineB
  * draw smaller and never wrap, so the two holders keep their
  * places side by side down to the 24px floor.
  */
-export function VerticalParts({ parts, tight }: { parts: string[]; tight?: boolean }) {
+export function VerticalParts({ parts, tight }: { parts: ReactNode[]; tight?: boolean }) {
   return (
     <span className={tight ? "cell-vertical cell-vertical-tight" : "cell-vertical"}>
       {parts.map((part, i) => (
