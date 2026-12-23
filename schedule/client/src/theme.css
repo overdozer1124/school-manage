@@ -1078,12 +1078,14 @@ button.transposed-event:focus-visible,
 }
 
 /* The column headings speak larger, centred over their column
-   (Issue #271, ODN's decision 2026-12-19: 18px): only where the
-   column stands wide enough to carry them — headingFit.ts marks
-   a heading whose column stands under 100px, or too narrow for
-   its words at 18px, and that one keeps the 14px above. The
-   dated cell, the transposed table's corner and the day detail
-   carry no col-head and stay as they were. */
+   (Issue #271, ODN's decision 2026-12-19: 18px) — every heading
+   that stands across, whatever its column's width (Issue #356,
+   2026-12-24): a column too narrow for its words is widened to
+   them (columnWidth's headedColumnWidths). Only an upright
+   heading in a column under 100px keeps the 14px above
+   (headingFit.ts marks it). The dated cell, the transposed
+   table's corner and the day detail carry no col-head and stay
+   as they were. */
 .rows-table thead th.col-head {
   font-size: var(--table-heading, 18px);
   text-align: center;
@@ -1091,6 +1093,19 @@ button.transposed-event:focus-visible,
 
 .rows-table thead th.col-head.col-head-narrow {
   font-size: var(--table-heading-small, 14px);
+}
+
+/* The head row stands low (Issue #356): its height is the
+   tallest heading's — the dated cell's two lines, or a long
+   upright heading — and the padding over and under it, so the
+   padding is what gives way, not any letter's size. The day
+   detail keeps the wider padding above. */
+.rows-table.day-rows thead th,
+.rows-table.year-table thead th,
+.rows-table.transposed-table thead th,
+.rows-table.settings-preview thead th {
+  padding-top: 3px;
+  padding-bottom: 3px;
 }
 
 /* The period move's two lines in a table head — the dated
@@ -1222,6 +1237,14 @@ button.transposed-event:focus-visible,
    reads, the way the spreadsheet this replaces drew it. */
 .rows-table thead th .v-head {
   writing-mode: vertical-rl;
+}
+
+/* An upright column heading's letters stand close, and the box
+   leaves no gap for a baseline under it (Issue #356): both only
+   made the head row taller. */
+.rows-table thead th.col-head .v-head {
+  letter-spacing: 0;
+  vertical-align: top;
 }
 
 .cell-vertical {
@@ -1569,7 +1592,7 @@ button.transposed-event:focus-visible,
 
 .year-table .year-month-head {
   text-align: center;
-  font-size: calc(var(--table-heading, 18px) * 15 / 18);
+  font-size: var(--table-heading, 18px);
   color: var(--head-text);
 }
 

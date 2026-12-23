@@ -6,9 +6,7 @@ import {
   columnsUseFixedLayout,
   dateColumnWidthOf,
   effectiveColumnWidth,
-  fixedColumnWidths,
-  fixedTableMinWidth,
-  headingStandsVertical,
+  headedColumnWidths,
 } from "./columnWidth";
 import type { EventDragContext } from "./drag";
 import {
@@ -92,32 +90,29 @@ export function YearTable({
   // month's default. Its dated columns are never pinned — there
   // are twelve of them.
   const dateWidth = dateColumnWidthOf(range.view);
-  const blockMinWidth = fixedTableMinWidth(
-    columns,
-    widthOf,
-    showEventTimeOf(range.view),
-    bootstrap.itemDefinitions,
-    dateWidth,
-  );
+  // The headings that stand across keep one size; a column
+  // narrower than its heading needs is widened to it (Issue #356).
+  const headRef = useRef<HTMLDivElement | null>(null);
+  const headNeeds = useHeadingFit(headRef);
   // Each block names every column's width, as the rows tables
   // do: a block is exactly its minimum wide, so the unsized
   // columns stand at their floors — the fixed layout's own
   // sharing would otherwise hand the event column the common
   // share and let it fall under its floor (Issue #223,
   // re-review).
-  const colWidths = fixed
-    ? fixedColumnWidths(
+  const fixedCols = fixed
+    ? headedColumnWidths(
         columns,
         widthOf,
         showEventTimeOf(range.view),
-        blockMinWidth,
+        null,
         bootstrap.itemDefinitions,
         dateWidth,
+        headNeeds,
       )
     : null;
-  // The column headings' size (Issue #271).
-  const headRef = useRef<HTMLDivElement | null>(null);
-  useHeadingFit(headRef);
+  const colWidths = fixedCols?.widths;
+  const tableWidth = months.length * (fixedCols?.minWidth ?? 0);
 
   return (
     <>
@@ -128,9 +123,7 @@ export function YearTable({
           style={
             {
               "--date-col-width": `${dateWidth}px`,
-              ...(fixed
-                ? { width: months.length * blockMinWidth, minWidth: months.length * blockMinWidth }
-                : {}),
+              ...(fixed ? { width: tableWidth, minWidth: tableWidth } : {}),
             } as CSSProperties
           }
         >
@@ -175,6 +168,7 @@ export function YearTable({
                       <th
                         key={column.id}
                         scope="col"
+                        data-column-id={column.id}
                         className={
                           [
                             COL_HEAD_CLASS,
@@ -188,15 +182,10 @@ export function YearTable({
                         }
                         style={width != null ? { width } : undefined}
                       >
-                        {headingStandsVertical(
-                          column,
-                          // Judged by the width the column stands
-                          // at in the block — its distributed
-                          // width — as on the rows tables (Issue
-                          // #241 re-review).
-                          fixed && colWidths ? (colWidths[i] ?? width) : width,
-                          bootstrap.itemDefinitions,
-                        ) ? (
+                        {/* Judged by the width the column stands at
+                            in the block, as on the rows tables
+                            (Issue #241 re-review). */}
+                        {(fixedCols ? fixedCols.upright[i] : column.verticalWriting) ? (
                           <span className="v-head">{columnLabel(column, bootstrap)}</span>
                         ) : (
                           <span className={COL_HEAD_LABEL_CLASS}>

@@ -108,7 +108,8 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   // The preview's column headings follow the tables' size rule
-  // (Issue #271 論点1): 18px where the column carries it.
+  // (Issue #271 論点1, #356); the preview lays out automatically,
+  // so its columns widen to the headings by themselves.
   const previewRef = useRef<HTMLDivElement | null>(null);
   useHeadingFit(previewRef);
 

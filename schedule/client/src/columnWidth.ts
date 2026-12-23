@@ -386,6 +386,50 @@ export function fixedColumnWidths(
   });
 }
 
+/**
+ * A fixed table's columns with their headings' widths kept (Issue
+ * #356): the width each column stands at, the table's least
+ * width, and which headings stand upright. Whether a heading
+ * stands upright is judged by the widths before any heading's
+ * need is counted, so keeping a heading's width never turns an
+ * upright one across nor one across upright. Then a column whose
+ * heading stands across and would not fit is given the width its
+ * words need (`needs`, headingFit's measureHeadNeeds) and no
+ * more; the unsized columns left share the rest as before, and
+ * one that the smaller share leaves too narrow is given its need
+ * in turn. The stored widths are not rewritten.
+ */
+export function headedColumnWidths(
+  columns: ViewColumnData[],
+  widthOf: (column: ViewColumnData) => number | null,
+  showEventTime: boolean,
+  availableWidth: number | null,
+  items: ItemDefinitionData[],
+  dateWidth: number,
+  needs: Readonly<Record<string, number>>,
+  roomOf: (column: ViewColumnData) => number = () => 0,
+): { widths: number[]; minWidth: number; upright: boolean[] } {
+  const widened = new Map<string, number>();
+  const shownOf = (c: ViewColumnData) => widened.get(c.id) ?? widthOf(c);
+  const share = () =>
+    fixedColumnWidths(columns, shownOf, showEventTime, availableWidth, items, dateWidth, roomOf);
+  let widths = share();
+  const upright = columns.map((c, i) => headingStandsVertical(c, widths[i] ?? null, items));
+  for (;;) {
+    const short = columns.filter(
+      (c, i) => !upright[i] && !widened.has(c.id) && (widths[i] ?? 0) < (needs[c.id] ?? 0),
+    );
+    if (short.length === 0) break;
+    for (const c of short) widened.set(c.id, needs[c.id] ?? 0);
+    widths = share();
+  }
+  return {
+    widths,
+    minWidth: fixedTableMinWidth(columns, shownOf, showEventTime, items, dateWidth, roomOf),
+    upright,
+  };
+}
+
 /** The width a table's wrapper offers it, kept as the wrapper
  *  resizes: the fixed tables name their unsized columns'
  *  shares from it (fixedColumnWidths above). Null until the
@@ -506,13 +550,18 @@ export function useDateColumnResize(storedWidth: number, resize: ColumnResizeCon
  * settings screen's number is the touch way in). The drag
  * stays inside this hook: the table reads the width being
  * dragged from `widthOf`, and `resizingId` marks the column
- * on the move, for the cursor.
+ * on the move, for the cursor. `needs` is the width each
+ * heading that stands across needs (Issue #356): the drag starts
+ * from the width the column is shown at and stops at the
+ * heading's need — except a short-value column, which may go on
+ * down to the width where its heading stands upright.
  */
 export function useColumnResize(
   columns: ViewColumnData[],
   showEventTime: boolean,
   resize: ColumnResizeContext | undefined,
   items: ItemDefinitionData[],
+  needs: Readonly<Record<string, number>> = {},
 ) {
   const [overrides, setOverrides] = useState<Record<string, number>>({});
   const [resizingId, setResizingId] = useState<string | null>(null);
@@ -560,13 +609,19 @@ export function useColumnResize(
     // measuring the content alone made the column jump by
     // the padding the moment the drag switched the table to
     // the fixed layout.
-    const startWidth =
-      widthOf(column) ?? (head ? head.clientWidth : minColumnWidth(column, showEventTime, items));
+    const need = needs[column.id] ?? 0;
+    const startWidth = Math.max(
+      need,
+      widthOf(column) ?? (head ? head.clientWidth : minColumnWidth(column, showEventTime, items)),
+    );
+    const least = isShortValueItem(items.find((i) => i.id === column.itemDefinitionId)) ? 0 : need;
+    const clamp = (width: number) =>
+      Math.max(least, clampColumnWidth(column, width, showEventTime, items));
     dragRef.current = {
       columnId: column.id,
       startX: event.clientX,
       startWidth,
-      width: clampColumnWidth(column, startWidth, showEventTime, items),
+      width: clamp(startWidth),
       moved: false,
     };
     setResizingId(column.id);
@@ -575,12 +630,7 @@ export function useColumnResize(
       const drag = dragRef.current;
       if (!drag) return;
       drag.moved = true;
-      drag.width = clampColumnWidth(
-        column,
-        drag.startWidth + (move.clientX - drag.startX),
-        showEventTime,
-        items,
-      );
+      drag.width = clamp(drag.startWidth + (move.clientX - drag.startX));
       setOverrides((prev) => ({ ...prev, [column.id]: drag.width }));
     };
     const onUp = () => {

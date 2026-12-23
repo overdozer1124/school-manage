@@ -14,9 +14,7 @@ import {
   columnMayStandNarrow,
   dateColumnWidthOf,
   dutyStandsTight,
-  fixedColumnWidths,
-  fixedTableMinWidth,
-  headingStandsVertical,
+  headedColumnWidths,
   isShortValueItem,
   useColumnResize,
   useDateColumnResize,
@@ -179,7 +177,17 @@ export function RowsTable({
   const activation = useCellActivation();
   const today = localToday();
   const showEventTime = showEventTimeOf(range.view);
-  const resize = useColumnResize(columns, showEventTime, columnResize, bootstrap.itemDefinitions);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  // The headings that stand across keep one size (Issue #356);
+  // a column narrower than its heading needs is widened to it.
+  const headNeeds = useHeadingFit(wrapRef);
+  const resize = useColumnResize(
+    columns,
+    showEventTime,
+    columnResize,
+    bootstrap.itemDefinitions,
+    headNeeds,
+  );
   // A column standing at a set width — stored, or the one
   // being dragged — switches the table to the fixed layout,
   // so the set widths are the columns' widths (Issue #223).
@@ -188,9 +196,7 @@ export function RowsTable({
   // measured width, each at its floor or above (Issue #223,
   // re-review): the fixed layout's own sharing ignores the
   // floors, so the wrapper is measured as it resizes.
-  const wrapRef = useRef<HTMLDivElement | null>(null);
   const wrapWidth = useWrapperWidth(wrapRef);
-  useHeadingFit(wrapRef);
   // The dated column's width (Issue #315): the view's own, else
   // its layout's default (the week rows' is wider: its head
   // carries the week's span) — or the drag's number while the
@@ -207,17 +213,19 @@ export function RowsTable({
   // them under their own floor.
   const spanRoomOf = (column: ViewColumnData): number =>
     spanColumnRoom(spanPlans?.get(column.id) ?? []);
-  const colWidths = fixed
-    ? fixedColumnWidths(
+  const fixedCols = fixed
+    ? headedColumnWidths(
         columns,
         resize.widthOf,
         showEventTime,
         wrapWidth,
         bootstrap.itemDefinitions,
         dateWidth,
+        headNeeds,
         spanRoomOf,
       )
     : null;
+  const colWidths = fixedCols?.widths;
 
   return (
     <div
@@ -233,18 +241,7 @@ export function RowsTable({
             // The dated column's width in the automatic layout
             // too (Issue #315; theme.css's .date-sized).
             "--date-col-width": `${dateWidth}px`,
-            ...(fixed
-              ? {
-                  minWidth: fixedTableMinWidth(
-                    columns,
-                    resize.widthOf,
-                    showEventTime,
-                    bootstrap.itemDefinitions,
-                    dateWidth,
-                    spanRoomOf,
-                  ),
-                }
-              : {}),
+            ...(fixedCols ? { minWidth: fixedCols.minWidth } : {}),
           } as CSSProperties
         }
       >
@@ -273,11 +270,11 @@ export function RowsTable({
               <th
                 key={column.id}
                 scope="col"
+                data-column-id={column.id}
                 className={
                   [
-                    // Judged by the width it stands at (Issue #271):
-                    // 18px where the column carries it, 14px where
-                    // it stands narrow.
+                    // One size for every heading that stands
+                    // across (Issue #356).
                     COL_HEAD_CLASS,
                     isMarkColumn(column, bootstrap) ? "col-mark" : "",
                     columnResize ? "col-resizable" : "",
@@ -293,19 +290,13 @@ export function RowsTable({
                 }
                 style={!fixed && column.widthHint ? { width: column.widthHint } : undefined}
               >
-                {headingStandsVertical(
-                  column,
-                  // In the fixed layout the heading is judged
-                  // by the width the column stands at — its
-                  // distributed width — not the width it was
-                  // given: an unsized column the sharing
-                  // narrows under the floor stands its
-                  // heading up too (Issue #241 re-review).
-                  fixed && colWidths
-                    ? (colWidths[columnIndex] ?? resize.widthOf(column))
-                    : resize.widthOf(column),
-                  bootstrap.itemDefinitions,
-                ) ? (
+                {/* In the fixed layout the heading is judged by the
+                    column's distributed width, not the width it was
+                    given: an unsized column the sharing narrows
+                    under the floor stands its heading up too (Issue
+                    #241 re-review). The automatic layout has no
+                    widths to judge by. */}
+                {(fixedCols ? fixedCols.upright[columnIndex] : column.verticalWriting) ? (
                   <span className="v-head">{columnLabel(column, bootstrap)}</span>
                 ) : (
                   <span className={COL_HEAD_LABEL_CLASS}>{columnLabel(column, bootstrap)}</span>
