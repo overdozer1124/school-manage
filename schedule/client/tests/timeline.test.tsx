@@ -467,7 +467,7 @@ describe("WeekTimeline: the clock axis", () => {
     expect(b.dataset["end"]).toBe("10:30");
     expect(b).toHaveTextContent("09:00〜10:30 研究授業");
     // A timed absence is a block too, read holder-led.
-    expect(block("佐藤花（年休）").dataset["start"]).toBe("10:00");
+    expect(block("佐藤花 年休1h").dataset["start"]).toBe("10:00");
     // The all-day and untimed entries stand in their days' bands.
     expect(bandCell("2026-11-16")).toHaveTextContent("遠足");
     expect(bandCell("2026-11-17")).toHaveTextContent("職員会議");

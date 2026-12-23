@@ -131,6 +131,22 @@ export const periodTimeSchema = z
   });
 export type PeriodTime = z.infer<typeof periodTimeSchema>;
 
+/**
+ * The length of a clock time in whole hours, or null when it has none:
+ * no end, a length that is not a whole number of hours, an end at or
+ * before the start, or a time that is not a clock time at all. A leave
+ * taken by the hour reads as this count (「年休2h」, Issue #348); nothing
+ * is ever rounded into one. Takes a stored record's `time` as it is.
+ */
+export function clockWholeHours(time: unknown): number | null {
+  if (typeof time !== "object" || time === null) return null;
+  const { kind, startsAt, endsAt } = time as Record<string, unknown>;
+  if (kind !== "clock" || typeof startsAt !== "string" || typeof endsAt !== "string") return null;
+  if (!isValidTimeString(startsAt) || !isValidTimeString(endsAt)) return null;
+  const minutes = timeToMinutes(endsAt) - timeToMinutes(startsAt);
+  return minutes > 0 && minutes % 60 === 0 ? minutes / 60 : null;
+}
+
 const NOON = 12 * 60;
 
 function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {

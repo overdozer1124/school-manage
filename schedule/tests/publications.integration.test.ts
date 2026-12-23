@@ -192,10 +192,11 @@ const eventPayload = (overrides: Record_): Record_ => ({
   ...overrides,
 });
 
-/** A whole-day leave's printed line: the holder's name in the
- *  school's frame, then 「年休1日」 (Issue #345). */
-const framedLeave = (name: string) =>
-  `<span class="name-mark name-mark-rounded">${name}</span> 年休1日`;
+/** A leave's printed line: the holder's name in the school's
+ *  frame, then 「年休1日」 for a whole day (Issue #345) or
+ *  「年休2h」 for whole hours (Issue #348). */
+const framedLeave = (name: string, length = "1日") =>
+  `<span class="name-mark name-mark-rounded">${name}</span> 年休${length}`;
 
 describe.skipIf(!url)("publications (Issue #40)", () => {
   let queryClient: ReturnType<typeof postgres>;
@@ -1208,6 +1209,22 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
         subdivisionKey: "annual",
       },
     });
+    // A leave taken by the hour, on another day (Issue #348).
+    await actions.createAbsence.run(auth("Editor"), {
+      cookie: COOKIE,
+      absence: {
+        id: "abs-cal-hours",
+        staffId: "teacher-a2",
+        fromDate: "2027-10-06",
+        toDate: "2027-10-06",
+        time: { kind: "clock", startsAt: "14:40", endsAt: "16:40" },
+        kind: "leave",
+        certainty: "confirmed",
+        purpose: null,
+        note: null,
+        subdivisionKey: "annual",
+      },
+    });
     const meta = (await actions.createPublication.run(auth("Editor"), {
       cookie: COOKIE,
       viewId: "view-calendar-staff",
@@ -1234,6 +1251,7 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
     // the day's lines run events-then-absences, so the leave
     // stands past the cap, with the fourth event.
     expect(html).toContain(framedLeave("先生B"));
+    expect(html).toContain(`14:40〜16:40 ${framedLeave("先生B", "2h")}`);
     expect(html).not.toMatch(/他\d+件/);
     // The month's staff content stands in its cells — the
     // staff-only event, the leave, and the compact lunch line

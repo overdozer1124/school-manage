@@ -8,6 +8,7 @@ import {
   splitLeadingName,
   staffNameKeys,
   clockStartMinutes,
+  clockWholeHours,
   formatGroupedValues,
   groupSameValues,
   isGradeLunch,
@@ -716,6 +717,11 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
     ) {
       return `${prefix}${name} ${label}1日`;
     }
+    // A leave taken by the hour reads as the name and 「年休2h」,
+    // exactly as on screen (Issue #348); a time that is not whole
+    // hours by the clock keeps its brackets.
+    const hours = clockWholeHours(time);
+    if (hours !== null) return `${prefix}${name} ${label}${hours}h`;
     return `${prefix}${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {
