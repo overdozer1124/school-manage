@@ -967,6 +967,30 @@ describe("quick-entry popover (Issue #36)", () => {
     expect(clockSave(calls)).toBeUndefined();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
+
+  it("the time step's floating dial picks without closing the popover (Issue #333)", async () => {
+    await renderApp();
+    const dialog = await createEventWithPopover("運動会");
+    await openClockStep(dialog);
+    const dialButton = within(dialog).getByRole("button", { name: "開始を時計盤で選ぶ" });
+    fireEvent.click(dialButton);
+    // The dial floats at the page root, outside the popover's box.
+    const overlay = document.querySelector(".clock-picker-overlay") as HTMLElement;
+    expect(overlay).toBeInTheDocument();
+    expect(dialog.contains(overlay)).toBe(false);
+    // A press on the dial is no press outside the popover.
+    const hour = within(overlay).getByRole("button", { name: "9時" });
+    fireEvent.pointerDown(hour, { button: 0 });
+    fireEvent.click(hour);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("開始（直接入力）")).toHaveValue("09:00");
+    // Esc on the dial closes the dial alone: the popover stays,
+    // and the focus is back on the 時計盤 button.
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    expect(document.querySelector(".clock-picker-overlay")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(document.activeElement).toBe(dialButton);
+  });
 });
 
 describe("the person step (Issue #335)", () => {
@@ -1231,5 +1255,115 @@ describe("clock picker (Issue #36)", () => {
     expect(onChange).toHaveBeenLastCalledWith("09:30");
     expect(onEnter).toHaveBeenCalledTimes(1);
     expect(onEnter).toHaveBeenCalledWith("09:30");
+  });
+});
+
+describe("clock picker floats its dial (Issue #333)", () => {
+  function Harness({ onOuterKey }: { onOuterKey?: () => void }) {
+    const [value, setValue] = useState("");
+    return (
+      <div onKeyDown={onOuterKey}>
+        <ClockPicker label="開始" value={value} onChange={setValue} />
+        <button type="button">外のボタン</button>
+      </div>
+    );
+  }
+  const dialButton = () => screen.getByRole("button", { name: "開始を時計盤で選ぶ" });
+  const overlay = () => document.querySelector(".clock-picker-overlay") as HTMLElement | null;
+
+  it("opens the dial in an overlay outside the picker, not under its field", () => {
+    render(<Harness />);
+    fireEvent.click(dialButton());
+    const box = overlay();
+    expect(box).toBeInTheDocument();
+    expect(box?.parentElement).toBe(document.body);
+    expect(box?.querySelector(".clock-dial-box")).not.toBeNull();
+    const picker = document.querySelector(".clock-picker") as HTMLElement;
+    expect(picker.querySelector(".clock-dial-box")).toBeNull();
+    expect(dialButton()).toHaveAttribute("aria-expanded", "true");
+    // A second press on the button closes it again.
+    fireEvent.click(dialButton());
+    expect(overlay()).not.toBeInTheDocument();
+    expect(dialButton()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps the dial on screen at the edges: clamped left and opened above", () => {
+    render(<Harness />);
+    const rect = { left: 2000, right: 2060, top: 700, bottom: 724, width: 60, height: 24 };
+    vi.spyOn(dialButton(), "getBoundingClientRect").mockReturnValue({
+      ...rect,
+      x: rect.left,
+      y: rect.top,
+      toJSON: () => rect,
+    } as DOMRect);
+    fireEvent.click(dialButton());
+    const box = overlay() as HTMLElement;
+    expect(box.style.left).toBe(`${window.innerWidth - 268 - 8}px`);
+    // No room below the button: the dial opens above it.
+    expect(box.style.top).toBe(`${Math.max(8, 700 - 348 - 6)}px`);
+  });
+
+  it("Esc on the dial closes the dial alone and hands focus to the button", () => {
+    const outer = vi.fn();
+    render(<Harness onOuterKey={outer} />);
+    fireEvent.click(dialButton());
+    // Picking the hour moves the focus onto the dial's face.
+    fireEvent.click(within(overlay() as HTMLElement).getByRole("button", { name: "9時" }));
+    expect(overlay()?.contains(document.activeElement)).toBe(true);
+    const docKey = vi.fn();
+    document.addEventListener("keydown", docKey);
+    try {
+      fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    } finally {
+      document.removeEventListener("keydown", docKey);
+    }
+    expect(overlay()).not.toBeInTheDocument();
+    expect(outer).not.toHaveBeenCalled();
+    expect(docKey).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(dialButton());
+    expect(screen.getByLabelText("開始（直接入力）")).toHaveValue("09:00");
+  });
+
+  it("a press outside closes the dial; a press on the dial or the picker does not", () => {
+    render(<Harness />);
+    fireEvent.click(dialButton());
+    fireEvent.pointerDown(within(overlay() as HTMLElement).getByRole("button", { name: "9時" }), {
+      button: 0,
+    });
+    expect(overlay()).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByLabelText("開始（直接入力）"), { button: 0 });
+    expect(overlay()).toBeInTheDocument();
+    // A secondary press (a context menu) leaves it open too.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "外のボタン" }), { button: 2 });
+    expect(overlay()).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "外のボタン" }), { button: 0 });
+    expect(overlay()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(dialButton());
+  });
+
+  it("the dial's close button and a scroll close it, the focus back on the button", () => {
+    render(<Harness />);
+    fireEvent.click(dialButton());
+    fireEvent.click(within(overlay() as HTMLElement).getByRole("button", { name: "閉じる" }));
+    expect(overlay()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(dialButton());
+    fireEvent.click(dialButton());
+    fireEvent.scroll(window);
+    expect(overlay()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(dialButton());
+  });
+
+  it("Tab from the button steps into the dial and cycles inside it", () => {
+    render(<Harness />);
+    fireEvent.click(dialButton());
+    dialButton().focus();
+    fireEvent.keyDown(dialButton(), { key: "Tab" });
+    const box = overlay() as HTMLElement;
+    const buttons = Array.from(box.querySelectorAll("button"));
+    expect(document.activeElement).toBe(buttons[0]);
+    fireEvent.keyDown(buttons[0] as Element, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+    fireEvent.keyDown(buttons[buttons.length - 1] as Element, { key: "Tab" });
+    expect(document.activeElement).toBe(buttons[0]);
   });
 });
