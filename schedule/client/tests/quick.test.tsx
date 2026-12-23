@@ -679,8 +679,10 @@ describe("quick-entry popover (Issue #36)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const saved = state.absences.find((a) => a["purpose"] === "県教委 研修会");
     expect(saved?.["location"]).toBe("県庁");
-    // The cell line: name, purpose, and the place in brackets.
-    expect(within(cell(DATE, 1)).getByText("田中一郎 県教委 研修会（県庁）")).toBeInTheDocument();
+    // The cell line: name, purpose, and the place in brackets. The
+    // name is drawn in an element of its own (Issue #334).
+    const name = within(cell(DATE, 1)).getByText("田中一郎", { selector: ".name-mark" });
+    expect(name.parentElement?.textContent).toBe("田中一郎 県教委 研修会（県庁）");
   });
 
   it("a bound item step saves its value through setEventValues", async () => {

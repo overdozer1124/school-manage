@@ -70,6 +70,85 @@ describe("splitLeadingName (Issue #317)", () => {
   });
 });
 
+// Issue #334: a roster name at the head of the title, written
+// without 【】, is framed too.
+describe("splitLeadingName — the bare name (Issue #334)", () => {
+  const ono = staffNameKeys([{ name: "小野" }, { name: "佐藤" }]);
+  const onoTaro = staffNameKeys([{ name: "小野 太郎" }]);
+
+  it("takes a bare roster name followed by a half-width blank", () => {
+    expect(splitLeadingName("小野 GIGA校内研修", ono)).toEqual({
+      name: "小野",
+      rest: " GIGA校内研修",
+    });
+  });
+
+  it("takes a bare roster name followed by a full-width blank", () => {
+    expect(splitLeadingName("小野\u3000出張", ono)).toEqual({ name: "小野", rest: "\u3000出張" });
+  });
+
+  it("takes a bare roster name that is the whole title", () => {
+    expect(splitLeadingName("小野", ono)).toEqual({ name: "小野", rest: "" });
+    expect(splitLeadingName("小野 太郎", onoTaro)).toEqual({ name: "小野 太郎", rest: "" });
+  });
+
+  it("takes the longest roster name that fits the head", () => {
+    const both = staffNameKeys([{ name: "小野" }, { name: "小野太郎" }]);
+    expect(splitLeadingName("小野太郎 会議", both)).toEqual({ name: "小野太郎", rest: " 会議" });
+    expect(splitLeadingName("小野 会議", both)).toEqual({ name: "小野", rest: " 会議" });
+  });
+
+  it("takes the longest name among those that end at a blank or the end", () => {
+    const both = staffNameKeys([{ name: "小野" }, { name: "小野太郎" }]);
+    // 小野太郎 runs into 会, but 小野 ends at the blank.
+    expect(splitLeadingName("小野 太郎会議", both)).toEqual({ name: "小野", rest: " 太郎会議" });
+    // 小野 runs into 太, and 小野太郎 ends at the blank.
+    expect(splitLeadingName("小野太郎 会議", both)).toEqual({ name: "小野太郎", rest: " 会議" });
+    // Neither ends at a blank or the end.
+    expect(splitLeadingName("小野太郎会議", both)).toBeNull();
+  });
+
+  it("does not take a name run straight into the next word", () => {
+    expect(splitLeadingName("小野寺 会議", ono)).toBeNull();
+    expect(splitLeadingName("小野太郎会議", onoTaro)).toBeNull();
+    expect(splitLeadingName("小野会議", ono)).toBeNull();
+  });
+
+  it("does not take the family name alone (as matchStaffByName: whole names only)", () => {
+    expect(splitLeadingName("小野 会議", onoTaro)).toBeNull();
+    expect(splitLeadingName("小野", onoTaro)).toBeNull();
+  });
+
+  it("matches with blanks not counting, keeping the name as written", () => {
+    expect(splitLeadingName("小野 太郎 会議", onoTaro)).toEqual({
+      name: "小野 太郎",
+      rest: " 会議",
+    });
+    expect(splitLeadingName("小野太郎 会議", onoTaro)).toEqual({
+      name: "小野太郎",
+      rest: " 会議",
+    });
+    expect(splitLeadingName("小野\u3000太郎\u3000会議", onoTaro)).toEqual({
+      name: "小野\u3000太郎",
+      rest: "\u3000会議",
+    });
+  });
+
+  it("leaves a title that does not begin with a roster name alone", () => {
+    expect(splitLeadingName("職員会議", ono)).toBeNull();
+    expect(splitLeadingName("GIGA 小野", ono)).toBeNull();
+    expect(splitLeadingName(" 小野 会議", ono)).toBeNull(); // a leading blank is not the head
+    expect(splitLeadingName("", ono)).toBeNull();
+    expect(splitLeadingName("小野 会議", new Set())).toBeNull();
+  });
+
+  it("still prefers the 【名前】 form, and falls back from a mark naming no one", () => {
+    expect(splitLeadingName("【佐藤】出張", ono)).toEqual({ name: "佐藤", rest: "出張" });
+    // 【中】 names no one and the title does not begin with a name.
+    expect(splitLeadingName("【中】小野 会議", ono)).toBeNull();
+  });
+});
+
 describe("staffNameKeys / normalizeName", () => {
   it("keeps only usable names, blank-stripped", () => {
     expect([...roster].sort()).toEqual(["中村花子", "佐藤", "山田太郎"].sort());
