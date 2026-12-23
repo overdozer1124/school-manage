@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { datesInRange } from "@school-manage/calendar-types";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/App";
@@ -1598,6 +1598,40 @@ describe("daily-value cells (Issue #35)", () => {
       itemDefinitionId: "item-dismissal",
       value: "16:30",
     });
+  });
+
+  it("one row's dial closes when another row's opens or another field is used (Issue #351)", async () => {
+    await renderApp();
+    const dismissalCell = cell(DATE, 2);
+    fireEvent.click(dismissalCell);
+    const dialButton = (grade: string) =>
+      within(dismissalCell).getByRole("button", { name: `下校（${grade}）を時計盤で選ぶ` });
+    const overlays = () => document.querySelectorAll<HTMLElement>(".cell-clock-overlay");
+    fireEvent.click(dialButton("1年"));
+    expect(overlays()).toHaveLength(1);
+    fireEvent.click(within(overlays()[0] as HTMLElement).getByRole("button", { name: "16時" }));
+    // The mouse's way: the press closes the first row's dial and
+    // the click opens the second row's. The first row keeps the
+    // time already picked.
+    fireEvent.pointerDown(dialButton("2年"), { button: 0 });
+    expect(overlays()).toHaveLength(0);
+    fireEvent.click(dialButton("2年"));
+    expect(overlays()).toHaveLength(1);
+    expect(dialButton("1年")).toHaveAttribute("aria-expanded", "false");
+    expect(dialButton("2年")).toHaveAttribute("aria-expanded", "true");
+    expect(within(dismissalCell).getByLabelText("下校（1年）")).toHaveValue("16:00");
+    // The row's own field and button leave its dial open.
+    const own = within(dismissalCell).getByLabelText("下校（2年）");
+    fireEvent.pointerDown(own, { button: 0 });
+    act(() => own.focus());
+    expect(overlays()).toHaveLength(1);
+    fireEvent.pointerDown(dialButton("2年"), { button: 0 });
+    expect(overlays()).toHaveLength(1);
+    // The keyboard's way: the focus moving to another row closes
+    // it, and the focus stays where it went.
+    act(() => dialButton("1年").focus());
+    expect(overlays()).toHaveLength(0);
+    expect(document.activeElement).toBe(dialButton("1年"));
   });
 
   describe("saving a time cell on an outside press (Issue #194)", () => {

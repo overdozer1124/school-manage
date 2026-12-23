@@ -226,7 +226,10 @@ export function ClockPicker({
   // instead (as the cell editor's dial does); and a primary press
   // outside both the dial and this picker's own field closes it.
   // A press on the picker itself is left alone, so the 時計盤
-  // button's own click still toggles the dial.
+  // button's own click still toggles the dial. The focus moving
+  // outside them closes it too (Issue #351): the keyboard could
+  // otherwise open another picker's dial over this one. A moved
+  // focus has its own place, so it is not called back.
   const isOpen = dial !== null;
   useEffect(() => {
     if (!isOpen) return;
@@ -239,11 +242,19 @@ export function ClockPicker({
       if (rootRef.current?.contains(target)) return;
       closeDialRef.current();
     };
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as Node | null;
+      if (overlayRef.current?.contains(target)) return;
+      if (rootRef.current?.contains(target)) return;
+      setDial(null);
+    };
     window.addEventListener("scroll", onScroll, true);
     document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("focusin", onFocusIn, true);
     return () => {
       window.removeEventListener("scroll", onScroll, true);
       document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("focusin", onFocusIn, true);
     };
   }, [isOpen]);
 

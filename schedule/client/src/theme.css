@@ -3430,11 +3430,15 @@ span.transposed-event.span-label-quiet {
  * table wraps clip what overflows them, so the dial is portaled
  * to the page and positioned fixed over the table instead. Every
  * ClockPicker floats its dial the same way (Issue #333), so
- * opening it never grows the row or the box around it. */
+ * opening it never grows the row or the box around it. The dial
+ * always belongs to the editor it was opened from, so it stands
+ * above every one of them — the daily editor's card (70), the
+ * dialogs (50) and the quick-entry popover (30) — and under the
+ * drag ghost (80) alone (Issue #351). */
 .cell-clock-overlay,
 .clock-picker-overlay {
   position: fixed;
-  z-index: 60;
+  z-index: 75;
 }
 
 .cell-clock-overlay .clock-dial-box,

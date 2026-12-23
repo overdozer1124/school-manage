@@ -388,3 +388,25 @@ describe("a narrow column's editor (Issue #241 re-review)", () => {
     expect(editor?.[1]).toContain("background: var(--surface)");
   });
 });
+
+// The clock dial is portaled to the page root, so only its
+// z-index decides whether it stands in front of the editor that
+// opened it. jsdom paints nothing, so this reads the stylesheet;
+// the browser check looks at the screen itself.
+describe("the floating clock dial's stacking (Issue #351)", () => {
+  const zIndexOf = (selector: string) => {
+    const escaped = selector.replace(/[.]/g, "\\.");
+    const rule = new RegExp(`\\n${escaped}\\s*\\{([^}]*)\\}`).exec(themeCss);
+    const value = /z-index:\s*(\d+)/.exec(rule?.[1] ?? "");
+    if (!value) throw new Error(`no z-index found for ${selector}`);
+    return Number(value[1]);
+  };
+
+  it("stands above every editor that opens it, and under the drag ghost", () => {
+    const dial = zIndexOf(".cell-clock-overlay,\n.clock-picker-overlay");
+    for (const editor of [".daily-cell", ".duty-panel-overlay", ".quick-popover"]) {
+      expect(dial).toBeGreaterThan(zIndexOf(editor));
+    }
+    expect(dial).toBeLessThan(zIndexOf(".drag-ghost"));
+  });
+});
