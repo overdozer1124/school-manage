@@ -488,11 +488,11 @@ describe("dev adapter documents for the other layouts (Issue #49)", () => {
     expect(calDoc.documentHtml).toContain("朝会");
     expect(calDoc.documentHtml).toContain("打ち合わせ");
     expect(calDoc.documentHtml).toContain("職員会議");
-    // The leave's own line — 田中先生（年休）, the absence line
+    // The leave's own line — 田中先生 年休1日, the absence line
     // of 2026-11-16 — not just the name, which the 20th's trip
     // （田中先生 県教研大会） would satisfy on its own, and not
     // just 年休, which 佐藤先生's leaves would satisfy.
-    expect(calDoc.documentHtml).toContain("田中先生（年休）");
+    expect(calDoc.documentHtml).toContain("田中先生 年休1日");
     expect(calDoc.documentHtml).not.toMatch(/他\d+件/);
     expect(calDoc.documentHtml).toContain("size: A4 portrait");
     // The 16th's own cell carries all four of its entries —
@@ -502,7 +502,7 @@ describe("dev adapter documents for the other layouts (Issue #49)", () => {
       calDoc.documentHtml
         .split('<td class="cal-cell')
         .find((cell) => cell.includes('cal-date">16<')) ?? "";
-    for (const line of ["朝会", "打ち合わせ", "職員会議", "田中先生（年休）", "給食：○"]) {
+    for (const line of ["朝会", "打ち合わせ", "職員会議", "田中先生 年休1日", "給食：○"]) {
       expect(cell16).toContain(line);
     }
   });

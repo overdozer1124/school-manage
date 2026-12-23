@@ -532,8 +532,10 @@ describe("quick-entry popover (Issue #36)", () => {
 
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    // The cell line shows the school's word for the classification.
-    expect(within(cell(DATE, 2)).getByText("佐藤花（年休）")).toBeInTheDocument();
+    // The cell line shows the school's word for the classification,
+    // and a whole day off frames the holder's name (Issue #345).
+    const line = within(cell(DATE, 2)).getByRole("button", { name: "佐藤花 年休1日" });
+    expect(line.querySelector(".name-mark")).toHaveTextContent(/^佐藤花$/);
   });
 
   it("a leave's time step offers the slots form, and saves 1h＋年休②③ (Issue #202)", async () => {

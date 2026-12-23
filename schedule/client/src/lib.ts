@@ -1860,8 +1860,9 @@ export function provisionalLineText(
 /**
  * The cell line of one absence record, led the way its kind
  * template prescribes (DESIGN schedule 6.3.1): a leave is led by
- * the holder's name with its classification in brackets — 「取得者名
- * （分類）」 — and a trip shows the person's name together with the
+ * the holder's name with its classification — 「取得者名 分類1日」
+ * for a whole day, 「取得者名（分類）」 for a timed one (Issue #345) —
+ * and a trip shows the person's name together with the
  * trip's purpose. A record in the restricted shape (no purpose
  * field, the leave privacy rule) simply shows less.
  */
@@ -1914,12 +1915,18 @@ export function absenceLineTextWithName(
       return `${slotPrefix}${name} ${leaveSlotsDisplayText(time, bootstrap.leaveSlots, label)}`;
     }
     if (!subdivision) return `${prefix}${name}`;
-    // The bracket shows the school's word for the classification,
+    // The line shows the school's word for the classification,
     // not the stored key (Issue #36): the platform's subdivision
     // definitions ride along in the bootstrap for exactly this.
     const label =
       bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)?.label ??
       subdivision;
+    // A whole day off reads as the name and 「年休1日」, without
+    // brackets, so the name stands alone at the head and takes its
+    // frame (Issue #345). The record's own time decides, not the
+    // prefix: a view that hides times has no prefix for a timed
+    // leave either, and that one keeps its brackets.
+    if (time === null || time.kind === "all_day") return `${prefix}${name} ${label}1日`;
     return `${prefix}${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {

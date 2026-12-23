@@ -79,7 +79,7 @@ describe("entry badges on the screens (Issue #251)", () => {
   it("does not offer cancellation for leave", async () => {
     await renderApp(createDevApi());
     fireEvent.click(
-      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
+      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生 年休1日" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "休暇の詳細" });
     expect(within(dialog).queryByText("移動の印を付ける")).toBeNull();

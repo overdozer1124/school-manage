@@ -705,6 +705,17 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
       (s) => s["code"] === kind && s["key"] === subdivision,
     );
     const label = (found && stringField(found, "label")) ?? subdivision;
+    // A whole day off reads as the name and 「年休1日」, without
+    // brackets, exactly as on screen (Issue #345). The record's own
+    // time decides, not the prefix, which is empty for a timed
+    // leave too when the view hides times.
+    if (
+      typeof time !== "object" ||
+      time === null ||
+      (time as Record<string, unknown>)["kind"] === "all_day"
+    ) {
+      return `${prefix}${name} ${label}1日`;
+    }
     return `${prefix}${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {
