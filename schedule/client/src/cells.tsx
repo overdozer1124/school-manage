@@ -31,6 +31,7 @@ import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
 import { BadgeSelect, EntryStyleSwatches } from "./detail/EntryStyleFields";
 import { eventValueInputOf, QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
+import { RosterChecklist } from "./RosterChecklist";
 import { SpanSegment, entryColorHex, spanKeyOfLine, spanMarks, type SpanCellModel } from "./spans";
 import {
   RequestForm,
@@ -753,6 +754,10 @@ export function EntryCell({
   // title with nobody attached yet (buildTitleOnlyEntry).
   const [inputMode, setInputMode] = useState<"person" | "title">("person");
   const [draft, setDraft] = useState("");
+  // The person checked in the roster under the input (Issue
+  // #341). A check empties the draft and typing drops the check,
+  // so only one of the two ever stands as what was entered.
+  const [chosenId, setChosenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The entry the quick-entry popover is detailing (Issue #36),
@@ -835,6 +840,13 @@ export function EntryCell({
       setRequestNotice(null);
     }
   }, [active]);
+
+  // The checked person belongs to one turn of one kind's name
+  // input (Issue #341): the turn ending, another kind, or
+  // 「件名のみ」 drops the check.
+  useEffect(() => {
+    setChosenId(null);
+  }, [active, template?.key, inputMode]);
 
   useEffect(() => {
     // A Viewer's absence input is their own name from the start.
@@ -935,6 +947,7 @@ export function EntryCell({
       }
       setRolePick(null);
       setDraft("");
+      setChosenId(null);
       editor.onSaved();
       followUp(created, groupMembers);
     } catch (cause) {
@@ -945,13 +958,20 @@ export function EntryCell({
   };
 
   const submitNew = async () => {
+    // A person checked in the roster (Issue #341) is taken by
+    // their id, not by their name: of two people with one name,
+    // the one checked is the one meant.
+    const chosen = chosenId
+      ? (bootstrap.masters.staff.find((s) => s.id === chosenId) ?? null)
+      : null;
     const text = draft.trim();
-    if (!text || !template || busy) return;
+    if ((!text && !chosen) || !template || busy) return;
     // A typed name that matches a role (Issue #204) opens the
     // participant choice first — for the absence kinds other
     // than leave (decision C), and only when no staff member
     // carries the name: a person's own name keeps its meaning.
     if (
+      !chosen &&
       !isViewer &&
       template.subjectKind === "absence" &&
       inputMode === "person" &&
@@ -999,7 +1019,7 @@ export function EntryCell({
         }
         await editor.api.createEvent({ event: buildTitleOnlyEntry(text, template, day.date) });
       } else {
-        const matched = matchStaffByName(text, bootstrap.masters.staff);
+        const matched = chosen ?? matchStaffByName(text, bootstrap.masters.staff);
         if (isViewer && (!matched || matched.id !== bootstrap.teacherId)) {
           setNotice("自分の出張・休暇だけ登録できます");
           return;
@@ -1026,6 +1046,7 @@ export function EntryCell({
       // The draft clears only once the entry stands, so the cell is
       // ready for the next one; a failure keeps the text (below).
       setDraft("");
+      setChosenId(null);
       editor.onSaved();
       if (created && bootstrap.inputOpener === "popover") {
         setPopover({
@@ -1386,7 +1407,10 @@ export function EntryCell({
                     : `${template.personLabel}の名前`
                   : "件名"
               }
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setChosenId(null);
+              }}
               onKeyDown={(e) => {
                 if (isCommitEnter(e)) {
                   e.preventDefault();
@@ -1394,6 +1418,30 @@ export function EntryCell({
                 }
               }}
             />
+            {/* The roster from the first input on (Issue #341):
+                one person, switched by checking another, as in the
+                popover's person step. While the popover is open it
+                gives way, so the popover stays beside the entry. */}
+            {template.subjectKind === "absence" && inputMode === "person" && !popover && (
+              <RosterChecklist
+                staff={
+                  // A Viewer enters only their own absences.
+                  isViewer
+                    ? bootstrap.masters.staff.filter((s) => s.id === bootstrap.teacherId)
+                    : bootstrap.masters.staff
+                }
+                query={draft}
+                isChosen={(staffId) => staffId === chosenId}
+                disabled={busy}
+                onToggle={(staffId) => {
+                  setChosenId(staffId);
+                  // Left behind, the text that narrowed the list
+                  // would read as a typed name (Issue #335).
+                  setDraft("");
+                }}
+                onCommit={() => void submitNew()}
+              />
+            )}
           </div>
         )}
         {active && rolePick && (

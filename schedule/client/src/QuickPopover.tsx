@@ -4,6 +4,7 @@ import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { InputHint, isCommitEnter } from "./cells";
 import { useDialogFocus } from "./useDialogFocus";
 import { ClockPicker } from "./ClockPicker";
+import { RosterChecklist } from "./RosterChecklist";
 import {
   LeaveSlotsEditor,
   emptyLeaveSlotsDraft,
@@ -649,13 +650,7 @@ export function QuickPopover({
       .slice(0, 8);
   })();
 
-  // The roster as a checklist (Issue #335): everyone with a name,
-  // narrowed by the typed text the way the suggestions are.
-  const roster = staff.filter((s) => {
-    const name = normalizeName(s.name as string);
-    return name !== "" && name.includes(normalizeName(personText));
-  });
-
+  // The roster's checklist (Issue #335, RosterChecklist).
   const isChosen = (staffId: string): boolean =>
     subjectKind === "event"
       ? people.some((p) => p.kind === "staff" && p.staffId === staffId)
@@ -925,33 +920,14 @@ export function QuickPopover({
                 ))}
               </ul>
             )}
-            {roster.length > 0 && (
-              <ul
-                className="quick-roster"
-                aria-label="名簿から選ぶ"
-                onKeyDown={(e) => {
-                  // Enter confirms the step from the checklist too
-                  // (6.5); Space is the checkbox's own key.
-                  if (!isCommitEnter(e)) return;
-                  e.preventDefault();
-                  void goNext();
-                }}
-              >
-                {roster.map((s) => (
-                  <li key={s.id}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={isChosen(s.id)}
-                        disabled={busy}
-                        onChange={() => toggleRoster(s.id)}
-                      />
-                      <span>{s.name}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <RosterChecklist
+              staff={staff}
+              query={personText}
+              isChosen={isChosen}
+              disabled={busy}
+              onToggle={toggleRoster}
+              onCommit={() => void goNext()}
+            />
             <p className="quick-hint">
               {subjectKind === "event"
                 ? "Ctrl+Enter で追加して続けて入力できます"

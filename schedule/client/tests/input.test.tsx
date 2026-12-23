@@ -2108,3 +2108,153 @@ describe("role entry in a cell (Issue #204)", () => {
     });
   });
 });
+
+describe("the roster checklist under a name input (Issue #341)", () => {
+  const MOVEMENT = 3;
+  const LEAVE = 4;
+
+  async function openCell(columnIndex: number, role = "Admin", teacherId = "staff-9") {
+    const fake = await renderApp(role, teacherId, {
+      withMovement: true,
+      withLeave: true,
+      withRoles: true,
+    });
+    const td = cell(DATE, columnIndex);
+    fireEvent.click(td);
+    const input = within(td).getByLabelText(/の入力（/) as HTMLInputElement;
+    return { ...fake, td, input };
+  }
+
+  const list = (td: HTMLElement) => within(td).queryByRole("list", { name: "名簿から選ぶ" });
+  const names = (td: HTMLElement) =>
+    within(td)
+      .queryAllByRole("checkbox")
+      .map((b) => b.closest("label")?.textContent);
+  const box = (td: HTMLElement, name: string) => within(td).getByRole("checkbox", { name });
+
+  it("stands from the first input of an absence kind, and only for a name", async () => {
+    const { td } = await openCell(MOVEMENT);
+    expect(list(td)).toBeInTheDocument();
+    expect(names(td)).toEqual(expect.arrayContaining(["田中一郎", "佐藤花"]));
+    fireEvent.click(within(td).getByRole("button", { name: "件名のみ" }));
+    expect(list(td)).not.toBeInTheDocument();
+    fireEvent.click(within(td).getByRole("button", { name: "出張者の名前" }));
+    expect(list(td)).toBeInTheDocument();
+  });
+
+  it("does not stand for an event kind", async () => {
+    const { td } = await openCell(0);
+    expect(list(td)).not.toBeInTheDocument();
+  });
+
+  it("Enter registers the checked person, and the popover opens on the purpose step", async () => {
+    const { calls, td, input } = await openCell(MOVEMENT);
+    fireEvent.click(box(td, "佐藤花"));
+    fireEvent.keyDown(input, { key: "Enter" });
+    const dialog = await screen.findByRole("dialog", { name: "佐藤花のクイック入力" });
+    expect(within(dialog).getByRole("button", { name: /用務/ })).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+    expect(calls.createAbsence).toHaveLength(1);
+    expect(calls.createAbsence[0]?.absence).toMatchObject({
+      staffId: "staff-2",
+      kind: "business_trip",
+      fromDate: DATE,
+      toDate: DATE,
+    });
+    expect(calls.createEvent).toHaveLength(0);
+    // The cell's list gives way to the popover.
+    expect(list(td)).not.toBeInTheDocument();
+  });
+
+  it("Enter on a checkbox registers too, once", async () => {
+    const { calls, td } = await openCell(LEAVE);
+    fireEvent.click(box(td, "田中一郎"));
+    fireEvent.keyDown(box(td, "田中一郎"), { key: "Enter" });
+    await screen.findByRole("dialog", { name: /クイック入力/ });
+    expect(calls.createAbsence).toHaveLength(1);
+    expect(calls.createAbsence[0]?.absence).toMatchObject({ staffId: "staff-1", kind: "leave" });
+  });
+
+  it("holds one person: another check switches, the same one stays", async () => {
+    const { calls, td } = await openCell(MOVEMENT);
+    fireEvent.click(box(td, "田中一郎"));
+    fireEvent.click(box(td, "佐藤花"));
+    expect(box(td, "佐藤花")).toBeChecked();
+    expect(box(td, "田中一郎")).not.toBeChecked();
+    fireEvent.click(box(td, "佐藤花"));
+    expect(box(td, "佐藤花")).toBeChecked();
+    // A check alone saves nothing.
+    expect(calls.createAbsence).toHaveLength(0);
+  });
+
+  it("typing narrows the list, and a check clears the typed text", async () => {
+    const { td, input } = await openCell(MOVEMENT);
+    const all = names(td);
+    fireEvent.change(input, { target: { value: "佐藤" } });
+    expect(names(td)).toEqual(["佐藤花"]);
+    fireEvent.click(box(td, "佐藤花"));
+    expect(input).toHaveValue("");
+    expect(names(td)).toEqual(all);
+    expect(box(td, "佐藤花")).toBeChecked();
+  });
+
+  it("typing drops the check, and the typed name is what Enter saves", async () => {
+    const { calls, td, input } = await openCell(MOVEMENT);
+    fireEvent.click(box(td, "佐藤花"));
+    fireEvent.change(input, { target: { value: "佐" } });
+    expect(box(td, "佐藤花")).not.toBeChecked();
+    fireEvent.change(input, { target: { value: "外部講師" } });
+    expect(list(td)).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createEvent).toHaveLength(1));
+    expect(calls.createEvent[0]?.event).toMatchObject({
+      assignees: [{ kind: "free_text", name: "外部講師", role: "出張者" }],
+    });
+    expect(calls.createAbsence).toHaveLength(0);
+  });
+
+  it("「件名のみ」 and the end of the turn drop the check", async () => {
+    const { calls, td, input } = await openCell(MOVEMENT);
+    fireEvent.click(box(td, "佐藤花"));
+    fireEvent.click(within(td).getByRole("button", { name: "件名のみ" }));
+    // Nothing is left for an Enter to register.
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.click(within(td).getByRole("button", { name: "出張者の名前" }));
+    expect(box(td, "佐藤花")).not.toBeChecked();
+
+    fireEvent.click(box(td, "佐藤花"));
+    fireEvent.keyDown(box(td, "佐藤花"), { key: "Escape" });
+    expect(list(td)).not.toBeInTheDocument();
+    fireEvent.click(td);
+    expect(box(td, "佐藤花")).not.toBeChecked();
+    expect(calls.createAbsence).toHaveLength(0);
+    expect(calls.createEvent).toHaveLength(0);
+  });
+
+  it("a failed save keeps the check", async () => {
+    const { api, td, input } = await openCell(MOVEMENT);
+    api.createAbsence = async () => {
+      throw new Error("保存先に届きません");
+    };
+    fireEvent.click(box(td, "佐藤花"));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await within(td).findByRole("alert")).toBeInTheDocument();
+    expect(box(td, "佐藤花")).toBeChecked();
+  });
+
+  it("a Viewer is offered only themselves", async () => {
+    const { calls, td, input } = await openCell(LEAVE, "Viewer", "staff-1");
+    expect(input).toHaveValue("田中一郎");
+    fireEvent.change(input, { target: { value: "" } });
+    expect(names(td)).toEqual(["田中一郎"]);
+    fireEvent.click(box(td, "田中一郎"));
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
+    expect(calls.createAbsence[0]?.absence).toMatchObject({
+      staffId: "staff-1",
+      certainty: "tentative",
+    });
+  });
+});
