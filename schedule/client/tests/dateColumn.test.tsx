@@ -24,7 +24,12 @@ import type {
   ViewDefinitionData,
 } from "../src/types";
 
-afterEach(cleanup);
+// A drag on the staff screen keeps a personal width in
+// localStorage (Issue #332); no test may inherit another's.
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 /**
  * The dated column (Issue #315, ODN's decisions):
@@ -557,8 +562,8 @@ describe("the settings screen's dated column (Issue #315)", () => {
   }, 20000);
 });
 
-describe("the dated heading's drag and the settings screen together (Issue #315)", () => {
-  it("a dated width dragged on the table lands in the view's layout params and the settings form", async () => {
+describe("the dated heading's drag and the settings screen together (Issue #315, #332)", () => {
+  it("a dated width dragged on the table stays personal: the view's layout params and the settings form keep theirs", async () => {
     const api = createDevApi();
     render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
@@ -572,12 +577,7 @@ describe("the dated heading's drag and the settings screen together (Issue #315)
     fireEvent.pointerDown(handle, { clientX: 100, clientY: 10, button: 0, pointerType: "mouse" });
     fireEvent.pointerMove(window, { clientX: 130, clientY: 10 });
     fireEvent.pointerUp(window);
-    await waitFor(async () => {
-      const boot = await api.getBootstrap();
-      const view = boot.views.find((v) => v.id === "view-month-staff");
-      expect(view?.layoutParams?.["dateColumnWidth"]).toBe(130);
-    });
-    // The table reads the stored width back.
+    // The table stands at the dragged width, a personal one…
     await waitFor(() =>
       expect(
         (
@@ -585,6 +585,10 @@ describe("the dated heading's drag and the settings screen together (Issue #315)
         ).style.getPropertyValue("--date-col-width"),
       ).toBe("130px"),
     );
+    // …which never reaches the school's view (Issue #332).
+    const boot = await api.getBootstrap();
+    const view = boot.views.find((v) => v.id === "view-month-staff");
+    expect(view?.layoutParams?.["dateColumnWidth"]).toBeUndefined();
 
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
     const page = (await screen.findByRole("heading", { name: "設定" })).closest(
@@ -593,7 +597,8 @@ describe("the dated heading's drag and the settings screen together (Issue #315)
     const inPage = within(page);
     fireEvent.click(inPage.getByRole("button", { name: "表" }));
     fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
-    expect((inPage.getByLabelText("日付の列の幅（px）") as HTMLInputElement).value).toBe("130");
+    // The settings form shows the school's width, still unset.
+    expect((inPage.getByLabelText("日付の列の幅（px）") as HTMLInputElement).value).toBe("");
   }, 20000);
 
   it("the adapter clears the width back to the default with null, the other params kept", async () => {
