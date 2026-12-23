@@ -25,13 +25,13 @@ import {
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
 import { BadgeMark, EntryText, StyledPartsText, StyledVerticalParts } from "./cellText";
+import { CellRosterPopup } from "./CellRosterPopup";
 import { ClockDial } from "./ClockPicker";
 import { entryNarrowRef } from "./entryNarrow";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
 import { BadgeSelect, EntryStyleSwatches } from "./detail/EntryStyleFields";
 import { eventValueInputOf, QuickPopover, type QuickPopoverTarget } from "./QuickPopover";
-import { RosterChecklist } from "./RosterChecklist";
 import { SpanSegment, entryColorHex, spanKeyOfLine, spanMarks, type SpanCellModel } from "./spans";
 import {
   RequestForm,
@@ -219,6 +219,9 @@ export function useCloseOnOutsidePointer(active: boolean, onClose: () => void) {
       // (Issue #333) — the detail modal's time fields, rendered
       // inside the active cell, open theirs there.
       if (target.closest(".clock-picker-overlay")) return;
+      // And the roster floated beside a name input (Issue #349):
+      // checking a person must not end the cell's turn.
+      if (target.closest(".cell-roster-overlay")) return;
       // A press on another activatable cell must not close this
       // editor: closing re-renders the table before the mouse is
       // released, and the browser then delivers the click to the
@@ -758,10 +761,19 @@ export function EntryCell({
   // title with nobody attached yet (buildTitleOnlyEntry).
   const [inputMode, setInputMode] = useState<"person" | "title">("person");
   const [draft, setDraft] = useState("");
-  // The person checked in the roster under the input (Issue
+  // The person checked in the roster beside the input (Issue
   // #341). A check empties the draft and typing drops the check,
   // so only one of the two ever stands as what was entered.
   const [chosenId, setChosenId] = useState<string | null>(null);
+  // That roster floats over the table (Issue #349). It is open
+  // from the start of the name input; once a scroll, a press
+  // outside or Esc closes it, typing, pressing the input or
+  // coming back to it opens it again.
+  const [rosterOpen, setRosterOpen] = useState(true);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const noticeRef = useRef<HTMLParagraphElement | null>(null);
+  const rosterRef = useRef<HTMLDivElement | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The entry the quick-entry popover is detailing (Issue #36),
@@ -847,9 +859,11 @@ export function EntryCell({
 
   // The checked person belongs to one turn of one kind's name
   // input (Issue #341): the turn ending, another kind, or
-  // 「件名のみ」 drops the check.
+  // 「件名のみ」 drops the check. The next one starts with its
+  // roster open (Issue #349).
   useEffect(() => {
     setChosenId(null);
+    setRosterOpen(true);
   }, [active, template?.key, inputMode]);
 
   useEffect(() => {
@@ -1360,7 +1374,11 @@ export function EntryCell({
           />
         )}
         {active && template && (
-          <div className="entry-editor" onKeyDown={(e) => closeOnEscape(e, onDeactivate)}>
+          <div
+            ref={editorRef}
+            className="entry-editor"
+            onKeyDown={(e) => closeOnEscape(e, onDeactivate)}
+          >
             {templates.length > 1 && (
               <div className="kind-chips" role="group" aria-label="種別">
                 {templates.map((t) => (
@@ -1400,6 +1418,7 @@ export function EntryCell({
               </div>
             )}
             <input
+              ref={inputRef}
               aria-label={`${columnLabel(column, bootstrap)}の入力（${day.date}）`}
               value={draft}
               disabled={busy}
@@ -1414,38 +1433,28 @@ export function EntryCell({
               onChange={(e) => {
                 setDraft(e.target.value);
                 setChosenId(null);
+                setRosterOpen(true);
               }}
+              onFocus={() => setRosterOpen(true)}
+              onClick={() => setRosterOpen(true)}
               onKeyDown={(e) => {
                 if (isCommitEnter(e)) {
                   e.preventDefault();
                   void submitNew();
+                  return;
                 }
+                // Tab steps into the floating roster, where it
+                // came next while it stood in the row (Issue
+                // #349). Closed or empty, Tab moves on as usual.
+                if (e.key !== "Tab" || e.shiftKey || isImeKeyEvent(e)) return;
+                const first =
+                  rosterRef.current?.querySelector<HTMLInputElement>("input:not([disabled])");
+                if (!first) return;
+                e.preventDefault();
+                e.stopPropagation();
+                first.focus();
               }}
             />
-            {/* The roster from the first input on (Issue #341):
-                one person, switched by checking another, as in the
-                popover's person step. While the popover is open it
-                gives way, so the popover stays beside the entry. */}
-            {template.subjectKind === "absence" && inputMode === "person" && !popover && (
-              <RosterChecklist
-                staff={
-                  // A Viewer enters only their own absences.
-                  isViewer
-                    ? bootstrap.masters.staff.filter((s) => s.id === bootstrap.teacherId)
-                    : bootstrap.masters.staff
-                }
-                query={draft}
-                isChosen={(staffId) => staffId === chosenId}
-                disabled={busy}
-                onToggle={(staffId) => {
-                  setChosenId(staffId);
-                  // Left behind, the text that narrowed the list
-                  // would read as a typed name (Issue #335).
-                  setDraft("");
-                }}
-                onCommit={() => void submitNew()}
-              />
-            )}
           </div>
         )}
         {active && rolePick && (
@@ -1513,10 +1522,52 @@ export function EntryCell({
           </div>
         )}
         {notice && (
-          <p className="cell-notice" role="alert">
+          <p ref={noticeRef} className="cell-notice" role="alert">
             {notice}
           </p>
         )}
+        {/* The roster from the first input on (Issue #341): one
+            person, switched by checking another, as in the
+            popover's person step. While the popover is open it
+            gives way, so the popover stays beside the entry — and,
+            floating over the page (Issue #349), it gives way to
+            the participant choice and the dialogs too, which it
+            would otherwise cover. */}
+        {active &&
+          template?.subjectKind === "absence" &&
+          inputMode === "person" &&
+          rosterOpen &&
+          !popover &&
+          !rolePick &&
+          !detail &&
+          !groupPick &&
+          !reorderList &&
+          !requestForm &&
+          !requestsOpen && (
+            <CellRosterPopup
+              editorRef={editorRef}
+              noticeRef={noticeRef}
+              inputRef={inputRef}
+              overlayRef={rosterRef}
+              onClose={() => setRosterOpen(false)}
+              staff={
+                // A Viewer enters only their own absences.
+                isViewer
+                  ? bootstrap.masters.staff.filter((s) => s.id === bootstrap.teacherId)
+                  : bootstrap.masters.staff
+              }
+              query={draft}
+              isChosen={(staffId) => staffId === chosenId}
+              disabled={busy}
+              onToggle={(staffId) => {
+                setChosenId(staffId);
+                // Left behind, the text that narrowed the list
+                // would read as a typed name (Issue #335).
+                setDraft("");
+              }}
+              onCommit={() => void submitNew()}
+            />
+          )}
         {popover && (
           <QuickPopover
             target={popover}

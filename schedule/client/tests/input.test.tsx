@@ -2115,7 +2115,7 @@ describe("role entry in a cell (Issue #204)", () => {
   });
 });
 
-describe("the roster checklist under a name input (Issue #341)", () => {
+describe("the roster checklist of a name input (Issues #341, #349)", () => {
   const MOVEMENT = 3;
   const LEAVE = 4;
 
@@ -2131,31 +2131,42 @@ describe("the roster checklist under a name input (Issue #341)", () => {
     return { ...fake, td, input };
   }
 
-  const list = (td: HTMLElement) => within(td).queryByRole("list", { name: "名簿から選ぶ" });
-  const names = (td: HTMLElement) =>
-    within(td)
-      .queryAllByRole("checkbox")
-      .map((b) => b.closest("label")?.textContent);
-  const box = (td: HTMLElement, name: string) => within(td).getByRole("checkbox", { name });
+  // The list floats at the page root (Issue #349), outside the
+  // cell whose input it belongs to.
+  const overlay = () => document.querySelector<HTMLElement>("body > .cell-roster-overlay");
+  const list = () => screen.queryByRole("list", { name: "名簿から選ぶ" });
+  const names = () => {
+    const el = overlay();
+    return el
+      ? within(el)
+          .queryAllByRole("checkbox")
+          .map((b) => b.closest("label")?.textContent)
+      : [];
+  };
+  const box = (name: string) => {
+    const el = overlay();
+    if (!el) throw new Error("the roster is not open");
+    return within(el).getByRole("checkbox", { name });
+  };
 
   it("stands from the first input of an absence kind, and only for a name", async () => {
     const { td } = await openCell(MOVEMENT);
-    expect(list(td)).toBeInTheDocument();
-    expect(names(td)).toEqual(expect.arrayContaining(["田中一郎", "佐藤花"]));
+    expect(list()).toBeInTheDocument();
+    expect(names()).toEqual(expect.arrayContaining(["田中一郎", "佐藤花"]));
     fireEvent.click(within(td).getByRole("button", { name: "件名のみ" }));
-    expect(list(td)).not.toBeInTheDocument();
+    expect(list()).not.toBeInTheDocument();
     fireEvent.click(within(td).getByRole("button", { name: "出張者の名前" }));
-    expect(list(td)).toBeInTheDocument();
+    expect(list()).toBeInTheDocument();
   });
 
   it("does not stand for an event kind", async () => {
-    const { td } = await openCell(0);
-    expect(list(td)).not.toBeInTheDocument();
+    await openCell(0);
+    expect(list()).not.toBeInTheDocument();
   });
 
   it("Enter registers the checked person, and the popover opens on the purpose step", async () => {
-    const { calls, td, input } = await openCell(MOVEMENT);
-    fireEvent.click(box(td, "佐藤花"));
+    const { calls, input } = await openCell(MOVEMENT);
+    fireEvent.click(box("佐藤花"));
     fireEvent.keyDown(input, { key: "Enter" });
     const dialog = await screen.findByRole("dialog", { name: "佐藤花のクイック入力" });
     expect(within(dialog).getByRole("button", { name: /用務/ })).toHaveAttribute(
@@ -2171,48 +2182,48 @@ describe("the roster checklist under a name input (Issue #341)", () => {
     });
     expect(calls.createEvent).toHaveLength(0);
     // The cell's list gives way to the popover.
-    expect(list(td)).not.toBeInTheDocument();
+    expect(list()).not.toBeInTheDocument();
   });
 
   it("Enter on a checkbox registers too, once", async () => {
-    const { calls, td } = await openCell(LEAVE);
-    fireEvent.click(box(td, "田中一郎"));
-    fireEvent.keyDown(box(td, "田中一郎"), { key: "Enter" });
+    const { calls } = await openCell(LEAVE);
+    fireEvent.click(box("田中一郎"));
+    fireEvent.keyDown(box("田中一郎"), { key: "Enter" });
     await screen.findByRole("dialog", { name: /クイック入力/ });
     expect(calls.createAbsence).toHaveLength(1);
     expect(calls.createAbsence[0]?.absence).toMatchObject({ staffId: "staff-1", kind: "leave" });
   });
 
   it("holds one person: another check switches, the same one stays", async () => {
-    const { calls, td } = await openCell(MOVEMENT);
-    fireEvent.click(box(td, "田中一郎"));
-    fireEvent.click(box(td, "佐藤花"));
-    expect(box(td, "佐藤花")).toBeChecked();
-    expect(box(td, "田中一郎")).not.toBeChecked();
-    fireEvent.click(box(td, "佐藤花"));
-    expect(box(td, "佐藤花")).toBeChecked();
+    const { calls } = await openCell(MOVEMENT);
+    fireEvent.click(box("田中一郎"));
+    fireEvent.click(box("佐藤花"));
+    expect(box("佐藤花")).toBeChecked();
+    expect(box("田中一郎")).not.toBeChecked();
+    fireEvent.click(box("佐藤花"));
+    expect(box("佐藤花")).toBeChecked();
     // A check alone saves nothing.
     expect(calls.createAbsence).toHaveLength(0);
   });
 
   it("typing narrows the list, and a check clears the typed text", async () => {
-    const { td, input } = await openCell(MOVEMENT);
-    const all = names(td);
+    const { input } = await openCell(MOVEMENT);
+    const all = names();
     fireEvent.change(input, { target: { value: "佐藤" } });
-    expect(names(td)).toEqual(["佐藤花"]);
-    fireEvent.click(box(td, "佐藤花"));
+    expect(names()).toEqual(["佐藤花"]);
+    fireEvent.click(box("佐藤花"));
     expect(input).toHaveValue("");
-    expect(names(td)).toEqual(all);
-    expect(box(td, "佐藤花")).toBeChecked();
+    expect(names()).toEqual(all);
+    expect(box("佐藤花")).toBeChecked();
   });
 
   it("typing drops the check, and the typed name is what Enter saves", async () => {
-    const { calls, td, input } = await openCell(MOVEMENT);
-    fireEvent.click(box(td, "佐藤花"));
+    const { calls, input } = await openCell(MOVEMENT);
+    fireEvent.click(box("佐藤花"));
     fireEvent.change(input, { target: { value: "佐" } });
-    expect(box(td, "佐藤花")).not.toBeChecked();
+    expect(box("佐藤花")).not.toBeChecked();
     fireEvent.change(input, { target: { value: "外部講師" } });
-    expect(list(td)).not.toBeInTheDocument();
+    expect(list()).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createEvent).toHaveLength(1));
     expect(calls.createEvent[0]?.event).toMatchObject({
@@ -2223,18 +2234,18 @@ describe("the roster checklist under a name input (Issue #341)", () => {
 
   it("「件名のみ」 and the end of the turn drop the check", async () => {
     const { calls, td, input } = await openCell(MOVEMENT);
-    fireEvent.click(box(td, "佐藤花"));
+    fireEvent.click(box("佐藤花"));
     fireEvent.click(within(td).getByRole("button", { name: "件名のみ" }));
     // Nothing is left for an Enter to register.
     fireEvent.keyDown(input, { key: "Enter" });
     fireEvent.click(within(td).getByRole("button", { name: "出張者の名前" }));
-    expect(box(td, "佐藤花")).not.toBeChecked();
+    expect(box("佐藤花")).not.toBeChecked();
 
-    fireEvent.click(box(td, "佐藤花"));
-    fireEvent.keyDown(box(td, "佐藤花"), { key: "Escape" });
-    expect(list(td)).not.toBeInTheDocument();
+    fireEvent.click(box("佐藤花"));
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(list()).not.toBeInTheDocument();
     fireEvent.click(td);
-    expect(box(td, "佐藤花")).not.toBeChecked();
+    expect(box("佐藤花")).not.toBeChecked();
     expect(calls.createAbsence).toHaveLength(0);
     expect(calls.createEvent).toHaveLength(0);
   });
@@ -2244,23 +2255,113 @@ describe("the roster checklist under a name input (Issue #341)", () => {
     api.createAbsence = async () => {
       throw new Error("保存先に届きません");
     };
-    fireEvent.click(box(td, "佐藤花"));
+    fireEvent.click(box("佐藤花"));
     fireEvent.keyDown(input, { key: "Enter" });
     expect(await within(td).findByRole("alert")).toBeInTheDocument();
-    expect(box(td, "佐藤花")).toBeChecked();
+    expect(box("佐藤花")).toBeChecked();
   });
 
   it("a Viewer is offered only themselves", async () => {
-    const { calls, td, input } = await openCell(LEAVE, "Viewer", "staff-1");
+    const { calls, input } = await openCell(LEAVE, "Viewer", "staff-1");
     expect(input).toHaveValue("田中一郎");
     fireEvent.change(input, { target: { value: "" } });
-    expect(names(td)).toEqual(["田中一郎"]);
-    fireEvent.click(box(td, "田中一郎"));
+    expect(names()).toEqual(["田中一郎"]);
+    fireEvent.click(box("田中一郎"));
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(calls.createAbsence).toHaveLength(1));
     expect(calls.createAbsence[0]?.absence).toMatchObject({
       staffId: "staff-1",
       certainty: "tentative",
     });
+  });
+
+  it("floats at the page root, never inside the cell (Issue #349)", async () => {
+    const { td } = await openCell(MOVEMENT);
+    expect(overlay()).toContainElement(list());
+    expect(td.querySelector(".quick-roster")).toBeNull();
+    expect(document.querySelectorAll(".quick-roster")).toHaveLength(1);
+  });
+
+  it("draws no empty frame when nobody matches", async () => {
+    const { input } = await openCell(MOVEMENT);
+    fireEvent.change(input, { target: { value: "外部講師" } });
+    expect(overlay()).toBeNull();
+    fireEvent.change(input, { target: { value: "" } });
+    expect(overlay()).toBeInTheDocument();
+  });
+
+  it("a press on the list keeps the editor and the list open", async () => {
+    const { td } = await openCell(MOVEMENT);
+    fireEvent.pointerDown(box("佐藤花"), { button: 0, pointerType: "mouse" });
+    fireEvent.click(box("佐藤花"));
+    expect(within(td).getByLabelText(/の入力（/)).toBeInTheDocument();
+    expect(box("佐藤花")).toBeChecked();
+  });
+
+  it("Esc in the list closes it alone; typing or pressing the input reopens it", async () => {
+    const { td, input } = await openCell(MOVEMENT);
+    fireEvent.click(box("佐藤花"));
+    box("佐藤花").focus();
+    fireEvent.keyDown(box("佐藤花"), { key: "Escape" });
+    expect(list()).not.toBeInTheDocument();
+    expect(within(td).getByLabelText(/の入力（/)).toBe(input);
+    expect(document.activeElement).toBe(input);
+
+    // The check outlives the closed list.
+    fireEvent.click(input);
+    expect(box("佐藤花")).toBeChecked();
+    box("佐藤花").focus();
+    fireEvent.keyDown(box("佐藤花"), { key: "Escape" });
+    fireEvent.change(input, { target: { value: "田" } });
+    expect(names()).toEqual(["田中一郎"]);
+
+    // Esc in the input ends the cell's turn, as ever.
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(list()).not.toBeInTheDocument();
+    expect(input).not.toBeInTheDocument();
+  });
+
+  it("Tab steps from the input into the list and cycles there", async () => {
+    const { input } = await openCell(MOVEMENT);
+    const boxes = within(overlay() as HTMLElement).getAllByRole("checkbox");
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(document.activeElement).toBe(boxes[0]);
+    fireEvent.keyDown(boxes[0] as HTMLElement, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(boxes[boxes.length - 1]);
+    fireEvent.keyDown(boxes[boxes.length - 1] as HTMLElement, { key: "Tab" });
+    expect(document.activeElement).toBe(boxes[0]);
+  });
+
+  it("a scroll closes the list only when it moved the input", async () => {
+    const { td, input } = await openCell(MOVEMENT);
+    // The list's own scrolling, or the scroll that brought the
+    // input into view before the list was placed.
+    fireEvent.scroll(list() as HTMLElement);
+    expect(list()).toBeInTheDocument();
+    const editor = td.querySelector(".entry-editor") as HTMLElement;
+    editor.getBoundingClientRect = () => new DOMRect(0, -120, 200, 60);
+    fireEvent.scroll(document);
+    expect(list()).not.toBeInTheDocument();
+    expect(input).toBeInTheDocument();
+  });
+
+  it("a press elsewhere in the cell closes the list, and a press outside ends the turn", async () => {
+    const { td, input } = await openCell(MOVEMENT);
+    fireEvent.pointerDown(td, { button: 0, pointerType: "mouse" });
+    expect(list()).not.toBeInTheDocument();
+    expect(input).toBeInTheDocument();
+    fireEvent.pointerDown(document.body, { button: 0, pointerType: "mouse" });
+    expect(input).not.toBeInTheDocument();
+  });
+
+  it("gives way to the participant choice of a role, and comes back after it", async () => {
+    const { input } = await openCell(MOVEMENT);
+    fireEvent.change(input, { target: { value: "教務主任" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.change(input, { target: { value: "" } });
+    expect(document.querySelector(".role-pick")).toBeInTheDocument();
+    expect(list()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "やめる" }));
+    expect(list()).toBeInTheDocument();
   });
 });

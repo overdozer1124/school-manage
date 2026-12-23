@@ -2,6 +2,16 @@ import { isCommitEnter } from "./cells";
 import { normalizeName } from "./lib";
 import type { MasterEntry } from "./types";
 
+/** The people the list shows for the typed text. The cell's popup
+ *  asks too, to draw no frame around an empty list (Issue #349). */
+export function rosterMatches(staff: MasterEntry[], query: string): MasterEntry[] {
+  const wanted = normalizeName(query);
+  return staff.filter((s) => {
+    const name = typeof s.name === "string" ? normalizeName(s.name) : "";
+    return name !== "" && name.includes(wanted);
+  });
+}
+
 /**
  * The staff roster as a checklist (Issue #335), shared by the
  * quick-entry popover's person step and the cell's own input
@@ -27,11 +37,7 @@ export function RosterChecklist({
    *  (6.5); Space is the checkbox's own key. */
   onCommit(): void;
 }) {
-  const wanted = normalizeName(query);
-  const roster = staff.filter((s) => {
-    const name = typeof s.name === "string" ? normalizeName(s.name) : "";
-    return name !== "" && name.includes(wanted);
-  });
+  const roster = rosterMatches(staff, query);
   if (roster.length === 0) return null;
   return (
     <ul
