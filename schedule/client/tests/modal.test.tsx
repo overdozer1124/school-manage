@@ -334,7 +334,9 @@ describe("the detail modal (Issue #37)", () => {
     );
     dialog = await openEvent();
     fireEvent.click(within(dialog).getByRole("button", { name: "開始を時計盤で選ぶ" }));
-    const dialBox = dialog.querySelector(".clock-dial-box");
+    // The dial floats at the page root, outside the modal's box
+    // (Issue #333).
+    const dialBox = document.querySelector(".clock-picker-overlay .clock-dial-box");
     if (!dialBox) throw new Error("the dial did not open");
     const dial = within(dialBox as HTMLElement);
     expect(dial.queryByRole("button", { name: "午前" })).not.toBeInTheDocument();
@@ -355,9 +357,16 @@ describe("the detail modal (Issue #37)", () => {
       expect(within(dialog).getByLabelText("集合時刻（直接入力）")).toBeEnabled(),
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "集合時刻を時計盤で選ぶ" }));
-    // The inner ring picks an afternoon hour in one press.
-    fireEvent.click(within(dialog).getByRole("button", { name: "15時" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "45分" }));
+    // The inner ring picks an afternoon hour in one press. The
+    // dial floats at the page root (Issue #333).
+    const overlay = document.querySelector(".clock-picker-overlay") as HTMLElement;
+    // A press on the floating dial is a press inside the modal's
+    // own business: neither the modal nor its cell closes.
+    const hour = within(overlay).getByRole("button", { name: "15時" });
+    fireEvent.pointerDown(hour, { button: 0 });
+    expect(screen.getByRole("dialog", { name: "行事の詳細" })).toBeInTheDocument();
+    fireEvent.click(hour);
+    fireEvent.click(within(overlay).getByRole("button", { name: "45分" }));
     expect(within(dialog).getByLabelText("集合時刻（直接入力）")).toHaveValue("15:45");
     fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
