@@ -9,6 +9,7 @@ import {
   isGradeLunch,
   lunchDisplayRows,
   isValidTimeString,
+  clockWholeHours,
   leaveSlotsClockRanges,
   leaveSlotsDaySpan,
   leaveSlotsDisplayText,
@@ -1861,7 +1862,8 @@ export function provisionalLineText(
  * The cell line of one absence record, led the way its kind
  * template prescribes (DESIGN schedule 6.3.1): a leave is led by
  * the holder's name with its classification — 「取得者名 分類1日」
- * for a whole day, 「取得者名（分類）」 for a timed one (Issue #345) —
+ * for a whole day (Issue #345), 「取得者名 分類2h」 for whole hours
+ * by the clock (Issue #348), 「取得者名（分類）」 for any other time —
  * and a trip shows the person's name together with the
  * trip's purpose. A record in the restricted shape (no purpose
  * field, the leave privacy rule) simply shows less.
@@ -1925,8 +1927,15 @@ export function absenceLineTextWithName(
     // brackets, so the name stands alone at the head and takes its
     // frame (Issue #345). The record's own time decides, not the
     // prefix: a view that hides times has no prefix for a timed
-    // leave either, and that one keeps its brackets.
+    // leave either.
     if (time === null || time.kind === "all_day") return `${prefix}${name} ${label}1日`;
+    // A leave taken by the hour reads as the name and 「年休2h」, so
+    // its name takes the frame too (Issue #348) — again by the
+    // record's own time. A time that is not whole hours by the clock
+    // (13:25〜16:40, no end, a half day, periods) is never converted:
+    // it keeps its brackets.
+    const hours = clockWholeHours(time);
+    if (hours !== null) return `${prefix}${name} ${label}${hours}h`;
     return `${prefix}${name}（${label}）`;
   }
   if (template?.displaySource === "person_title") {

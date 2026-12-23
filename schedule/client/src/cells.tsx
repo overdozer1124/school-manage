@@ -2348,6 +2348,9 @@ function DailyValueControl({
   const [dial, setDial] = useState<{ which: "start" | "end"; x: number; y: number } | null>(null);
   const startInputRef = useRef<HTMLInputElement | null>(null);
   const endInputRef = useRef<HTMLInputElement | null>(null);
+  const startDialButtonRef = useRef<HTMLButtonElement | null>(null);
+  const endDialButtonRef = useRef<HTMLButtonElement | null>(null);
+  const dialOverlayRef = useRef<HTMLDivElement | null>(null);
 
   /** Closes the dial and hands focus back to the field it was
    *  opened from (PR #193 review): the dial's buttons hold focus
@@ -2357,7 +2360,9 @@ function DailyValueControl({
   const closeDial = () => {
     const which = dial?.which;
     setDial(null);
-    (which === "end" ? endInputRef.current : startInputRef.current)?.focus();
+    (which === "end" ? endInputRef.current : startInputRef.current)?.focus({
+      preventScroll: true,
+    });
   };
 
   // The dial's position is fixed when it opens; if the table
@@ -2369,6 +2374,33 @@ function DailyValueControl({
     const onScroll = () => closeDial();
     window.addEventListener("scroll", onScroll, true);
     return () => window.removeEventListener("scroll", onScroll, true);
+  }, [dial]);
+
+  // Each target's row holds its own dial, so opening another
+  // row's would leave this one standing and two dials would
+  // overlap (Issue #351). A primary press, or the focus moving,
+  // outside this dial and its own fields and buttons closes it,
+  // as a ClockPicker's dial does. The focus goes back to the
+  // field only for a press: a moved focus has its own place.
+  useEffect(() => {
+    if (!dial) return;
+    const isOwn = (target: EventTarget | null) =>
+      target instanceof Node &&
+      [dialOverlayRef, startInputRef, endInputRef, startDialButtonRef, endDialButtonRef].some(
+        (ref) => ref.current?.contains(target),
+      );
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button === 0 && !isOwn(e.target)) closeDial();
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (!isOwn(e.target)) setDial(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("focusin", onFocusIn, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("focusin", onFocusIn, true);
+    };
   }, [dial]);
 
   // Issue #194: the commit this editor runs when the cell is
@@ -2613,6 +2645,7 @@ function DailyValueControl({
   const dialOverlay = dial
     ? createPortal(
         <div
+          ref={dialOverlayRef}
           className="cell-clock-overlay"
           style={{ left: dial.x, top: dial.y }}
           onKeyDown={(e) => {
@@ -2652,6 +2685,7 @@ function DailyValueControl({
           }}
         />
         <button
+          ref={startDialButtonRef}
           type="button"
           className="btn btn-small"
           aria-label={`${label}を時計盤で選ぶ`}
@@ -2685,6 +2719,7 @@ function DailyValueControl({
             }}
           />
           <button
+            ref={startDialButtonRef}
             type="button"
             className="btn btn-small"
             aria-label={`${label}の開始を時計盤で選ぶ`}
@@ -2710,6 +2745,7 @@ function DailyValueControl({
             }}
           />
           <button
+            ref={endDialButtonRef}
             type="button"
             className="btn btn-small"
             aria-label={`${label}の終了を時計盤で選ぶ`}

@@ -3430,11 +3430,15 @@ span.transposed-event.span-label-quiet {
  * table wraps clip what overflows them, so the dial is portaled
  * to the page and positioned fixed over the table instead. Every
  * ClockPicker floats its dial the same way (Issue #333), so
- * opening it never grows the row or the box around it. */
+ * opening it never grows the row or the box around it. The dial
+ * always belongs to the editor it was opened from, so it stands
+ * above every one of them — the daily editor's card (70), the
+ * dialogs (50) and the quick-entry popover (30) — and under the
+ * drag ghost (80) alone (Issue #351). */
 .cell-clock-overlay,
 .clock-picker-overlay {
   position: fixed;
-  z-index: 60;
+  z-index: 75;
 }
 
 .cell-clock-overlay .clock-dial-box,
@@ -3935,11 +3939,14 @@ span.transposed-event.span-label-quiet {
      yellow), which a stuck cell would let the scrolled cells
      show through: the dated cell carries the same tint itself,
      in the same order as the rows' rules, today last.
-   - A stuck cell does not carry its collapsed borders with it,
-     and its background covers them: the right line, the line
-     under each day and the week's firmer opening line are drawn
-     as inset shadows, as the stuck heads draw their bottom line
-     — and today's accent bar keeps its place among them. */
+   - The right line is the one collapsed border that goes off
+     with the scrolled columns: a line of the cell's own
+     (::after) stands in for it, on the very place of the
+     collapsed one, so the two read as one line at rest
+     (Issue #352: an inset shadow stood beside the border and
+     doubled it). The line under each day and the week's firmer
+     opening line stay as the row's own borders while the table
+     scrolls sideways, and need no stand-in. */
 @media screen {
   .app-shell .day-rows.date-pinned thead th {
     z-index: 3;
@@ -3948,23 +3955,32 @@ span.transposed-event.span-label-quiet {
   .app-shell .day-rows.date-pinned thead th.date-col {
     left: 0;
     z-index: 4;
-    box-shadow:
-      inset 0 -1px 0 var(--head-line),
-      inset -1px 0 0 var(--head-line);
   }
 
   .app-shell .day-rows.date-pinned tbody th.date-cell {
-    --pin-lead: 0 0 0 transparent;
-    --pin-top: 0 0 0 transparent;
     position: sticky;
     left: 0;
     z-index: 2;
     background-color: var(--surface);
-    box-shadow:
-      var(--pin-lead),
-      var(--pin-top),
-      inset -1px 0 0 var(--table-line-soft),
-      inset 0 -1px 0 var(--table-line);
+  }
+
+  /* Half of the collapsed border lies inside the cell, so the
+     line standing on it starts at the padding's edge. (An outer
+     shadow would not do: it is not drawn on a cell under
+     border-collapse.) */
+  .app-shell .day-rows.date-pinned thead th.date-col::after,
+  .app-shell .day-rows.date-pinned tbody th.date-cell::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    border-left: 1px solid var(--table-line-soft);
+    pointer-events: none;
+  }
+
+  .app-shell .day-rows.date-pinned thead th.date-col::after {
+    border-left-color: var(--head-line);
   }
 
   .app-shell .day-rows.date-pinned tbody tr.closed > th.date-cell {
@@ -3980,12 +3996,7 @@ span.transposed-event.span-label-quiet {
   }
 
   .app-shell .day-rows.date-pinned tbody tr.is-today > th.date-cell {
-    --pin-lead: inset 3px 0 0 var(--accent);
     background-color: var(--today-bg);
-  }
-
-  .app-shell .day-rows.date-pinned tbody tr.week-start > th.date-cell {
-    --pin-top: inset 0 2px 0 var(--table-border);
   }
 }
 

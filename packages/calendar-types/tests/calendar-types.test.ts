@@ -16,6 +16,7 @@ import {
   calendarEventSchema,
   calendarTimeSchema,
   calendarTimeToPeriods,
+  clockWholeHours,
   changeEntityKindSchema,
   changeEventSchema,
   dateStringSchema,
@@ -242,6 +243,33 @@ describe("calendarTimeToPeriods", () => {
     expect(
       calendarTimeToPeriods({ kind: "clock", startsAt: "09:45", endsAt: null }, normalDay),
     ).toEqual([]);
+  });
+});
+
+describe("clockWholeHours (Issue #348)", () => {
+  const clock = (startsAt: string, endsAt: string | null) => ({ kind: "clock", startsAt, endsAt });
+
+  it("counts a clock time that lasts whole hours", () => {
+    expect(clockWholeHours(clock("14:40", "16:40"))).toBe(2);
+    expect(clockWholeHours(clock("08:10", "09:10"))).toBe(1);
+  });
+
+  it("is null for anything else, never rounded", () => {
+    for (const time of [
+      clock("13:25", "16:40"),
+      clock("14:40", "15:10"),
+      clock("14:40", null),
+      clock("14:40", "14:40"),
+      clock("16:40", "14:40"),
+      clock("14:40", "16:4"),
+      { kind: "half_day", half: "am" },
+      { kind: "periods", from: 2, to: 4 },
+      { kind: "all_day" },
+      null,
+      undefined,
+    ]) {
+      expect(clockWholeHours(time)).toBeNull();
+    }
   });
 });
 

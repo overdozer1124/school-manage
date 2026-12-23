@@ -437,15 +437,29 @@ describe("the pinned column's stylesheet (Issue #315)", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  it("draws the stuck cells' right line as an inset shadow, today's accent kept", () => {
-    expect(rule(".app-shell .day-rows.date-pinned thead th.date-col")).toContain(
-      "inset -1px 0 0 var(--head-line)",
+  it("draws the stuck cells' right line on the collapsed border's own place (Issue #352)", () => {
+    const line = rule(
+      ".app-shell .day-rows.date-pinned thead th.date-col::after,\n" +
+        "  .app-shell .day-rows.date-pinned tbody th.date-cell::after",
     );
-    const cell = rule(".app-shell .day-rows.date-pinned tbody th.date-cell");
-    expect(cell).toContain("inset -1px 0 0 var(--table-line-soft)");
-    expect(cell).toContain("var(--pin-lead)");
-    expect(rule(".app-shell .day-rows.date-pinned tbody tr.is-today > th.date-cell")).toContain(
-      "--pin-lead: inset 3px 0 0 var(--accent)",
+    expect(line).toContain("position: absolute");
+    expect(line).toContain("left: 100%");
+    expect(line).toContain("border-left: 1px solid var(--table-line-soft)");
+    // The heading's resize edge stays grabbable under the line.
+    expect(line).toContain("pointer-events: none");
+    expect(rule(".app-shell .day-rows.date-pinned thead th.date-col::after")).toContain(
+      "border-left-color: var(--head-line)",
+    );
+  });
+
+  it("draws no shadow line beside the cells' borders, which doubled them (Issue #352)", () => {
+    // The shared rules' shadows stay: the stuck heads' bottom
+    // line and today's accent bar, which these rules leave alone.
+    expect(block.slice(block.indexOf(".app-shell .day-rows.date-pinned"))).not.toContain(
+      "box-shadow",
+    );
+    expect(css).toContain(
+      ".rows-table tbody tr.is-today > .date-cell {\n    box-shadow: inset 3px 0 0 var(--accent);",
     );
   });
 
