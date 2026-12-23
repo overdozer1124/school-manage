@@ -62,6 +62,12 @@ import type {
  * fields, the time in its time. A title-only trip and a
  * provisional of a purpose-less kind (leave) never open it
  * (cells.tsx decides).
+ *
+ * An entry whose person is already settled — a trip or leave made
+ * from a roster name typed in the cell — opens on the step after
+ * the person (Issue #335), so the name is never asked for twice.
+ * The person step stays in the list, and its heading leads back
+ * to it.
  */
 
 export interface QuickPopoverTarget {
@@ -212,6 +218,22 @@ export function popoverSteps(target: QuickPopoverTarget, bootstrap: BootstrapDat
   return steps;
 }
 
+/** Whether the entry's person is already settled: an absence has
+ *  its holder, an event at least one assignee (Issue #335). */
+function isPersonSettled(target: QuickPopoverTarget): boolean {
+  return target.subjectKind === "absence"
+    ? stringField(target.record, "staffId") !== null
+    : assigneesOf(target.record).length > 0;
+}
+
+/** The step the popover opens on (Issue #335): the one after a
+ *  leading person step when the person is already settled, else
+ *  the first. A person step with nothing after it, or one that is
+ *  not first in the template, is not passed over. */
+export function initialStepIndex(target: QuickPopoverTarget, steps: PopStep[]): number {
+  return steps[0]?.kind === "person" && steps.length > 1 && isPersonSettled(target) ? 1 : 0;
+}
+
 export function QuickPopover({
   target,
   bootstrap,
@@ -235,7 +257,7 @@ export function QuickPopover({
 }) {
   const steps = popoverSteps(target, bootstrap);
   const [record, setRecord] = useState(target.record);
-  const [stepIndex, setStepIndex] = useState(0);
+  const [stepIndex, setStepIndex] = useState(() => initialStepIndex(target, steps));
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [placement, setPlacement] = useState({ up: false, right: false });
@@ -301,10 +323,15 @@ export function QuickPopover({
     });
   }, []);
 
-  // An outside click closes the popover, like Esc (6.5).
+  // An outside click closes the popover, like Esc (6.5). The
+  // time step's clock dial floats at the page root (Issue #333),
+  // outside the popover's own box: a press on it is a press
+  // inside the popover's business, not outside it.
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) onClose();
+      const target = e.target as Node;
+      if (target instanceof Element && target.closest(".clock-picker-overlay")) return;
+      if (rootRef.current && !rootRef.current.contains(target)) onClose();
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
@@ -627,6 +654,40 @@ export function QuickPopover({
       .slice(0, 8);
   })();
 
+  // The roster as a checklist (Issue #335): everyone with a name,
+  // narrowed by the typed text the way the suggestions are.
+  const roster = staff.filter((s) => {
+    const name = normalizeName(s.name as string);
+    return name !== "" && name.includes(normalizeName(personText));
+  });
+
+  const isChosen = (staffId: string): boolean =>
+    subjectKind === "event"
+      ? people.some((p) => p.kind === "staff" && p.staffId === staffId)
+      : holderId === staffId;
+
+  /** A roster checkbox was pressed: only the step's draft changes,
+   *  and the step's confirm saves it as ever. An absence has one
+   *  holder, so its boxes act like radio buttons — another person's
+   *  box switches the holder, the holder's own box does nothing. */
+  const toggleRoster = (staffId: string) => {
+    if (subjectKind === "event") {
+      if (isChosen(staffId)) {
+        setPeople((cur) => cur.filter((p) => p.kind !== "staff" || p.staffId !== staffId));
+        return;
+      }
+      setPeople((cur) => [...cur, { kind: "staff", staffId, role: target.template.personLabel }]);
+    } else {
+      if (isChosen(staffId)) return;
+      setHolderId(staffId);
+    }
+    // The typed text has served its purpose, as when a suggestion
+    // is chosen: left behind, a later Enter in the field would add
+    // it as one more name.
+    setPersonText("");
+    setPersonHi(0);
+  };
+
   /** The assignee a typed (or highlighted) name stands for: a
    *  roster match becomes a staff assignee, any other name stays
    *  free text on an event; an absence's holder must be on the
@@ -865,6 +926,33 @@ export function QuickPopover({
                     >
                       {s.name}
                     </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {roster.length > 0 && (
+              <ul
+                className="quick-roster"
+                aria-label="名簿から選ぶ"
+                onKeyDown={(e) => {
+                  // Enter confirms the step from the checklist too
+                  // (6.5); Space is the checkbox's own key.
+                  if (!isCommitEnter(e)) return;
+                  e.preventDefault();
+                  void goNext();
+                }}
+              >
+                {roster.map((s) => (
+                  <li key={s.id}>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={isChosen(s.id)}
+                        disabled={busy}
+                        onChange={() => toggleRoster(s.id)}
+                      />
+                      <span>{s.name}</span>
+                    </label>
                   </li>
                 ))}
               </ul>

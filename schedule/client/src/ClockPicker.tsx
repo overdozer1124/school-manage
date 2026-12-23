@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { isCommitEnter } from "./cells";
 
 /**
@@ -27,9 +28,9 @@ import { isCommitEnter } from "./cells";
 
 /** The dial box alone: the current value, the ring of hour or
  *  minute buttons, and the hour/minute switch. Stateless about
- *  where it lives — ClockPicker opens it under its text field,
- *  and the daily-value cell editor floats it beside the cell in
- *  an overlay (Issue #192). */
+ *  where it lives — ClockPicker floats it under its 時計盤
+ *  button (Issue #333), and the daily-value cell editor floats
+ *  it beside the cell (Issue #192), both in a fixed overlay. */
 export function ClockDial({
   value,
   onChange,
@@ -180,8 +181,113 @@ export function ClockPicker({
   autoFocus?: boolean;
   disabled?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  // The dial floats over the page (Issue #333), so opening it
+  // never grows the row or the box the picker sits in. Its
+  // position is fixed when it opens, measured from the 時計盤
+  // button exactly as the daily-value cell editor places its own
+  // dial (cells.tsx, Issue #192).
+  const [dial, setDial] = useState<{ x: number; y: number } | null>(null);
   const [text, setText] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+
+  /** Closes the dial and hands focus back to the 時計盤 button
+   *  (PR #193's rule): the dial's buttons hold focus while it is
+   *  open, so without this the focus falls to the page body when
+   *  the dial goes away and Esc and Tab stop reaching the form. */
+  const closeDialRef = useRef(() => {});
+  const closeDial = () => {
+    setDial(null);
+    buttonRef.current?.focus({ preventScroll: true });
+  };
+  closeDialRef.current = closeDial;
+
+  const toggleDial = () => {
+    if (dial) {
+      closeDial();
+      return;
+    }
+    const button = buttonRef.current;
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    const width = 268;
+    const height = 348;
+    const x = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const y =
+      rect.bottom + 6 + height <= window.innerHeight
+        ? rect.bottom + 6
+        : Math.max(8, rect.top - height - 6);
+    setDial({ x, y });
+  };
+
+  // While the dial is open: a scroll anywhere would leave the
+  // fixed dial behind, detached from its button, so it closes
+  // instead (as the cell editor's dial does); and a primary press
+  // outside both the dial and this picker's own field closes it.
+  // A press on the picker itself is left alone, so the 時計盤
+  // button's own click still toggles the dial.
+  const isOpen = dial !== null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const onScroll = () => closeDialRef.current();
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (overlayRef.current?.contains(target)) return;
+      if (rootRef.current?.contains(target)) return;
+      closeDialRef.current();
+    };
+    window.addEventListener("scroll", onScroll, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [isOpen]);
+
+  /** Keys inside the floating dial: Esc closes the dial alone —
+   *  never the dialog or cell editor around the picker — and Tab
+   *  cycles within the dial. The dial stands outside any dialog's
+   *  own box (it is portaled to the page), so a surrounding focus
+   *  trap would otherwise pull Tab straight out of it. */
+  const onOverlayKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeDial();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const items = Array.from(
+      e.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled])"),
+    );
+    if (items.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const current = document.activeElement;
+    const index = current instanceof HTMLElement ? items.indexOf(current) : -1;
+    const next =
+      index === -1
+        ? e.shiftKey
+          ? items[items.length - 1]
+          : items[0]
+        : items[(index + (e.shiftKey ? -1 : 1) + items.length) % items.length];
+    next?.focus();
+  };
+
+  /** Tab from the 時計盤 button steps into the open dial, where
+   *  the dial would have come next had it stood in the page. */
+  const onButtonKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!dial || e.key !== "Tab" || e.shiftKey) return;
+    const first = overlayRef.current?.querySelector<HTMLElement>("button:not([disabled])");
+    if (!first) return;
+    e.preventDefault();
+    e.stopPropagation();
+    first.focus();
+  };
 
   /** Settles the typed text: a HH:MM entry (or an empty one)
    *  goes through onChange in normalized form; anything else is
@@ -204,7 +310,7 @@ export function ClockPicker({
   };
 
   return (
-    <div className="clock-picker">
+    <div className="clock-picker" ref={rootRef}>
       <span className="clock-picker-label">{label}</span>
       <div className="clock-picker-row">
         <input
@@ -229,11 +335,13 @@ export function ClockPicker({
           }}
         />
         <button
+          ref={buttonRef}
           type="button"
           aria-label={`${label}を時計盤で選ぶ`}
-          aria-expanded={open}
+          aria-expanded={isOpen}
           disabled={disabled}
-          onClick={() => setOpen((v) => !v)}
+          onClick={toggleDial}
+          onKeyDown={onButtonKeyDown}
         >
           時計盤
         </button>
@@ -249,7 +357,18 @@ export function ClockPicker({
           </button>
         )}
       </div>
-      {open && <ClockDial value={value} onChange={onChange} onClose={() => setOpen(false)} />}
+      {dial &&
+        createPortal(
+          <div
+            ref={overlayRef}
+            className="clock-picker-overlay"
+            style={{ left: dial.x, top: dial.y }}
+            onKeyDown={onOverlayKeyDown}
+          >
+            <ClockDial value={value} onChange={onChange} onClose={closeDial} />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

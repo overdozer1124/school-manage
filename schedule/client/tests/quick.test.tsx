@@ -5,6 +5,12 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { ClockPicker } from "../src/ClockPicker";
+import {
+  initialStepIndex,
+  popoverSteps,
+  QuickPopover,
+  type QuickPopoverTarget,
+} from "../src/QuickPopover";
 import type { ScheduleApi } from "../src/api";
 import type { BootstrapData, EventValueData, RangeData, RangeDayData } from "../src/types";
 
@@ -423,6 +429,12 @@ async function createEventWithPopover(title: string) {
   return screen.findByRole("dialog", { name: `${title}のクイック入力` });
 }
 
+/** The person step's list of the people chosen so far — the
+ *  roster checklist beside it carries the same names. */
+function chosenPeople(dialog: HTMLElement): HTMLElement {
+  return within(dialog).getByRole("list", { name: "選んだ担当者" });
+}
+
 describe("quick-entry popover (Issue #36)", () => {
   it("saves each step as it is confirmed, and closing midway keeps what was saved", async () => {
     const { calls, state } = await renderApp();
@@ -432,7 +444,7 @@ describe("quick-entry popover (Issue #36)", () => {
     const personInput = within(dialog).getByLabelText("担当者");
     fireEvent.change(personInput, { target: { value: "田中" } });
     fireEvent.keyDown(personInput, { key: "Enter", ctrlKey: true });
-    expect(within(dialog).getByText("田中一郎")).toBeInTheDocument();
+    expect(within(chosenPeople(dialog)).getByText("田中一郎")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("担当者")).toBeInTheDocument();
     expect(calls.updateEvent).toHaveLength(0);
 
@@ -476,8 +488,8 @@ describe("quick-entry popover (Issue #36)", () => {
     fireEvent.keyDown(personInput, { key: "Enter", ctrlKey: true });
 
     // Both names are held on the step, and nothing has saved yet.
-    expect(within(dialog).getByText("佐藤花")).toBeInTheDocument();
-    expect(within(dialog).getByText("田中一郎")).toBeInTheDocument();
+    expect(within(chosenPeople(dialog)).getByText("佐藤花")).toBeInTheDocument();
+    expect(within(chosenPeople(dialog)).getByText("田中一郎")).toBeInTheDocument();
     expect(calls.updateEvent).toHaveLength(0);
 
     fireEvent.click(within(dialog).getByRole("button", { name: "次へ" }));
@@ -653,8 +665,8 @@ describe("quick-entry popover (Issue #36)", () => {
     ).toEqual(["出張者", "用務", "場所", "時間帯"]);
 
     // The purpose step: typing the 用務 and pressing Enter saves
-    // it and moves to the location step.
-    fireEvent.click(within(dialog).getByRole("button", { name: /用務/ }));
+    // it and moves to the location step. The popover opens on it,
+    // the person being settled already (Issue #335).
     const purposeInput = await within(dialog).findByLabelText("用務");
     fireEvent.change(purposeInput, { target: { value: "県教委 研修会" } });
     fireEvent.keyDown(purposeInput, { key: "Enter" });
@@ -957,6 +969,217 @@ describe("quick-entry popover (Issue #36)", () => {
     expect(clockSave(calls)).toBeUndefined();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
+
+  it("the time step's floating dial picks without closing the popover (Issue #333)", async () => {
+    await renderApp();
+    const dialog = await createEventWithPopover("運動会");
+    await openClockStep(dialog);
+    const dialButton = within(dialog).getByRole("button", { name: "開始を時計盤で選ぶ" });
+    fireEvent.click(dialButton);
+    // The dial floats at the page root, outside the popover's box.
+    const overlay = document.querySelector(".clock-picker-overlay") as HTMLElement;
+    expect(overlay).toBeInTheDocument();
+    expect(dialog.contains(overlay)).toBe(false);
+    // A press on the dial is no press outside the popover.
+    const hour = within(overlay).getByRole("button", { name: "9時" });
+    fireEvent.pointerDown(hour, { button: 0 });
+    fireEvent.click(hour);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("開始（直接入力）")).toHaveValue("09:00");
+    // Esc on the dial closes the dial alone: the popover stays,
+    // and the focus is back on the 時計盤 button.
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    expect(document.querySelector(".clock-picker-overlay")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(document.activeElement).toBe(dialButton);
+  });
+});
+
+describe("the person step (Issue #335)", () => {
+  const templateOf = (bootstrap: BootstrapData, key: string) =>
+    bootstrap.kindTemplates.find((t) => t.key === key)!;
+
+  const tripTarget = (bootstrap: BootstrapData, staffId: string | null): QuickPopoverTarget => ({
+    subjectKind: "absence",
+    template: templateOf(bootstrap, "business_trip"),
+    record: {
+      id: "absence-1",
+      revision: 1,
+      staffId,
+      fromDate: DATE,
+      toDate: DATE,
+      time: { kind: "all_day" },
+      kind: "business_trip",
+      certainty: "confirmed",
+    },
+  });
+
+  const eventTarget = (bootstrap: BootstrapData, assignees: unknown[]): QuickPopoverTarget => ({
+    subjectKind: "event",
+    template: templateOf(bootstrap, "event"),
+    record: {
+      id: "event-1",
+      revision: 1,
+      title: "運動会",
+      kind: "event",
+      startsOn: DATE,
+      endsOn: DATE,
+      time: { kind: "all_day" },
+      assignees,
+    },
+  });
+
+  function renderPopover(makeTarget: (bootstrap: BootstrapData) => QuickPopoverTarget) {
+    const bootstrap = makeBootstrap();
+    const fake = makeFakeApi(bootstrap);
+    render(
+      <QuickPopover
+        target={makeTarget(bootstrap)}
+        bootstrap={bootstrap}
+        api={fake.api}
+        onSaved={() => {}}
+        onUnauthorizedError={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    return { ...fake, dialog: screen.getByRole("dialog") };
+  }
+
+  const box = (dialog: HTMLElement, name: string) => within(dialog).getByRole("checkbox", { name });
+  const head = (dialog: HTMLElement, name: string) => within(dialog).getByRole("button", { name });
+
+  it("a trip made from a roster name opens on the step after the person", async () => {
+    const { calls } = await renderApp();
+    const movementCell = cell(DATE, 1);
+    fireEvent.click(movementCell);
+    const input = within(movementCell).getByLabelText(/職員動静の入力/);
+    fireEvent.change(input, { target: { value: "田中一郎" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    const dialog = await screen.findByRole("dialog", { name: "田中一郎のクイック入力" });
+
+    expect(head(dialog, "2. 用務")).toHaveAttribute("aria-current", "step");
+    expect(within(dialog).getByLabelText("用務")).toHaveFocus();
+
+    // The person step still stands, and shows the current holder.
+    fireEvent.click(head(dialog, "1. 出張者"));
+    await waitFor(() => expect(head(dialog, "1. 出張者")).toHaveAttribute("aria-current", "step"));
+    expect(within(dialog).getByText("現在：田中一郎")).toBeInTheDocument();
+    expect(box(dialog, "田中一郎")).toBeChecked();
+    expect(calls.updateAbsence).toHaveLength(0);
+  });
+
+  it("an entry with no person yet opens on the person step", () => {
+    const { dialog } = renderPopover((b) => tripTarget(b, null));
+    expect(head(dialog, "1. 出張者")).toHaveAttribute("aria-current", "step");
+    cleanup();
+    const event = renderPopover((b) => eventTarget(b, []));
+    expect(head(event.dialog, "1. 担当者")).toHaveAttribute("aria-current", "step");
+  });
+
+  it("an event with an assignee opens on the step after the person", () => {
+    const { dialog } = renderPopover((b) =>
+      eventTarget(b, [{ kind: "free_text", name: "外部講師", role: "担当者" }]),
+    );
+    expect(head(dialog, "2. 場所")).toHaveAttribute("aria-current", "step");
+    expect(head(dialog, "1. 担当者")).toBeInTheDocument();
+  });
+
+  it("only a leading person step with a step after it is passed over", () => {
+    const bootstrap = makeBootstrap();
+    const startOf = (target: QuickPopoverTarget) =>
+      initialStepIndex(target, popoverSteps(target, bootstrap));
+    const withSteps = (steps: QuickPopoverTarget["template"]["steps"]): QuickPopoverTarget => {
+      const target = tripTarget(bootstrap, "staff-1");
+      return { ...target, template: { ...target.template, steps } };
+    };
+    expect(startOf(withSteps([{ kind: "person" }, { kind: "time" }]))).toBe(1);
+    expect(startOf(withSteps([{ kind: "person" }]))).toBe(0);
+    expect(startOf(withSteps([{ kind: "time" }, { kind: "person" }]))).toBe(0);
+    expect(startOf(tripTarget(bootstrap, ""))).toBe(0);
+    // A provisional trip has an assignee but no person step (Issue #200).
+    expect(
+      startOf({
+        ...eventTarget(bootstrap, [{ kind: "free_text", name: "山田太郎", role: "出張者" }]),
+        template: templateOf(bootstrap, "business_trip"),
+      }),
+    ).toBe(0);
+  });
+
+  it("an event's checklist adds and removes people, saved by the confirm", async () => {
+    const { calls, dialog } = renderPopover((b) => eventTarget(b, []));
+    fireEvent.click(box(dialog, "田中一郎"));
+    fireEvent.click(box(dialog, "佐藤花"));
+    expect(box(dialog, "田中一郎")).toBeChecked();
+    expect(box(dialog, "佐藤花")).toBeChecked();
+    expect(within(chosenPeople(dialog)).getAllByRole("listitem")).toHaveLength(2);
+    expect(calls.updateEvent).toHaveLength(0);
+
+    fireEvent.click(head(dialog, "次へ"));
+    await waitFor(() => expect(calls.updateEvent).toHaveLength(1));
+    expect(calls.updateEvent[0]?.event["assignees"]).toEqual([
+      { kind: "staff", staffId: "staff-1", role: "担当者" },
+      { kind: "staff", staffId: "staff-2", role: "担当者" },
+    ]);
+
+    // Back on the step, clearing a box takes the person out; the
+    // heading's jump saves the step as it leaves.
+    await within(dialog).findByLabelText("場所");
+    fireEvent.click(head(dialog, "1. 担当者"));
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "田中一郎" }));
+    expect(box(dialog, "田中一郎")).not.toBeChecked();
+    fireEvent.click(head(dialog, "3. 時間"));
+    await waitFor(() => expect(calls.updateEvent).toHaveLength(2));
+    expect(calls.updateEvent[1]?.event["assignees"]).toEqual([
+      { kind: "staff", staffId: "staff-2", role: "担当者" },
+    ]);
+  });
+
+  it("the checklist leaves an event's free-text people alone", async () => {
+    const guest = { kind: "free_text", name: "外部講師", role: "担当者" };
+    const { calls, dialog } = renderPopover((b) => eventTarget(b, [guest]));
+    fireEvent.click(head(dialog, "1. 担当者"));
+    fireEvent.click(await within(dialog).findByRole("checkbox", { name: "佐藤花" }));
+    expect(within(dialog).queryByRole("checkbox", { name: "外部講師" })).not.toBeInTheDocument();
+    expect(within(chosenPeople(dialog)).getByText("外部講師")).toBeInTheDocument();
+    // Enter on the checklist confirms the step, like the field's.
+    fireEvent.keyDown(box(dialog, "佐藤花"), { key: "Enter" });
+    await waitFor(() => expect(calls.updateEvent).toHaveLength(1));
+    expect(calls.updateEvent[0]?.event["assignees"]).toEqual([
+      guest,
+      { kind: "staff", staffId: "staff-2", role: "担当者" },
+    ]);
+  });
+
+  it("an absence's checklist holds one person and switches between them", async () => {
+    const { calls, dialog } = renderPopover((b) => tripTarget(b, null));
+    fireEvent.click(box(dialog, "田中一郎"));
+    expect(within(dialog).getByText("現在：田中一郎")).toBeInTheDocument();
+    fireEvent.click(box(dialog, "佐藤花"));
+    expect(box(dialog, "佐藤花")).toBeChecked();
+    expect(box(dialog, "田中一郎")).not.toBeChecked();
+    // The holder's own box does not go back to undecided.
+    fireEvent.click(box(dialog, "佐藤花"));
+    expect(box(dialog, "佐藤花")).toBeChecked();
+    expect(calls.updateAbsence).toHaveLength(0);
+
+    fireEvent.click(head(dialog, "次へ"));
+    await waitFor(() => expect(calls.updateAbsence).toHaveLength(1));
+    expect(calls.updateAbsence[0]?.absence["staffId"]).toBe("staff-2");
+  });
+
+  it("the typed text narrows the checklist, and a check clears it", () => {
+    const { dialog } = renderPopover((b) => eventTarget(b, []));
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(2);
+    const input = within(dialog).getByLabelText("担当者");
+    fireEvent.change(input, { target: { value: "佐藤" } });
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(1);
+    fireEvent.click(box(dialog, "佐藤花"));
+    // Left in the field, the text would be added as a free-text
+    // name by the next Enter.
+    expect(input).toHaveValue("");
+    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(2);
+    expect(box(dialog, "佐藤花")).toBeChecked();
+  });
 });
 
 describe("clock picker (Issue #36)", () => {
@@ -1034,5 +1257,115 @@ describe("clock picker (Issue #36)", () => {
     expect(onChange).toHaveBeenLastCalledWith("09:30");
     expect(onEnter).toHaveBeenCalledTimes(1);
     expect(onEnter).toHaveBeenCalledWith("09:30");
+  });
+});
+
+describe("clock picker floats its dial (Issue #333)", () => {
+  function Harness({ onOuterKey }: { onOuterKey?: () => void }) {
+    const [value, setValue] = useState("");
+    return (
+      <div onKeyDown={onOuterKey}>
+        <ClockPicker label="開始" value={value} onChange={setValue} />
+        <button type="button">外のボタン</button>
+      </div>
+    );
+  }
+  const dialButton = () => screen.getByRole("button", { name: "開始を時計盤で選ぶ" });
+  const overlay = () => document.querySelector(".clock-picker-overlay") as HTMLElement | null;
+
+  it("opens the dial in an overlay outside the picker, not under its field", () => {
+    render(<Harness />);
+    fireEvent.click(dialButton());
+    const box = overlay();
+    expect(box).toBeInTheDocument();
+    expect(box?.parentElement).toBe(document.body);
+    expect(box?.querySelector(".clock-dial-box")).not.toBeNull();
+    const picker = document.querySelector(".clock-picker") as HTMLElement;
+    expect(picker.querySelector(".clock-dial-box")).toBeNull();
+    expect(dialButton()).toHaveAttribute("aria-expanded", "true");
+    // A second press on the button closes it again.
+    fireEvent.click(dialButton());
+    expect(overlay()).not.toBeInTheDocument();
+    expect(dialButton()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps the dial on screen at the edges: clamped left and opened above", () => {
+    render(<Harness />);
+    const rect = { left: 2000, right: 2060, top: 700, bottom: 724, width: 60, height: 24 };
+    vi.spyOn(dialButton(), "getBoundingClientRect").mockReturnValue({
+      ...rect,
+      x: rect.left,
+      y: rect.top,
+      toJSON: () => rect,
+    } as DOMRect);
+    fireEvent.click(dialButton());
+    const box = overlay() as HTMLElement;
+    expect(box.style.left).toBe(`${window.innerWidth - 268 - 8}px`);
+    // No room below the button: the dial opens above it.
+    expect(box.style.top).toBe(`${Math.max(8, 700 - 348 - 6)}px`);
+  });
+
+  it("Esc on the dial closes the dial alone and hands focus to the button", () => {
+    const outer = vi.fn();
+    render(<Harness onOuterKey={outer} />);
+    fireEvent.click(dialButton());
+    // Picking the hour moves the focus onto the dial's face.
+    fireEvent.click(within(overlay() as HTMLElement).getByRole("button", { name: "9時" }));
+    expect(overlay()?.contains(document.activeElement)).toBe(true);
+    const docKey = vi.fn();
+    document.addEventListener("keydown", docKey);
+    try {
+      fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    } finally {
+      document.removeEventListener("keydown", docKey);
+    }
+    expect(overlay()).not.toBeInTheDocument();
+    expect(outer).not.toHaveBeenCalled();
+    expect(docKey).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(dialButton());
+    expect(screen.getByLabelText("開始（直接入力）")).toHaveValue("09:00");
+  });
+
+  it("a press outside closes the dial; a press on the dial or the picker does not", () => {
+    render(<Harness />);
+    fireEvent.click(dialButton());
+    fireEvent.pointerDown(within(overlay() as HTMLElement).getByRole("button", { name: "9時" }), {
+      button: 0,
+    });
+    expect(overlay()).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByLabelText("開始（直接入力）"), { button: 0 });
+    expect(overlay()).toBeInTheDocument();
+    // A secondary press (a context menu) leaves it open too.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "外のボタン" }), { button: 2 });
+    expect(overlay()).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "外のボタン" }), { button: 0 });
+    expect(overlay()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(dialButton());
+  });
+
+  it("the dial's close button and a scroll close it, the focus back on the button", () => {
+    render(<Harness />);
+    fireEvent.click(dialButton());
+    fireEvent.click(within(overlay() as HTMLElement).getByRole("button", { name: "閉じる" }));
+    expect(overlay()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(dialButton());
+    fireEvent.click(dialButton());
+    fireEvent.scroll(window);
+    expect(overlay()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(dialButton());
+  });
+
+  it("Tab from the button steps into the dial and cycles inside it", () => {
+    render(<Harness />);
+    fireEvent.click(dialButton());
+    dialButton().focus();
+    fireEvent.keyDown(dialButton(), { key: "Tab" });
+    const box = overlay() as HTMLElement;
+    const buttons = Array.from(box.querySelectorAll("button"));
+    expect(document.activeElement).toBe(buttons[0]);
+    fireEvent.keyDown(buttons[0] as Element, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(buttons[buttons.length - 1]);
+    fireEvent.keyDown(buttons[buttons.length - 1] as Element, { key: "Tab" });
+    expect(document.activeElement).toBe(buttons[0]);
   });
 });

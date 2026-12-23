@@ -4,13 +4,21 @@ import { readLocal, writeLocal } from "./local";
 import type { RangeData, ViewDefinitionData } from "./types";
 
 /**
- * Personal column widths (Issue #320): a person whose
- * permissions do not carry view.layout (a Viewer) may still
- * drag the rows table's heading edges — the view columns'
- * (#223) and the dated column's (#315) — and the width then
- * stays on this device only, in localStorage, never on the
- * server. The school-shared widths stay the server's, set by
- * Admin / Editor as before.
+ * Personal column widths (Issue #320, #332): dragging the rows
+ * table's heading edges — the view columns' (#223) and the
+ * dated column's (#315) — always keeps the width as a personal
+ * one, whatever the person's permissions (Issue #332): it stays
+ * on this device only, in localStorage, never on the server.
+ * The school-shared widths stay the server's, changed only from
+ * the settings screen's number inputs.
+ *
+ * Per account (Issue #332): the widths are kept under a key that
+ * names the signed-in account (the bootstrap's userId), so two
+ * accounts on one device never see or clear each other's
+ * widths. Until the account is known nothing is read or
+ * written. The older per-device key (schedule.columnWidths.v1)
+ * may hold another account's widths, so it is never read nor
+ * carried over.
  *
  * Reading: wherever a width is read on the staff screen, a
  * personal width for the view (and column) wins over the
@@ -20,20 +28,24 @@ import type { RangeData, ViewDefinitionData } from "./types";
  * table, the year table and the calendar's day table all read
  * the same widths through their usual readers
  * (effectiveColumnWidth / dateColumnWidthOf), clamped as any
- * stored width is. A school-shared save by Admin / Editor never
- * clears the personal widths (Issue #329); only the display
- * panel's reset does.
+ * stored width is. A school-shared save never clears the
+ * personal widths (Issue #329); only the display panel's reset
+ * does, and only the current account's.
  *
  * Staff screen only, like the #276 display preferences: the
  * public screen (PublicApp) never reads or writes this key.
  *
- * Stored as one JSON object per device:
+ * Stored as one JSON object per account on the device:
  *   { "<viewId>": { "columns": { "<columnId>": 180 }, "date": 120 } }
  * — the column widths per view and column, the dated width per
  * view. A damaged or foreign value falls back to "no personal
  * widths" entry by entry, the way #276's restore does.
  */
-export const PERSONAL_COLUMN_WIDTH_KEY = "schedule.columnWidths.v1";
+export const PERSONAL_COLUMN_WIDTH_KEY_PREFIX = "schedule.columnWidths.v2:";
+
+/** The localStorage key of one account's personal widths. */
+export const personalColumnWidthKey = (userId: string) =>
+  `${PERSONAL_COLUMN_WIDTH_KEY_PREFIX}${encodeURIComponent(userId)}`;
 
 export interface PersonalViewWidths {
   columns: Record<string, number>;
@@ -53,13 +65,13 @@ const isWidth = (value: unknown): value is number =>
 const clampStoredColumnWidth = (width: number) =>
   Math.min(COLUMN_WIDTH_MAX, Math.max(NARROW_COLUMN_WIDTH_FLOOR, Math.round(width)));
 
-/** The personal widths kept on this device, read defensively:
- *  any value that is not a finite number is dropped, a broken
- *  JSON reads as none. */
-export function restorePersonalWidths(): PersonalWidths {
+/** The account's personal widths kept on this device, read
+ *  defensively: any value that is not a finite number is
+ *  dropped, a broken JSON reads as none. */
+export function restorePersonalWidths(userId: string): PersonalWidths {
   const result: PersonalWidths = {};
   try {
-    const saved: unknown = JSON.parse(readLocal(PERSONAL_COLUMN_WIDTH_KEY) ?? "null");
+    const saved: unknown = JSON.parse(readLocal(personalColumnWidthKey(userId)) ?? "null");
     if (!isObject(saved)) return result;
     for (const [viewId, entry] of Object.entries(saved)) {
       if (!isObject(entry)) continue;
@@ -117,16 +129,39 @@ export function withPersonalWidths(range: RangeData, widths: PersonalWidths): Ra
   return view === range.view ? range : { ...range, view };
 }
 
-/** The personal widths of this device, as state: saving and
- *  clearing write through to localStorage at once. */
-export function usePersonalColumnWidths() {
-  const [widths, setWidths] = useState<PersonalWidths>(restorePersonalWidths);
+interface AccountWidths {
+  userId: string | null;
+  widths: PersonalWidths;
+}
+
+const readAccount = (userId: string | null): AccountWidths => ({
+  userId,
+  widths: userId === null ? {} : restorePersonalWidths(userId),
+});
+
+/** The signed-in account's personal widths on this device, as
+ *  state: saving and clearing write through to that account's
+ *  localStorage key at once. With no account yet (null) there
+ *  are no widths and saving does nothing; when the account
+ *  changes, its own widths are read afresh. */
+export function usePersonalColumnWidths(userId: string | null) {
+  const [state, setState] = useState<AccountWidths>(() => readAccount(userId));
+  // Another account (or the first one known): read its widths
+  // during the render, so no frame shows the previous account's.
+  let current = state;
+  if (state.userId !== userId) {
+    current = readAccount(userId);
+    setState(current);
+  }
 
   const update = useCallback((change: (prev: PersonalWidths) => PersonalWidths) => {
-    setWidths((prev) => {
-      const next = change(prev);
-      if (next !== prev) writeLocal(PERSONAL_COLUMN_WIDTH_KEY, JSON.stringify(next));
-      return next;
+    setState((prev) => {
+      // The widths are written under the account they belong to.
+      if (prev.userId === null) return prev;
+      const next = change(prev.widths);
+      if (next === prev.widths) return prev;
+      writeLocal(personalColumnWidthKey(prev.userId), JSON.stringify(next));
+      return { userId: prev.userId, widths: next };
     });
   }, []);
 
@@ -167,5 +202,5 @@ export function usePersonalColumnWidths() {
     [update],
   );
 
-  return { widths, saveColumn, saveDate, clearAll };
+  return { widths: current.widths, saveColumn, saveDate, clearAll };
 }

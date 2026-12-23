@@ -22,7 +22,12 @@ import type {
   ViewDefinitionData,
 } from "../src/types";
 
-afterEach(cleanup);
+// A drag on the staff screen keeps a personal width in
+// localStorage (Issue #332); no test may inherit another's.
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 /**
  * Column widths (Issue #223): the width a view's column
@@ -534,8 +539,8 @@ describe("the rows table's column widths (Issue #223)", () => {
   });
 });
 
-describe("the table drag and the settings screen together (Issue #223)", () => {
-  it("a width dragged on the table is the width the settings form opens with", async () => {
+describe("the table drag and the settings screen together (Issue #223, #332)", () => {
+  it("a width dragged on the table stays personal: the school's width and the settings form keep theirs", async () => {
     const api = createDevApi();
     render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
@@ -548,15 +553,20 @@ describe("the table drag and the settings screen together (Issue #223)", () => {
     fireEvent.pointerDown(handle, { clientX: 100, clientY: 10, button: 0, pointerType: "mouse" });
     fireEvent.pointerMove(window, { clientX: 300, clientY: 10 });
     fireEvent.pointerUp(window);
-    // The drag saved through the adapter (the heading's
-    // measured width in this DOM is 0, so the saved width is
-    // the pointer's travel inside the column's bounds).
-    await waitFor(async () => {
-      const boot = await api.getBootstrap();
-      const view = boot.views.find((v) => v.id === "view-month-staff");
-      const events = view?.columns.find((c) => c.sourceKind === "event_category");
-      expect(events?.widthHint).toBe(200);
-    });
+    // The drag stands on the table as a personal width (the
+    // heading's measured width in this DOM is 0, so the width is
+    // the pointer's travel inside the column's bounds)…
+    await waitFor(() =>
+      expect(
+        (document.querySelectorAll(".rows-table colgroup col")[1] as HTMLElement | undefined)?.style
+          .width,
+      ).toBe("200px"),
+    );
+    // …and never reaches the school's view (Issue #332).
+    const boot = await api.getBootstrap();
+    const view = boot.views.find((v) => v.id === "view-month-staff");
+    const events = view?.columns.find((c) => c.sourceKind === "event_category");
+    expect(events?.widthHint).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
     const page = (await screen.findByRole("heading", { name: "設定" })).closest(
@@ -565,7 +575,8 @@ describe("the table drag and the settings screen together (Issue #223)", () => {
     const inPage = within(page);
     fireEvent.click(inPage.getByRole("button", { name: "表" }));
     fireEvent.click(inPage.getByRole("button", { name: "職員用月表" }));
-    expect((inPage.getByLabelText("行事の幅（px）") as HTMLInputElement).value).toBe("200");
+    // The settings form shows the school's width, still unset.
+    expect((inPage.getByLabelText("行事の幅（px）") as HTMLInputElement).value).toBe("");
   }, 20000);
 });
 

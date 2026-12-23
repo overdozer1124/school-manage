@@ -177,15 +177,17 @@ export function App({
   /** Tests observe the move to /platform/login after a logout. */
   onLogout?: () => void;
 }) {
-  // Personal column widths (Issue #320): kept on this device,
-  // laid over the range's view before any table reads it, and
-  // cleared from the display panel (#276's 初期値に戻す's side).
-  const personalWidths = usePersonalColumnWidths();
+  const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
+  // Personal column widths (Issue #320, #332): kept on this
+  // device per account (the bootstrap's userId), laid over the
+  // range's view before any table reads it, and cleared from the
+  // display panel (#276's 初期値に戻す's side). Until the bootstrap
+  // has named the account, nothing is read or written.
+  const personalWidths = usePersonalColumnWidths(bootstrap?.userId ?? null);
   const display = useTableDisplay({
     hasPersonalColumnWidths: hasPersonalWidths(personalWidths.widths),
     resetPersonalColumnWidths: personalWidths.clearAll,
   });
-  const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   // The latest bootstrap, for the undo history's labels (Issue
   // #224): the history is created once per API口, before the
   // first bootstrap lands, so it reads the names through here.
@@ -667,62 +669,15 @@ export function App({
   // unrelated table. The reader can also close them where
   // they stand.
 
-  // Column widths (Issue #223): the rows table's heading drag
-  // saves through the view.layout action, and the range is
-  // read again so the stored width is what stands. A width is
-  // part of the view's definition, so the bootstrap is read
-  // again too (as after a settings save, Issue #39): the
-  // settings screen seeds its form from it, and a form opened
-  // after a drag must show the dragged width, not the one the
-  // screen first loaded. The table is offered the drag only
-  // when the person's permissions carry view.layout, as the
-  // server judges it.
-  // A school-shared save never clears this device's personal
-  // widths (Issue #329): a personal width always stands over the
-  // school-shared one.
-  const saveColumnWidth = useCallback(
-    async (columnId: string, width: number) => {
-      if (!view) return;
-      try {
-        await api.updateViewColumnWidth({
-          viewId: view.id,
-          columnId,
-          widthHint: width,
-        });
-        setReloadTick((t) => t + 1);
-        setBootstrapTick((t) => t + 1);
-      } catch (e) {
-        handleError(e);
-        throw e;
-      }
-    },
-    [api, view, handleError],
-  );
-
-  // The dated column's width (Issue #315): the same save as a
-  // column's width, into the view's layout params — read back
-  // with the range and the bootstrap, so the settings form opened
-  // afterwards shows the dragged width.
-  const saveDateColumnWidth = useCallback(
-    async (width: number) => {
-      if (!view) return;
-      try {
-        await api.updateViewDateColumnWidth({ viewId: view.id, dateColumnWidth: width });
-        setReloadTick((t) => t + 1);
-        setBootstrapTick((t) => t + 1);
-      } catch (e) {
-        handleError(e);
-        throw e;
-      }
-    },
-    [api, view, handleError],
-  );
-
-  // A Viewer's drag (Issue #320): the width stays on this device
-  // only — no request reaches the server — and stands over the
-  // school-shared width from then on. The table reads it back at
-  // once through the range below, which clears the drag's own
-  // number as a landed server save does.
+  // Column widths (Issue #223, #315) by the heading drag: always
+  // a personal width (Issue #332), whatever the person's
+  // permissions — the width stays on this device for this account
+  // only, no request reaches the server, and it stands over the
+  // school-shared width from then on. The school-shared widths
+  // change only through the settings screen's number inputs
+  // (upsertViewDefinition). The table reads the personal width
+  // back at once through the range below, which clears the drag's
+  // own number.
   const { saveColumn: savePersonalColumn, saveDate: savePersonalDate } = personalWidths;
   const savePersonalColumnWidth = useCallback(
     async (columnId: string, width: number) => {
@@ -736,19 +691,9 @@ export function App({
     },
     [view, savePersonalDate],
   );
-  const canSaveSharedLayout = bootstrap?.permissions.includes("view.layout") ?? false;
   const columnResize = useMemo(
-    () =>
-      canSaveSharedLayout
-        ? { onSave: saveColumnWidth, onSaveDateWidth: saveDateColumnWidth }
-        : { onSave: savePersonalColumnWidth, onSaveDateWidth: savePersonalDateColumnWidth },
-    [
-      canSaveSharedLayout,
-      saveColumnWidth,
-      saveDateColumnWidth,
-      savePersonalColumnWidth,
-      savePersonalDateColumnWidth,
-    ],
+    () => ({ onSave: savePersonalColumnWidth, onSaveDateWidth: savePersonalDateColumnWidth }),
+    [savePersonalColumnWidth, savePersonalDateColumnWidth],
   );
 
   // The range as the tables read it (Issue #320): the personal
