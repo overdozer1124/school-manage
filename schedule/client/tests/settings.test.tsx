@@ -953,8 +953,10 @@ describe("settings page", () => {
     // The period's start is a clock picker now, not a browser
     // time input: the inner ring picks an afternoon hour.
     fireEvent.click(inPeriod.getByRole("button", { name: "開始を時計盤で選ぶ" }));
-    fireEvent.click(inPeriod.getByRole("button", { name: "13時" }));
-    fireEvent.click(inPeriod.getByRole("button", { name: "15分" }));
+    // The dial floats at the page root (Issue #333).
+    const overlay = within(document.querySelector(".clock-picker-overlay") as HTMLElement);
+    fireEvent.click(overlay.getByRole("button", { name: "13時" }));
+    fireEvent.click(overlay.getByRole("button", { name: "15分" }));
     expect(inPeriod.getByLabelText("開始（直接入力）")).toHaveValue("13:15");
     fireEvent.click(within(editor).getByRole("button", { name: "日課・時限を保存" }));
 

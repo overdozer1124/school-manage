@@ -324,10 +324,15 @@ export function QuickPopover({
     });
   }, []);
 
-  // An outside click closes the popover, like Esc (6.5).
+  // An outside click closes the popover, like Esc (6.5). The
+  // time step's clock dial floats at the page root (Issue #333),
+  // outside the popover's own box: a press on it is a press
+  // inside the popover's business, not outside it.
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) onClose();
+      const target = e.target as Node;
+      if (target instanceof Element && target.closest(".clock-picker-overlay")) return;
+      if (rootRef.current && !rootRef.current.contains(target)) onClose();
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
