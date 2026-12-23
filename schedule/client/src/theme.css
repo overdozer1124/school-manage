@@ -3427,13 +3427,17 @@ span.transposed-event.span-label-quiet {
 
 /* The dial floated beside a daily-value cell (Issue #192): the
  * table wraps clip what overflows them, so the dial is portaled
- * to the page and positioned fixed over the table instead. */
-.cell-clock-overlay {
+ * to the page and positioned fixed over the table instead. Every
+ * ClockPicker floats its dial the same way (Issue #333), so
+ * opening it never grows the row or the box around it. */
+.cell-clock-overlay,
+.clock-picker-overlay {
   position: fixed;
   z-index: 60;
 }
 
-.cell-clock-overlay .clock-dial-box {
+.cell-clock-overlay .clock-dial-box,
+.clock-picker-overlay .clock-dial-box {
   margin-top: 0;
   background: var(--surface);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
@@ -6894,12 +6898,6 @@ ul.sx-rows:not(.sx-panel) {
 .detail-time > .detail-label {
   margin: 0;
   min-width: 44px;
-}
-.detail-time .detail-grid:has(.clock-dial-box) {
-  flex-basis: 100%;
-}
-.detail-time .clock-dial-box {
-  flex-basis: 100%;
 }
 @media (max-width: 580px) {
   .detail-time .detail-grid,

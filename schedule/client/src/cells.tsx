@@ -214,6 +214,10 @@ export function useCloseOnOutsidePointer(active: boolean, onClose: () => void) {
       // .cell-active — but a press on it is a press inside this
       // editor: choosing a time must not end the cell's turn.
       if (target.closest(".cell-clock-overlay")) return;
+      // Likewise the dial a ClockPicker floats at the page root
+      // (Issue #333) — the detail modal's time fields, rendered
+      // inside the active cell, open theirs there.
+      if (target.closest(".clock-picker-overlay")) return;
       // A press on another activatable cell must not close this
       // editor: closing re-renders the table before the mouse is
       // released, and the browser then delivers the click to the
