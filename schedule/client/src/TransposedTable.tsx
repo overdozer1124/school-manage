@@ -308,8 +308,8 @@ export function TransposedTable({
   // where it changes, so a column's day number never stands
   // alone; a single month needs no such label.
   const multiMonth = range.from.slice(0, 7) !== range.to.slice(0, 7);
-  // The day columns' headings follow the rows tables' rule by
-  // the width each stands at (Issue #271 論点2): most stay small.
+  // The day columns' headings stand at the rows tables' one size
+  // too (Issue #271 論点2, #356).
   const headRef = useRef<HTMLDivElement | null>(null);
   useHeadingFit(headRef);
 

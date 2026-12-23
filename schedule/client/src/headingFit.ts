@@ -1,144 +1,81 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /**
- * The column headings' size (Issue #271): a heading speaks at
- * 18px, centred, where its column stands wide enough to carry
- * it; a column that stands narrow — under this width as the
- * screen draws it, or too narrow for its words at 18px — keeps
- * the 14px heading (ODN's decision 2026-12-19: 「実際に表示幅が
- * 狭い列はすべて14pxのまま」).
+ * The column headings' size (Issue #271, #356): a heading that
+ * stands across speaks at 18px whatever its column's width, and
+ * a column too narrow for its words is widened to hold them
+ * (ODN's decision 2026-12-24: 「横書きは全部18pxに揃え、狭い列は
+ * 少し広げる」). An upright heading (Issue #241) keeps the size
+ * it had: 14px in a column under this width, 18px in a wider one.
  */
 export const HEAD_NARROW_WIDTH = 100;
 
 /** The class that marks a column heading the rule judges. */
 export const COL_HEAD_CLASS = "col-head";
-/** The class a narrow column's heading is given (14px). */
+/** The class an upright heading in a narrow column is given (14px). */
 export const COL_HEAD_NARROW_CLASS = "col-head-narrow";
-/** The heading's words, measured against the column's room. */
+/** The words of a heading that stands across, on one line. */
 export const COL_HEAD_LABEL_CLASS = "col-head-label";
 
-/** The small and the large heading size, in px. */
-const SMALL = 14;
-const LARGE = 18;
+/** The least width each column needs for its heading to stand on
+ *  one line, by column id. An upright heading asks for none. */
+export type HeadNeeds = Readonly<Record<string, number>>;
 
-/**
- * Judges every column heading under `root` by the width its
- * column stands at (Issue #271). Each is measured at the small
- * size first: a column narrower than HEAD_NARROW_WIDTH keeps it.
- * A wider one takes the large size only when its words fit the
- * room the column has at the small size — measured on a hidden
- * copy of the words pinned to that room, inside the heading so
- * the table's own styles reach it, and never on the table, so a
- * heading the large size would widen in the automatic layout
- * cannot pass by widening its own column (Issue #271 review,
- * MUST 1). The copy keeps the heading's own wrapping: a heading
- * that stands on one line (the rows tables) must not overflow,
- * one that wraps (the transposed table's day: its date, weekday
- * and the day's names) must not need more lines than at the
- * small size (MUST 2). Reads and writes are batched, so the
- * layout is worked out a few times, not once per heading.
- */
+const NO_NEEDS: HeadNeeds = {};
+
+const headsOf = (root: HTMLElement) => [
+  ...root.querySelectorAll<HTMLElement>(`thead th.${COL_HEAD_CLASS}`),
+];
+
+/** Sizes the upright headings under `root` by the width their
+ *  column stands at, each measured at the small size first. The
+ *  headings that stand across are never made smaller. */
 export function fitHeadings(root: HTMLElement | null): void {
   if (!root) return;
-  const heads = [...root.querySelectorAll<HTMLElement>(`thead th.${COL_HEAD_CLASS}`)];
-  if (heads.length === 0) return;
-  // Write: every heading at the small size.
-  for (const head of heads) head.classList.add(COL_HEAD_NARROW_CLASS);
-  const theme = getComputedStyle(root);
-  const small = parseFloat(theme.getPropertyValue("--table-heading-small")) || SMALL;
-  const large = parseFloat(theme.getPropertyValue("--table-heading")) || LARGE;
-  // Read: each column's width and room at the small size.
-  const candidates: { head: HTMLElement; room: number; wrap: boolean; spacing: number }[] = [];
-  for (const head of heads) {
-    if (head.getBoundingClientRect().width < HEAD_NARROW_WIDTH) continue;
-    // An upright heading (Issue #241) is judged by its width alone.
-    if (head.querySelector(".v-head")) {
-      candidates.push({ head, room: -1, wrap: false, spacing: 0 });
-      continue;
-    }
-    const style = getComputedStyle(head);
-    const room =
-      head.clientWidth -
-      (parseFloat(style.paddingLeft) || 0) -
-      (parseFloat(style.paddingRight) || 0);
-    // The heading's letter spacing is set in em (0.04em): read
-    // at the small size, it is carried to each copy's own size,
-    // so the large copy spaces its letters as the large heading
-    // will (Issue #271 re-review, MUST 1).
-    const fontSize = parseFloat(style.fontSize) || SMALL;
-    const spacing = (parseFloat(style.letterSpacing) || 0) / fontSize;
-    candidates.push({ head, room, wrap: style.whiteSpace !== "nowrap", spacing });
+  const upright: HTMLElement[] = [];
+  for (const head of headsOf(root)) {
+    const stands = head.querySelector(".v-head") !== null;
+    head.classList.toggle(COL_HEAD_NARROW_CLASS, stands);
+    if (stands) upright.push(head);
   }
-  // Write: the hidden copies, at both sizes.
-  const probes = candidates.map((c) =>
-    c.room < 0
-      ? null
-      : {
-          small: probe(c.head, c.room, small, c.spacing),
-          large: probe(c.head, c.room, large, c.spacing),
-        },
-  );
-  // Read: whether the words fit at the large size.
-  const fits = candidates.map((c, i) => {
-    const p = probes[i];
-    if (!p) return true;
-    if (p.large.scrollWidth > p.large.clientWidth + 0.5) return false;
-    if (!c.wrap) return true;
-    // As many lines as at the small size: the height grows by
-    // the sizes' ratio alone (a little slack for rounding).
-    return p.large.scrollHeight <= (p.small.scrollHeight * large) / small + 1;
-  });
-  // Write: the copies away, the large size where it fits.
-  for (const p of probes) {
-    p?.small.remove();
-    p?.large.remove();
-  }
-  candidates.forEach((c, i) => {
-    if (fits[i]) c.head.classList.remove(COL_HEAD_NARROW_CLASS);
-  });
+  const wide = upright.filter((h) => h.getBoundingClientRect().width >= HEAD_NARROW_WIDTH);
+  for (const head of wide) head.classList.remove(COL_HEAD_NARROW_CLASS);
 }
 
-/** The class of a heading's hidden copy (kept out of the copy itself). */
-const PROBE_CLASS = "col-head-probe";
-
 /**
- * A hidden copy of a heading's words, `room` px wide at `size`
- * px, standing inside the heading — out of the table's flow —
- * with the heading's own wrapping and its letter spacing
- * (`spacing`, in em).
+ * The width each column's heading needs, as a <col>'s width
+ * speaks: the words on one line at the size they are drawn at
+ * (the reader's own heading size of Issue #276 included), the
+ * cell's side padding, and the half of each collapsed border
+ * that lies inside the cell. The words never wrap, so their
+ * width does not depend on the column's — widening the column
+ * cannot change what was measured. The headings name their
+ * column in data-column-id; the year table's twelve blocks
+ * repeat them, and the widest counts.
  */
-function probe(head: HTMLElement, room: number, size: number, spacing: number): HTMLElement {
-  const box = document.createElement("div");
-  box.className = PROBE_CLASS;
-  box.setAttribute("aria-hidden", "true");
-  box.dataset["size"] = String(size);
-  Object.assign(box.style, {
-    position: "absolute",
-    visibility: "hidden",
-    pointerEvents: "none",
-    left: "0",
-    top: "0",
-    boxSizing: "content-box",
-    padding: "0",
-    border: "0",
-    width: `${Math.max(0, room)}px`,
-    fontSize: `${size}px`,
-    // In em of the copy's own size, as on the heading.
-    letterSpacing: `${spacing}em`,
-    whiteSpace: "inherit",
-    overflow: "hidden",
-  } satisfies Partial<CSSStyleDeclaration>);
-  const label = head.querySelector(`.${COL_HEAD_LABEL_CLASS}`);
-  const words = label
-    ? [label]
-    : [...head.childNodes].filter(
-        (n) =>
-          !(n instanceof Element) ||
-          !(n.classList.contains("col-resize-handle") || n.classList.contains(PROBE_CLASS)),
-      );
-  for (const node of words) box.append(node.cloneNode(true));
-  head.append(box);
-  return box;
+export function measureHeadNeeds(root: HTMLElement | null): HeadNeeds {
+  if (!root) return NO_NEEDS;
+  const needs: Record<string, number> = {};
+  for (const head of headsOf(root)) {
+    const id = head.dataset["columnId"];
+    const words = head.querySelector(`.${COL_HEAD_LABEL_CLASS}`)?.getBoundingClientRect().width;
+    if (!id || !words) continue;
+    const style = getComputedStyle(head);
+    const px = (value: string) => parseFloat(value) || 0;
+    const need = Math.ceil(
+      words +
+        px(style.paddingLeft) +
+        px(style.paddingRight) +
+        (px(style.borderLeftWidth) + px(style.borderRightWidth)) / 2,
+    );
+    needs[id] = Math.max(needs[id] ?? 0, need);
+  }
+  return needs;
+}
+
+function sameNeeds(a: HeadNeeds, b: HeadNeeds): boolean {
+  const ids = Object.keys(a);
+  return ids.length === Object.keys(b).length && ids.every((id) => a[id] === b[id]);
 }
 
 /**
@@ -148,18 +85,29 @@ function probe(head: HTMLElement, room: number, size: number, spacing: number): 
  * (the window, the sidebar), and once the web fonts have loaded.
  * The element may come and go (the settings preview stands only
  * while a table is open): the watch follows whichever is there.
+ * Returns the widths the headings need (measureHeadNeeds), for a
+ * fixed-layout table to widen its columns by; measured before the
+ * screen paints, so a widened column never shows narrow first.
  */
-export function useHeadingFit(ref: RefObject<HTMLElement | null>): void {
+export function useHeadingFit(ref: RefObject<HTMLElement | null>): HeadNeeds {
+  const [needs, setNeeds] = useState<HeadNeeds>(NO_NEEDS);
   const watch = useRef<{ root: HTMLElement | null; stop: () => void }>({
     root: null,
     stop: () => undefined,
   });
+  // Settles in one step: what is measured does not depend on
+  // the widths named from it.
+  const fit = useRef((root: HTMLElement | null) => {
+    fitHeadings(root);
+    const next = measureHeadNeeds(root);
+    setNeeds((prev) => (sameNeeds(prev, next) ? prev : next));
+  }).current;
   useLayoutEffect(() => {
     const root = ref.current;
-    fitHeadings(root);
+    fit(root);
     if (root === watch.current.root) return;
     watch.current.stop();
-    watch.current = { root, stop: root ? watchHeadings(root) : () => undefined };
+    watch.current = { root, stop: root ? watchHeadings(root, fit) : () => undefined };
   });
   useEffect(() => {
     // A remount (React's strict mode runs the effects twice)
@@ -167,20 +115,21 @@ export function useHeadingFit(ref: RefObject<HTMLElement | null>): void {
     const root = ref.current;
     if (root && watch.current.root !== root) {
       watch.current.stop();
-      watch.current = { root, stop: watchHeadings(root) };
+      watch.current = { root, stop: watchHeadings(root, fit) };
     }
     return () => {
       watch.current.stop();
       watch.current = { root: null, stop: () => undefined };
     };
-  }, [ref]);
+  }, [ref, fit]);
+  return needs;
 }
 
-function watchHeadings(root: HTMLElement): () => void {
+function watchHeadings(root: HTMLElement, fit: (root: HTMLElement) => void): () => void {
   let frame = 0;
   const refit = () => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => fitHeadings(root));
+    frame = requestAnimationFrame(() => fit(root));
   };
   let observer: ResizeObserver | null = null;
   if (typeof ResizeObserver !== "undefined") {
