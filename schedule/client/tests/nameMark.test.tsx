@@ -206,6 +206,29 @@ describe("the name frame in the app (Issue #317)", () => {
     expect(leave.querySelector(".name-mark-rounded")).toHaveTextContent(/^佐藤先生$/);
   }, 20000);
 
+  it("frames the holder of a leave taken by the hour (Issue #348)", async () => {
+    const api = createDevApi();
+    await api.createAbsence({
+      absence: {
+        id: "abs-hours",
+        staffId: "teacher-2",
+        fromDate: "2026-11-20",
+        toDate: "2026-11-20",
+        time: { kind: "clock", startsAt: "14:40", endsAt: "16:40" },
+        kind: "leave",
+        certainty: "confirmed",
+        purpose: null,
+        location: null,
+        note: null,
+        subdivisionKey: "annual",
+      },
+    });
+    await openApp(api);
+    const leave = await within(row()).findByRole("button", { name: /佐藤先生 年休2h$/ });
+    expect(leave.querySelector(".name-mark-rounded")).toHaveTextContent(/^佐藤先生$/);
+    expect(leave.querySelector(".entry-time")).toHaveTextContent("14:40〜16:40");
+  }, 20000);
+
   it("saves the frame on the 表 settings screen and redraws the table", async () => {
     const api = createDevApi();
     await api.createEvent(titled("ev-name-1", "【佐藤先生】出張"));

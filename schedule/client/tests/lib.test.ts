@@ -702,9 +702,24 @@ describe("absence line times (Issue #225)", () => {
     ).toBe("田中先生");
   });
 
-  it("a timed leave keeps its brackets, even where the view hides times (Issue #345)", () => {
+  it("a leave of whole hours reads 「名前 年休○h」, times shown or hidden (Issue #348)", () => {
+    expect(absenceLineText(leave(clock), DEV_BOOTSTRAP)).toBe("09:00〜14:00 田中先生 年休5h");
+    // The record's own time decides, not the prefix.
+    expect(absenceLineText(leave(clock), DEV_BOOTSTRAP, false)).toBe("田中先生 年休5h");
+    expect(
+      absenceLineText(leave({ kind: "clock", startsAt: "14:40", endsAt: "16:40" }), DEV_BOOTSTRAP),
+    ).toBe("14:40〜16:40 田中先生 年休2h");
+    // Without a classification there is nothing to count.
+    expect(absenceLineText({ ...leave(clock), subdivisionKey: null }, DEV_BOOTSTRAP)).toBe(
+      "09:00〜14:00 田中先生",
+    );
+  });
+
+  it("any other timed leave keeps its brackets, times shown or hidden (Issues #345, #348)", () => {
     const timed: [Record<string, unknown>, string][] = [
-      [clock, "09:00〜14:00 "],
+      [{ kind: "clock", startsAt: "13:25", endsAt: "16:40" }, "13:25〜16:40 "],
+      [{ kind: "clock", startsAt: "14:40", endsAt: null }, "14:40〜 "],
+      [{ kind: "clock", startsAt: "16:40", endsAt: "14:40" }, "16:40〜14:40 "],
       [{ kind: "half_day", half: "am" }, "午前 "],
       [{ kind: "periods", from: 2, to: 4 }, "2〜4限 "],
     ];

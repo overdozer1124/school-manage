@@ -714,9 +714,21 @@ describe("absence lines carry their times (Issue #225)", () => {
     }
   });
 
-  it("a timed leave keeps its brackets, even where the view hides times (Issue #345)", () => {
+  it("a leave of whole hours reads 「名前 年休○h」, times shown or hidden (Issue #348)", () => {
+    const d = day("2026-11-16");
+    d.absences = [leave({ kind: "clock", startsAt: "14:40", endsAt: "16:40" }) as never];
+    expect(calendarDayText(d, [], ctx())).toContain("14:40〜16:40 佐藤花 年休2h");
+    // The record's own time decides, not the prefix.
+    const hidden = calendarDayText(d, [], ctx({ showEventTime: false }));
+    expect(hidden).toContain("佐藤花 年休2h");
+    expect(hidden).not.toContain("14:40");
+  });
+
+  it("any other timed leave keeps its brackets, times shown or hidden (Issues #345, #348)", () => {
     const timed: [Record<string, unknown>, string][] = [
-      [clock, "09:00〜14:00 "],
+      [{ kind: "clock", startsAt: "13:25", endsAt: "16:40" }, "13:25〜16:40 "],
+      [{ kind: "clock", startsAt: "14:40", endsAt: null }, "14:40〜 "],
+      [{ kind: "clock", startsAt: "16:40", endsAt: "14:40" }, "16:40〜14:40 "],
       [{ kind: "half_day", half: "am" }, "午前 "],
       [{ kind: "periods", from: 2, to: 4 }, "2〜4限 "],
     ];
