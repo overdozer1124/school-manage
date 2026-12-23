@@ -837,6 +837,22 @@ describe("the detail modal (Issue #37)", () => {
     expect(absence["note"]).toBeNull();
   }, 20000);
 
+  it("the title carried into the absence is trimmed when a person is chosen (Issue #340)", async () => {
+    const api = createDevApi();
+    const dialog = await openTitleOnly(api);
+    fireEvent.change(within(dialog).getByLabelText("件名"), { target: { value: " 県の部会 " } });
+    fireEvent.change(within(dialog).getByLabelText("出張者"), { target: { value: "teacher-2" } });
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const absence = await recordOn(
+      api,
+      "2026-11-26",
+      "absences",
+      (a) => a["staffId"] === "teacher-2",
+    );
+    expect(absence["purpose"]).toBe("県の部会");
+  }, 20000);
+
   it("a named provisional rewritten to a roster name carries its memo into the absence (Issue #340)", async () => {
     const api = createDevApi();
     const { masters } = await api.getBootstrap();

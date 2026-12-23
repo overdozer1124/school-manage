@@ -890,7 +890,7 @@ export function DetailModal({
                 bootstrap.role,
                 !namedEntry && provisional.displaySource === "person_title"
                   ? picked
-                    ? text
+                    ? text.trim()
                     : eventTitle(record)
                   : null,
               ),
@@ -904,7 +904,7 @@ export function DetailModal({
                 (namedEntry || picked) && provisionalAsksPurpose
                   ? {
                       ...built,
-                      purpose: (picked ? text : purpose.trim()) || null,
+                      purpose: (picked ? text.trim() : purpose.trim()) || null,
                       location: locationText.trim() || null,
                       time: calendarTimeOf(time, record["time"] == null, bootstrap) ?? {
                         kind: "all_day",
