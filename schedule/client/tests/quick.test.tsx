@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { datesInRange } from "@school-manage/calendar-types";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1326,6 +1326,24 @@ describe("clock picker floats its dial (Issue #333)", () => {
     expect(docKey).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(dialButton());
     expect(screen.getByLabelText("開始（直接入力）")).toHaveValue("09:00");
+  });
+
+  it("the focus moving outside closes the dial and stays where it went (Issue #351)", () => {
+    render(<Harness />);
+    fireEvent.click(dialButton());
+    // The picker's own field and the dial leave it open.
+    act(() => screen.getByLabelText("開始（直接入力）").focus());
+    expect(overlay()).toBeInTheDocument();
+    act(() =>
+      within(overlay() as HTMLElement)
+        .getByRole("button", { name: "9時" })
+        .focus(),
+    );
+    expect(overlay()).toBeInTheDocument();
+    const outside = screen.getByRole("button", { name: "外のボタン" });
+    act(() => outside.focus());
+    expect(overlay()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(outside);
   });
 
   it("a press outside closes the dial; a press on the dial or the picker does not", () => {
