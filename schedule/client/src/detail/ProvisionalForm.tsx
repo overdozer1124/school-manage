@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
-import type { KindTemplateData } from "../types";
+import type { BootstrapData, KindTemplateData } from "../types";
+import { StaffSelect } from "./StaffSelect";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
 /**
  * The detail modal's form for a provisional entry (Issue #37): an
  * event standing in for an absence kind — a placeholder name or a
  * title-only trip (cells.tsx). The form keeps the absence
- * template's framing and the record's shape: rewriting it here
- * never turns it into an absence — that conversion stays with the
- * cell's inline re-edit, where the roster match is the whole act
- * (PR #75). A named entry of a kind whose template asks for a
+ * template's framing. Settling the person here and saving turns
+ * the entry into that person's absence (Issue #174): a named
+ * entry by rewriting its name to one on the roster, a title-only
+ * entry by choosing the person in the roster picker beside its
+ * 件名 (Issue #340). A named entry of a kind whose template asks for a
  * purpose also shows its 件名 and 場所 fields (Issue #200),
  * which the conversion carries into the absence; a purpose-less
  * kind (leave) shows neither. The field state lives in the
@@ -17,10 +19,14 @@ import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
  */
 export function ProvisionalForm({
   template,
+  bootstrap,
   note,
   textLabel,
   text,
   onTextChange,
+  staffId,
+  onStaffIdChange,
+  titleCarried,
   purpose,
   onPurposeChange,
   location,
@@ -35,6 +41,7 @@ export function ProvisionalForm({
   onDescriptionChange,
 }: {
   template: KindTemplateData;
+  bootstrap: BootstrapData;
   /** The opening note, when the entry's shape needs its own
    *  words (an undecided role entry, Issue #204). Absent, the
    *  provisional note below stands. */
@@ -44,6 +51,16 @@ export function ProvisionalForm({
   textLabel: string;
   text: string;
   onTextChange(value: string): void;
+  /** The person chosen for a title-only entry (Issue #340), ""
+   *  while undecided. Undefined for the other shapes, which show
+   *  no picker: a named entry's name field is its person field,
+   *  and a role entry has its own participants below the form. */
+  staffId: string | undefined;
+  onStaffIdChange(value: string): void;
+  /** Whether the absence takes a title-only entry's 件名 as its
+   *  用務: a kind without one (leave) does not, and the note must
+   *  not promise it. */
+  titleCarried: boolean;
   /** The entry's 件名 and 場所 (Issue #200): given only for a
    *  named entry of a purpose-carrying kind, whose purpose and
    *  place live in the event's own fields. A title-only entry's
@@ -67,7 +84,11 @@ export function ProvisionalForm({
     <>
       <p className="detail-note">
         {note ??
-          `仮の予定です。${template.personLabel}が決まったら、ここで名簿の名前に書き換えて保存すると不在として登録されます。`}
+          (staffId !== undefined
+            ? `仮の予定です。${template.personLabel}が決まったら、下の「${template.personLabel}」で名簿から人を選んで保存すると、その人の不在として登録されます。${
+                titleCarried ? "件名は用務として引き継がれます。" : "件名は引き継がれません。"
+              }`
+            : `仮の予定です。${template.personLabel}が決まったら、下の「${textLabel}」を名簿の名前に書き換えて保存すると、その人の不在として登録されます。`)}
       </p>
       <div>
         <label className="detail-label" htmlFor="detail-provisional-text">
@@ -81,6 +102,15 @@ export function ProvisionalForm({
           onChange={(e) => onTextChange(e.target.value)}
         />
       </div>
+      {staffId !== undefined && (
+        <StaffSelect
+          id="detail-provisional-staff"
+          label={template.personLabel}
+          bootstrap={bootstrap}
+          value={staffId}
+          onChange={onStaffIdChange}
+        />
+      )}
       {purpose !== undefined && (
         <div>
           <label className="detail-label" htmlFor="detail-provisional-purpose">
