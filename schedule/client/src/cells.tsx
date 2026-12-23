@@ -222,6 +222,10 @@ export function useCloseOnOutsidePointer(active: boolean, onClose: () => void) {
       // And the roster floated beside a name input (Issue #349):
       // checking a person must not end the cell's turn.
       if (target.closest(".cell-roster-overlay")) return;
+      // A duty holder's name (Issue #358) opens its popup on the
+      // click: closing here would move the name from under the
+      // pointer first. The click itself ends this cell's turn.
+      if (target.closest(".duty-holder")) return;
       // A press on another activatable cell must not close this
       // editor: closing re-renders the table before the mouse is
       // released, and the browser then delivers the click to the

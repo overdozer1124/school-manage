@@ -21,6 +21,7 @@ import {
   useWrapperWidth,
   type ColumnResizeContext,
 } from "./columnWidth";
+import { DutyHolder, mayArrangeDuty } from "./DutyChangePopup";
 import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
@@ -52,6 +53,7 @@ import {
   weekendColorOf,
   weekdayLabel,
   weekStartOf,
+  type DutyCellLine,
 } from "./lib";
 import { PeriodNav, type PeriodNavContext } from "./PeriodNav";
 import {
@@ -568,12 +570,38 @@ export function TableBodyCell({
   onSeed(text: string): void;
   onDeactivate(): void;
 }) {
-  // Duty cells are lines, not one text (Issue #38): each
-  // assignment a line, with the （交代） mark and the ⚠ overlap
-  // warning as text next to it. A slot nobody holds yet is its
-  // own line too; its 未割当 note is the quieter dashed one, so
-  // a month not yet assigned does not fill the column with
-  // alarms and the real overlaps keep standing out.
+  /** The holder's name as the way into the change popup (Issue
+   *  #358): on a staff table, for whoever may arrange this
+   *  assignment. Everywhere else — the public screen, a Viewer
+   *  before a colleague's duty — it stays plain text. */
+  const dutyHolder = (line: DutyCellLine, text: string) => {
+    const { assignmentId, personId } = line;
+    if (!editor || !assignmentId || !personId || !mayArrangeDuty(bootstrap, personId)) return text;
+    return (
+      <DutyHolder
+        text={text}
+        duty={{
+          assignmentId,
+          personId,
+          dutyDefinitionId: column.dutyDefinitionId ?? "",
+          dutyName: columnLabel(column, bootstrap),
+          date: day.date,
+          slot: line.slot,
+        }}
+        bootstrap={bootstrap}
+        editor={editor}
+        // Another cell being edited gives up its turn first, as
+        // when the input moves between cells: a time editor's
+        // draft is committed, and an invalid one keeps its cell.
+        beforeOpen={async () => {
+          if (hasActiveLeaveGuard() && !(await runActiveLeaveGuard())) return false;
+          onDeactivate();
+          return true;
+        }}
+      />
+    );
+  };
+
   // A duty cell in vertical writing (Issue #241): the holders
   // stand as upright strips side by side — the afternoon
   // holder left of the morning one, with no 午前 / 午後
@@ -602,15 +630,27 @@ export function TableBodyCell({
       // so it stays.
       if (line.assignmentId !== null && line.slot === "am") text = text.replace(/^午前 /, "");
       if (line.assignmentId !== null && line.slot === "pm") text = text.replace(/^午後 /, "");
-      if (line.swapped) text += "（交代）";
-      if (line.warning) text += ` ⚠ ${line.warning}`;
-      return text;
+      const marks = `${line.swapped ? "（交代）" : ""}${line.warning ? ` ⚠ ${line.warning}` : ""}`;
+      const holder = dutyHolder(line, text);
+      if (typeof holder === "string") return holder + marks;
+      return (
+        <>
+          {holder}
+          {marks}
+        </>
+      );
     });
     return (
       <VerticalParts parts={parts} tight={dutyStandsTight(columnWidth ?? null, parts.length)} />
     );
   };
 
+  // Duty cells are lines, not one text (Issue #38): each
+  // assignment a line, with the （交代） mark and the ⚠ overlap
+  // warning as text next to it. A slot nobody holds yet is its
+  // own line too; its 未割当 note is the quieter dashed one, so
+  // a month not yet assigned does not fill the column with
+  // alarms and the real overlaps keep standing out.
   const renderDutyCell = () => {
     if (column.verticalWriting) return renderDutyCellVertical();
     return dutyCellLines(day, column, bootstrap, conflicts).map((line, i) => {
@@ -620,7 +660,7 @@ export function TableBodyCell({
           key={line.assignmentId ?? `unassigned-${line.slot}-${i}`}
           className={unassigned ? "duty-line duty-line-unassigned" : "duty-line"}
         >
-          {line.text}
+          {dutyHolder(line, line.text)}
           {line.swapped && (
             <span className="duty-swapped" title="交代済み">
               （交代）

@@ -5,6 +5,7 @@ import type {
   AttachmentData,
   BootstrapData,
   DefinitionSetData,
+  DutyAssignmentData,
   DutyChangeData,
   DutyConflictData,
   DutyDefinitionData,
@@ -223,6 +224,15 @@ export interface ScheduleApi {
     reason?: string;
   }): Promise<unknown>;
   getDutyChangeCandidates(input: { assignmentId: string }): Promise<string[]>;
+  /** The assignments of a period, whatever the table shows
+   *  (Issue #358): a swap's other day is often outside the week
+   *  or the month on screen. Optional in the interface, as the
+   *  attachments are: without it the popup offers no swap. */
+  getDutyAssignments?(input: {
+    from: string;
+    to: string;
+    dutyDefinitionId?: string;
+  }): Promise<DutyAssignmentData[]>;
   // Issue #39: the settings screens. Definitions, views and duty
   // definitions are this database's own rows (the server checks
   // definition.write — Admin only); locations are master.write;
@@ -660,6 +670,7 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     getDutyConflicts: (input) => call<DutyConflictData[]>("getDutyConflicts", input),
     waiveConflict: (input) => call<unknown>("waiveConflict", input),
     getDutyChangeCandidates: (input) => call<string[]>("getDutyChangeCandidates", input),
+    getDutyAssignments: (input) => call<DutyAssignmentData[]>("getDutyAssignments", input),
     getDefinitions: () => call<DefinitionSetData>("getDefinitions", {}),
     upsertItemDefinition: (input) => call<ItemDefinitionData>("upsertItemDefinition", input),
     deleteItemDefinition: (input) => call<{ deleted: true }>("deleteItemDefinition", input),
