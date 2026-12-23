@@ -693,6 +693,44 @@ describe("absence lines carry their times (Issue #225)", () => {
     expect(text).toContain("13:25〜16:40 佐藤花（年休）");
   });
 
+  const leave = (time: Record<string, unknown> | null) => ({
+    id: "ab-leave",
+    staffId: "staff-2",
+    kind: "leave",
+    subdivisionKey: "annual",
+    purpose: null,
+    time,
+  });
+
+  it("a whole-day leave reads 「名前 年休1日」, times shown or hidden (Issue #345)", () => {
+    for (const showEventTime of [true, false]) {
+      for (const time of [{ kind: "all_day" }, null]) {
+        const d = day("2026-11-16");
+        d.absences = [leave(time) as never];
+        const text = calendarDayText(d, [], ctx({ showEventTime }));
+        expect(text).toContain("佐藤花 年休1日");
+        expect(text).not.toContain("（年休）");
+      }
+    }
+  });
+
+  it("a timed leave keeps its brackets, even where the view hides times (Issue #345)", () => {
+    const timed: [Record<string, unknown>, string][] = [
+      [clock, "09:00〜14:00 "],
+      [{ kind: "half_day", half: "am" }, "午前 "],
+      [{ kind: "periods", from: 2, to: 4 }, "2〜4限 "],
+    ];
+    for (const [time, prefix] of timed) {
+      const d = day("2026-11-16");
+      d.absences = [leave(time) as never];
+      expect(calendarDayText(d, [], ctx())).toContain(`${prefix}佐藤花（年休）`);
+      const hidden = calendarDayText(d, [], ctx({ showEventTime: false }));
+      expect(hidden).toContain("佐藤花（年休）");
+      expect(hidden).not.toContain(prefix);
+      expect(hidden).not.toContain("1日");
+    }
+  });
+
   it("the view's showEventTime off drops the absence's time with the event's", () => {
     const d = day("2026-11-16");
     d.absences = [trip(clock) as never];

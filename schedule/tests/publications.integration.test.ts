@@ -192,6 +192,11 @@ const eventPayload = (overrides: Record_): Record_ => ({
   ...overrides,
 });
 
+/** A whole-day leave's printed line: the holder's name in the
+ *  school's frame, then 「年休1日」 (Issue #345). */
+const framedLeave = (name: string) =>
+  `<span class="name-mark name-mark-rounded">${name}</span> 年休1日`;
+
 describe.skipIf(!url)("publications (Issue #40)", () => {
   let queryClient: ReturnType<typeof postgres>;
   let actions: ReturnType<typeof createScheduleActions>;
@@ -408,8 +413,8 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
     expect(html).toContain("運動会");
     expect(html).toContain("職員会議");
     expect(html).toContain("職員だけのメモ");
-    expect(html).toContain("先生A（年休）");
-    expect(html.split("先生A（年休）")).toHaveLength(2);
+    expect(html).toContain(framedLeave("先生A"));
+    expect(html.split(framedLeave("先生A"))).toHaveLength(2);
     expect(html).toContain("1～3年 14:30");
   });
 
@@ -1228,14 +1233,14 @@ describe.skipIf(!url)("publications (Issue #40)", () => {
     // The crowded day's absence prints as its own line too:
     // the day's lines run events-then-absences, so the leave
     // stands past the cap, with the fourth event.
-    expect(html).toContain("先生B（年休）");
+    expect(html).toContain(framedLeave("先生B"));
     expect(html).not.toMatch(/他\d+件/);
     // The month's staff content stands in its cells — the
     // staff-only event, the leave, and the compact lunch line
     // the grid shows (「給食：○」, the item's name ahead of its
     // symbol).
     expect(html).toContain("職員会議");
-    expect(html).toContain("先生A（年休）");
+    expect(html).toContain(framedLeave("先生A"));
     expect(html).toContain("給食：○");
     // The staff note is a text daily value: the grid reads
     // those in the day detail, not the cell, so the calendar

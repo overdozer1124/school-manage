@@ -197,6 +197,15 @@ describe("the name frame in the app (Issue #317)", () => {
     expect(within(dialog).getByDisplayValue("【佐藤先生】出張")).toBeInTheDocument();
   }, 20000);
 
+  it("frames the holder of a whole-day leave (Issue #345)", async () => {
+    await openApp(createDevApi());
+    // The seeded leave of 2026-11-13 (佐藤先生, 年休, no time).
+    const leave = within(
+      document.querySelector('tr[data-date="2026-11-13"]') as HTMLElement,
+    ).getByRole("button", { name: "佐藤先生 年休1日" });
+    expect(leave.querySelector(".name-mark-rounded")).toHaveTextContent(/^佐藤先生$/);
+  }, 20000);
+
   it("saves the frame on the 表 settings screen and redraws the table", async () => {
     const api = createDevApi();
     await api.createEvent(titled("ev-name-1", "【佐藤先生】出張"));

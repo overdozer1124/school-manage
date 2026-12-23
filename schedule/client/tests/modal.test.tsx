@@ -201,7 +201,7 @@ describe("the detail modal (Issue #37)", () => {
 
     // The leave on 11/13, in the leave column (Issue #217).
     fireEvent.click(
-      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
+      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生 年休1日" }),
     );
     const leave = await screen.findByRole("dialog", { name: "休暇の詳細" });
     expect(within(leave).getByLabelText("取得者")).toHaveValue("teacher-2");
@@ -261,7 +261,7 @@ describe("the detail modal (Issue #37)", () => {
     await renderApp(api);
 
     fireEvent.click(
-      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生（年休）" }),
+      within(cellFor("2026-11-13", 8)).getByRole("button", { name: "佐藤先生 年休1日" }),
     );
     const leave = await screen.findByRole("dialog", { name: "休暇の詳細" });
     // The leave's modes: 終日・区分・時間帯 (no 午前・午後・

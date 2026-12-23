@@ -603,9 +603,9 @@ describe("leave slots lines (Issue #202)", () => {
     expect(absenceLineText(restricted, DEV_BOOTSTRAP)).toBe("12:25〜16:40 田中先生 1h＋休暇②③");
   });
 
-  it("a plain leave still reads with its classification in brackets", () => {
+  it("a whole-day leave reads its classification as 1日, without brackets (Issue #345)", () => {
     expect(absenceLineText({ ...leaveBySlots, time: { kind: "all_day" } }, DEV_BOOTSTRAP)).toBe(
-      "田中先生（年休）",
+      "田中先生 年休1日",
     );
   });
 
@@ -684,6 +684,34 @@ describe("absence line times (Issue #225)", () => {
     expect(
       absenceLineText(leave({ kind: "clock", startsAt: "13:25", endsAt: "16:40" }), DEV_BOOTSTRAP),
     ).toBe("13:25〜16:40 田中先生（年休）");
+  });
+
+  it("a whole-day leave reads 「名前 年休1日」, times shown or hidden (Issue #345)", () => {
+    for (const showTime of [true, false]) {
+      expect(absenceLineText(leave({ kind: "all_day" }), DEV_BOOTSTRAP, showTime)).toBe(
+        "田中先生 年休1日",
+      );
+      // A record without a time is a whole day too.
+      expect(absenceLineText({ ...leave({}), time: null }, DEV_BOOTSTRAP, showTime)).toBe(
+        "田中先生 年休1日",
+      );
+    }
+    // Without a classification there is nothing to count.
+    expect(
+      absenceLineText({ ...leave({ kind: "all_day" }), subdivisionKey: null }, DEV_BOOTSTRAP),
+    ).toBe("田中先生");
+  });
+
+  it("a timed leave keeps its brackets, even where the view hides times (Issue #345)", () => {
+    const timed: [Record<string, unknown>, string][] = [
+      [clock, "09:00〜14:00 "],
+      [{ kind: "half_day", half: "am" }, "午前 "],
+      [{ kind: "periods", from: 2, to: 4 }, "2〜4限 "],
+    ];
+    for (const [time, prefix] of timed) {
+      expect(absenceLineText(leave(time), DEV_BOOTSTRAP)).toBe(`${prefix}田中先生（年休）`);
+      expect(absenceLineText(leave(time), DEV_BOOTSTRAP, false)).toBe("田中先生（年休）");
+    }
   });
 
   it("an absence kind without a template is led the same way", () => {
