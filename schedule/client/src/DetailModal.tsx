@@ -83,8 +83,10 @@ import {
  * registers it as that person's real absence and removes the
  * provisional event (the conversion PR #75 put in the cell's
  * inline re-edit, moved here when Issue #174 retired the inline
- * edit — ODN's decision, 2026-12-10); any other text rewrites
- * the provisional event itself, as before.
+ * edit — ODN's decision, 2026-12-10); so does choosing a person
+ * in a title-only entry's roster picker, its title becoming the
+ * absence's purpose (Issue #340). Any other save rewrites the
+ * provisional event itself, as before.
  *
  * This file holds the modal's state and its save; the three
  * forms (absence / provisional / event), the time editor and the
@@ -456,6 +458,12 @@ export function DetailModal({
   const [provisionalDate, setProvisionalDate] = useState(
     () => stringField(target.record, "startsOn") ?? target.date,
   );
+  // A title-only entry names nobody, and its text field is its
+  // 件名: the person is chosen in a picker of its own (Issue
+  // #340), empty while undecided.
+  const titleOnlyEntry =
+    provisional !== null && freeTextNameOf(record) === null && eventRoleId === null;
+  const [provisionalStaffId, setProvisionalStaffId] = useState("");
   // Set when the roster-match registration below has landed but
   // removing the provisional event has not: another 保存 then
   // retries only the removal, never a second registration.
@@ -857,7 +865,14 @@ export function DetailModal({
       // is a purpose-carrying kind's only: a purpose-less kind
       // (leave) converts with the plain built absence, exactly
       // as it did before Issue #200.
-      const matched = matchStaffByName(text, bootstrap.masters.staff);
+      // A person chosen in a title-only entry's picker (Issue
+      // #340) goes the same way, ahead of the text's own match:
+      // the text is then the 件名 as the form shows it, and with
+      // the place and time it rides along as a named entry's do.
+      const picked = titleOnlyEntry
+        ? (bootstrap.masters.staff.find((s) => s.id === provisionalStaffId) ?? null)
+        : null;
+      const matched = picked ?? matchStaffByName(text, bootstrap.masters.staff);
       if (matched) {
         if (isViewer && matched.id !== bootstrap.teacherId) {
           setNotice("自分の出張・休暇だけ変更できます");
@@ -867,21 +882,29 @@ export function DetailModal({
         try {
           if (!absenceRegistered) {
             const namedEntry = freeTextNameOf(record) !== null;
-            const built = buildAbsenceRecord(
-              matched.id,
-              provisional,
-              provisionalDate,
-              bootstrap.role,
-              !namedEntry && provisional.displaySource === "person_title"
-                ? eventTitle(record)
-                : null,
-            );
+            const built = {
+              ...buildAbsenceRecord(
+                matched.id,
+                provisional,
+                provisionalDate,
+                bootstrap.role,
+                !namedEntry && provisional.displaySource === "person_title"
+                  ? picked
+                    ? text
+                    : eventTitle(record)
+                  : null,
+              ),
+              // The form's メモ becomes the absence's note
+              // however the person was settled, and for every
+              // kind: a leave has a note too (Issue #340).
+              note: description.trim() || null,
+            };
             const created = await api.createAbsence({
               absence:
-                namedEntry && provisionalAsksPurpose
+                (namedEntry || picked) && provisionalAsksPurpose
                   ? {
                       ...built,
-                      purpose: purpose.trim() || null,
+                      purpose: (picked ? text : purpose.trim()) || null,
                       location: locationText.trim() || null,
                       time: calendarTimeOf(time, record["time"] == null, bootstrap) ?? {
                         kind: "all_day",
@@ -1359,6 +1382,7 @@ export function DetailModal({
             ) : provisional ? (
               <ProvisionalForm
                 template={provisional}
+                bootstrap={bootstrap}
                 note={
                   eventRoleId
                     ? `役職「${roleNameOf(bootstrap, eventRoleId)}」の予定です。参加する人が決まったら、下の「参加する人」で選んで不在にできます。`
@@ -1369,6 +1393,11 @@ export function DetailModal({
                 }
                 text={provisionalText}
                 onTextChange={setProvisionalText}
+                staffId={titleOnlyEntry ? provisionalStaffId : undefined}
+                onStaffIdChange={setProvisionalStaffId}
+                titleCarried={
+                  provisionalAsksPurpose || provisional.displaySource === "person_title"
+                }
                 purpose={
                   freeTextNameOf(record) !== null && provisionalAsksPurpose ? purpose : undefined
                 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AbsenceSubdivisionData, BootstrapData, KindTemplateData } from "../types";
+import { StaffSelect } from "./StaffSelect";
 import { TimeEditor, type PeriodChoice, type TimeState } from "./TimeEditor";
 
 /**
@@ -65,27 +66,14 @@ export function AbsenceForm({
 }) {
   return (
     <>
-      <div>
-        <label className="detail-label" htmlFor="detail-staff">
-          {template.personLabel}
-        </label>
-        <select
-          id="detail-staff"
-          aria-label={template.personLabel}
-          value={staffId}
-          autoFocus
-          onChange={(e) => onStaffIdChange(e.target.value)}
-        >
-          <option value="">選んでください</option>
-          {bootstrap.masters.staff
-            .filter((s) => typeof s.name === "string")
-            .map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-        </select>
-      </div>
+      <StaffSelect
+        id="detail-staff"
+        label={template.personLabel}
+        bootstrap={bootstrap}
+        value={staffId}
+        onChange={onStaffIdChange}
+        autoFocus
+      />
       <h3>いつ・何を</h3>
       {!isLeaveAbsence && (
         <div>

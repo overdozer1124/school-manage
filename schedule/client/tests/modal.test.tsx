@@ -732,6 +732,12 @@ describe("the detail modal (Issue #37)", () => {
     fireEvent.click(within(cellFor("2026-11-19", 7)).getByRole("button", { name: "生徒指導担当" }));
     const dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
     expect(within(dialog).getByLabelText("出張者の名前")).toHaveValue("生徒指導担当");
+    // Its name field is its person field: no picker beside it,
+    // and the note points at that field (Issue #340).
+    expect(within(dialog).queryByLabelText("出張者")).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/「出張者の名前」を名簿の名前に書き換えて保存/),
+    ).toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("メモ"), {
       target: { value: "担当は未定" },
     });
@@ -750,6 +756,242 @@ describe("the detail modal (Issue #37)", () => {
     expect(record["kindLabel"]).toBe("出張");
     expect(record["description"]).toBe("担当は未定");
     expect(within(cellFor("2026-11-19", 7)).getByText("生徒指導担当")).toBeInTheDocument();
+  }, 20000);
+
+  // A title-only provisional trip on 11/26 (Issue #340): its
+  // text field is its 件名, and the person has a picker of its own.
+  async function openTitleOnly(api: ScheduleApi): Promise<HTMLElement> {
+    await renderApp(api);
+    fireEvent.click(entryButton(cellFor("2026-11-26", 7), "生徒指導担当者部会"));
+    return screen.findByRole("dialog", { name: "出張の詳細" });
+  }
+  const dayOf = async (api: ScheduleApi, date: string) => {
+    const range = await api.getRange({
+      from: "2026-11-01",
+      to: "2026-11-30",
+      viewId: "view-month-staff",
+    });
+    return range.days.find((d) => d.date === date)!;
+  };
+  const save = (dialog: HTMLElement) =>
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存する" }));
+
+  it("choosing a person for a title-only provisional registers the absence, with the title, time, memo and files (Issue #340)", async () => {
+    const api = createDevApi();
+    await api.uploadAttachment!({
+      subjectKind: "event",
+      subjectId: "ev-provisional-title",
+      file: new File(["%PDF-1.4"], "要項.pdf", { type: "application/pdf" }),
+    });
+    const dialog = await openTitleOnly(api);
+    expect(within(dialog).getByLabelText("件名")).toHaveValue("生徒指導担当者部会");
+    expect(within(dialog).getByText(/件名は用務として引き継がれます/)).toBeInTheDocument();
+    const person = within(dialog).getByLabelText("出張者");
+    expect(person).toHaveValue("");
+    expect(within(person).getAllByRole("option")[0]).toHaveTextContent("選んでください");
+    fireEvent.change(person, { target: { value: "teacher-2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "午前" }));
+    fireEvent.change(within(dialog).getByLabelText("メモ"), {
+      target: { value: "資料を持参" },
+    });
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const absence = await recordOn(
+      api,
+      "2026-11-26",
+      "absences",
+      (a) => a["staffId"] === "teacher-2",
+    );
+    expect(absence).toMatchObject({
+      kind: "business_trip",
+      purpose: "生徒指導担当者部会",
+      fromDate: "2026-11-26",
+      toDate: "2026-11-26",
+      time: { kind: "half_day", half: "am" },
+      note: "資料を持参",
+    });
+    const day = await dayOf(api, "2026-11-26");
+    expect(day.events.some((e) => e["id"] === "ev-provisional-title")).toBe(false);
+    const files = await api.listAttachments!({
+      subjectKind: "absence",
+      subjectId: String(absence["id"]),
+    });
+    expect(files.map((f) => f.fileName)).toEqual(["要項.pdf"]);
+  }, 20000);
+
+  it("the purpose is the title as edited on the form when a person is chosen (Issue #340)", async () => {
+    const api = createDevApi();
+    const dialog = await openTitleOnly(api);
+    fireEvent.change(within(dialog).getByLabelText("件名"), { target: { value: "県の部会" } });
+    fireEvent.change(within(dialog).getByLabelText("出張者"), { target: { value: "teacher-2" } });
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const absence = await recordOn(
+      api,
+      "2026-11-26",
+      "absences",
+      (a) => a["staffId"] === "teacher-2",
+    );
+    expect(absence["purpose"]).toBe("県の部会");
+    // No memo on the form is no note, not an empty one.
+    expect(absence["note"]).toBeNull();
+  }, 20000);
+
+  it("a named provisional rewritten to a roster name carries its memo into the absence (Issue #340)", async () => {
+    const api = createDevApi();
+    const { masters } = await api.getBootstrap();
+    const name = String(masters.staff.find((s) => s.id === "teacher-2")!.name);
+    await renderApp(api);
+    fireEvent.click(within(cellFor("2026-11-19", 7)).getByRole("button", { name: "生徒指導担当" }));
+    const dialog = await screen.findByRole("dialog", { name: "出張の詳細" });
+    fireEvent.change(within(dialog).getByLabelText("出張者の名前"), { target: { value: name } });
+    fireEvent.change(within(dialog).getByLabelText("メモ"), {
+      target: { value: "資料を持参" },
+    });
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const absence = await recordOn(
+      api,
+      "2026-11-19",
+      "absences",
+      (a) => a["staffId"] === "teacher-2" && a["note"] === "資料を持参",
+    );
+    expect(absence["kind"]).toBe("business_trip");
+    const day = await dayOf(api, "2026-11-19");
+    expect(day.events.some((e) => e["id"] === "ev-provisional-name")).toBe(false);
+  }, 20000);
+
+  it("a title-only provisional saved with nobody chosen stays provisional, its title edited (Issue #340)", async () => {
+    const api = createDevApi();
+    const before = (await dayOf(api, "2026-11-26")).absences.length;
+    const dialog = await openTitleOnly(api);
+    fireEvent.change(within(dialog).getByLabelText("件名"), { target: { value: "県の部会" } });
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const day = await dayOf(api, "2026-11-26");
+    expect(day.absences).toHaveLength(before);
+    expect(day.events.find((e) => e["id"] === "ev-provisional-title")).toMatchObject({
+      title: "県の部会",
+      kind: "other",
+      kindLabel: "出張",
+      assignees: [],
+    });
+  }, 20000);
+
+  it("when the title-only provisional cannot be removed, the form stays open and a retry registers nothing twice (Issue #340)", async () => {
+    const base = createDevApi();
+    let created = 0;
+    let removals = 0;
+    const api: ScheduleApi = {
+      ...base,
+      createAbsence: async (input) => {
+        created += 1;
+        return base.createAbsence(input);
+      },
+      deleteEvent: async (input) => {
+        removals += 1;
+        if (removals === 1) throw new Error("conflict");
+        return base.deleteEvent(input);
+      },
+    };
+    const dialog = await openTitleOnly(api);
+    fireEvent.change(within(dialog).getByLabelText("出張者"), { target: { value: "teacher-2" } });
+    save(dialog);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "不在は登録しました。仮の予定は消せなかったので、削除してください",
+    );
+    expect(dialog).toBeInTheDocument();
+    save(dialog);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(created).toBe(1);
+    expect(removals).toBe(2);
+  }, 20000);
+
+  it("a Viewer may choose only themselves for a title-only provisional (Issue #340)", async () => {
+    const base = createDevApi();
+    const { teacherId } = await base.getBootstrap();
+    const other = teacherId === "teacher-2" ? "teacher-3" : "teacher-2";
+    const before = (await dayOf(base, "2026-11-26")).absences.length;
+    const bootstrap = { ...(await base.getBootstrap()), role: "Viewer" };
+    const record = await recordOn(
+      base,
+      "2026-11-26",
+      "events",
+      (e) => e["id"] === "ev-provisional-title",
+    );
+    render(
+      <DetailModal
+        target={{
+          subjectKind: "event",
+          template: bootstrap.kindTemplates.find((t) => t.key === "business_trip")!,
+          record,
+          date: "2026-11-26",
+          dayScheduleId: null,
+        }}
+        bootstrap={bootstrap}
+        api={base}
+        onSaved={() => undefined}
+        onUnauthorizedError={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("出張者"), { target: { value: other } });
+    save(dialog);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "自分の出張・休暇だけ変更できます",
+    );
+    expect((await dayOf(base, "2026-11-26")).absences).toHaveLength(before);
+  }, 20000);
+
+  it("a title-only provisional leave converts plain but for its memo, and its note promises no title (Issue #340)", async () => {
+    const base = createDevApi();
+    const bootstrap = await base.getBootstrap();
+    const trip = await recordOn(
+      base,
+      "2026-11-26",
+      "events",
+      (e) => e["id"] === "ev-provisional-title",
+    );
+    const created: Record<string, unknown>[] = [];
+    render(
+      <DetailModal
+        target={{
+          subjectKind: "event",
+          template: bootstrap.kindTemplates.find((t) => t.key === "leave")!,
+          record: { ...trip, kindLabel: "休暇" },
+          date: "2026-11-26",
+          dayScheduleId: null,
+        }}
+        bootstrap={bootstrap}
+        api={{
+          ...base,
+          createAbsence: async (input) => {
+            created.push(input.absence);
+            return base.createAbsence(input);
+          },
+        }}
+        onSaved={() => undefined}
+        onUnauthorizedError={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/件名は引き継がれません/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("取得者"), { target: { value: "teacher-2" } });
+    fireEvent.change(within(dialog).getByLabelText("メモ"), {
+      target: { value: "午後は連絡可" },
+    });
+    save(dialog);
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({
+      staffId: "teacher-2",
+      kind: "leave",
+      purpose: null,
+      location: null,
+      time: { kind: "all_day" },
+      note: "午後は連絡可",
+    });
   }, 20000);
 
   it("Esc closes the modal even when focus has moved to the cell behind it", async () => {
