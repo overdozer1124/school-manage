@@ -14,6 +14,15 @@ import { z } from "zod";
  * text as written. A mark that is not a roster name — 【中】,
  * 【重要！】 and the like — is left exactly as it is, and so is a
  * 【名前】 that does not stand at the very head of the title.
+ *
+ * A roster name written at the head without the brackets is drawn
+ * the same way (Issue #334): 「小野 GIGA校内研修」 frames 小野 when
+ * 小野 is on the roster. The bare name must be a whole roster name
+ * (blanks not counting) — the family name alone of 小野 太郎 is not
+ * — and must be followed by a blank (half- or full-width) or end
+ * the title, so 「小野寺 会議」 does not frame 小野. Where several
+ * roster names fit, the longest is taken. The 【名前】 form is tried
+ * first and is unchanged.
  */
 export const nameMarkStyleSchema = z.enum([
   "corner",
@@ -104,8 +113,10 @@ export function staffNameKeys(staff: readonly { name?: unknown }[]): Set<string>
   return keys;
 }
 
-/** A title's leading 【名前】 taken apart: the name as written
- *  between the brackets, and the rest of the title after 】. */
+/** A title's leading name taken apart: the name as written (between
+ *  the brackets of a 【名前】, or the bare name itself), and the
+ *  rest of the title after it (after 】, or from the blank that
+ *  ends a bare name). */
 export interface LeadingName {
   name: string;
   rest: string;
@@ -113,18 +124,81 @@ export interface LeadingName {
 
 const LEADING_MARK = /^【([^【】]+)】/;
 
+/** A blank as normalizeName strips it: half-width or full-width. */
+const BLANK = /[\s\u3000]/;
+
 /**
- * The title's leading 【…】 when its contents are a roster name
- * (compared after normalizeName), or null: no mark at the very
- * head, an empty mark, or a mark that names no one on the
- * roster (【中】, 【重要！】) all leave the title as it is.
+ * The title's leading name when it is a roster name, or null.
+ *
+ * First the 【…】 form (Issue #317): the mark at the very head
+ * whose contents, compared after normalizeName, are a roster
+ * name. An empty mark or one naming no one (【中】, 【重要！】)
+ * does not count.
+ *
+ * Failing that, the bare form (Issue #334): the title begins with
+ * a roster name written without brackets, followed by a blank or
+ * by the end of the title. See splitBareLeadingName.
  */
 export function splitLeadingName(title: string, names: ReadonlySet<string>): LeadingName | null {
   if (names.size === 0) return null;
   const match = LEADING_MARK.exec(title);
-  if (!match) return null;
-  const name = match[1] as string;
-  const key = normalizeName(name);
-  if (key === "" || !names.has(key)) return null;
-  return { name, rest: title.slice(match[0].length) };
+  if (match) {
+    const name = match[1] as string;
+    const key = normalizeName(name);
+    if (key !== "" && names.has(key)) return { name, rest: title.slice(match[0].length) };
+  }
+  return splitBareLeadingName(title, names);
+}
+
+/**
+ * A roster name at the very head of the title, written without
+ * 【】 (Issue #334).
+ *
+ * - The comparison is normalizeName's: blanks inside the name do
+ *   not count, so 「小野 太郎 会議」 and 「小野太郎 会議」 both
+ *   name 小野 太郎.
+ * - Only a whole roster name counts — never a part of one, such
+ *   as the family name alone (「小野 会議」 when the roster has
+ *   小野 太郎). This is the input screens' rule too: their
+ *   matchStaffByName accepts only an exact blank-stripped full
+ *   name.
+ * - The name must end at a blank (half- or full-width) or at the
+ *   end of the title. A name run straight into the next word is
+ *   not a name: 「小野寺 会議」 does not name 小野, nor does
+ *   「小野太郎会議」 name 小野太郎.
+ * - When several roster names fit the head, each is checked
+ *   against the blank-or-end rule on its own, and the longest of
+ *   those that pass is taken: 「小野太郎 会議」 names 小野太郎
+ *   (小野 runs into 太), while 「小野 太郎会議」 names 小野
+ *   (小野太郎 runs into 会, but 小野 ends at the blank — the
+ *   writer's blank marks where the name ends).
+ * - The title must start with the name itself, not a blank.
+ *
+ * The name returned is the text as written (its own blanks kept);
+ * the rest begins with the blank that ends it, just as the rest of
+ * the 【】 form keeps whatever follows 】.
+ */
+function splitBareLeadingName(title: string, names: ReadonlySet<string>): LeadingName | null {
+  if (title === "" || BLANK.test(title.charAt(0))) return null;
+  // The title with its blanks stripped, and where each kept
+  // character stands in the title as written.
+  let stripped = "";
+  const at: number[] = [];
+  for (let i = 0; i < title.length; i++) {
+    const ch = title.charAt(i);
+    if (BLANK.test(ch)) continue;
+    stripped += ch;
+    at.push(i);
+  }
+  let bestEnd = -1;
+  let bestLength = 0;
+  for (const key of names) {
+    if (key === "" || key.length <= bestLength || !stripped.startsWith(key)) continue;
+    const end = (at[key.length - 1] as number) + 1;
+    if (end < title.length && !BLANK.test(title.charAt(end))) continue;
+    bestEnd = end;
+    bestLength = key.length;
+  }
+  if (bestEnd < 0) return null;
+  return { name: title.slice(0, bestEnd), rest: title.slice(bestEnd) };
 }

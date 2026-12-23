@@ -1145,9 +1145,12 @@ describe("provisional entries in absence columns (PR #75 review, 推奨 3)", () 
       purpose: "生徒指導担当者部会",
     });
     expect(calls.deleteEvent).toEqual([{ id: "ev-title-only", revision: 1 }]);
-    await waitFor(() =>
-      expect(within(cell(DATE, 3)).getByText("佐藤花 生徒指導担当者部会")).toBeInTheDocument(),
-    );
+    // The name is drawn in an element of its own (Issue #334);
+    // the line around it still reads as the whole title.
+    await waitFor(() => {
+      const name = within(cell(DATE, 3)).getByText("佐藤花", { selector: ".name-mark" });
+      expect(name.parentElement?.textContent).toBe("佐藤花 生徒指導担当者部会");
+    });
   });
 });
 
@@ -1293,11 +1296,14 @@ describe("column separation (Issue #217)", () => {
     expect(within(eventsCell).queryByText(/田中一郎/)).not.toBeInTheDocument();
     expect(within(eventsCell).queryByText(/佐藤花/)).not.toBeInTheDocument();
     expect(within(eventsCell).queryByText("報告書提出")).not.toBeInTheDocument();
-    // 職員動静： the trip, without the leave.
+    // 職員動静： the trip, without the leave. The name is drawn in
+    // an element of its own (Issue #334); the line around it still
+    // reads as the whole title.
     const moveCell = cell(DATE, 3);
-    await waitFor(() =>
-      expect(within(moveCell).getByText(/田中一郎 県教研大会（県庁）/)).toBeInTheDocument(),
-    );
+    await waitFor(() => {
+      const name = within(moveCell).getByText("田中一郎", { selector: ".name-mark" });
+      expect(name.parentElement?.textContent).toBe("田中一郎 県教研大会（県庁）");
+    });
     expect(within(moveCell).queryByText(/佐藤花/)).not.toBeInTheDocument();
     // 休暇： the leave, without the trip.
     const leaveCell = cell(DATE, 4);
