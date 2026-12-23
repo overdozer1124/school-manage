@@ -149,6 +149,98 @@ describe("splitLeadingName — the bare name (Issue #334)", () => {
   });
 });
 
+// Issue #344: roster names joined by 「・」 at the head are framed
+// together, or not at all.
+describe("splitLeadingName — several names (Issue #344)", () => {
+  const staff = staffNameKeys([{ name: "荒木" }, { name: "稲垣" }, { name: "小野 太郎" }]);
+
+  it("takes a row of roster names whole", () => {
+    expect(splitLeadingName("荒木・稲垣 会議", staff)).toEqual({
+      name: "荒木・稲垣",
+      rest: " 会議",
+    });
+    expect(splitLeadingName("荒木・稲垣・小野太郎\u3000出張", staff)).toEqual({
+      name: "荒木・稲垣・小野太郎",
+      rest: "\u3000出張",
+    });
+  });
+
+  it("takes a row that is the whole title", () => {
+    expect(splitLeadingName("荒木・稲垣", staff)).toEqual({ name: "荒木・稲垣", rest: "" });
+  });
+
+  it("frames nothing when any name in the row is not on the roster", () => {
+    expect(splitLeadingName("荒木・来客 会議", staff)).toBeNull();
+    expect(splitLeadingName("来客・荒木 会議", staff)).toBeNull();
+    expect(splitLeadingName("荒木・来客・稲垣 会議", staff)).toBeNull();
+    expect(splitLeadingName("荒木・稲垣・来客 会議", staff)).toBeNull();
+    // The family name alone is not the roster's 小野 太郎.
+    expect(splitLeadingName("荒木・小野 会議", staff)).toBeNull();
+  });
+
+  it("frames nothing when the row does not end at a blank or the end", () => {
+    expect(splitLeadingName("荒木・稲垣会議", staff)).toBeNull();
+    expect(splitLeadingName("荒木・稲垣、会議", staff)).toBeNull();
+  });
+
+  it("matches with blanks not counting, inside a name and around the joiner", () => {
+    expect(splitLeadingName("小野 太郎・荒木 会議", staff)).toEqual({
+      name: "小野 太郎・荒木",
+      rest: " 会議",
+    });
+    expect(splitLeadingName("荒木 ・ 稲垣 会議", staff)).toEqual({
+      name: "荒木 ・ 稲垣",
+      rest: " 会議",
+    });
+    expect(splitLeadingName("荒木・\u3000稲垣 会議", staff)).toEqual({
+      name: "荒木・\u3000稲垣",
+      rest: " 会議",
+    });
+  });
+
+  it("does not fall back to the first name when a blank stands before the joiner", () => {
+    expect(splitLeadingName("荒木 ・ 来客 会議", staff)).toBeNull();
+    expect(splitLeadingName("荒木 ・稲垣会議", staff)).toBeNull();
+    // 小野 ends at a blank, but 小野 太郎 is the row's first name.
+    const both = staffNameKeys([{ name: "小野" }, { name: "小野太郎" }]);
+    expect(splitLeadingName("小野 太郎・来客 会議", both)).toBeNull();
+  });
+
+  it("does not take a row with an empty place in it", () => {
+    expect(splitLeadingName("・荒木 会議", staff)).toBeNull();
+    expect(splitLeadingName("荒木・ 会議", staff)).toBeNull();
+    expect(splitLeadingName("荒木・稲垣・", staff)).toBeNull();
+    expect(splitLeadingName("荒木・・稲垣 会議", staff)).toBeNull();
+  });
+
+  it("still takes a roster name that has the joiner in it", () => {
+    const john = staffNameKeys([{ name: "ジョン・スミス" }, { name: "ジョン" }, { name: "荒木" }]);
+    expect(splitLeadingName("ジョン・スミス 会議", john)).toEqual({
+      name: "ジョン・スミス",
+      rest: " 会議",
+    });
+    expect(splitLeadingName("荒木・ジョン・スミス 会議", john)).toEqual({
+      name: "荒木・ジョン・スミス",
+      rest: " 会議",
+    });
+  });
+
+  it("leaves a joiner after the name's own blank and other words alone", () => {
+    expect(splitLeadingName("荒木 会議・研修", staff)).toEqual({
+      name: "荒木",
+      rest: " 会議・研修",
+    });
+  });
+
+  it("leaves the 【】 form as it was: the mark holds one name", () => {
+    expect(splitLeadingName("【荒木・稲垣】会議", staff)).toBeNull();
+    expect(splitLeadingName("【荒木】・稲垣 会議", staff)).toEqual({
+      name: "荒木",
+      rest: "・稲垣 会議",
+    });
+  });
+});
+
 describe("staffNameKeys / normalizeName", () => {
   it("keeps only usable names, blank-stripped", () => {
     expect([...roster].sort()).toEqual(["中村花子", "佐藤", "山田太郎"].sort());
