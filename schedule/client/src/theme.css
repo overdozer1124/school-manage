@@ -3159,9 +3159,10 @@ span.transposed-event.span-label-quiet {
   color: var(--surface);
 }
 
-/* The person step's roster checklist (Issue #335): it scrolls
-   inside its own height, so a long roster never stretches the
-   popover. */
+/* The roster checklist of the popover's person step (Issue #335)
+   and of the cell's own input (Issue #341): it scrolls inside its
+   own height, so a long roster never stretches the popover or the
+   row. */
 .quick-roster {
   list-style: none;
   margin: 6px 0 0;
