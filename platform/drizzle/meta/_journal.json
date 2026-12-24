@@ -183,6 +183,13 @@
       "when": 1797826058437,
       "tag": "0025_moved_marker",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798067605114,
+      "tag": "0026_breezy_black_tarantula",
+      "breakpoints": true
     }
   ]
 }

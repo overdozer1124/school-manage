@@ -1,7 +1,7 @@
 import { entryMarks } from "@school-manage/calendar-types";
 import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { UnauthorizedError } from "./api";
-import { AttachmentMark } from "./AttachmentMark";
+import { AttachmentMark, attachmentMarkRecord } from "./AttachmentMark";
 import { BadgedText } from "./cellText";
 import { buildEventRecord, type CellEditorContext } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
@@ -82,6 +82,9 @@ const MIN_BLOCK_HEIGHT = 18;
 interface TlEntry {
   subjectKind: "event" | "absence";
   record: Record<string, unknown>;
+  /** The members a gathered absence line stands for (Issue
+   *  #204): its clip and link marks are any member's. */
+  members?: Record<string, unknown>[];
   id: string;
   /** The line as the rows tables read it (time prefix included). */
   text: string;
@@ -131,6 +134,7 @@ function dayEntries(day: RangeDayData, bootstrap: BootstrapData, showTime = true
     entries.push({
       subjectKind: "absence",
       record: display.record,
+      members: display.members,
       id: stringField(display.record, "id") ?? `absence|${day.date}|${display.text}`,
       text: display.text,
       plainText:
@@ -381,7 +385,7 @@ export function WeekTimeline({
           text={entry.text}
           badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
         />
-        <AttachmentMark record={entry.record} />
+        <AttachmentMark record={attachmentMarkRecord(entry.record, entry.members)} />
       </button>
     ) : (
       <span
@@ -393,7 +397,7 @@ export function WeekTimeline({
           text={entry.text}
           badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(entry.record))}
         />
-        <AttachmentMark record={entry.record} />
+        <AttachmentMark record={attachmentMarkRecord(entry.record, entry.members)} />
       </span>
     );
 
@@ -657,7 +661,9 @@ export function WeekTimeline({
                         }}
                       >
                         {label}
-                        <AttachmentMark record={entry.record} />
+                        <AttachmentMark
+                          record={attachmentMarkRecord(entry.record, entry.members)}
+                        />
                       </button>
                     ) : (
                       <span
@@ -669,7 +675,9 @@ export function WeekTimeline({
                         data-lane={lane}
                       >
                         {label}
-                        <AttachmentMark record={entry.record} />
+                        <AttachmentMark
+                          record={attachmentMarkRecord(entry.record, entry.members)}
+                        />
                       </span>
                     );
                   })}

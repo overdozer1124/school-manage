@@ -723,6 +723,13 @@ export const absences = pgTable(
  * in practice by the store's opportunistic purge of long-deleted
  * rows; the byte column is what the school total limit counts while
  * the row is live (deleted_at is null).
+ *
+ * A row is a file or a link (Issue #360), told apart by `kind`. A
+ * link hangs on an entry by the very same rules — who may see it,
+ * the soft delete and its restore, the move a conversion makes — so
+ * it is a row here rather than a table of its own that would have to
+ * repeat them all. A link carries its URL in `url`, its display name
+ * in `file_name` (empty when it has none), and no bytes.
  */
 export const attachments = pgTable(
   "attachments",
@@ -735,8 +742,14 @@ export const attachments = pgTable(
     ownerKind: text("owner_kind").notNull(),
     /** The owning entry's id (a bare id, see the note above). */
     ownerId: text("owner_id").notNull(),
+    /** "file" or "link" (Issue #360); every row before it is a file. */
+    kind: text("kind").notNull().default("file"),
+    /** A file's name, or a link's display name ("" for none). */
     fileName: text("file_name").notNull(),
-    /** The verified content type (checked against the bytes, Issue #253 論点3). */
+    /** A link's http(s) URL; null on a file. */
+    url: text("url"),
+    /** The verified content type (checked against the bytes, Issue
+     *  #253 論点3); empty on a link, which has no bytes. */
     contentType: text("content_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     data: bytea("data").notNull(),
@@ -748,6 +761,10 @@ export const attachments = pgTable(
   (t) => [
     primaryKey({ columns: [t.schoolId, t.id] }),
     check("attachments_owner_kind_check", sql`${t.ownerKind} in ('event', 'absence')`),
+    check(
+      "attachments_kind_check",
+      sql`(${t.kind} = 'file' and ${t.url} is null) or (${t.kind} = 'link' and ${t.url} is not null)`,
+    ),
     index("attachments_owner_index").on(t.schoolId, t.ownerKind, t.ownerId),
   ],
 );

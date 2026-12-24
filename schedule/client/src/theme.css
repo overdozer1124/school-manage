@@ -2899,6 +2899,13 @@ td.span-across .span-frame-text {
   font-size: 11px;
 }
 
+/* The marks speak of what a press opens; paper has none. */
+@media print {
+  .entry-attachment-mark {
+    display: none;
+  }
+}
+
 /* The words a drawing writes: the period on the first day; on
    案C's later days the name again, small and quiet. */
 .span-label {
@@ -5638,9 +5645,28 @@ ul.sx-rows:not(.sx-panel) {
   font-size: 12px;
 }
 
-/* The clip mark on a table entry that carries files (Issue #253
-   論点6): a small glyph after the entry's text, drawn only where
-   the record carries a count for this reader. */
+/* The links under the files (Issue #360): the same rows, and an
+   add line of the URL, its optional name and the button. */
+.detail-links {
+  margin-top: 12px;
+}
+
+.link-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.link-add input {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+/* The clip and link marks on a table entry that carries files
+   (Issue #253 論点6) or links (Issue #360): small glyphs after
+   the entry's text, drawn only where the record carries a count
+   for this reader. */
 .entry-attachment-mark {
   font-size: 0.85em;
   margin-left: 3px;

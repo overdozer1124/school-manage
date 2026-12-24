@@ -1,7 +1,7 @@
 import { entryMarks } from "@school-manage/calendar-types";
 import { Fragment, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
-import { AttachmentMark } from "./AttachmentMark";
+import { AttachmentMark, attachmentMarkRecord } from "./AttachmentMark";
 import { BadgedText, NameMarkOff } from "./cellText";
 import type { CellEditorContext } from "./cells";
 import { DayDetail } from "./DayDetail";
@@ -75,6 +75,9 @@ export const MAX_CELL_ENTRIES = 3;
 interface GridEntry {
   subjectKind: "event" | "absence";
   record: Record<string, unknown>;
+  /** The members a gathered absence line stands for (Issue
+   *  #204): its clip and link marks are any member's. */
+  members?: Record<string, unknown>[];
   text: string;
   start: string;
   end: string;
@@ -173,7 +176,7 @@ function allEntries(range: RangeData, bootstrap: BootstrapData): GridEntry[] {
       showTime,
     );
     for (const d of display) {
-      out.push({ ...entry, record: d.record, text: d.text });
+      out.push({ ...entry, record: d.record, members: d.members, text: d.text });
     }
   }
   return out;
@@ -210,6 +213,7 @@ function dayLines(day: RangeDayData, bootstrap: BootstrapData, showTime = true):
     lines.push({
       subjectKind: "absence",
       record: entry.record,
+      members: entry.members,
       text: entry.text,
       start: span.start,
       end: span.end,
@@ -444,7 +448,7 @@ export function CalendarGrid({
                             text={bar.text}
                             badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(bar.record))}
                           />
-                          <AttachmentMark record={bar.record} />
+                          <AttachmentMark record={attachmentMarkRecord(bar.record, bar.members)} />
                         </button>
                       ) : (
                         <span
@@ -459,7 +463,7 @@ export function CalendarGrid({
                             text={bar.text}
                             badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(bar.record))}
                           />
-                          <AttachmentMark record={bar.record} />
+                          <AttachmentMark record={attachmentMarkRecord(bar.record, bar.members)} />
                         </span>
                       );
                     })}
@@ -543,7 +547,9 @@ export function CalendarGrid({
                                 text={line.text}
                                 badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
                               />
-                              <AttachmentMark record={line.record} />
+                              <AttachmentMark
+                                record={attachmentMarkRecord(line.record, line.members)}
+                              />
                             </button>
                           ) : (
                             <span
@@ -555,7 +561,9 @@ export function CalendarGrid({
                                 text={line.text}
                                 badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
                               />
-                              <AttachmentMark record={line.record} />
+                              <AttachmentMark
+                                record={attachmentMarkRecord(line.record, line.members)}
+                              />
                             </span>
                           ),
                         )}

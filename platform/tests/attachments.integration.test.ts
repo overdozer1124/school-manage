@@ -111,6 +111,7 @@ describe.skipIf(!url)("attachments", () => {
     error?: string;
     code?: string;
     attachmentCount?: number;
+    linkCount?: number;
     items?: Json[];
     [key: string]: unknown;
   }
@@ -624,5 +625,147 @@ describe.skipIf(!url)("attachments", () => {
     );
     expect(second.status).toBe(400);
     expect(second.json.code).toBe("school_full");
+  });
+
+  // Links (Issue #360): attachments of the kind "link", under
+  // the files' own rules. The school's bytes are all but used up
+  // by now, which must not stand in a link's way.
+  const addLink = (cookie: string | undefined, path: string, body: unknown) =>
+    api("POST", `${path}/links`, { ...(cookie ? { cookie } : {}), body });
+
+  it("hangs links on an event, listed with the files and counted apart", async () => {
+    await api("POST", EVENTS, { cookie: editorA(), body: dayEvent("ev-link") });
+    const named = await addLink(editorA(), `${EVENTS}/ev-link`, {
+      url: " https://example.jp/guide?a=1 ",
+      name: " 実施要項 ",
+    });
+    expect(named.status).toBe(201);
+    expect(named.json).toMatchObject({
+      kind: "link",
+      url: "https://example.jp/guide?a=1",
+      fileName: "実施要項",
+    });
+    const bare = await addLink(editorA(), `${EVENTS}/ev-link`, { url: "http://example.jp/" });
+    expect(bare.status).toBe(201);
+    expect(bare.json).toMatchObject({ url: "http://example.jp/", fileName: "" });
+
+    const list = await api("GET", `${EVENTS}/ev-link/attachments`, { cookie: teacher1A() });
+    expect(list.json.items?.map((i) => [i.kind, i.url])).toEqual([
+      ["link", "https://example.jp/guide?a=1"],
+      ["link", "http://example.jp/"],
+    ]);
+    // A link has no bytes to serve.
+    expect((await content(editorA(), named.json.id as string)).status).toBe(404);
+
+    const one = await api("GET", `${EVENTS}/ev-link`, { cookie: teacher1A() });
+    expect(one.json.linkCount).toBe(2);
+    expect(one.json.attachmentCount).toBeUndefined();
+    const staff = await api("GET", `${EVENTS}?${NOVEMBER}`, { cookie: teacher1A() });
+    expect(staff.json.items?.find((i) => i.id === "ev-link")?.linkCount).toBe(2);
+    // An entry with files alone carries no link count.
+    const files = staff.json.items?.find((i) => i.id === "ev-1");
+    expect(files?.attachmentCount).toBe(2);
+    expect(files?.linkCount).toBeUndefined();
+    // Nothing off the staff side.
+    const family = await api("GET", `${EVENTS}?${NOVEMBER}&audience=family`, {
+      cookie: teacher1A(),
+    });
+    const familyItem = family.json.items?.find((i) => i.id === "ev-link");
+    expect(familyItem).toBeDefined();
+    expect(familyItem?.linkCount).toBeUndefined();
+  });
+
+  it("refuses a link that is not http(s), a viewer's, a stranger's and a missing entry's", async () => {
+    for (const url of [
+      "javascript:alert(1)",
+      "data:text/html,x",
+      "ftp://example.jp/",
+      "example.jp",
+      "",
+      undefined,
+    ]) {
+      const res = await addLink(editorA(), `${EVENTS}/ev-link`, { url });
+      expect(res.status).toBe(400);
+      expect(res.json.code).toBe("bad_url");
+    }
+    const url = "https://example.jp/";
+    const long = await addLink(editorA(), `${EVENTS}/ev-link`, { url, name: "あ".repeat(201) });
+    expect(long.status).toBe(400);
+    expect((await addLink(undefined, `${EVENTS}/ev-link`, { url })).status).toBe(401);
+    expect((await addLink(teacher1A(), `${EVENTS}/ev-link`, { url })).status).toBe(403);
+    expect((await addLink(editorB(), `${EVENTS}/ev-link`, { url })).status).toBe(404);
+    expect((await addLink(editorA(), `${EVENTS}/ev-nope`, { url })).status).toBe(404);
+  });
+
+  it("limits links apart from the files", async () => {
+    // ev-2 stands at its five files; ten links still fit.
+    for (let i = 0; i < 10; i++) {
+      const res = await addLink(editorA(), `${EVENTS}/ev-2`, { url: `https://example.jp/${i}` });
+      expect(res.status).toBe(201);
+    }
+    const eleventh = await addLink(editorA(), `${EVENTS}/ev-2`, { url: "https://example.jp/x" });
+    expect(eleventh.status).toBe(400);
+    expect(eleventh.json.code).toBe("too_many");
+    const one = await api("GET", `${EVENTS}/ev-2`, { cookie: editorA() });
+    expect(one.json).toMatchObject({ attachmentCount: 5, linkCount: 10 });
+  });
+
+  it("removes, restores, moves and cascades a link as it does a file", async () => {
+    const list = await api("GET", `${EVENTS}/ev-link/attachments`, { cookie: editorA() });
+    const ids = (list.json.items ?? []).map((i) => i.id as string);
+    const first = ids[0] as string;
+    const live = async (path: string) =>
+      ((await api("GET", `${path}/attachments`, { cookie: editorA() })).json.items ?? []).map(
+        (i) => i.id,
+      );
+
+    const refused = await api("DELETE", `${ATTACHMENTS}/${first}`, { cookie: teacher1A() });
+    expect(refused.status).toBe(403);
+    await api("DELETE", `${ATTACHMENTS}/${first}`, { cookie: editorA() });
+    expect(await live(`${EVENTS}/ev-link`)).toEqual([ids[1]]);
+    const restored = await api("POST", `${ATTACHMENTS}/${first}/restore`, { cookie: editorA() });
+    expect(restored.status).toBe(200);
+    expect(restored.json.kind).toBe("link");
+
+    await api("POST", ABSENCES, { cookie: editorA(), body: absenceInput("abs-link") });
+    const moved = await api("POST", `${ATTACHMENTS}/move`, {
+      cookie: editorA(),
+      body: {
+        fromKind: "event",
+        fromId: "ev-link",
+        toKind: "absence",
+        toId: "abs-link",
+        ids,
+      },
+    });
+    expect(moved.status).toBe(200);
+    expect(await live(`${EVENTS}/ev-link`)).toEqual([]);
+    expect(await live(`${ABSENCES}/abs-link`)).toEqual(ids);
+
+    const deleted = await api("DELETE", `${ABSENCES}/abs-link`, {
+      cookie: editorA(),
+      body: { revision: 1 },
+    });
+    expect(deleted.status).toBe(204);
+    await api("POST", ABSENCES, { cookie: editorA(), body: absenceInput("abs-link") });
+    expect(await live(`${ABSENCES}/abs-link`)).toEqual([]);
+    const back = await api("POST", `${ATTACHMENTS}/${first}/restore`, { cookie: editorA() });
+    expect(back.status).toBe(200);
+    expect(await live(`${ABSENCES}/abs-link`)).toEqual([first]);
+  });
+
+  it("hides a hidden leave's links, count and all", async () => {
+    const added = await addLink(adminA(), `${ABSENCES}/abs-leave`, { url: "https://example.jp/l" });
+    expect(added.status).toBe(201);
+    const list = await api("GET", `${ABSENCES}/abs-leave/attachments`, { cookie: teacher2A() });
+    expect(list.status).toBe(404);
+    const colleague = await api("GET", `${ABSENCES}?${NOVEMBER}`, { cookie: teacher2A() });
+    const hidden = colleague.json.items?.find((i) => i.id === "abs-leave");
+    expect(hidden).toBeDefined();
+    expect(hidden?.linkCount).toBeUndefined();
+    const self = await api("GET", `${ABSENCES}?${NOVEMBER}`, { cookie: teacher1A() });
+    expect(self.json.items?.find((i) => i.id === "abs-leave")?.linkCount).toBe(1);
+    const removal = await api("DELETE", `${ATTACHMENTS}/${added.json.id}`, { cookie: editorA() });
+    expect(removal.status).toBe(404);
   });
 });

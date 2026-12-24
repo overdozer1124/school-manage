@@ -1,5 +1,9 @@
 import express, { Router, type NextFunction, type Request, type Response } from "express";
-import { canViewAbsenceTexts, type AbsenceViewer } from "@school-manage/calendar-types";
+import {
+  MAX_LINK_NAME_LENGTH,
+  canViewAbsenceTexts,
+  type AbsenceViewer,
+} from "@school-manage/calendar-types";
 import type { AuthConfig } from "../auth/config.js";
 import { AuthError } from "../auth/errors.js";
 import { requireMember, requireWriter, type AuthedMember } from "../auth/guards.js";
@@ -46,6 +50,13 @@ import { isInlineContentType } from "./fileTypes.js";
  *
  * One more endpoint, POST /calendar/attachments/move, hands a
  * converted entry's files to the absence it became (必須4).
+ *
+ * Links (Issue #360) are attachments of the kind "link": POST
+ * /calendar/{events|absences}/:id/links hangs one on, as JSON
+ * ({ url, name? }), under the same writer guard. From there on it
+ * is one more attachment — the list, the removal, the restore and
+ * the move above carry it with the files, under the same sight
+ * rule. It has no content to serve: that endpoint answers 404.
  */
 export interface AttachmentsRouterDeps {
   config: AuthConfig;
@@ -140,6 +151,17 @@ function uploadFileName(req: Request): string {
   return name;
 }
 
+/** A link's display name: optional, "" when none is given. */
+function linkName(raw: unknown): string {
+  if (raw === undefined || raw === null) return "";
+  if (typeof raw !== "string") throw new AuthError(400, "表示名が正しくありません");
+  const name = raw.replace(/\s+/g, " ").trim();
+  if (name.length > MAX_LINK_NAME_LENGTH) {
+    throw new AuthError(400, `表示名は${MAX_LINK_NAME_LENGTH}文字までです`);
+  }
+  return name;
+}
+
 /** The raw upload body, a little over the file limit so the store
  *  itself answers for an oversized file with the decided message.
  *  Only the limit's own failure carries that message: a body that
@@ -167,6 +189,8 @@ function rawUpload(req: Request, res: Response, next: NextFunction): void {
 function metaBody(meta: AttachmentMeta): Record<string, unknown> {
   return {
     id: meta.id,
+    kind: meta.kind,
+    url: meta.url,
     ownerKind: meta.ownerKind,
     ownerId: meta.ownerId,
     fileName: meta.fileName,
@@ -255,6 +279,32 @@ export function createAttachmentsRouter(deps: AttachmentsRouterDeps): Router {
       handleError(res, error);
     }
   };
+
+  const linkHandler = (ownerKind: AttachmentOwnerKind) => async (req: Request, res: Response) => {
+    try {
+      const authed = await requireWriter(deps, req);
+      const ownerId = req.params.id as string;
+      if (!(await ownerExists(authed, ownerKind, ownerId))) {
+        notFound(res);
+        return;
+      }
+      const body = (req.body ?? {}) as { url?: unknown; name?: unknown };
+      const created = await deps.attachmentStore.addLink({
+        schoolId: authed.claims.schoolId,
+        ownerKind,
+        ownerId,
+        url: typeof body.url === "string" ? body.url : "",
+        name: linkName(body.name),
+        actorPersonId: authed.claims.personId,
+      });
+      res.status(201).json(metaBody(created));
+    } catch (error) {
+      handleError(res, error);
+    }
+  };
+
+  router.post("/calendar/events/:id/links", linkHandler("event"));
+  router.post("/calendar/absences/:id/links", linkHandler("absence"));
 
   router.get("/calendar/events/:id/attachments", listHandler("event"));
   router.post(

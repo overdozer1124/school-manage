@@ -1,5 +1,7 @@
 import { movementOrigin, entryMarks } from "@school-manage/calendar-types";
 import {
+  MAX_LINKS_PER_ENTRY,
+  linkUrlOf,
   isGradeLunch,
   audienceColumns,
   canDecideEntryRequest,
@@ -2296,7 +2298,8 @@ export function createDevApi(
   // the undo's restore has something to bring back.
   interface DevAttachment extends AttachmentData {
     deleted: boolean;
-    url: string;
+    /** The object URL a file's bytes are served from here. */
+    contentUrl: string;
   }
   const attachmentsState = new Map<string, DevAttachment[]>();
   let attachmentSeq = 0;
@@ -2309,6 +2312,8 @@ export function createDevApi(
     id: a.id,
     ownerKind: a.ownerKind,
     ownerId: a.ownerId,
+    kind: a.kind ?? "file",
+    url: a.url ?? null,
     fileName: a.fileName,
     contentType: a.contentType,
     sizeBytes: a.sizeBytes,
@@ -2319,16 +2324,27 @@ export function createDevApi(
     typeof URL !== "undefined" && typeof URL.createObjectURL === "function"
       ? URL.createObjectURL(new Blob([bytes], { type }))
       : "about:blank";
-  /** A record as the range serves it: with its live attachment
-   *  count filled in, the way the platform's staff reads carry
-   *  it (Issue #253). */
+  const liveOfKind = (
+    kind: "event" | "absence",
+    id: string,
+    attachmentKind: "file" | "link",
+  ): DevAttachment[] =>
+    liveAttachments(kind, id).filter((a) => (a.kind ?? "file") === attachmentKind);
+  /** A record as the range serves it: with its live file and
+   *  link counts filled in, the way the platform's staff reads
+   *  carry them (Issues #253 and #360). */
   const withAttachmentCount = (
     record: Record<string, unknown>,
     kind: "event" | "absence",
   ): Record<string, unknown> => {
-    const count = liveAttachments(kind, String(record["id"])).length;
-    if (count === 0) return record;
-    return { ...record, attachmentCount: count };
+    const files = liveOfKind(kind, String(record["id"]), "file").length;
+    const links = liveOfKind(kind, String(record["id"]), "link").length;
+    if (files === 0 && links === 0) return record;
+    return {
+      ...record,
+      ...(files > 0 ? { attachmentCount: files } : {}),
+      ...(links > 0 ? { linkCount: links } : {}),
+    };
   };
   const softDeleteOwnerAttachments = (kind: "event" | "absence", id: string): void => {
     for (const attachment of attachmentsState.get(attachmentKey(kind, id)) ?? []) {
@@ -2484,6 +2500,7 @@ export function createDevApi(
       delete shaped["updatedBy"];
       // No attachment counts off the staff side (Issue #253 論点4).
       delete shaped["attachmentCount"];
+      delete shaped["linkCount"];
       return shaped;
     };
     const shapeEvents = (events: Record<string, unknown>[]): Record<string, unknown>[] =>
@@ -2833,7 +2850,7 @@ export function createDevApi(
       );
     },
     async uploadAttachment(input) {
-      const live = liveAttachments(input.subjectKind, input.subjectId);
+      const live = liveOfKind(input.subjectKind, input.subjectId, "file");
       if (live.length >= 5) throw new Error("添付は1件に5つまでです");
       if (input.file.size > 10 * 1024 * 1024) {
         throw new Error("ファイルは1つ10MBまでです");
@@ -2891,7 +2908,33 @@ export function createDevApi(
         createdBy: "dev-user",
         createdAt: new Date().toISOString(),
         deleted: false,
-        url: blobUrl(new TextDecoder("latin1").decode(bytes), contentType),
+        contentUrl: blobUrl(new TextDecoder("latin1").decode(bytes), contentType),
+      };
+      const key = attachmentKey(input.subjectKind, input.subjectId);
+      attachmentsState.set(key, [...(attachmentsState.get(key) ?? []), meta]);
+      return structuredClone(attachmentMeta(meta));
+    },
+    async addAttachmentLink(input) {
+      const url = linkUrlOf(input.url);
+      if (url === null) {
+        throw new Error("リンクは http:// か https:// で始まる URL を入れてください");
+      }
+      if (liveOfKind(input.subjectKind, input.subjectId, "link").length >= MAX_LINKS_PER_ENTRY) {
+        throw new Error(`リンクは1件に${MAX_LINKS_PER_ENTRY}個までです`);
+      }
+      const meta: DevAttachment = {
+        id: `att-${++attachmentSeq}`,
+        ownerKind: input.subjectKind,
+        ownerId: input.subjectId,
+        kind: "link",
+        url,
+        fileName: input.name.trim(),
+        contentType: "",
+        sizeBytes: 0,
+        createdBy: "dev-user",
+        createdAt: new Date().toISOString(),
+        deleted: false,
+        contentUrl: "about:blank",
       };
       const key = attachmentKey(input.subjectKind, input.subjectId);
       attachmentsState.set(key, [...(attachmentsState.get(key) ?? []), meta]);
@@ -2939,7 +2982,7 @@ export function createDevApi(
     attachmentContentUrl(id) {
       for (const list of attachmentsState.values()) {
         const found = list.find((a) => a.id === id);
-        if (found) return found.url;
+        if (found) return found.contentUrl;
       }
       return "about:blank";
     },

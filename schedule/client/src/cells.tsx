@@ -23,7 +23,7 @@ import {
   type SpanPiece,
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
-import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
+import { AttachmentMark, attachmentMarkRecord } from "./AttachmentMark";
 import { BadgeMark, EntryText, StyledPartsText, StyledVerticalParts } from "./cellText";
 import { CellRosterPopup } from "./CellRosterPopup";
 import { ClockDial } from "./ClockPicker";
@@ -1155,14 +1155,11 @@ export function EntryCell({
     // line's members all share the first member's style, the
     // style standing in their group key.
     const styleClass = entryStyleClassName(entryStyleOf(record));
-    // The clip mark (Issue #253): a gathered line marks when any
-    // of its members carries files; the count itself is read off
-    // the member records, which carry it only when this reader
-    // may open the files (論点4).
-    const markRecord =
-      entry && (entry.members?.length ?? 0) > 1
-        ? { attachmentCount: attachmentCountOf(entry.members ?? []) }
-        : record;
+    // The clip and link marks (Issues #253 and #360): a gathered
+    // line marks when any of its members carries files or links;
+    // the counts are read off the member records, which carry
+    // them only when this reader may open them (論点4).
+    const markRecord = attachmentMarkRecord(record, entry?.members);
     // The entry's badge (Issue #251): the record names it by id
     // — a gathered line's members all share the first member's,
     // the badge standing in their group key — and the bootstrap's
@@ -1629,6 +1626,7 @@ export function EntryCell({
                         text={absenceLineText(member, bootstrap, showEventTime !== false)}
                         badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(member))}
                       />
+                      <AttachmentMark record={member} />
                     </button>
                   </li>
                 ))}

@@ -248,7 +248,8 @@ export interface EventValueData {
   valuePersonId: string | null;
 }
 
-/** One file attached to an event or an absence (Issue #253), as
+/** One file or link (Issue #360) attached to an event or an
+ *  absence (Issue #253), as
  *  the platform's attachments API reports it. The bytes themselves
  *  are never in this shape: they are served from the content URL
  *  (ScheduleApi.attachmentContentUrl), behind the session. */
@@ -256,6 +257,11 @@ export interface AttachmentData {
   id: string;
   ownerKind: "event" | "absence";
   ownerId: string;
+  /** What the attachment is; a file when absent. */
+  kind?: "file" | "link";
+  /** A link's http(s) URL; null or absent on a file. */
+  url?: string | null;
+  /** The file's name, or the link's display name ("" for none). */
   fileName: string;
   contentType: string;
   sizeBytes: number;

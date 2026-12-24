@@ -1,3 +1,4 @@
+import { linkLabelOf } from "@school-manage/calendar-types";
 import { ApiError, type ScheduleApi } from "./api";
 import { eventTitle } from "./lib";
 import type {
@@ -367,10 +368,11 @@ const RECORD_META_KEYS = new Set([
   // bookkeeping, not the content anybody chose.
   "confirmedBy",
   "confirmedAt",
-  // The attachment count (Issue #253) rides on staff reads the
-  // same way: attaching a file changes no content of the record
+  // The attachment and link counts (Issues #253 and #360) ride
+  // on staff reads the same way: attaching a file changes no content of the record
   // itself, and the attachment steps below carry that history.
   "attachmentCount",
+  "linkCount",
 ]);
 
 /** Whether two record contents say the same thing, leaving
@@ -1306,7 +1308,9 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
             cause instanceof ApiError &&
             cause.status === 404
           ) {
-            throw new UndoUnrestorable("添付ファイルを移し戻せないため、元に戻せませんでした");
+            throw new UndoUnrestorable(
+              "添付ファイル・リンクを移し戻せないため、元に戻せませんでした",
+            );
           }
           throw cause;
         }
@@ -1669,6 +1673,24 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
           },
         }
       : {}),
+    // A link (Issue #360) is one more attachment to the history:
+    // its step is the file's, undone and redone by id.
+    ...(raw.addAttachmentLink
+      ? {
+          addAttachmentLink: async (
+            input: Parameters<NonNullable<ScheduleApi["addAttachmentLink"]>>[0],
+          ): Promise<AttachmentData> => {
+            const created = await raw.addAttachmentLink!(input);
+            noteStep({
+              type: "attachment",
+              attachmentId: created.id,
+              label: `リンク『${linkLabelOf(created.fileName, created.url ?? "")}』の追加`,
+              present: true,
+            });
+            return created;
+          },
+        }
+      : {}),
     ...(raw.removeAttachment
       ? {
           removeAttachment: async (
@@ -1678,7 +1700,7 @@ export function createUndoableApi(raw: ScheduleApi, hooks: UndoHooks): UndoableA
             noteStep({
               type: "attachment",
               attachmentId: input.id,
-              label: "添付ファイルの取り外し",
+              label: input.kind === "link" ? "リンクの取り外し" : "添付ファイルの取り外し",
               present: false,
             });
             return result;

@@ -49,6 +49,24 @@ describe("schedule api client", () => {
     );
   });
 
+  it("posts a link to the platform's own endpoint (Issue #360)", async () => {
+    const fetchImpl = fetchReturning(201, { id: "att-1", kind: "link" });
+    const api = createScheduleApi({ fetchImpl, platformBaseUrl: "/platform/api/v1" });
+    await api.addAttachmentLink!({
+      subjectKind: "absence",
+      subjectId: "a/1",
+      url: "https://example.jp/",
+      name: "要項",
+    });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/platform/api/v1/calendar/absences/a%2F1/links",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ url: "https://example.jp/", name: "要項" }),
+      }),
+    );
+  });
+
   it("throws UnauthorizedError on 401", async () => {
     const api = createScheduleApi({ fetchImpl: fetchReturning(401, { error: "認証が必要です" }) });
     await expect(api.getBootstrap()).rejects.toBeInstanceOf(UnauthorizedError);

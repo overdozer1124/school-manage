@@ -18,7 +18,7 @@ import {
   type SpanPiece,
   type SpanStyle,
 } from "@school-manage/calendar-types";
-import { AttachmentMark, attachmentCountOf } from "./AttachmentMark";
+import { AttachmentMark, attachmentMarkCount, attachmentMarkRecord } from "./AttachmentMark";
 import { BadgeMark, NamedTitle } from "./cellText";
 import { badgeDefinitionOf, entryBadgeIdOf } from "./lib";
 import type { BootstrapData } from "./types";
@@ -77,7 +77,7 @@ export interface SpanPlanLine {
   markChars?: number;
 }
 
-/** The badge and the clip mark of a spanning line (Issue #267
+/** The badge and the clip and link marks of a spanning line (Issue #267
  *  review): 案B writes no label, so they stand in the frame on
  *  its first shown day, before the name. The record carries the
  *  badge (a gathered line's members share it) and the members
@@ -88,24 +88,24 @@ export function spanMarks(
   members: readonly Record<string, unknown>[],
 ): { node: ReactNode; chars: number } {
   const badge = badgeDefinitionOf(bootstrap, entryBadgeIdOf(record));
-  const files = members.length > 1 ? attachmentCountOf(members) : record["attachmentCount"];
-  const hasFiles = typeof files === "number" && files > 0;
+  const markRecord = attachmentMarkRecord(record, members);
+  const attachmentMarks = attachmentMarkCount(markRecord);
   const { cancelled, movement } = entryMarks(record);
-  if (!movement && !cancelled && !badge && !hasFiles) return { node: null, chars: 0 };
+  if (!movement && !cancelled && !badge && attachmentMarks === 0) return { node: null, chars: 0 };
   return {
     node: (
       <span className="span-frame-marks">
         {movement && <small>{movement.label}</small>}
         {cancelled && <span className="entry-badge">中止</span>}
         {badge && <BadgeMark badge={badge} />}
-        {hasFiles && <AttachmentMark record={{ attachmentCount: files }} />}
+        <AttachmentMark record={markRecord} />
       </span>
     ),
     chars:
       (movement?.label.length ?? 0) +
       (cancelled ? 3 : 0) +
       (badge ? Array.from(badge.label).length + 1 : 0) +
-      (hasFiles ? 2 : 0),
+      attachmentMarks * 2,
   };
 }
 

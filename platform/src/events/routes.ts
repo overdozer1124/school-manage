@@ -14,7 +14,7 @@ import { AuthError } from "../auth/errors.js";
 import { requireMember, requireWriter } from "../auth/guards.js";
 import type { AuthStore } from "../db/authStore.js";
 import { RevisionConflictError } from "../db/changes.js";
-import type { AttachmentStore } from "../db/attachments.js";
+import { countFields, type AttachmentStore } from "../db/attachments.js";
 import {
   EventConflictError,
   EventNotFoundError,
@@ -176,8 +176,9 @@ export function createEventsRouter(deps: EventsRouterDeps): Router {
   const base = "/calendar/events";
 
   /** Staff read bodies with the attachment counts filled in
-   *  (Issue #253). The count rides as an extra field the shared
-   *  record schema does not know; the schedule passes records
+   *  (Issue #253), the links' beside the files' (Issue #360).
+   *  The counts ride as extra fields the shared record schema
+   *  does not know; the schedule passes records
    *  through untouched, so the tables can draw their marks. */
   async function withCounts(
     schoolId: string,
@@ -192,8 +193,7 @@ export function createEventsRouter(deps: EventsRouterDeps): Router {
       items.map((item) => item.id),
     );
     return bodies.map((body, index) => {
-      const count = counts.get(items[index]!.id);
-      return count ? { ...body, attachmentCount: count } : body;
+      return { ...body, ...countFields(counts.get(items[index]!.id)) };
     });
   }
 
