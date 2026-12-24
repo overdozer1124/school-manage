@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  MAX_LINKS_PER_ENTRY,
+  MAX_LINK_NAME_LENGTH,
+  linkLabelOf,
+  linkUrlOf,
+} from "@school-manage/calendar-types";
 import { UnauthorizedError, type ScheduleApi } from "../api";
+import { isCommitEnter } from "../cells";
 import type { AttachmentData } from "../types";
 
 /**
@@ -22,6 +29,10 @@ import type { AttachmentData } from "../types";
  * An attach or a detach goes through the undoable API口, so it
  * gathers into the modal session's one history entry and the
  * undo brings the file back (論点2).
+ *
+ * Links (Issue #360) stand in the same section, under the files:
+ * the same list call brings them, the same rules say who sees,
+ * adds and removes them, and a press opens one in a new tab.
  */
 
 const ACCEPT = ".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.ppt,.pptx";
@@ -85,6 +96,8 @@ export function AttachmentsSection({
   const [items, setItems] = useState<AttachmentData[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkName, setLinkName] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const listAttachments = api.listAttachments;
@@ -113,6 +126,9 @@ export function AttachmentsSection({
   const uploadAttachment = api.uploadAttachment;
   const removeAttachment = api.removeAttachment;
   const contentUrl = api.attachmentContentUrl;
+  const addAttachmentLink = api.addAttachmentLink;
+  const files = (items ?? []).filter((item) => item.kind !== "link");
+  const links = (items ?? []).filter((item) => item.kind === "link");
 
   const refresh = async (): Promise<void> => {
     try {
@@ -122,10 +138,10 @@ export function AttachmentsSection({
     }
   };
 
-  const addFiles = async (files: FileList | null): Promise<void> => {
-    if (!files || files.length === 0) return;
-    const chosen = Array.from(files);
-    const refusal = refusalFor(chosen, items?.length ?? 0);
+  const addFiles = async (picked: FileList | null): Promise<void> => {
+    if (!picked || picked.length === 0) return;
+    const chosen = Array.from(picked);
+    const refusal = refusalFor(chosen, files.length);
     if (refusal !== null) {
       onNotice(refusal);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -148,11 +164,37 @@ export function AttachmentsSection({
     }
   };
 
+  const addLink = async (): Promise<void> => {
+    if (!addAttachmentLink || busy) return;
+    const url = linkUrlOf(linkUrl);
+    if (url === null) {
+      onNotice("リンクは http:// か https:// で始まる URL を入れてください");
+      return;
+    }
+    if (links.length >= MAX_LINKS_PER_ENTRY) {
+      onNotice(`リンクは1件に${MAX_LINKS_PER_ENTRY}個までです`);
+      return;
+    }
+    setBusy(true);
+    try {
+      await addAttachmentLink({ subjectKind, subjectId, url, name: linkName.trim() });
+      setLinkUrl("");
+      setLinkName("");
+      onNotice("");
+      await refresh();
+      onChanged();
+    } catch (cause) {
+      onError(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const remove = async (item: AttachmentData): Promise<void> => {
     if (!removeAttachment) return;
     setBusy(true);
     try {
-      await removeAttachment({ id: item.id });
+      await removeAttachment({ id: item.id, kind: item.kind ?? "file" });
       await refresh();
       onChanged();
     } catch (cause) {
@@ -171,11 +213,11 @@ export function AttachmentsSection({
         <p className="detail-static dim">読み込み中…</p>
       ) : (
         <>
-          {items.length === 0 ? (
+          {files.length === 0 ? (
             <p className="detail-static dim">添付ファイルはありません</p>
           ) : (
             <ul className="attachment-list">
-              {items.map((item) => (
+              {files.map((item) => (
                 <li key={item.id} className="attachment-row">
                   <a
                     className="attachment-name"
@@ -228,6 +270,75 @@ export function AttachmentsSection({
               <span className="dim attachment-note">
                 PDF・画像（JPEG・PNG）・Word・Excel・PowerPoint、1つ10MBまで、5つまで
               </span>
+            </div>
+          )}
+          {(links.length > 0 || (canWrite && addAttachmentLink)) && (
+            <div className="detail-links">
+              <span className="detail-label">リンク</span>
+              {links.length === 0 ? (
+                <p className="detail-static dim">リンクはありません</p>
+              ) : (
+                <ul className="attachment-list">
+                  {links.map((item) => (
+                    <li key={item.id} className="attachment-row">
+                      <a
+                        className="attachment-name"
+                        href={item.url ?? undefined}
+                        title={item.url ?? undefined}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {linkLabelOf(item.fileName, item.url ?? "")}
+                      </a>
+                      {canWrite && removeAttachment && (
+                        <button
+                          type="button"
+                          className="btn btn-quiet attachment-remove"
+                          disabled={busy}
+                          onClick={() => void remove(item)}
+                        >
+                          外す
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {canWrite && addAttachmentLink && (
+                <div
+                  className="link-add"
+                  onKeyDown={(e) => {
+                    if (!(e.target instanceof HTMLInputElement) || !isCommitEnter(e)) return;
+                    e.preventDefault();
+                    void addLink();
+                  }}
+                >
+                  <input
+                    type="text"
+                    inputMode="url"
+                    aria-label="リンクの URL"
+                    placeholder="https://…"
+                    value={linkUrl}
+                    onChange={(e) => setLinkUrl(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    aria-label="リンクの表示名（任意）"
+                    placeholder="表示名（任意）"
+                    maxLength={MAX_LINK_NAME_LENGTH}
+                    value={linkName}
+                    onChange={(e) => setLinkName(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn attachment-add-button"
+                    disabled={busy || linkUrl.trim() === ""}
+                    onClick={() => void addLink()}
+                  >
+                    リンクを追加
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </>

@@ -1006,6 +1006,7 @@ export function UndecidedSection({ events }: { events: Record<string, unknown>[]
                   }
                   {...entryMarks(event)}
                 />
+                <AttachmentMark record={event} />
               </span>
               <span className="undecided-kind">
                 {event["datePrecision"] === "undecided" ? "時期未定" : "月のみ確定"}

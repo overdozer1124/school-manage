@@ -171,7 +171,17 @@ export interface ScheduleApi {
     subjectId: string;
     file: File;
   }): Promise<AttachmentData>;
-  removeAttachment?(input: { id: string }): Promise<{ deleted: true }>;
+  /** Hangs a link on the entry (Issue #360): one more attachment,
+   *  listed, removed, restored and moved with the files. An
+   *  adapter without it offers no link input. */
+  addAttachmentLink?(input: {
+    subjectKind: "event" | "absence";
+    subjectId: string;
+    url: string;
+    name: string;
+  }): Promise<AttachmentData>;
+  /** `kind` only words the undo history; the id names the row. */
+  removeAttachment?(input: { id: string; kind?: "file" | "link" }): Promise<{ deleted: true }>;
   /** Brings back an attachment removed by a delete (its own, or
    *  its entry's): the other half of the undo (Issue #253 論点2). */
   restoreAttachment?(input: { id: string }): Promise<AttachmentData>;
@@ -631,6 +641,17 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
             "x-file-name": encodeURIComponent(input.file.name),
           },
           body: input.file,
+        },
+      );
+      return (await platformJson(res)) as AttachmentData;
+    },
+    addAttachmentLink: async (input) => {
+      const res = await platformFetch(
+        `/calendar/${input.subjectKind === "event" ? "events" : "absences"}/${encodeURIComponent(input.subjectId)}/links`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url: input.url, name: input.name }),
         },
       );
       return (await platformJson(res)) as AttachmentData;

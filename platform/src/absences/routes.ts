@@ -30,7 +30,7 @@ import {
   type AbsenceStore,
   type AbsenceSubdivisionStore,
 } from "../db/absences.js";
-import type { AttachmentStore } from "../db/attachments.js";
+import { countFields, type AttachmentStore } from "../db/attachments.js";
 import { RevisionConflictError } from "../db/changes.js";
 import type { Membership, Product } from "../db/schema.js";
 
@@ -336,9 +336,9 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
   }
 
   /** Read answers with the attachment counts filled in (Issue
-   *  #253), for exactly the absences whose texts this viewer may
+   *  #253, and the links' of Issue #360), for exactly the absences whose texts this viewer may
    *  see — the count follows the texts' rule, so a hidden leave
-   *  does not even reveal that it carries files. */
+   *  does not even reveal that it carries files or links. */
   async function withCounts(
     schoolId: string,
     items: Absence[],
@@ -354,12 +354,10 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       "absence",
       visible.map((item) => item.id),
     );
-    return items.map((item, index) => {
-      const count = counts.get(item.id);
-      return count
-        ? { ...(bodies[index] as Record<string, unknown>), attachmentCount: count }
-        : bodies[index];
-    });
+    return items.map((item, index) => ({
+      ...(bodies[index] as Record<string, unknown>),
+      ...countFields(counts.get(item.id)),
+    }));
   }
 
   // --- The school's subdivision definitions -------------------------

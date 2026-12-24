@@ -469,6 +469,7 @@ export function TransposedTable({
                               onClick={openOf(event)}
                             >
                               <EntryText {...entryMarks(event)} text={label.text} badge={null} />
+                              <AttachmentMark record={event} />
                             </button>
                           ) : (
                             <span
@@ -477,6 +478,7 @@ export function TransposedTable({
                               style={labelStyle}
                             >
                               <EntryText {...entryMarks(event)} text={label.text} badge={null} />
+                              <AttachmentMark record={event} />
                             </span>
                           );
                         })}

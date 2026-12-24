@@ -170,6 +170,27 @@ class FakeApi {
       this.attachments.set(meta.id, { meta, deleted: false });
       return meta;
     },
+    addAttachmentLink: async (input: {
+      subjectKind: "event" | "absence";
+      subjectId: string;
+      url: string;
+      name: string;
+    }) => {
+      const meta: AttachmentData = {
+        id: `att-${++this.seq}`,
+        ownerKind: input.subjectKind,
+        ownerId: input.subjectId,
+        kind: "link",
+        url: input.url,
+        fileName: input.name,
+        contentType: "",
+        sizeBytes: 0,
+        createdBy: "user-1",
+        createdAt: "2026-11-10T00:00:00.000Z",
+      };
+      this.attachments.set(meta.id, { meta, deleted: false });
+      return meta;
+    },
     removeAttachment: async (input: { id: string }) => {
       const found = this.attachments.get(input.id);
       if (!found || found.deleted) throw new ApiError(404, "見つかりません");
@@ -224,8 +245,14 @@ class FakeApi {
           // The staff read's shape: the live attachment count
           // rides on the record (Issue #253).
           events: [...this.events.values()].map((record) => {
-            const count = this.liveFor(record["id"] as string).length;
-            return count > 0 ? { ...record, attachmentCount: count } : record;
+            const live = this.liveFor(record["id"] as string);
+            const links = live.filter((a) => a.kind === "link").length;
+            const count = live.length - links;
+            return {
+              ...record,
+              ...(count > 0 ? { attachmentCount: count } : {}),
+              ...(links > 0 ? { linkCount: links } : {}),
+            };
           }),
           absences: [],
           entryOrder: [],
@@ -443,5 +470,47 @@ describe("attachments in the undo history (Issue #253)", () => {
     expect(undone.kind).toBe("done");
     expect(fake.events.get("ev-1")).toMatchObject({ title: "行事" });
     expect(fake.liveFor("ev-1")).toHaveLength(1);
+  });
+
+  it("undoes and redoes a link's add and removal (Issue #360)", async () => {
+    const { fake, undoable } = setup();
+    fake.events.set("ev-1", { ...eventBody("ev-1", "行事"), revision: 1 });
+    const link = { subjectKind: "event" as const, subjectId: "ev-1", url: "https://example.jp/" };
+
+    const created = await undoable.api.addAttachmentLink?.({ ...link, name: "" });
+    expect(undoable.undoLabel()).toBe("リンク『https://example.jp/』の追加");
+    expect((await undoable.undo()).kind).toBe("done");
+    expect(fake.liveFor("ev-1")).toHaveLength(0);
+    expect((await undoable.redo()).kind).toBe("done");
+    expect(fake.liveFor("ev-1")).toHaveLength(1);
+    undoable.flushPending();
+
+    await undoable.api.removeAttachment?.({ id: created?.id as string, kind: "link" });
+    expect(undoable.undoLabel()).toBe("リンクの取り外し");
+    expect(fake.liveFor("ev-1")).toHaveLength(0);
+    expect((await undoable.undo()).kind).toBe("done");
+    expect(fake.liveFor("ev-1")[0]?.url).toBe("https://example.jp/");
+  });
+
+  it("a link count on a re-read is not a change of the record (Issue #360)", async () => {
+    const { fake, undoable } = setup();
+    const range = { from: "2026-11-01", to: "2026-11-30", viewId: "view-1" };
+    fake.events.set("ev-1", { ...eventBody("ev-1", "行事"), revision: 1 });
+    await undoable.api.getRange(range);
+    await undoable.api.updateEvent({
+      id: "ev-1",
+      revision: 1,
+      event: eventBody("ev-1", "行事（変更）"),
+    });
+    undoable.flushPending();
+    await fake.api.addAttachmentLink?.({
+      subjectKind: "event",
+      subjectId: "ev-1",
+      url: "https://example.jp/",
+      name: "要項",
+    });
+    await undoable.api.getRange(range);
+    expect((await undoable.undo()).kind).toBe("done");
+    expect(fake.events.get("ev-1")).toMatchObject({ title: "行事" });
   });
 });

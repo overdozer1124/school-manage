@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { MAX_LINKS_PER_ENTRY, linkUrlOf } from "@school-manage/calendar-types";
 import type { Db } from "./client.js";
 import { attachments, schools } from "./schema.js";
 import { detectAttachmentType, type AttachmentType } from "../attachments/fileTypes.js";
@@ -12,15 +13,32 @@ import { detectAttachmentType, type AttachmentType } from "../attachments/fileTy
  * from. Attachments carry no change-feed entries of their own:
  * they are read live through the platform API together with the
  * entry they hang on, and no other product holds a copy.
+ *
+ * A link (Issue #360) is an attachment of the kind "link": a URL
+ * and an optional display name in place of bytes. It is seen,
+ * removed, restored and moved exactly as a file is; only its
+ * limit is its own, so links never use up a file's slots.
  */
 
 export type AttachmentOwnerKind = "event" | "absence";
 
+export type AttachmentKind = "file" | "link";
+
+/** An entry's live attachments, counted by kind. */
+export interface AttachmentCounts {
+  files: number;
+  links: number;
+}
+
 export interface AttachmentMeta {
   id: string;
+  kind: AttachmentKind;
   ownerKind: AttachmentOwnerKind;
   ownerId: string;
+  /** The file's name, or the link's display name ("" for none). */
   fileName: string;
+  /** The link's URL; null on a file. */
+  url: string | null;
   contentType: string;
   sizeBytes: number;
   createdBy: string;
@@ -46,7 +64,7 @@ export class AttachmentNotFoundError extends Error {
 /** The upload or restore breaks a decided rule: 400 with a reason. */
 export class AttachmentRejectedError extends Error {
   constructor(
-    readonly reason: "too_many" | "too_large" | "school_full" | "bad_type" | "empty",
+    readonly reason: "too_many" | "too_large" | "school_full" | "bad_type" | "empty" | "bad_url",
     message: string,
   ) {
     super(message);
@@ -66,6 +84,8 @@ type AttachmentRow = typeof attachments.$inferSelect;
  */
 const metaColumns = {
   id: attachments.id,
+  kind: attachments.kind,
+  url: attachments.url,
   ownerKind: attachments.ownerKind,
   ownerId: attachments.ownerId,
   fileName: attachments.fileName,
@@ -78,6 +98,8 @@ const metaColumns = {
 type AttachmentMetaRow = Pick<
   AttachmentRow,
   | "id"
+  | "kind"
+  | "url"
   | "ownerKind"
   | "ownerId"
   | "fileName"
@@ -90,6 +112,8 @@ type AttachmentMetaRow = Pick<
 function toMeta(row: AttachmentMetaRow): AttachmentMeta {
   return {
     id: row.id,
+    kind: row.kind as AttachmentKind,
+    url: row.url,
     ownerKind: row.ownerKind as AttachmentOwnerKind,
     ownerId: row.ownerId,
     fileName: row.fileName,
@@ -97,6 +121,23 @@ function toMeta(row: AttachmentMetaRow): AttachmentMeta {
     sizeBytes: row.sizeBytes,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function countKinds(rows: readonly { kind: string }[]): AttachmentCounts {
+  const links = rows.filter((row) => row.kind === "link").length;
+  return { files: rows.length - links, links };
+}
+
+/** The mark fields a read answer carries for one entry: only the
+ *  kinds it has, so an entry with neither carries no field at all. */
+export function countFields(counts: AttachmentCounts | undefined): {
+  attachmentCount?: number;
+  linkCount?: number;
+} {
+  return {
+    ...(counts?.files ? { attachmentCount: counts.files } : {}),
+    ...(counts?.links ? { linkCount: counts.links } : {}),
   };
 }
 
@@ -117,7 +158,7 @@ export interface AttachmentStore {
     schoolId: string,
     ownerKind: AttachmentOwnerKind,
     ownerIds: string[],
-  ): Promise<Map<string, number>>;
+  ): Promise<Map<string, AttachmentCounts>>;
   /** One live attachment's meta, or undefined. */
   getMeta(schoolId: string, id: string): Promise<AttachmentMeta | undefined>;
   /** One attachment's meta whether it stands or is removed,
@@ -128,7 +169,8 @@ export interface AttachmentStore {
     schoolId: string,
     id: string,
   ): Promise<{ meta: AttachmentMeta; deleted: boolean } | undefined>;
-  /** One live attachment with its bytes, or undefined. */
+  /** One live file with its bytes, or undefined; a link has
+   *  no bytes to serve. */
   getContent(
     schoolId: string,
     id: string,
@@ -146,12 +188,26 @@ export interface AttachmentStore {
     data: Buffer;
     actorPersonId: string;
   }): Promise<AttachmentMeta>;
+  /**
+   * Hangs one link on an entry (Issue #360). The URL is judged
+   * by the shared rule (http / https only) and the entry's link
+   * limit is enforced; the caller has already checked that the
+   * entry exists in the school.
+   */
+  addLink(input: {
+    schoolId: string;
+    ownerKind: AttachmentOwnerKind;
+    ownerId: string;
+    url: string;
+    name: string;
+    actorPersonId: string;
+  }): Promise<AttachmentMeta>;
   /** Soft-deletes one live attachment; undefined when not found. */
   softRemove(schoolId: string, id: string): Promise<AttachmentMeta | undefined>;
   /**
    * Brings a soft-deleted attachment back (the undo of a removal or
    * of its entry's deletion). Refused when the entry has meanwhile
-   * filled its five slots or the school its total.
+   * filled the slots of its kind or the school its total.
    */
   restore(schoolId: string, id: string): Promise<AttachmentMeta | undefined>;
   /**
@@ -160,7 +216,8 @@ export interface AttachmentStore {
    * or undecided entry converted into an absence takes its
    * files with it). Every named id must stand live on the
    * source — a missing one refuses the whole move — and the
-   * target's five slots bind as they do for an upload. The
+   * target's slots bind, each kind's own, as they do when one
+   * is added. The
    * conversion's undo calls this back the other way with the
    * same ids.
    */
@@ -179,8 +236,8 @@ export function createAttachmentStore(
   const maxBytesPerSchool = options.maxBytesPerSchool ?? MAX_ATTACHMENT_BYTES_PER_SCHOOL;
 
   /**
-   * The counts the limit checks read: the owner's live files,
-   * and the school's bytes over every row that still occupies
+   * The counts the limit checks read: the owner's live files
+   * and links, and the school's bytes over every row that still occupies
    * the database — a removed file's bytes stay for the undo
    * window (論点2), so they count against the school's total
    * until the purge drops them (review, 直した方がよい点1:
@@ -192,9 +249,9 @@ export function createAttachmentStore(
     schoolId: string,
     ownerKind: AttachmentOwnerKind,
     ownerId: string,
-  ): Promise<{ forOwner: number; schoolBytes: number }> {
+  ): Promise<{ forOwner: AttachmentCounts; schoolBytes: number }> {
     const ownerRows = await tx
-      .select({ id: attachments.id })
+      .select({ kind: attachments.kind })
       .from(attachments)
       .where(
         and(
@@ -209,7 +266,7 @@ export function createAttachmentStore(
       .from(attachments)
       .where(eq(attachments.schoolId, schoolId));
     return {
-      forOwner: ownerRows.length,
+      forOwner: countKinds(ownerRows),
       schoolBytes: Number(totalRows[0]?.total ?? 0),
     };
   }
@@ -241,13 +298,28 @@ export function createAttachmentStore(
       );
   }
 
-  function assertRoom(stats: { forOwner: number; schoolBytes: number }, sizeBytes: number): void {
-    if (stats.forOwner >= MAX_ATTACHMENTS_PER_ENTRY) {
+  /** The owner's slots, each kind's own: what stands there and
+   *  what is coming must fit together (論点3, Issue #360). */
+  function assertSlots(standing: AttachmentCounts, coming: AttachmentCounts): void {
+    if (coming.files > 0 && standing.files + coming.files > MAX_ATTACHMENTS_PER_ENTRY) {
       throw new AttachmentRejectedError(
         "too_many",
         `添付は1件に${MAX_ATTACHMENTS_PER_ENTRY}つまでです`,
       );
     }
+    if (coming.links > 0 && standing.links + coming.links > MAX_LINKS_PER_ENTRY) {
+      throw new AttachmentRejectedError(
+        "too_many",
+        `リンクは1件に${MAX_LINKS_PER_ENTRY}個までです`,
+      );
+    }
+  }
+
+  function assertFileRoom(
+    stats: { forOwner: AttachmentCounts; schoolBytes: number },
+    sizeBytes: number,
+  ): void {
+    assertSlots(stats.forOwner, { files: 1, links: 0 });
     if (stats.schoolBytes + sizeBytes > maxBytesPerSchool) {
       throw new AttachmentRejectedError(
         "school_full",
@@ -274,11 +346,12 @@ export function createAttachmentStore(
     },
 
     async countsForOwners(schoolId, ownerKind, ownerIds) {
-      const counts = new Map<string, number>();
+      const counts = new Map<string, AttachmentCounts>();
       if (ownerIds.length === 0) return counts;
       const rows = await db
         .select({
           ownerId: attachments.ownerId,
+          kind: attachments.kind,
           count: sql<string>`count(*)`,
         })
         .from(attachments)
@@ -290,8 +363,12 @@ export function createAttachmentStore(
             isNull(attachments.deletedAt),
           ),
         )
-        .groupBy(attachments.ownerId);
-      for (const row of rows) counts.set(row.ownerId, Number(row.count));
+        .groupBy(attachments.ownerId, attachments.kind);
+      for (const row of rows) {
+        const entry = counts.get(row.ownerId) ?? { files: 0, links: 0 };
+        entry[row.kind === "link" ? "links" : "files"] = Number(row.count);
+        counts.set(row.ownerId, entry);
+      }
       return counts;
     },
 
@@ -327,6 +404,7 @@ export function createAttachmentStore(
           and(
             eq(attachments.schoolId, schoolId),
             eq(attachments.id, id),
+            eq(attachments.kind, "file"),
             isNull(attachments.deletedAt),
           ),
         );
@@ -360,16 +438,51 @@ export function createAttachmentStore(
         // undo window and are dropped for good.
         await purgeExpired(tx, input.schoolId);
         const stats = await liveStats(tx, input.schoolId, input.ownerKind, input.ownerId);
-        assertRoom(stats, input.data.length);
+        assertFileRoom(stats, input.data.length);
         const row: AttachmentRow = {
           schoolId: input.schoolId,
           id: randomUUID(),
           ownerKind: input.ownerKind,
           ownerId: input.ownerId,
+          kind: "file",
           fileName: input.fileName,
+          url: null,
           contentType: type.contentType,
           sizeBytes: input.data.length,
           data: input.data,
+          createdBy: input.actorPersonId,
+          createdAt: new Date(),
+          deletedAt: null,
+        };
+        await tx.insert(attachments).values(row);
+        return toMeta(row);
+      });
+    },
+
+    async addLink(input) {
+      const url = linkUrlOf(input.url);
+      if (url === null) {
+        throw new AttachmentRejectedError(
+          "bad_url",
+          "リンクは http:// か https:// で始まる URL を入れてください",
+        );
+      }
+      return db.transaction(async (tx) => {
+        await lockSchool(tx, input.schoolId);
+        await purgeExpired(tx, input.schoolId);
+        const stats = await liveStats(tx, input.schoolId, input.ownerKind, input.ownerId);
+        assertSlots(stats.forOwner, { files: 0, links: 1 });
+        const row: AttachmentRow = {
+          schoolId: input.schoolId,
+          id: randomUUID(),
+          ownerKind: input.ownerKind,
+          ownerId: input.ownerId,
+          kind: "link",
+          fileName: input.name,
+          url,
+          contentType: "",
+          sizeBytes: 0,
+          data: Buffer.alloc(0),
           createdBy: input.actorPersonId,
           createdAt: new Date(),
           deletedAt: null,
@@ -417,13 +530,8 @@ export function createAttachmentStore(
         // The file's bytes still occupy the database, so they
         // already stand inside the school's total: bringing the
         // file back adds nothing to it, and only the owner's
-        // five slots bind here.
-        if (stats.forOwner >= MAX_ATTACHMENTS_PER_ENTRY) {
-          throw new AttachmentRejectedError(
-            "too_many",
-            `添付は1件に${MAX_ATTACHMENTS_PER_ENTRY}つまでです`,
-          );
-        }
+        // slots bind here.
+        assertSlots(stats.forOwner, countKinds([row]));
         const updated = await tx
           .update(attachments)
           .set({ deletedAt: null })
@@ -454,12 +562,7 @@ export function createAttachmentStore(
           throw new AttachmentNotFoundError(input.ids[0] as string);
         }
         const stats = await liveStats(tx, input.schoolId, input.to.ownerKind, input.to.ownerId);
-        if (stats.forOwner + input.ids.length > MAX_ATTACHMENTS_PER_ENTRY) {
-          throw new AttachmentRejectedError(
-            "too_many",
-            `添付は1件に${MAX_ATTACHMENTS_PER_ENTRY}つまでです`,
-          );
-        }
+        assertSlots(stats.forOwner, countKinds(rows));
         const updated = await tx
           .update(attachments)
           .set({ ownerKind: input.to.ownerKind, ownerId: input.to.ownerId })
