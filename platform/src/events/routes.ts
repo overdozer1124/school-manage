@@ -14,7 +14,7 @@ import { AuthError } from "../auth/errors.js";
 import { requireMember, requireWriter } from "../auth/guards.js";
 import type { AuthStore } from "../db/authStore.js";
 import { RevisionConflictError } from "../db/changes.js";
-import { countFields, type AttachmentStore } from "../db/attachments.js";
+import { markFields, type AttachmentStore } from "../db/attachments.js";
 import {
   EventConflictError,
   EventNotFoundError,
@@ -175,25 +175,26 @@ export function createEventsRouter(deps: EventsRouterDeps): Router {
   const router = Router();
   const base = "/calendar/events";
 
-  /** Staff read bodies with the attachment counts filled in
-   *  (Issue #253), the links' beside the files' (Issue #360).
-   *  The counts ride as extra fields the shared record schema
+  /** Staff read bodies with the attachment mark fields filled in:
+   *  the files' and the links' counts (Issues #253 and #360) and
+   *  the attachments the marks open (Issue #362).
+   *  They ride as extra fields the shared record schema
    *  does not know; the schedule passes records
    *  through untouched, so the tables can draw their marks. */
-  async function withCounts(
+  async function withMarks(
     schoolId: string,
     items: CalendarEventRecord[],
     bodies: Record<string, unknown>[],
     audience: Audience,
   ): Promise<Record<string, unknown>[]> {
     if (audience !== "staff" || !deps.attachmentStore || items.length === 0) return bodies;
-    const counts = await deps.attachmentStore.countsForOwners(
+    const marks = await deps.attachmentStore.markItemsForOwners(
       schoolId,
       "event",
       items.map((item) => item.id),
     );
     return bodies.map((body, index) => {
-      return { ...body, ...countFields(counts.get(items[index]!.id)) };
+      return { ...body, ...markFields(marks.get(items[index]!.id)) };
     });
   }
 
@@ -208,7 +209,7 @@ export function createEventsRouter(deps: EventsRouterDeps): Router {
         audience,
       );
       const bodies = items.map((item) => readResponse(item, audience));
-      res.json({ items: await withCounts(claims.schoolId, items, bodies, audience) });
+      res.json({ items: await withMarks(claims.schoolId, items, bodies, audience) });
     } catch (error) {
       handleError(res, error);
     }
@@ -220,7 +221,7 @@ export function createEventsRouter(deps: EventsRouterDeps): Router {
       const audience = parseAudience(req);
       const item = await deps.eventStore.get(claims.schoolId, req.params.id as string, audience);
       if (!item) throw new EventNotFoundError(req.params.id as string);
-      const [body] = await withCounts(
+      const [body] = await withMarks(
         claims.schoolId,
         [item],
         [readResponse(item, audience)],

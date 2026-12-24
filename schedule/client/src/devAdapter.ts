@@ -2331,8 +2331,9 @@ export function createDevApi(
   ): DevAttachment[] =>
     liveAttachments(kind, id).filter((a) => (a.kind ?? "file") === attachmentKind);
   /** A record as the range serves it: with its live file and
-   *  link counts filled in, the way the platform's staff reads
-   *  carry them (Issues #253 and #360). */
+   *  link counts and the attachments its marks open filled in,
+   *  the way the platform's staff reads carry them (Issues #253,
+   *  #360 and #362). */
   const withAttachmentCount = (
     record: Record<string, unknown>,
     kind: "event" | "absence",
@@ -2344,6 +2345,12 @@ export function createDevApi(
       ...record,
       ...(files > 0 ? { attachmentCount: files } : {}),
       ...(links > 0 ? { linkCount: links } : {}),
+      attachmentItems: liveAttachments(kind, String(record["id"])).map((a) => ({
+        id: a.id,
+        kind: a.kind ?? "file",
+        name: a.fileName,
+        ...(a.url ? { url: a.url } : {}),
+      })),
     };
   };
   const softDeleteOwnerAttachments = (kind: "event" | "absence", id: string): void => {
@@ -2498,9 +2505,10 @@ export function createDevApi(
       const shaped: Record<string, unknown> = { ...e, assignees: [] };
       delete shaped["createdBy"];
       delete shaped["updatedBy"];
-      // No attachment counts off the staff side (Issue #253 論点4).
+      // No attachment marks off the staff side (Issue #253 論点4).
       delete shaped["attachmentCount"];
       delete shaped["linkCount"];
+      delete shaped["attachmentItems"];
       return shaped;
     };
     const shapeEvents = (events: Record<string, unknown>[]): Record<string, unknown>[] =>

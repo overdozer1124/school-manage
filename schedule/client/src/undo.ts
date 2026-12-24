@@ -368,11 +368,14 @@ const RECORD_META_KEYS = new Set([
   // bookkeeping, not the content anybody chose.
   "confirmedBy",
   "confirmedAt",
-  // The attachment and link counts (Issues #253 and #360) ride
-  // on staff reads the same way: attaching a file changes no content of the record
-  // itself, and the attachment steps below carry that history.
+  // The attachment and link counts (Issues #253 and #360) and
+  // the attachments the marks open (Issue #362) ride on staff
+  // reads the same way: attaching a file changes no content of
+  // the record itself, and the attachment steps below carry that
+  // history.
   "attachmentCount",
   "linkCount",
+  "attachmentItems",
 ]);
 
 /** Whether two record contents say the same thing, leaving

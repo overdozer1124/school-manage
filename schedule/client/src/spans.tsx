@@ -345,7 +345,9 @@ export function SpanSegment({
   ) : null;
   if (!onOpen) {
     return (
-      <span className={classes} style={style} title={label} aria-hidden="true">
+      // The marks can be pressed (Issue #362), so a frame that
+      // carries them is not hidden from assistive technology.
+      <span className={classes} style={style} title={label} aria-hidden={marks ? undefined : true}>
         {inner}
       </span>
     );

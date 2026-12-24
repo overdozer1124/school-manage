@@ -269,6 +269,18 @@ export interface AttachmentData {
   createdAt: string;
 }
 
+/** One attachment as a table's mark opens it (Issue #362): the
+ *  platform puts these on the records whose marks it counts, as
+ *  `attachmentItems`. */
+export interface AttachmentMarkItem {
+  id: string;
+  kind: "file" | "link";
+  /** The file's name, or the link's display name ("" for none). */
+  name: string;
+  /** A link's http(s) URL; absent on a file. */
+  url?: string;
+}
+
 export interface BootstrapData {
   school: { id: string; name: string | null };
   /** The signed-in person, for the header's session area (Issue
