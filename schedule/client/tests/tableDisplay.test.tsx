@@ -2,9 +2,11 @@ import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { CSSProperties } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { defaults, tableStyle } from "../src/TableDisplay";
 import { App } from "../src/App";
+import { useDateColumnResize } from "../src/columnWidth";
 import { PublicApp } from "../src/PublicApp";
 import { createDevApi, createDevPublicApi } from "../src/devAdapter";
 
@@ -12,6 +14,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   localStorage.clear();
+  delete (Element.prototype as { currentCSSZoom?: number }).currentCSSZoom;
 });
 
 it("combines viewport and personal scales and limits both extremes", () => {
@@ -109,4 +112,131 @@ it("floats over the same layout, updates immediately, restores and resets only i
   vi.stubGlobal("innerWidth", 1800);
   fireEvent(window, new Event("resize"));
   expect(root().style.getPropertyValue("--table-body")).toBe("17.5px");
+});
+
+// jsdom has no CSS zoom: the browser's own report of it is stood in for.
+const supportZoom = () =>
+  Object.defineProperty(Element.prototype, "currentCSSZoom", {
+    configurable: true,
+    get(this: Element) {
+      if (!this.closest(".app-content")) return 1;
+      const root = this.closest<HTMLElement>(".schedule-app");
+      return Number(root?.style.getPropertyValue("--table-zoom") || 1);
+    },
+  });
+const zoomVar = () =>
+  document.querySelector<HTMLElement>(".schedule-app")!.style.getPropertyValue("--table-zoom");
+const openPanel = async () =>
+  fireEvent.click(await screen.findByRole("button", { name: "表の表示調整" }));
+
+it("zooms the tables at once and keeps the zoom on this device alone (Issue #364)", async () => {
+  supportZoom();
+  const key = "schedule.tableDisplay.v1";
+  // Preferences saved before the zoom existed stay, at 100%.
+  localStorage.setItem(
+    key,
+    JSON.stringify({ heading: 120, date: 100, body: 100, kind: 100, lines: 50 }),
+  );
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  const api = createDevApi();
+  const calls: string[] = [];
+  const watched = new Proxy(api, {
+    get(target, name, receiver) {
+      const value = Reflect.get(target, name, receiver) as unknown;
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        calls.push(String(name));
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  const first = render(<App api={watched} initialAnchor="2026-11-15" />);
+  await waitFor(() => expect(document.querySelector(".rows-table tbody tr")).toBeInTheDocument());
+  await openPanel();
+  expect(zoomVar()).toBe("1");
+  const slider = screen.getByLabelText("表示倍率");
+  expect(slider).toHaveAttribute("min", "80");
+  expect(slider).toHaveAttribute("max", "120");
+  expect(slider).toHaveAttribute("step", "5");
+  const callsBefore = calls.length;
+  fireEvent.input(slider, { target: { value: "90" } });
+  expect(zoomVar()).toBe("0.9");
+  fireEvent.input(slider, { target: { value: "110" } });
+  expect(zoomVar()).toBe("1.1");
+  // Kept in this browser's storage; nothing is asked of the server.
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ zoom: 110, heading: 120 });
+  expect(calls).toHaveLength(callsBefore);
+  expect(request).not.toHaveBeenCalled();
+  first.unmount();
+
+  // The same device again, over the same school's data.
+  const again = render(<App api={api} initialAnchor="2026-11-15" />);
+  await openPanel();
+  expect(screen.getByLabelText("表示倍率")).toHaveValue("110");
+  expect(zoomVar()).toBe("1.1");
+  again.unmount();
+
+  // Another device: its own storage, the same school's data.
+  localStorage.clear();
+  const other = render(<App api={api} initialAnchor="2026-11-15" />);
+  await openPanel();
+  expect(zoomVar()).toBe("1");
+  fireEvent.input(screen.getByLabelText("表示倍率"), { target: { value: "80" } });
+  fireEvent.click(screen.getByRole("button", { name: "初期値に戻す" }));
+  expect(zoomVar()).toBe("1");
+  other.unmount();
+
+  // A saved zoom out of the range is brought inside it.
+  localStorage.setItem(key, JSON.stringify({ zoom: 400 }));
+  render(<App api={api} initialAnchor="2026-11-15" />);
+  await openPanel();
+  expect(zoomVar()).toBe("1.2");
+});
+
+it("offers no zoom where the browser cannot place popups over it", async () => {
+  localStorage.setItem("schedule.tableDisplay.v1", JSON.stringify({ zoom: 120 }));
+  render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
+  await openPanel();
+  expect(screen.queryByLabelText("表示倍率")).toBeNull();
+  expect(screen.getByLabelText("本文")).toBeInTheDocument();
+  expect(zoomVar()).toBe("1");
+});
+
+it("drags a column's edge in the zoomed table's own px", () => {
+  supportZoom();
+  const saved: number[] = [];
+  function Head() {
+    const { width, startResize } = useDateColumnResize(100, {
+      onSave: () => Promise.resolve(),
+      onSaveDateWidth: (next) => {
+        saved.push(next);
+        return Promise.resolve();
+      },
+    });
+    return (
+      <div className="schedule-app" style={{ "--table-zoom": "1.2" } as CSSProperties}>
+        <div className="app-content">
+          <button onPointerDown={startResize}>{width}</button>
+        </div>
+      </div>
+    );
+  }
+  render(<Head />);
+  const mouse = { pointerType: "mouse", button: 0 };
+  fireEvent.pointerDown(screen.getByRole("button"), { ...mouse, clientX: 200 });
+  fireEvent.pointerMove(window, { ...mouse, clientX: 224 });
+  expect(screen.getByRole("button")).toHaveTextContent("120");
+  fireEvent.pointerUp(window, mouse);
+  expect(saved).toEqual([120]);
+});
+
+it("zooms the staff content alone, on the screen alone, and stops the sideways overscroll", () => {
+  const css = readFileSync(join(__dirname, "../src/theme.css"), "utf8");
+  expect(css).toMatch(
+    /@media screen \{\s*\.app-shell \.app-content \{\s*zoom: var\(--table-zoom, 1\);/,
+  );
+  expect(css).toMatch(/html,\s*body \{\s*overscroll-behavior-x: none;\s*\}/);
+  // The vertical direction (the pull to refresh) is left alone.
+  expect(css).not.toMatch(/overscroll-behavior(-y)?:/);
 });

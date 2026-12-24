@@ -9,6 +9,7 @@ import {
 import { createPortal } from "react-dom";
 import { RosterChecklist, rosterMatches } from "./RosterChecklist";
 import type { MasterEntry } from "./types";
+import { zoomOf } from "./zoom";
 
 /** The checklist at its tallest: .quick-roster's 140px cap with
  *  its padding and border. */
@@ -83,7 +84,8 @@ export function CellRosterPopup({
     const y = up ? above : below;
     // Outside the table the school's text size (--table-body) no
     // longer reaches the list, so it is carried over.
-    const fontSize = getComputedStyle(editor).fontSize;
+    // The list is not zoomed with the table (Issue #364) either.
+    const fontSize = parseFloat(getComputedStyle(editor).fontSize) * zoomOf(editor) + "px";
     setPlacement((prev) =>
       prev &&
       prev.x === x &&

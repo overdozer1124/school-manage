@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { zoomOf } from "./zoom";
 
 /**
  * The column headings' size (Issue #271, #356): a heading that
@@ -23,6 +24,10 @@ export type HeadNeeds = Readonly<Record<string, number>>;
 
 const NO_NEEDS: HeadNeeds = {};
 
+/** An element's width as a <col> speaks it, whatever the reader's
+ *  display zoom (Issue #364). */
+const widthOf = (el: Element) => el.getBoundingClientRect().width / zoomOf(el);
+
 const headsOf = (root: HTMLElement) => [
   ...root.querySelectorAll<HTMLElement>(`thead th.${COL_HEAD_CLASS}`),
 ];
@@ -38,7 +43,7 @@ export function fitHeadings(root: HTMLElement | null): void {
     head.classList.toggle(COL_HEAD_NARROW_CLASS, stands);
     if (stands) upright.push(head);
   }
-  const wide = upright.filter((h) => h.getBoundingClientRect().width >= HEAD_NARROW_WIDTH);
+  const wide = upright.filter((h) => widthOf(h) >= HEAD_NARROW_WIDTH);
   for (const head of wide) head.classList.remove(COL_HEAD_NARROW_CLASS);
 }
 
@@ -58,7 +63,8 @@ export function measureHeadNeeds(root: HTMLElement | null): HeadNeeds {
   const needs: Record<string, number> = {};
   for (const head of headsOf(root)) {
     const id = head.dataset["columnId"];
-    const words = head.querySelector(`.${COL_HEAD_LABEL_CLASS}`)?.getBoundingClientRect().width;
+    const label = head.querySelector(`.${COL_HEAD_LABEL_CLASS}`);
+    const words = label ? widthOf(label) : 0;
     if (!id || !words) continue;
     const style = getComputedStyle(head);
     const px = (value: string) => parseFloat(value) || 0;

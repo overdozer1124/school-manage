@@ -86,6 +86,15 @@
     sans-serif;
 }
 
+/* A sideways swipe that runs past a table's edge must not turn into
+   the browser's back or forward (Issue #364). Only the sideways
+   direction: the vertical one keeps the browser's own ways (the
+   pull to refresh among them). */
+html,
+body {
+  overscroll-behavior-x: none;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -497,7 +506,7 @@ button.transposed-event:focus-visible,
   .app-content:has(> .sheet-tabs) {
     display: flex;
     flex-direction: column;
-    min-height: calc(100dvh - 32px);
+    min-height: calc((100dvh - 32px) / var(--table-zoom, 1));
     --tabs-height: 30px;
   }
 
@@ -3050,7 +3059,7 @@ span.transposed-event.span-label-quiet {
   left: 0;
   z-index: 30;
   width: 300px;
-  max-width: 90vw;
+  max-width: calc(90vw / var(--table-zoom, 1));
   margin-top: 4px;
   padding: 10px 12px;
   border: 1px solid var(--border);
@@ -4075,12 +4084,40 @@ span.transposed-event.span-label-quiet {
 .app-shell .calendar-grid-wrap,
 .app-shell .timeline-wrap {
   overflow: auto;
-  max-height: calc(100dvh - 32px - var(--tabs-height, 0px));
+  max-height: calc((100dvh - 32px) / var(--table-zoom, 1) - var(--tabs-height, 0px));
 }
 
 .app-shell .two-column > * {
   overflow: auto;
-  max-height: calc(100dvh - 143px - var(--tabs-height, 0px));
+  max-height: calc((100dvh - 32px) / var(--table-zoom, 1) - 111px - var(--tabs-height, 0px));
+}
+
+/* The reader's display zoom (Issue #364; TableDisplay): the content
+   column — the tables and what stands around them — grows and
+   shrinks as one, so row heights, column widths and the pinned
+   places keep their proportions. The sidebar is left as it is, and
+   paper is never zoomed. Inside the column a screen-sized length
+   (dvh, vw) is zoomed too, so the caps above divide it back.
+   The boxes fixed to the screen that stand inside the column (the
+   dialogs, the daily editor's card, placed in screen px) undo the
+   zoom, once however they nest; those at the document root (the
+   dial, the roster, the duty change, the file list, the period
+   lists) are outside it. */
+@media screen {
+  .app-shell .app-content {
+    zoom: var(--table-zoom, 1);
+  }
+
+  .app-shell .app-content :is(.duty-panel-overlay, .daily-cell) {
+    zoom: calc(1 / var(--table-zoom, 1));
+  }
+
+  .app-shell
+    .app-content
+    :is(.duty-panel-overlay, .daily-cell)
+    :is(.duty-panel-overlay, .daily-cell) {
+    zoom: 1;
+  }
 }
 
 /* The stuck headers: their backgrounds are already opaque
