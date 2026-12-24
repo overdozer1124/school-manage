@@ -198,8 +198,9 @@ export interface ScheduleApi {
     ids: string[];
   }): Promise<AttachmentData[]>;
   /** The URL the file's bytes are served from. PDF and images
-   *  open inline in a new tab; the office kinds download. */
-  attachmentContentUrl?(id: string): string;
+   *  open inline in a new tab; the office kinds download. With
+   *  `download`, every kind does (Issue #362). */
+  attachmentContentUrl?(id: string, options?: { download?: boolean }): string;
   // The duty panel's actions (Issue #38), served by the same
   // endpoints: the rotation preview / apply of Issue #30 and the
   // change / conflict operations of Issue #31.
@@ -679,8 +680,10 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
       const body = (await platformJson(res)) as { items: AttachmentData[] };
       return body.items;
     },
-    attachmentContentUrl: (id) =>
-      `${platformBaseUrl}/calendar/attachments/${encodeURIComponent(id)}/content`,
+    attachmentContentUrl: (id, options) =>
+      `${platformBaseUrl}/calendar/attachments/${encodeURIComponent(id)}/content${
+        options?.download ? "?download=1" : ""
+      }`,
     previewRotation: (input) => call<RotationPlanCellData[]>("previewRotation", input),
     applyRotation: (input) => call<ApplyRotationResultData>("applyRotation", input),
     rebuildDutyAssignments: (input) => call<RebuildDutyResultData>("rebuildDutyAssignments", input),

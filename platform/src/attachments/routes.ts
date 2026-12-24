@@ -38,9 +38,11 @@ import { isInlineContentType } from "./fileTypes.js";
  *   are 404, so neither the files nor their existence leak.
  * - PDF and images are served inline (opened in a new tab by the
  *   client); the office kinds download, always with nosniff and
- *   an encoded filename (論点6). Nothing here is reachable without
- *   a session: the public read path never carries attachments or
- *   their counts.
+ *   an encoded filename (論点6). `?download=1` serves the inline
+ *   kinds as a download too (Issue #362, the table's file mark);
+ *   it changes the disposition alone, never who is served.
+ *   Nothing here is reachable without a session: the public read
+ *   path never carries attachments or their counts.
  *
  * The upload body is the file's raw bytes (the file name rides in
  * the x-file-name header, percent-encoded): the platform's JSON
@@ -389,7 +391,10 @@ export function createAttachmentsRouter(deps: AttachmentsRouterDeps): Router {
         return;
       }
       const { meta, data } = found;
-      const disposition = isInlineContentType(meta.contentType) ? "inline" : "attachment";
+      const disposition =
+        isInlineContentType(meta.contentType) && req.query.download !== "1"
+          ? "inline"
+          : "attachment";
       res
         .status(200)
         .set("Content-Type", meta.contentType)

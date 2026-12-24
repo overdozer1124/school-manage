@@ -129,15 +129,34 @@ function countKinds(rows: readonly { kind: string }[]): AttachmentCounts {
   return { files: rows.length - links, links };
 }
 
-/** The mark fields a read answer carries for one entry: only the
- *  kinds it has, so an entry with neither carries no field at all. */
-export function countFields(counts: AttachmentCounts | undefined): {
+/** One attachment as an entry's mark opens it (Issue #362): what
+ *  a press needs to name it and to follow it, and nothing more. */
+export interface AttachmentMarkItem {
+  id: string;
+  kind: AttachmentKind;
+  /** The file's name, or the link's display name ("" for none). */
+  name: string;
+  /** The link's URL; absent on a file, whose bytes are served by
+   *  its id through the content route's own check. */
+  url?: string;
+}
+
+/** The mark fields a read answer carries for one entry: the
+ *  counts of only the kinds it has and the attachments the marks
+ *  open, so an entry with neither carries no field at all. The
+ *  three stand or fall together: whoever may not be told the
+ *  counts is never handed a name or a URL either. */
+export function markFields(items: readonly AttachmentMarkItem[] | undefined): {
   attachmentCount?: number;
   linkCount?: number;
+  attachmentItems?: readonly AttachmentMarkItem[];
 } {
+  if (!items || items.length === 0) return {};
+  const counts = countKinds(items);
   return {
-    ...(counts?.files ? { attachmentCount: counts.files } : {}),
-    ...(counts?.links ? { linkCount: counts.links } : {}),
+    ...(counts.files ? { attachmentCount: counts.files } : {}),
+    ...(counts.links ? { linkCount: counts.links } : {}),
+    attachmentItems: items,
   };
 }
 
@@ -153,12 +172,13 @@ export interface AttachmentStore {
     ownerKind: AttachmentOwnerKind,
     ownerId: string,
   ): Promise<AttachmentMeta[]>;
-  /** Live counts per owner id, for the read responses' marks. */
-  countsForOwners(
+  /** The live attachments per owner id, oldest first, for the
+   *  read responses' marks. */
+  markItemsForOwners(
     schoolId: string,
     ownerKind: AttachmentOwnerKind,
     ownerIds: string[],
-  ): Promise<Map<string, AttachmentCounts>>;
+  ): Promise<Map<string, AttachmentMarkItem[]>>;
   /** One live attachment's meta, or undefined. */
   getMeta(schoolId: string, id: string): Promise<AttachmentMeta | undefined>;
   /** One attachment's meta whether it stands or is removed,
@@ -345,14 +365,16 @@ export function createAttachmentStore(
       return rows.map(toMeta);
     },
 
-    async countsForOwners(schoolId, ownerKind, ownerIds) {
-      const counts = new Map<string, AttachmentCounts>();
-      if (ownerIds.length === 0) return counts;
+    async markItemsForOwners(schoolId, ownerKind, ownerIds) {
+      const items = new Map<string, AttachmentMarkItem[]>();
+      if (ownerIds.length === 0) return items;
       const rows = await db
         .select({
           ownerId: attachments.ownerId,
+          id: attachments.id,
           kind: attachments.kind,
-          count: sql<string>`count(*)`,
+          fileName: attachments.fileName,
+          url: attachments.url,
         })
         .from(attachments)
         .where(
@@ -363,13 +385,18 @@ export function createAttachmentStore(
             isNull(attachments.deletedAt),
           ),
         )
-        .groupBy(attachments.ownerId, attachments.kind);
+        .orderBy(attachments.createdAt, attachments.id);
       for (const row of rows) {
-        const entry = counts.get(row.ownerId) ?? { files: 0, links: 0 };
-        entry[row.kind === "link" ? "links" : "files"] = Number(row.count);
-        counts.set(row.ownerId, entry);
+        const own = items.get(row.ownerId) ?? [];
+        own.push({
+          id: row.id,
+          kind: row.kind as AttachmentKind,
+          name: row.fileName,
+          ...(row.url !== null ? { url: row.url } : {}),
+        });
+        items.set(row.ownerId, own);
       }
-      return counts;
+      return items;
     },
 
     async getMeta(schoolId, id) {

@@ -5,7 +5,7 @@ import {
   withPersonalWidths,
 } from "./personalColumnWidth";
 import { readLocal, writeLocal } from "./local";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ApiError,
   ForbiddenError,
@@ -13,6 +13,7 @@ import {
   platformLoginUrl,
   type ScheduleApi,
 } from "./api";
+import { AttachmentUrlProvider } from "./AttachmentMark";
 import { CalendarGrid } from "./CalendarGrid";
 import { NameMarkProvider } from "./cellText";
 import type { CellEditorContext } from "./cells";
@@ -1421,7 +1422,7 @@ export function App({
   return (
     // Every title the screen draws gets the school's frame for its
     // leading 【名前】 (Issue #317), matched against the roster.
-    <NameMarkProvider bootstrap={bootstrap}>
+    <EntryMarkProviders bootstrap={bootstrap} api={screenApi}>
       <main className="schedule-app app-shell" style={display.style}>
         {display.panel}
         <div className={`app-layout${effectiveSidebarMode === "auto" ? " is-auto" : ""}`}>
@@ -1936,6 +1937,26 @@ export function App({
           />
         )}
       </main>
+    </EntryMarkProviders>
+  );
+}
+
+/** What the entries' marks need wherever they are drawn: the
+ *  school's name frame, and the address files are served from. */
+function EntryMarkProviders({
+  bootstrap,
+  api,
+  children,
+}: {
+  bootstrap: BootstrapData;
+  api: ScheduleApi;
+  children: ReactNode;
+}) {
+  return (
+    <NameMarkProvider bootstrap={bootstrap}>
+      <AttachmentUrlProvider contentUrl={api.attachmentContentUrl}>
+        {children}
+      </AttachmentUrlProvider>
     </NameMarkProvider>
   );
 }

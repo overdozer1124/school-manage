@@ -30,7 +30,7 @@ import {
   type AbsenceStore,
   type AbsenceSubdivisionStore,
 } from "../db/absences.js";
-import { countFields, type AttachmentStore } from "../db/attachments.js";
+import { markFields, type AttachmentStore } from "../db/attachments.js";
 import { RevisionConflictError } from "../db/changes.js";
 import type { Membership, Product } from "../db/schema.js";
 
@@ -335,11 +335,13 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
     return new Map(items.map((s) => [visibilityKey(s.code, s.key), s.visibleToStaff]));
   }
 
-  /** Read answers with the attachment counts filled in (Issue
-   *  #253, and the links' of Issue #360), for exactly the absences whose texts this viewer may
-   *  see — the count follows the texts' rule, so a hidden leave
-   *  does not even reveal that it carries files or links. */
-  async function withCounts(
+  /** Read answers with the attachment mark fields filled in: the
+   *  counts (Issues #253 and #360) and the attachments the marks
+   *  open (Issue #362), for exactly the absences whose texts this
+   *  viewer may see — the fields follow the texts' rule, so a
+   *  hidden leave does not even reveal that it carries files or
+   *  links, let alone their names or URLs. */
+  async function withMarks(
     schoolId: string,
     items: Absence[],
     viewer: AbsenceViewer,
@@ -349,14 +351,14 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
     if (!deps.attachmentStore || items.length === 0) return bodies;
     const visible = items.filter((item) => canViewAbsenceTexts(item, viewer));
     if (visible.length === 0) return bodies;
-    const counts = await deps.attachmentStore.countsForOwners(
+    const marks = await deps.attachmentStore.markItemsForOwners(
       schoolId,
       "absence",
       visible.map((item) => item.id),
     );
     return items.map((item, index) => ({
       ...(bodies[index] as Record<string, unknown>),
-      ...countFields(counts.get(item.id)),
+      ...markFields(marks.get(item.id)),
     }));
   }
 
@@ -468,7 +470,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const viewer = viewerOf(authed.membership, flags);
       const items = await deps.absenceStore.listPending(authed.claims.schoolId);
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.json({ items: await withCounts(authed.claims.schoolId, items, viewer, visibility) });
+      res.json({ items: await withMarks(authed.claims.schoolId, items, viewer, visibility) });
     } catch (error) {
       handleError(res, error);
     }
@@ -485,7 +487,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
         includeMoved: req.query.includeMoved === "1",
       });
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.json({ items: await withCounts(authed.claims.schoolId, items, viewer, visibility) });
+      res.json({ items: await withMarks(authed.claims.schoolId, items, viewer, visibility) });
     } catch (error) {
       handleError(res, error);
     }
@@ -499,7 +501,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       if (!item) throw new AbsenceNotFoundError("absence", id);
       const flags = await roleFlags(deps.authStore, authed.membership.id);
       const visibility = await visibilityOf(authed.claims.schoolId);
-      const [body] = await withCounts(
+      const [body] = await withMarks(
         authed.claims.schoolId,
         [item],
         viewerOf(authed.membership, flags),

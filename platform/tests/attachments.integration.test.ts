@@ -155,8 +155,9 @@ describe.skipIf(!url)("attachments", () => {
   async function content(
     cookie: string,
     id: string,
+    query = "",
   ): Promise<{ status: number; headers: Headers; body: Buffer }> {
-    const res = await fetch(`${baseUrl}${ATTACHMENTS}/${id}/content`, {
+    const res = await fetch(`${baseUrl}${ATTACHMENTS}/${id}/content${query}`, {
       headers: { cookie },
     });
     return { status: res.status, headers: res.headers, body: Buffer.from(await res.arrayBuffer()) };
@@ -347,6 +348,43 @@ describe.skipIf(!url)("attachments", () => {
     expect(familyItem?.attachmentCount).toBeUndefined();
   });
 
+  // What the marks open (Issue #362): on a read exactly where
+  // the counts are, and the bytes still behind the content
+  // route's own check.
+  it("hands a viewer the files the marks open, and serves them as downloads", async () => {
+    const list = await api("GET", `${EVENTS}/ev-1/attachments`, { cookie: teacher1A() });
+    const expected = (list.json.items ?? []).map((i) => ({
+      id: i.id,
+      kind: "file",
+      name: i.fileName,
+    }));
+    expect(expected.map((i) => i.name)).toEqual(["お知らせ.pdf", "配布資料.docx"]);
+    const one = await api("GET", `${EVENTS}/ev-1`, { cookie: teacher1A() });
+    expect(one.json.attachmentItems).toEqual(expected);
+    const staffList = await api("GET", `${EVENTS}?${NOVEMBER}`, { cookie: teacher1A() });
+    expect(staffList.json.items?.find((i) => i.id === "ev-1")?.attachmentItems).toEqual(expected);
+    for (const path of [
+      `${EVENTS}?${NOVEMBER}&audience=family`,
+      `${EVENTS}?${NOVEMBER}&audience=public`,
+    ]) {
+      const outward = await api("GET", path, { cookie: teacher1A() });
+      expect(outward.status).toBe(200);
+      expect(JSON.stringify(outward.json)).not.toMatch(/attachmentItems|お知らせ\.pdf/);
+    }
+
+    // The PDF opens inline from the detail screen, and downloads
+    // from the mark: the same bytes, the same check.
+    const id = expected[0]?.id as string;
+    const got = await content(teacher1A(), id, "?download=1");
+    expect(got.status).toBe(200);
+    expect(got.headers.get("content-disposition")).toBe(
+      `attachment; filename*=UTF-8''${encodeURIComponent("お知らせ.pdf")}`,
+    );
+    expect(got.body.equals(PDF)).toBe(true);
+    expect((await content(editorB(), id, "?download=1")).status).toBe(404);
+    expect((await content("", id, "?download=1")).status).toBe(401);
+  });
+
   it("allows five files on one entry and no more", async () => {
     await api("POST", EVENTS, { cookie: editorA(), body: dayEvent("ev-2") });
     for (let i = 0; i < 5; i++) {
@@ -439,6 +477,7 @@ describe.skipIf(!url)("attachments", () => {
     expect(hidden.status).toBe(404);
     const hiddenContent = await content(teacher2A(), leaveAttachmentId);
     expect(hiddenContent.status).toBe(404);
+    expect((await content(teacher2A(), leaveAttachmentId, "?download=1")).status).toBe(404);
     const listForColleague = await api("GET", `${ABSENCES}?${NOVEMBER}`, { cookie: teacher2A() });
     expect(
       listForColleague.json.items?.find((i) => i.id === "abs-leave")?.attachmentCount,
@@ -659,6 +698,10 @@ describe.skipIf(!url)("attachments", () => {
 
     const one = await api("GET", `${EVENTS}/ev-link`, { cookie: teacher1A() });
     expect(one.json.linkCount).toBe(2);
+    expect(one.json.attachmentItems).toEqual([
+      { id: named.json.id, kind: "link", name: "実施要項", url: "https://example.jp/guide?a=1" },
+      { id: bare.json.id, kind: "link", name: "", url: "http://example.jp/" },
+    ]);
     expect(one.json.attachmentCount).toBeUndefined();
     const staff = await api("GET", `${EVENTS}?${NOVEMBER}`, { cookie: teacher1A() });
     expect(staff.json.items?.find((i) => i.id === "ev-link")?.linkCount).toBe(2);
@@ -673,6 +716,7 @@ describe.skipIf(!url)("attachments", () => {
     const familyItem = family.json.items?.find((i) => i.id === "ev-link");
     expect(familyItem).toBeDefined();
     expect(familyItem?.linkCount).toBeUndefined();
+    expect(JSON.stringify(family.json)).not.toContain("example.jp/guide");
   });
 
   it("refuses a link that is not http(s), a viewer's, a stranger's and a missing entry's", async () => {
@@ -763,8 +807,16 @@ describe.skipIf(!url)("attachments", () => {
     const hidden = colleague.json.items?.find((i) => i.id === "abs-leave");
     expect(hidden).toBeDefined();
     expect(hidden?.linkCount).toBeUndefined();
+    // Neither the URL nor the file's name rides on it (Issue #362).
+    expect(hidden).not.toHaveProperty("attachmentItems");
+    expect(JSON.stringify(colleague.json)).not.toMatch(/example\.jp\/l"|届出\.pdf/);
     const self = await api("GET", `${ABSENCES}?${NOVEMBER}`, { cookie: teacher1A() });
-    expect(self.json.items?.find((i) => i.id === "abs-leave")?.linkCount).toBe(1);
+    const own = self.json.items?.find((i) => i.id === "abs-leave");
+    expect(own?.linkCount).toBe(1);
+    expect(own?.attachmentItems).toMatchObject([
+      { kind: "file", name: "届出.pdf" },
+      { kind: "link", url: "https://example.jp/l" },
+    ]);
     const removal = await api("DELETE", `${ATTACHMENTS}/${added.json.id}`, { cookie: editorA() });
     expect(removal.status).toBe(404);
   });
