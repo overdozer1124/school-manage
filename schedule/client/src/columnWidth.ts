@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import type { ItemDefinitionData, ViewColumnData, ViewDefinitionData } from "./types";
+import { zoomOf } from "./zoom";
 
 /**
  * Column widths (Issue #223): a view's columns carry a width
@@ -507,6 +508,7 @@ export function useDateColumnResize(storedWidth: number, resize: ColumnResizeCon
     if (!onSaveDateWidth || event.pointerType !== "mouse" || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
+    const zoom = zoomOf(event.currentTarget);
     dragRef.current = { startX: event.clientX, startWidth: width, width, moved: false };
     setResizing(true);
 
@@ -514,7 +516,9 @@ export function useDateColumnResize(storedWidth: number, resize: ColumnResizeCon
       const drag = dragRef.current;
       if (!drag) return;
       drag.moved = true;
-      drag.width = clampDateColumnWidth(drag.startWidth + (move.clientX - drag.startX));
+      drag.width = clampDateColumnWidth(
+        Math.round(drag.startWidth + (move.clientX - drag.startX) / zoom),
+      );
       setOverride(drag.width);
     };
     const onUp = () => {
@@ -602,6 +606,7 @@ export function useColumnResize(
     event.preventDefault();
     event.stopPropagation();
     const head = (event.currentTarget as HTMLElement).closest("th");
+    const zoom = zoomOf(event.currentTarget);
     // The width the column stands at now: its set width, or
     // the heading's measured width while it has none. The
     // client width is the column's whole width (padding
@@ -630,7 +635,7 @@ export function useColumnResize(
       const drag = dragRef.current;
       if (!drag) return;
       drag.moved = true;
-      drag.width = clamp(drag.startWidth + (move.clientX - drag.startX));
+      drag.width = clamp(Math.round(drag.startWidth + (move.clientX - drag.startX) / zoom));
       setOverrides((prev) => ({ ...prev, [column.id]: drag.width }));
     };
     const onUp = () => {

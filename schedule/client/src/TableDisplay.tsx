@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { readLocal, writeLocal } from "./local";
+import { zoomSupported } from "./zoom";
 
 // 職員用 App 専用。PublicApp ではこのキーを読み書きしない。
 const key = "schedule.tableDisplay.v1";
 const labels = {
+  zoom: "表示倍率",
   heading: "列の見出し",
   date: "日付と曜日",
   body: "本文",
@@ -12,8 +14,9 @@ const labels = {
 };
 type Field = keyof typeof labels;
 const fields = Object.keys(labels) as Field[];
-export const defaults = { heading: 100, date: 100, body: 100, kind: 100, lines: 50 };
-const bounds = (field: Field): [number, number] => (field === "lines" ? [0, 100] : [75, 150]);
+export const defaults = { zoom: 100, heading: 100, date: 100, body: 100, kind: 100, lines: 50 };
+const bounds = (field: Field): [number, number] =>
+  field === "lines" ? [0, 100] : field === "zoom" ? [80, 120] : [75, 150];
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 function restore() {
@@ -54,6 +57,8 @@ export function tableStyle(width: number, prefs: typeof defaults) {
     Math.round(clamp(base * scale * percent, min * 100, max * 100)) / 100 + "px";
   const date = size(18, prefs.date, 14, 30);
   return {
+    // The content column's CSS zoom (Issue #364; theme.css).
+    "--table-zoom": String(prefs.zoom / 100),
     "--table-day-width": Math.max(62, Math.ceil((parseFloat(date) * 62) / 18)) + "px",
     "--table-compact": size(11, prefs.body, 10, 18),
     "--table-heading": size(18, prefs.heading, 14, 30),
@@ -96,7 +101,10 @@ export function useTableDisplay(columnWidths?: PersonalColumnWidthReset) {
     setOpen(false);
     trigger.current?.focus();
   }
-  const style = tableStyle(width, prefs);
+  // A browser that cannot place the popups over a zoomed table
+  // stays at 100% and is not offered the slider (zoom.ts).
+  const canZoom = zoomSupported();
+  const style = tableStyle(width, canZoom ? prefs : { ...prefs, zoom: defaults.zoom });
   return {
     style: style as CSSProperties,
     button: (rail: boolean) => (
@@ -134,8 +142,12 @@ export function useTableDisplay(columnWidths?: PersonalColumnWidthReset) {
             閉じる
           </button>
         </div>
-        <p>画面幅に合わせた文字サイズを、この端末で調整できます。</p>
+        <p>
+          {canZoom && "表示倍率は、表とそのまわりをまとめて拡大・縮小します。"}
+          画面幅に合わせた文字サイズを、この端末で調整できます。
+        </p>
         {fields.map((field) => {
+          if (field === "zoom" && !canZoom) return null;
           const [min, max] = bounds(field);
           return (
             <label key={field}>

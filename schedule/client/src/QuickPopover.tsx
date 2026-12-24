@@ -3,6 +3,7 @@ import { isValidTimeString, timeToMinutes } from "@school-manage/calendar-types"
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { InputHint, isCommitEnter } from "./cells";
 import { useDialogFocus } from "./useDialogFocus";
+import { zoomOf } from "./zoom";
 import { ClockPicker } from "./ClockPicker";
 import { RosterChecklist } from "./RosterChecklist";
 import {
@@ -318,9 +319,11 @@ export function QuickPopover({
     const cell = rootRef.current?.closest("td");
     if (!cell) return;
     const rect = cell.getBoundingClientRect();
+    // The popover is zoomed with its cell (Issue #364).
+    const zoom = zoomOf(cell);
     setPlacement({
-      up: rect.bottom + 360 > window.innerHeight && rect.top > 360,
-      right: rect.left + 320 > window.innerWidth,
+      up: rect.bottom + 360 * zoom > window.innerHeight && rect.top > 360 * zoom,
+      right: rect.left + 320 * zoom > window.innerWidth,
     });
   }, []);
 
