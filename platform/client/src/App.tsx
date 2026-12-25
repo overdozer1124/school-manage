@@ -6,6 +6,7 @@ import {
   createMembersApi,
   isSchoolAdmin,
   safeReturnPath,
+  topReturnPath,
   type LoginApi,
   type LoginOutcome,
   type MeResult,
@@ -43,7 +44,8 @@ import { PasswordForm } from "./PasswordForm";
  * schedule screens attach it on a 401) or, across the Google round
  * trip that lands on a bare /platform/login, from the value stashed in
  * sessionStorage before leaving. Only same-domain paths are ever
- * honoured (safeReturnPath).
+ * honoured (safeReturnPath). A login begun on the top page returns
+ * there, to the choice of schedule or timetable (Issue #370).
  */
 
 const RETURN_STORAGE_KEY = "platform-login-return";
@@ -123,11 +125,12 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
     let cancelled = false;
 
     const params = new URLSearchParams(window.location.search);
-    // An explicit parameter wins; the stash is the fallback,
-    // because Google returns to a bare /platform/login and the parameter
-    // does not survive the round trip.
+    // An explicit parameter wins, then an arrival from the top page;
+    // the stash is the fallback, because Google returns to a bare
+    // /platform/login and neither survives the round trip.
     const returnPath =
       safeReturnPath(params.get("return")) ??
+      topReturnPath(document.referrer) ??
       safeReturnPath(window.sessionStorage.getItem(RETURN_STORAGE_KEY));
     returnPathRef.current = returnPath;
     window.sessionStorage.removeItem(RETURN_STORAGE_KEY);

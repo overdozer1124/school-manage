@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Empty inline icon: stops the browser fetching /favicon.ico,
+         which lives outside this app's routes. -->
+    <link rel="icon" href="data:," />
+    <title>行事予定表と時間割表の選択｜school-manage</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&amp;family=Zen+Kaku+Gothic+New:wght@500;700&amp;display=swap"
+    />
+    <link rel="stylesheet" href="./src/top.css" />
+    <link rel="stylesheet" href="./src/choose.css" />
+  </head>
+  <!-- The server fills in __SCHOOL_NAME__ and __SCHOOL_SLUG__
+       (platform/src/auth/choosePage.ts). -->
+  <body class="choose">
+    <header class="wrap site-header">
+      <span class="brand">school-manage</span>
+      <nav aria-label="メイン">
+        <a href="/platform/login">アカウント・ログアウト</a>
+      </nav>
+    </header>
+    <main class="wrap choose-body">
+      <div class="choose-head">
+        <p class="choose-school">__SCHOOL_NAME__</p>
+        <h1>どちらを開きますか？</h1>
+      </div>
+      <div class="choices">
+        <a class="choice coral" href="/__SCHOOL_SLUG__/schedule/">
+          <svg viewBox="0 0 200 120" aria-hidden="true">
+            <rect width="200" height="120" rx="8" fill="#fff" />
+            <path d="M0 8a8 8 0 0 1 8-8h184a8 8 0 0 1 8 8v14H0z" fill="#14244a" />
+            <path d="M0 46h200M0 71h200M0 96h200M34 22v98" stroke="#c5cfe2" stroke-width="2" />
+            <g fill="#14244a">
+              <rect x="12" y="31" width="11" height="7" rx="2" />
+              <rect x="12" y="55" width="11" height="7" rx="2" />
+              <rect x="12" y="80" width="11" height="7" rx="2" />
+              <rect x="12" y="105" width="11" height="7" rx="2" />
+            </g>
+            <rect x="44" y="28" width="82" height="12" rx="4" fill="#ffb09b" />
+            <rect x="44" y="53" width="54" height="12" rx="4" fill="#d3c5f6" />
+            <rect x="106" y="53" width="66" height="12" rx="4" fill="#ffb09b" />
+            <rect x="44" y="78" width="112" height="12" rx="4" fill="#a5e0c4" />
+            <rect x="44" y="102" width="68" height="12" rx="4" fill="#ffd24a" />
+          </svg>
+          <b>行事予定表</b>
+          <span>行事や先生の動き、下校時刻などを日付ごとに見られます。</span>
+        </a>
+        <a class="choice sky" href="/__SCHOOL_SLUG__/timetable/">
+          <svg viewBox="0 0 200 120" aria-hidden="true">
+            <rect width="200" height="120" rx="8" fill="#fff" />
+            <path d="M0 8a8 8 0 0 1 8-8h184a8 8 0 0 1 8 8v14H0z" fill="#14244a" />
+            <g fill="#a9cdf7">
+              <rect x="8" y="30" width="32" height="24" rx="4" />
+              <rect x="46" y="30" width="32" height="24" rx="4" />
+              <rect x="122" y="30" width="32" height="24" rx="4" />
+              <rect x="8" y="60" width="32" height="24" rx="4" />
+              <rect x="84" y="60" width="32" height="24" rx="4" />
+              <rect x="160" y="60" width="32" height="24" rx="4" />
+              <rect x="46" y="90" width="32" height="24" rx="4" />
+              <rect x="122" y="90" width="32" height="24" rx="4" />
+            </g>
+            <g fill="#a5e0c4">
+              <rect x="84" y="30" width="32" height="24" rx="4" />
+              <rect x="122" y="60" width="32" height="24" rx="4" />
+              <rect x="8" y="90" width="32" height="24" rx="4" />
+            </g>
+            <g fill="#ffd24a">
+              <rect x="160" y="30" width="32" height="24" rx="4" />
+              <rect x="46" y="60" width="32" height="24" rx="4" />
+              <rect x="84" y="90" width="32" height="24" rx="4" />
+            </g>
+            <rect x="160" y="90" width="32" height="24" rx="4" fill="#d3c5f6" />
+          </svg>
+          <b>時間割表</b>
+          <span>先生とクラスの一週間の授業を見られます。</span>
+          <small>時間割表のログイン画面が出たときは、そちらでもログインしてください。</small>
+        </a>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap footer-body">
+        <span
+          ><b>school-manage</b
+          >運営者：ODN（問い合わせ先はプライバシーポリシーに記載しています）</span
+        >
+        <a href="/platform/privacy-policy">プライバシーポリシー</a>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -378,6 +378,19 @@ export function safeReturnPath(raw: string | null | undefined): string | null {
   return url.pathname + url.search + url.hash;
 }
 
+/**
+ * "/" when the person came to the login screens from the top page,
+ * else null. The top page's login links carry no return path; a login
+ * begun there goes back to "/", which offers the signed-in person the
+ * schedule and the timetable (Issue #370). A browser that hides the
+ * referrer lands on the schedule, as a login begun elsewhere does.
+ */
+export function topReturnPath(referrer: string): string | null {
+  if (!URL.canParse(referrer)) return null;
+  const url = new URL(referrer);
+  return url.origin === window.location.origin && url.pathname === "/" ? "/" : null;
+}
+
 /** Where a completed login lands: the return path when one was
  *  given (and accepted), else the chosen school's schedule page. */
 export function afterLoginPath(returnPath: string | null, school: SchoolSummary): string {
