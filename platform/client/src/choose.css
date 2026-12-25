@@ -1,0 +1,116 @@
+/* The choice after signing in (Issue #370): the schedule or the
+   timetable. It wears the top page's colours and type, so it is
+   loaded after top.css and only adds the two large choices. */
+
+.choose {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--blue);
+}
+
+.choose > * {
+  width: 100%;
+}
+
+.choose-body {
+  flex: 1;
+  max-width: 1000px;
+  padding-block: 40px 72px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 32px;
+}
+
+.choose-head {
+  color: #fff;
+}
+
+.choose-school {
+  font-weight: 700;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.choose h1 {
+  font-size: clamp(30px, 4.4vw, 48px);
+  line-height: 1.3;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 20px;
+}
+
+.choice {
+  border-radius: 20px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--navy);
+  text-decoration: none;
+  transition: transform 0.15s;
+}
+
+.choice:hover {
+  transform: translateY(-4px);
+}
+
+.choose .choice:focus-visible {
+  outline-color: #fff;
+}
+
+.choice svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 12px;
+}
+
+.choice b {
+  font-family: var(--round);
+  font-weight: 900;
+  font-size: clamp(28px, 3.4vw, 36px);
+  line-height: 1.3;
+}
+
+.choice span,
+.choice small {
+  word-break: auto-phrase;
+  text-wrap: pretty;
+}
+
+.choice small {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* On a phone both choices should be in view without scrolling. */
+@media (max-width: 640px) {
+  .choose-body {
+    justify-content: flex-start;
+    padding-block: 16px 40px;
+    gap: 20px;
+  }
+  .choices {
+    gap: 14px;
+  }
+  .choice {
+    padding: 18px 20px;
+    gap: 4px;
+  }
+  .choice svg {
+    width: 120px;
+    margin-bottom: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choice {
+    transition: none;
+  }
+}

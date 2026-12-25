@@ -84,7 +84,15 @@ beforeEach(() => {
   window.history.pushState({}, "", "/platform/login");
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** Makes the login screens believe the person followed a link there. */
+function arriveFrom(path: string) {
+  vi.spyOn(document, "referrer", "get").mockReturnValue(`${window.location.origin}${path}`);
+}
 
 it("shows the public privacy policy without a session", () => {
   const api = fakeApi();
@@ -115,6 +123,28 @@ describe("password login", () => {
       me: meAfterLogin(meWithPassword),
     });
     const { navigate } = renderApp(api);
+    await fillAndSubmitLogin();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
+  });
+
+  it("returns to the top page's choice when the login began there (Issue #370)", async () => {
+    arriveFrom("/");
+    const api = fakeApi({
+      login: vi.fn(async () => sessionA),
+      me: meAfterLogin(meWithPassword),
+    });
+    const { navigate } = renderApp(api);
+    await fillAndSubmitLogin();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/"));
+  });
+
+  it("keeps an explicit return path even when the top page is the referrer", async () => {
+    arriveFrom("/");
+    const api = fakeApi({
+      login: vi.fn(async () => sessionA),
+      me: meAfterLogin(meWithPassword),
+    });
+    const { navigate } = renderApp(api, "/platform/login?return=/school-a/schedule/");
     await fillAndSubmitLogin();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
   });

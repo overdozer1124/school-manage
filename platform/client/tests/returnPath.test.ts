@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLoginPath, safeReturnPath } from "../src/api";
+import { afterLoginPath, safeReturnPath, topReturnPath } from "../src/api";
 
 // The return path after a login (Issue #129): only a path on this
 // domain may be honoured. Anything that would take the freshly
@@ -64,5 +64,25 @@ describe("afterLoginPath", () => {
   it("falls back to the chosen school's schedule page", () => {
     expect(afterLoginPath(null, school)).toBe("/school-a/schedule/");
     expect(afterLoginPath(null, { ...school, slug: null })).toBe("/");
+  });
+});
+
+describe("topReturnPath", () => {
+  const origin = window.location.origin;
+
+  it("returns a login begun on the top page to it", () => {
+    expect(topReturnPath(`${origin}/`)).toBe("/");
+    expect(topReturnPath(`${origin}/?from=mail`)).toBe("/");
+  });
+
+  it("says nothing for any other way in", () => {
+    for (const referrer of [
+      "",
+      `${origin}/school-a/schedule/`,
+      `${origin}/platform/login`,
+      "https://accounts.google.com/",
+    ]) {
+      expect(topReturnPath(referrer)).toBeNull();
+    }
   });
 });

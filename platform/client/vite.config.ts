@@ -14,6 +14,7 @@ import { defineConfig } from "vite";
  * The top page (top.html, Issue #366) is a second entry of the same
  * build: the server answers GET / with it, and because its assets
  * are absolute under /platform/login/ too, they resolve from there.
+ * choose.html (Issue #370) is what GET / answers a signed-in person.
  * During development, `vite dev` serves the screens on their own
  * (http://localhost:5174/platform/login/) and proxies the platform
  * API to the platform server.
@@ -27,6 +28,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: fileURLToPath(new URL("index.html", import.meta.url)),
+        choose: fileURLToPath(new URL("choose.html", import.meta.url)),
         top: fileURLToPath(new URL("top.html", import.meta.url)),
       },
     },

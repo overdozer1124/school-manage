@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { createAbsencesRouter, type AbsencesRouterDeps } from "./absences/routes.js";
 import { createAttachmentsRouter, type AttachmentsRouterDeps } from "./attachments/routes.js";
+import { renderChoosePage } from "./auth/choosePage.js";
 import { createAuthRouter, type AuthRouterDeps } from "./auth/routes.js";
 import { topDestination } from "./auth/topDestination.js";
 import { createCalendarRouter, type CalendarRouterDeps } from "./calendar/routes.js";
@@ -170,19 +172,25 @@ export function createApp(deps: AppDeps = {}) {
   }
 
   // The top page (Issue #366): GET / introduces school-manage to a
-  // person who is not signed in and sends a signed-in person straight
-  // to their school. It is a plain page from the same build, whose
-  // assets are absolute under /platform/login/, so it needs no other
-  // path of its own. In production nginx decides which requests for
-  // "/" come here; the timetable's own uses of "/" stay with it. The
-  // answer depends on the session, so nothing may keep a copy.
+  // person who is not signed in, and lets a signed-in person choose
+  // between their school's schedule and timetable (Issue #370). Both
+  // are plain pages from the same build, whose assets are absolute
+  // under /platform/login/, so they need no other path of their own.
+  // In production nginx decides which requests for "/" come here; the
+  // timetable's own uses of "/" stay with it. The answer depends on
+  // the session, so nothing may keep a copy.
   const topPage = path.join(loginDistDir, "top.html");
   if (existsSync(topPage)) {
     app.get("/", async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const destination = deps.auth ? await topDestination(deps.auth, req) : null;
-      if (destination) {
-        res.redirect(302, destination);
+      if (destination?.kind === "redirect") {
+        res.redirect(302, destination.path);
+        return;
+      }
+      if (destination?.kind === "choose") {
+        const template = await readFile(path.join(loginDistDir, "choose.html"), "utf8");
+        res.type("html").send(renderChoosePage(template, destination.school));
         return;
       }
       res.sendFile(topPage);
