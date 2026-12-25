@@ -14,6 +14,7 @@ import {
   type ScheduleApi,
 } from "./api";
 import { AttachmentUrlProvider } from "./AttachmentMark";
+import { boardSearch } from "./board";
 import { CalendarGrid } from "./CalendarGrid";
 import { NameMarkProvider } from "./cellText";
 import type { CellEditorContext } from "./cells";
@@ -1512,6 +1513,25 @@ export function App({
             </div>
             <div className="sidebar-foot">
               {display.button(railActive)}
+              {/* The staff-room board (Issue #372) stands with the
+                  display's own tools, outside the reorderable items,
+                  so no saved order changes. It opens beside the table
+                  and reads the table in view when that is a staff one. */}
+              <a
+                className={railActive ? "btn rail-btn" : "btn btn-quiet sidebar-tool"}
+                href={boardSearch(
+                  window.location.search,
+                  "today",
+                  view.audience === "staff" ? view.id : null,
+                )}
+                target="_blank"
+                rel="noopener"
+                aria-label="掲示表示"
+                {...railTipProps("掲示表示")}
+              >
+                <NavIcon name="monitor" />
+                {!railActive && <span>掲示表示</span>}
+              </a>
               {railActive ? (
                 <>
                   {/* The foot's tools fold with the rest (Issue

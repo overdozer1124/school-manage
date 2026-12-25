@@ -32,7 +32,9 @@ export type NavIconName =
   | "eye"
   | "search"
   // Issue #266: the staff's requests (a speech bubble).
-  | "message";
+  | "message"
+  // Issue #372: the staff-room board (a monitor on its stand).
+  | "monitor";
 
 export function NavIcon({ name }: { name: NavIconName }) {
   const shapes = {
@@ -176,6 +178,12 @@ export function NavIcon({ name }: { name: NavIconName }) {
       <>
         <circle cx="11" cy="11" r="7" />
         <path d="m20 20-4-4" />
+      </>
+    ),
+    monitor: (
+      <>
+        <rect x="2" y="4" width="20" height="13" rx="2" />
+        <path d="M8 21h8m-4-4v4" />
       </>
     ),
     message: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
