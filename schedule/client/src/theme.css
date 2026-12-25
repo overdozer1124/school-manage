@@ -415,6 +415,13 @@ button.transposed-event:focus-visible,
   text-decoration: none;
 }
 
+/* The way to the timetable (Issue #371) stands directly in the
+   sidebar's column: it keeps its height when the column is taller
+   than the screen, and the sidebar scrolls instead. */
+.sidebar-app-link {
+  flex: none;
+}
+
 /* A count at the end of a sidebar button (the duty warnings):
    an amber pill, so the label keeps to one line and the count
    is seen at a glance. The words around the number are kept

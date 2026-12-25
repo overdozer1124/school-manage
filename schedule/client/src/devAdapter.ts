@@ -182,7 +182,7 @@ export const DEV_BOOTSTRAP: BootstrapData = {
   // signed in at the one fixture school — a single school, so the
   // header offers no school switch here.
   user: { name: "田中先生" },
-  schools: [{ schoolId: "dev-school", name: "開発用小学校", slug: null }],
+  schools: [{ schoolId: "dev-school", name: "開発用小学校", slug: "dev-school" }],
   userId: "dev-user",
   teacherId: "teacher-1",
   role: "Admin",
