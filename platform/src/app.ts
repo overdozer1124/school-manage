@@ -5,6 +5,7 @@ import express from "express";
 import { createAbsencesRouter, type AbsencesRouterDeps } from "./absences/routes.js";
 import { createAttachmentsRouter, type AttachmentsRouterDeps } from "./attachments/routes.js";
 import { createAuthRouter, type AuthRouterDeps } from "./auth/routes.js";
+import { topDestination } from "./auth/topDestination.js";
 import { createCalendarRouter, type CalendarRouterDeps } from "./calendar/routes.js";
 import { createChangesRouter, type ChangesRouterDeps } from "./changes/routes.js";
 import { createEventsRouter, type EventsRouterDeps } from "./events/routes.js";
@@ -37,8 +38,8 @@ export interface AppDeps {
   publicRead?: PublicReadRouterDeps;
   members?: MembersRouterDeps;
   /** Directory of the built login screens (client/dist). When it
-   *  does not exist the /platform/login path stays unserved; tests
-   *  point it at a fixture directory. */
+   *  does not exist the /platform/login path and the top page stay
+   *  unserved; tests point it at a fixture directory. */
   loginClientDistDir?: string;
   /** Probes the platform database for /healthz (Issue #135):
    *  resolves when the database answers, rejects when it does not.
@@ -165,6 +166,26 @@ export function createApp(deps: AppDeps = {}) {
     // itself.
     app.get("/platform/login/*splat", (_req, res) => {
       res.sendFile(loginIndex);
+    });
+  }
+
+  // The top page (Issue #366): GET / introduces school-manage to a
+  // person who is not signed in and sends a signed-in person straight
+  // to their school. It is a plain page from the same build, whose
+  // assets are absolute under /platform/login/, so it needs no other
+  // path of its own. In production nginx decides which requests for
+  // "/" come here; the timetable's own uses of "/" stay with it. The
+  // answer depends on the session, so nothing may keep a copy.
+  const topPage = path.join(loginDistDir, "top.html");
+  if (existsSync(topPage)) {
+    app.get("/", async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const destination = deps.auth ? await topDestination(deps.auth, req) : null;
+      if (destination) {
+        res.redirect(302, destination);
+        return;
+      }
+      res.sendFile(topPage);
     });
   }
 

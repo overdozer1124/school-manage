@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -10,6 +11,9 @@ import { defineConfig } from "vite";
  * this build cannot know, the login path is fixed, so asset URLs
  * are absolute under /platform/login/ and the entry page works
  * both at /platform/login and at any path below it.
+ * The top page (top.html, Issue #366) is a second entry of the same
+ * build: the server answers GET / with it, and because its assets
+ * are absolute under /platform/login/ too, they resolve from there.
  * During development, `vite dev` serves the screens on their own
  * (http://localhost:5174/platform/login/) and proxies the platform
  * API to the platform server.
@@ -20,6 +24,12 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL("index.html", import.meta.url)),
+        top: fileURLToPath(new URL("top.html", import.meta.url)),
+      },
+    },
   },
   server: {
     port: 5174,

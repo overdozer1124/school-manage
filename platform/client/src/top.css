@@ -1,0 +1,145 @@
+/* The top page (Issue #366): what school-manage is, for someone who
+   has never used it. The colours are the login screens' own
+   (theme.css); the layout is separate, because those rules size one
+   centered card per screen. */
+
+:root {
+  color-scheme: light;
+  --border: #c9ced6;
+  --text: #1c2330;
+  --muted: #5a6472;
+  --accent: #1f5fa8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
+  line-height: 1.8;
+  color: var(--text);
+  background: #f2f4f7;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--accent);
+}
+
+a:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem max(1.25rem, calc((100% - 60rem) / 2));
+  background: #fff;
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.header-login {
+  padding: 0.5rem 0;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 3.5rem;
+  max-width: 62.5rem;
+  margin: 0 auto;
+  padding: 4rem 1.25rem;
+}
+
+.hero h1 {
+  /* The first phrase is 14 characters: on a phone it is sized to
+     fill one line, so the only break is the <wbr> between phrases. */
+  font-size: min(2.4rem, calc((100vw - 2.6rem) / 14));
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.hero p {
+  max-width: 42rem;
+  margin-top: 1.25rem;
+}
+
+.login-button {
+  display: inline-block;
+  margin-top: 1.75rem;
+  padding: 0.75rem 2.25rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.login-button:hover {
+  background: #184c87;
+}
+
+.hero .hint {
+  margin-top: 0.75rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+h2 {
+  font-size: 1.4rem;
+}
+
+.products {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+
+.product {
+  padding: 1.75rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.product h3 {
+  margin-bottom: 0.4rem;
+  font-size: 1.2rem;
+}
+
+.product ul {
+  margin: 1rem 0 0;
+  padding-left: 1.3rem;
+}
+
+.product li + li {
+  margin-top: 0.4rem;
+}
+
+.start p {
+  max-width: 42rem;
+  margin-top: 0.75rem;
+}
+
+.site-footer {
+  padding: 1.5rem max(1.25rem, calc((100% - 60rem) / 2));
+  border-top: 1px solid var(--border);
+  background: #fff;
+  font-size: 0.9rem;
+}
