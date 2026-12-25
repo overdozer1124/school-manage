@@ -11,63 +11,353 @@
       name="description"
       content="school-manage は、学校の行事予定表と時間割を管理するためのサービスです。"
     />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@700;900&amp;family=Zen+Kaku+Gothic+New:wght@500;700&amp;family=Noto+Sans+JP:wght@400;700&amp;display=swap"
+    />
     <link rel="stylesheet" href="./src/top.css" />
   </head>
   <body>
-    <header class="site-header">
-      <p class="brand">school-manage</p>
-      <a class="header-login" href="/platform/login">ログイン</a>
-    </header>
-    <main>
-      <section class="hero">
-        <h1>学校の行事予定表と時間割を、<wbr />ひとつの場所で。</h1>
-        <p>
-          school-manage
-          は、学校の行事予定表と時間割を管理するためのサービスです。先生方が同じ予定を見ながら、入力から印刷・公開までを進められます。
-        </p>
-        <a class="login-button" href="/platform/login">ログインする</a>
-        <p class="hint">ログインすると、所属する学校の行事予定表が開きます。</p>
-      </section>
-
-      <section aria-labelledby="features">
-        <h2 id="features">できること</h2>
-        <div class="products">
-          <section class="product" aria-labelledby="schedule">
-            <h3 id="schedule">行事予定表</h3>
-            <p>行事や出張、当番など、学校の毎日の予定をまとめます。</p>
-            <ul>
-              <li>月・週・年間の表やカレンダーで予定を見る</li>
-              <li>行事、出張・休暇、日番などの当番、給食を記録する</li>
-              <li>予定にファイルやリンクを付ける</li>
-              <li>予定の要望を出し、承認して予定に入れる</li>
-              <li>決まった予定表を発行し、印刷やPDFにして配る</li>
-              <li>保護者や生徒に向けて、ログインせずに見られる表を公開する</li>
-            </ul>
-          </section>
-          <section class="product" aria-labelledby="timetable">
-            <h3 id="timetable">時間割</h3>
-            <p>すべての先生とクラスを対象に、学校全体の時間割を作ります。</p>
-            <ul>
-              <li>学校全体の時間割を作り、直す</li>
-              <li>先生ごと、クラスごとの両方の見方で確かめる</li>
-              <li>先生・クラス・教室の重なりを確かめる</li>
-              <li>できた時間割を印刷する</li>
-            </ul>
-          </section>
+    <div class="masthead">
+      <header class="wrap site-header">
+        <span class="brand">school-manage</span>
+        <nav aria-label="メイン">
+          <a href="#yotei">行事予定表</a>
+          <a href="#jikanwari">時間割</a>
+          <a href="#hajimeru">使い始めるには</a>
+          <a class="header-login" href="/platform/login">ログイン</a>
+        </nav>
+      </header>
+      <section class="wrap hero">
+        <div class="board">
+          <span class="lbl" aria-hidden="true" style="--area: 1 / 2">月</span>
+          <span class="lbl" aria-hidden="true" style="--area: 1 / 3">火</span>
+          <span class="lbl" aria-hidden="true" style="--area: 1 / 4">水</span>
+          <span class="lbl" aria-hidden="true" style="--area: 1 / 5">木</span>
+          <span class="lbl" aria-hidden="true" style="--area: 1 / 6">金</span>
+          <span class="lbl" aria-hidden="true" style="--area: 2 / 1">1</span>
+          <span class="lbl" aria-hidden="true" style="--area: 3 / 1">2</span>
+          <span class="lbl" aria-hidden="true" style="--area: 4 / 1">3</span>
+          <span class="lbl" aria-hidden="true" style="--area: 5 / 1">4</span>
+          <span class="lbl" aria-hidden="true" style="--area: 6 / 1">5</span>
+          <span class="lbl" aria-hidden="true" style="--area: 7 / 1">6</span>
+          <div class="lead">
+            <h1>学校の行事予定表と<br />時間割を、<br />ひとつの場所で。</h1>
+            <p>先生方が同じ予定を見ながら、入力から印刷・公開までを進められるサービスです。</p>
+            <div class="lead-actions">
+              <a class="cta" href="/platform/login">ログインする</a>
+              <a class="more" href="#yotei">できることを見る</a>
+            </div>
+          </div>
+          <div
+            class="tile coral"
+            aria-hidden="true"
+            style="--area: 2 / 5 / span 1 / span 1; --delay: 0s"
+          >
+            <b>職朝</b><span>08:10〜</span>
+          </div>
+          <div
+            class="tile lilac"
+            aria-hidden="true"
+            style="--area: 2 / 6 / span 1 / span 1; --delay: 0.04s"
+          >
+            <b>日番</b><span>石田先生</span>
+          </div>
+          <div
+            class="tile sky"
+            aria-hidden="true"
+            style="--area: 3 / 5 / span 1 / span 1; --delay: 0.08s"
+          >
+            <b>国語</b><span>1年　青木</span>
+          </div>
+          <div
+            class="tile sky"
+            aria-hidden="true"
+            style="--area: 3 / 6 / span 1 / span 1; --delay: 0.12s"
+          >
+            <b>算数</b><span>3年　上野</span>
+          </div>
+          <div
+            class="tile coral"
+            aria-hidden="true"
+            style="--area: 4 / 5 / span 2 / span 1; --delay: 0.16s"
+          >
+            <b>校外学習</b><span>3年　2限続き</span>
+          </div>
+          <div
+            class="tile mint"
+            aria-hidden="true"
+            style="--area: 4 / 6 / span 1 / span 1; --delay: 0.2s"
+          >
+            <b>給食</b><span>全校あり</span>
+          </div>
+          <div
+            class="tile sky"
+            aria-hidden="true"
+            style="--area: 5 / 6 / span 1 / span 1; --delay: 0.24s"
+          >
+            <b>体育</b><span>7年　野村</span>
+          </div>
+          <div
+            class="tile sky"
+            aria-hidden="true"
+            style="--area: 6 / 2 / span 1 / span 1; --delay: 0.28s"
+          >
+            <b>理科</b><span>5年　前田</span>
+          </div>
+          <div
+            class="tile coral"
+            aria-hidden="true"
+            style="--area: 6 / 3 / span 1 / span 1; --delay: 0.32s"
+          >
+            <b>委員会</b><span>14:30〜15:00</span>
+          </div>
+          <div
+            class="tile coral"
+            aria-hidden="true"
+            style="--area: 6 / 4 / span 1 / span 2; --delay: 0.36s"
+          >
+            <b>保護者懇談</b><span>6年　17:00〜</span>
+          </div>
+          <div
+            class="tile lilac"
+            aria-hidden="true"
+            style="--area: 6 / 6 / span 1 / span 1; --delay: 0.4s"
+          >
+            <b>出張</b><span>西田先生</span>
+          </div>
+          <div
+            class="tile mint"
+            aria-hidden="true"
+            style="--area: 7 / 2 / span 1 / span 1; --delay: 0.44s"
+          >
+            <b>スクールバス</b><span>①便 14:50</span>
+          </div>
+          <div
+            class="tile sky"
+            aria-hidden="true"
+            style="--area: 7 / 3 / span 1 / span 1; --delay: 0.48s"
+          >
+            <b>音楽</b><span>4年　江口</span>
+          </div>
+          <div
+            class="tile mint"
+            aria-hidden="true"
+            style="--area: 7 / 4 / span 1 / span 1; --delay: 0.52s"
+          >
+            <b>部活動</b><span>7〜9年</span>
+          </div>
+          <div
+            class="tile white"
+            aria-hidden="true"
+            style="--area: 7 / 5 / span 1 / span 1; --delay: 0.56s"
+          >
+            <b>下校</b><span>7〜9年 17:30</span>
+          </div>
+          <div
+            class="tile empty"
+            aria-hidden="true"
+            style="--area: 7 / 6 / span 1 / span 1; --delay: 0.6s"
+          >
+            <b></b><span></span>
+          </div>
         </div>
       </section>
-
-      <section class="start" aria-labelledby="start">
-        <h2 id="start">使い始めるには</h2>
-        <p>
-          利用には、所属する学校の管理者による招待と承認が必要です。初めてのときは、招待を受けたメールアドレスのGoogleアカウントで、ログイン画面からログインしてください。
-        </p>
-        <p>見られる情報は、所属する学校のものに限られます。</p>
+    </div>
+    <main>
+      <section id="yotei" class="wrap schedule">
+        <div class="section-head">
+          <h2>行事予定表は、<br />学校みんなで見る一枚に。</h2>
+          <p>行事も、先生の動きも、下校時刻も。学校の毎日の予定が、日付ごとに一行で並びます。</p>
+        </div>
+        <div class="sample">
+          <div class="sample-controls">
+            <!-- The buttons and both sample screens are drawn by src/top.ts. -->
+            <div id="column-buttons" role="group" aria-label="列の説明を見る"></div>
+            <span id="column-text" aria-live="polite"
+              >見たい項目を押すと、その列に色がつきます。</span
+            >
+          </div>
+          <div
+            class="scroller"
+            tabindex="0"
+            role="region"
+            aria-label="職員用月表の表示例（横にスクロールできます）"
+          >
+            <div id="month-sample" class="month-screen"></div>
+          </div>
+          <p class="sample-note">
+            実際の「職員用月表」をもとにした表示例です。学校名、名前、予定は架空のものです。
+          </p>
+        </div>
+        <div class="points">
+          <div>
+            <h3>見る人に合わせた表</h3>
+            <p>
+              職員用の月表・カレンダー・週表・年間表と、生徒用・保護者用の月表をタブで切り替えます。
+            </p>
+          </div>
+          <div>
+            <h3>資料もいっしょに</h3>
+            <p>予定にファイルやリンクを付けられます。必要な資料を予定から開けます。</p>
+          </div>
+          <div>
+            <h3>要望から予定へ</h3>
+            <p>入れたい予定を要望として出せます。承認されると予定表に入ります。</p>
+          </div>
+        </div>
+      </section>
+      <section id="jikanwari" class="timetable">
+        <div class="wrap timetable-body">
+          <div class="timetable-head">
+            <div class="timetable-copy">
+              <h2>時間割の重なりに、すぐ気づける。</h2>
+              <p>
+                すべての先生とクラスを対象に、学校全体の一週間を一枚で作ります。先生・クラス・教室の重なりは「衝突」の件数に出て、一覧から該当のコマへ移れます。先生ごとの見方でも確かめられ、できた時間割はそのまま印刷できます。
+              </p>
+            </div>
+            <div id="overlap" class="overlap" aria-live="polite">
+              <b id="overlap-text"></b><button id="overlap-button" type="button"></button>
+            </div>
+          </div>
+          <div
+            class="scroller"
+            tabindex="0"
+            role="region"
+            aria-label="時間割の表示例（横にスクロールできます）"
+          >
+            <div
+              id="week-sample"
+              class="week-screen"
+              role="img"
+              aria-label="学級ごとの週時間割の表示例"
+            ></div>
+          </div>
+          <p class="timetable-note">
+            実際の画面をもとにした表示例です。先生の名前は架空のものです。赤と緑の枠は、説明のために付けています。
+          </p>
+        </div>
+      </section>
+      <section class="wrap flow">
+        <h2>出した予定が、みんなに届くまで。</h2>
+        <ol>
+          <li>
+            <div class="art yellow" aria-hidden="true">
+              <div class="slip"><span>予定の要望</span><b>校外学習</b><span>12月4日 3年</span></div>
+            </div>
+            <h3>要望を出す</h3>
+            <p>入れたい予定を、先生が要望として出します。</p>
+          </li>
+          <li>
+            <div class="art coral" aria-hidden="true"><div class="stamp">承認</div></div>
+            <h3>承認して予定に入れる</h3>
+            <p>承認された要望が、学校の予定表に入ります。</p>
+          </li>
+          <li>
+            <div class="art mint" aria-hidden="true">
+              <svg width="190" height="186" viewBox="-4 4 158 176">
+                <rect x="4" y="14" width="142" height="160" rx="4" fill="#ffffff" />
+                <rect x="12" y="22" width="126" height="16" fill="#24365c" />
+                <rect x="12" y="38" width="126" height="18" fill="#fff" />
+                <path d="M12 56h126" stroke="#b8c1d1" />
+                <g fill="#7c8aa5">
+                  <rect x="17" y="44" width="7" height="6" />
+                  <rect x="34" y="44" width="34" height="6" />
+                  <rect x="76" y="44" width="28" height="6" />
+                  <rect x="118" y="44" width="12" height="6" />
+                </g>
+                <rect x="12" y="56" width="126" height="18" fill="#fff" />
+                <path d="M12 74h126" stroke="#b8c1d1" />
+                <g fill="#7c8aa5">
+                  <rect x="17" y="62" width="7" height="6" />
+                  <rect x="34" y="62" width="26" height="6" />
+                  <rect x="76" y="62" width="36" height="6" />
+                  <rect x="118" y="62" width="12" height="6" />
+                </g>
+                <rect x="12" y="74" width="126" height="18" fill="#fff" />
+                <path d="M12 92h126" stroke="#b8c1d1" />
+                <g fill="#7c8aa5">
+                  <rect x="17" y="80" width="7" height="6" />
+                  <rect x="34" y="80" width="36" height="6" />
+                  <rect x="76" y="80" width="20" height="6" />
+                  <rect x="118" y="80" width="12" height="6" />
+                </g>
+                <rect x="12" y="92" width="126" height="18" fill="#fff" />
+                <path d="M12 110h126" stroke="#b8c1d1" />
+                <g fill="#7c8aa5">
+                  <rect x="17" y="98" width="7" height="6" />
+                  <rect x="34" y="98" width="30" height="6" />
+                  <rect x="76" y="98" width="32" height="6" />
+                  <rect x="118" y="98" width="12" height="6" />
+                </g>
+                <rect x="12" y="110" width="126" height="18" fill="#dbe8fd" />
+                <path d="M12 128h126" stroke="#b8c1d1" />
+                <g fill="#7c8aa5"><rect x="17" y="116" width="7" height="6" /></g>
+                <rect x="12" y="128" width="126" height="18" fill="#fbd9de" />
+                <path d="M12 146h126" stroke="#b8c1d1" />
+                <g fill="#7c8aa5"><rect x="17" y="134" width="7" height="6" /></g>
+                <rect x="12" y="146" width="126" height="18" fill="#fff" />
+                <path d="M12 164h126" stroke="#b8c1d1" />
+                <g fill="#7c8aa5">
+                  <rect x="17" y="152" width="7" height="6" />
+                  <rect x="34" y="152" width="34" height="6" />
+                  <rect x="76" y="152" width="26" height="6" />
+                  <rect x="118" y="152" width="12" height="6" />
+                </g>
+                <path d="M29 22v142M71 22v142M112 22v142" stroke="#b8c1d1" />
+              </svg>
+            </div>
+            <h3>発行して配る</h3>
+            <p>決まった予定表を発行し、印刷やPDFにして配ります。</p>
+          </li>
+          <li>
+            <div class="art sky phone-art" aria-hidden="true">
+              <div class="phone">
+                <b>保護者用月表</b><span>2日 保護者懇談</span><span>7日 公開授業</span
+                ><span>下校 14:20</span>
+              </div>
+            </div>
+            <h3>保護者や生徒に公開</h3>
+            <p>ログインせずに見られる表として公開できます。</p>
+          </li>
+        </ol>
+      </section>
+      <section id="hajimeru" class="start">
+        <div class="wrap start-body">
+          <div class="start-copy">
+            <h2>使い始めるには</h2>
+            <p>
+              利用には、所属する学校の管理者による招待と承認が必要です。見られる情報は、所属する学校のものに限られます。
+            </p>
+            <a class="cta" href="/platform/login">ログインする</a>
+          </div>
+          <ol>
+            <li><b>1</b><span>学校の管理者から招待を受けます。</span></li>
+            <li>
+              <b>2</b
+              ><span
+                >はじめは、招待を受けたメールアドレスのGoogleアカウントでログインします。パスワードが設定されている人は、メールアドレスとパスワードでもログインできます。</span
+              >
+            </li>
+            <li>
+              <b>3</b
+              ><span>管理者の承認のあとにログインすると、所属する学校の行事予定表が開きます。</span>
+            </li>
+          </ol>
+        </div>
       </section>
     </main>
     <footer class="site-footer">
-      <p>運営者：ODN（問い合わせ先はプライバシーポリシーに記載しています）</p>
-      <p><a href="/platform/privacy-policy">プライバシーポリシー</a></p>
+      <div class="wrap footer-body">
+        <span
+          ><b>school-manage</b
+          >運営者：ODN（問い合わせ先はプライバシーポリシーに記載しています）</span
+        >
+        <a href="/platform/privacy-policy">プライバシーポリシー</a>
+      </div>
     </footer>
+    <script type="module" src="./src/top.ts"></script>
   </body>
 </html>
