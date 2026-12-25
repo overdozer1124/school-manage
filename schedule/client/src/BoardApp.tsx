@@ -1,0 +1,396 @@
+import { addDays, entryMarks } from "@school-manage/calendar-types";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ForbiddenError, UnauthorizedError, platformLoginUrl, type ScheduleApi } from "./api";
+import {
+  BOARD_LONG_READ_DAYS,
+  BOARD_READ_DAYS,
+  boardColumns,
+  boardExitHref,
+  boardSearch,
+  boardViewOf,
+  nextWeekday,
+  nextWorkingDay,
+  type BoardMode,
+} from "./board";
+import { EntryText, NameMarkProvider, StyledPartsText } from "./cellText";
+import { entryCellLines } from "./cells";
+import {
+  badgeDefinitionOf,
+  columnLabel,
+  dailyCellStyledParts,
+  dayAttributeText,
+  dayMark,
+  dutyCellLines,
+  entryBadgeIdOf,
+  entryStyleClassName,
+  entryStyleOf,
+  localToday,
+  showEventTimeOf,
+  weekdayLabel,
+} from "./lib";
+import type { BootstrapData, RangeData, RangeDayData, ViewColumnData } from "./types";
+import "./board.css";
+
+/** How often the board reads everything again. */
+export const BOARD_REFRESH_MS = 2 * 60 * 1000;
+/** How often the board looks at the clock for a new day. */
+export const BOARD_CLOCK_MS = 15 * 1000;
+
+const MODE_LABELS: Record<BoardMode, string> = { today: "今日", next: "次の業務日" };
+
+interface BoardData {
+  bootstrap: BootstrapData;
+  /** Null when the school lists no table. */
+  range: RangeData | null;
+  loadedAt: Date;
+}
+
+const systemNow = (): Date => new Date();
+
+/**
+ * The staff-room board (Issue #372): one day of a table, as large
+ * as the monitor allows, left standing all day. It is read-only
+ * and makes only the two reads every staff table makes
+ * (getBootstrap and getRange) with the signed-in person's own
+ * session, so what it may show — a leave's hidden purpose above
+ * all — is decided by the server exactly as for the tables, and
+ * the lines are built by the tables' own functions.
+ *
+ * It reads again every BOARD_REFRESH_MS and whenever the page
+ * comes back into sight. A failed read keeps the last good day
+ * up, with a note saying so. The days read run past the shown
+ * one, so the change of date redraws at once and then reads.
+ */
+export function BoardApp({
+  api,
+  mode,
+  viewId = null,
+  onUnauthorized,
+  now = systemNow,
+}: {
+  api: ScheduleApi;
+  mode: BoardMode;
+  /** The table the address names. */
+  viewId?: string | null;
+  /** Tests observe the redirect instead of navigating. */
+  onUnauthorized?: () => void;
+  /** Tests set the clock. Must keep its identity between renders. */
+  now?: () => Date;
+}) {
+  const [data, setData] = useState<BoardData | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [today, setToday] = useState(() => localToday(now()));
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
+
+  useEffect(() => {
+    let stopped = false;
+    let issued = 0;
+    let settled = 0;
+    let shownToday = localToday(now());
+
+    const load = async () => {
+      const turn = ++issued;
+      // A slow answer never replaces a newer one.
+      const outdated = () => stopped || turn < settled;
+      try {
+        const from = localToday(now());
+        const bootstrap = await api.getBootstrap();
+        const view = boardViewOf(bootstrap.views, viewId);
+        const read = (days: number) =>
+          view ? api.getRange({ from, to: addDays(from, days), viewId: view.id }) : null;
+        let range = await read(BOARD_READ_DAYS);
+        if (range && mode === "next" && nextWorkingDay(range.days, from) === null) {
+          range = await read(BOARD_LONG_READ_DAYS);
+        }
+        if (outdated()) return;
+        settled = turn;
+        setData({ bootstrap, range, loadedAt: now() });
+        setFailure(null);
+      } catch (cause) {
+        if (outdated()) return;
+        settled = turn;
+        // Without the right to read, nothing already read stays up.
+        if (cause instanceof UnauthorizedError || cause instanceof ForbiddenError) setData(null);
+        if (cause instanceof UnauthorizedError) {
+          if (onUnauthorizedRef.current) onUnauthorizedRef.current();
+          else window.location.assign(platformLoginUrl());
+          return;
+        }
+        setFailure(cause instanceof Error ? cause.message : "読み込みに失敗しました");
+      }
+    };
+    /** Follows the clock; true when the date has changed. */
+    const followDate = (): boolean => {
+      const date = localToday(now());
+      if (date === shownToday) return false;
+      shownToday = date;
+      setToday(date);
+      return true;
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      followDate();
+      void load();
+    };
+
+    void load();
+    const refresh = window.setInterval(() => void load(), BOARD_REFRESH_MS);
+    const clock = window.setInterval(() => {
+      if (followDate()) void load();
+    }, BOARD_CLOCK_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(refresh);
+      window.clearInterval(clock);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [api, mode, viewId, now]);
+
+  // The two monitors' windows are told apart by their titles.
+  useEffect(() => {
+    document.title = `掲示表示（${MODE_LABELS[mode]}）`;
+  }, [mode]);
+
+  const range = data?.range ?? null;
+  const working = range && mode === "next" ? nextWorkingDay(range.days, today) : null;
+  const date = mode === "today" ? today : (working ?? nextWeekday(today));
+  const day = range?.days.find((d) => d.date === date);
+
+  if (!data || !range || !day) {
+    return (
+      <main className="board board-message">
+        {failure ? (
+          <p role="alert">{failure}</p>
+        ) : data && !range ? (
+          <p>表示できる表がありません。</p>
+        ) : (
+          <p>読み込み中…</p>
+        )}
+        <BoardLinks mode={mode} viewId={viewId} />
+      </main>
+    );
+  }
+  return (
+    <NameMarkProvider bootstrap={data.bootstrap}>
+      <BoardDay
+        bootstrap={data.bootstrap}
+        range={range}
+        day={day}
+        mode={mode}
+        viewId={viewId}
+        loadedAt={data.loadedAt}
+        failed={failure !== null}
+        guessed={mode === "next" && working === null}
+      />
+    </NameMarkProvider>
+  );
+}
+
+/** The day itself: the date with the duties and the leave on top,
+ *  the events and 職員動静 wide in the middle, the other columns in
+ *  a strip below. */
+function BoardDay({
+  bootstrap,
+  range,
+  day,
+  mode,
+  viewId,
+  loadedAt,
+  failed,
+  guessed,
+}: {
+  bootstrap: BootstrapData;
+  range: RangeData;
+  day: RangeDayData;
+  mode: BoardMode;
+  viewId: string | null;
+  loadedAt: Date;
+  /** The latest read failed; what stands is the one before. */
+  failed: boolean;
+  /** The calendar named no working day; the date is a weekday. */
+  guessed: boolean;
+}) {
+  const rootRef = useBoardFit();
+  const columns = boardColumns(range.view, bootstrap);
+  const mark = dayMark(day, bootstrap.masters.dayPatterns);
+  const cell = (column: ViewColumnData, className: string) => (
+    <section key={column.id} className={className} data-column-id={column.id}>
+      <h2>{columnLabel(column, bootstrap)}</h2>
+      <div className="board-value">
+        <BoardCell day={day} column={column} bootstrap={bootstrap} range={range} />
+      </div>
+    </section>
+  );
+  const time = `${loadedAt.getHours()}:${String(loadedAt.getMinutes()).padStart(2, "0")}`;
+  return (
+    <main ref={rootRef} className="board" data-date={day.date}>
+      <header className="board-head">
+        <div className={`board-date kind-${mark.kind || "plain"}`}>
+          <span className="board-mode">{MODE_LABELS[mode]}</span>
+          <h1>
+            {Number(day.date.slice(5, 7))}月{Number(day.date.slice(8, 10))}日
+            <span className="board-weekday">（{weekdayLabel(day.date)}）</span>
+          </h1>
+          {mark.sub && <span className="board-sub">{mark.sub}</span>}
+        </div>
+        {columns.head.map((column) => cell(column, "board-head-cell"))}
+      </header>
+      {columns.main.length > 0 && (
+        <div className="board-main">{columns.main.map((column) => cell(column, "board-pane"))}</div>
+      )}
+      {columns.strip.length > 0 && (
+        <div className="board-strip">
+          {columns.strip.map((column) => cell(column, "board-tile"))}
+        </div>
+      )}
+      <footer className="board-foot">
+        <span>
+          {bootstrap.school.name} {range.view.name}
+        </span>
+        {guessed && (
+          <span className="board-warning" role="status">
+            暦に次の業務日が見つからないため、次の平日を表示しています
+          </span>
+        )}
+        {failed ? (
+          <span className="board-warning" role="alert">
+            更新できていません（{time} 時点の内容）
+          </span>
+        ) : (
+          <span>{time} 更新</span>
+        )}
+        <BoardLinks mode={mode} viewId={viewId} />
+      </footer>
+    </main>
+  );
+}
+
+function BoardLinks({ mode, viewId }: { mode: BoardMode; viewId: string | null }) {
+  const { pathname, search } = window.location;
+  return (
+    <nav className="board-links" aria-label="掲示表示の切り替え">
+      {(["today", "next"] as const).map((target) => (
+        <a
+          key={target}
+          href={boardSearch(search, target, viewId)}
+          aria-current={target === mode ? "page" : undefined}
+        >
+          {MODE_LABELS[target]}
+        </a>
+      ))}
+      <a href={boardExitHref(pathname, search)}>表に戻る</a>
+    </nav>
+  );
+}
+
+/** One column's value on the day: the same lines the staff tables
+ *  draw, with nothing to press. */
+function BoardCell({
+  day,
+  column,
+  bootstrap,
+  range,
+}: {
+  day: RangeDayData;
+  column: ViewColumnData;
+  bootstrap: BootstrapData;
+  range: RangeData;
+}) {
+  const empty = <span className="board-empty">—</span>;
+  if (column.sourceKind === "day_attribute") return <>{dayAttributeText(day) || empty}</>;
+  if (column.sourceKind === "duty") {
+    const lines = dutyCellLines(day, column, bootstrap, range.conflicts);
+    if (lines.length === 0) return empty;
+    return (
+      <ul>
+        {lines.map((line, i) => (
+          <li key={line.assignmentId ?? `${line.slot}-${i}`}>
+            {line.text}
+            {line.swapped && <small>（交代）</small>}
+            {line.warning && (
+              <small className={line.assignmentId ? "board-warning" : "board-empty"}>
+                {" "}
+                {line.assignmentId ? `⚠ ${line.warning}` : line.warning}
+              </small>
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  if (column.sourceKind === "daily_item" && item?.valueType !== "event_list") {
+    const parts = dailyCellStyledParts(day, column, bootstrap);
+    if (parts.length === 0) return empty;
+    return <StyledPartsText parts={parts} lineBreak={column.lineBreakParts} />;
+  }
+  const lines = entryCellLines(day, column, bootstrap, showEventTimeOf(range.view));
+  if (lines.length === 0) return empty;
+  return (
+    <ul>
+      {lines.map((line, i) => (
+        <li
+          key={`${line.kind}:${String(line.record["id"] ?? i)}`}
+          className={entryStyleClassName(entryStyleOf(line.record))}
+        >
+          <EntryText
+            {...entryMarks(line.record)}
+            text={line.text}
+            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The smallest text the board draws; a day that does not fit even
+ *  so scrolls inside its panes rather than losing a line. */
+const BOARD_MIN_PX = 14;
+
+/** Finds the largest text the whole day fits the screen in, a wide
+ *  pane taking two columns when that lets the text stay larger. */
+function fitBoard(root: HTMLElement): void {
+  const { clientWidth, clientHeight } = root;
+  if (clientWidth === 0 || clientHeight === 0) return;
+  const overflows = (el: HTMLElement) =>
+    el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+  const panes = [...root.querySelectorAll<HTMLElement>(".board-pane .board-value")];
+  const fits = (size: number): boolean => {
+    root.style.setProperty("--board-size", `${size}px`);
+    for (const pane of panes) pane.classList.remove("board-two");
+    if (overflows(root)) return false;
+    return panes.every((pane) => {
+      if (!overflows(pane)) return true;
+      pane.classList.add("board-two");
+      return !overflows(pane);
+    });
+  };
+  let low = BOARD_MIN_PX;
+  let high = Math.max(low, Math.floor(Math.min(clientWidth / 40, clientHeight / 22)));
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle - 1;
+  }
+  fits(low);
+}
+
+/** Fits the board after every drawing and whenever its size changes. */
+function useBoardFit() {
+  const nodeRef = useRef<HTMLElement | null>(null);
+  const observerRef = useRef<ResizeObserver | null>(null);
+  useLayoutEffect(() => {
+    if (nodeRef.current) fitBoard(nodeRef.current);
+  });
+  return useCallback((node: HTMLElement | null) => {
+    observerRef.current?.disconnect();
+    observerRef.current = null;
+    nodeRef.current = node;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    observerRef.current = new ResizeObserver(() => fitBoard(node));
+    observerRef.current.observe(node);
+  }, []);
+}

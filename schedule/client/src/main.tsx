@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { BoardApp } from "./BoardApp";
+import { boardModeOf } from "./board";
 import { PublicApp } from "./PublicApp";
 import { createPublicApi, createScheduleApi, type PublicApi, type ScheduleApi } from "./api";
 import { devAdapterEnabled } from "./devSwitch";
@@ -27,6 +29,10 @@ import "./theme.css";
  * page, so a `/public-view/{token}` path is told apart here, by
  * the path alone — it mounts the read-only public screen with the
  * token from the URL, and the signed-in app is never mounted.
+ *
+ * `?board=today` / `?board=next` opens the staff-room board (Issue
+ * #372) instead of the tables: the same signed-in API口, and never
+ * on a public path.
  */
 const useDev = devAdapterEnabled(
   window.location.search,
@@ -38,6 +44,8 @@ const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("missing root element");
 
 const publicMatch = /\/public-view\/([^/?#]+)/.exec(window.location.pathname);
+
+const boardMode = boardModeOf(window.location.search);
 
 async function start(root: HTMLElement): Promise<void> {
   let api: ScheduleApi;
@@ -64,7 +72,17 @@ async function start(root: HTMLElement): Promise<void> {
 
   createRoot(root).render(
     <StrictMode>
-      {publicMatch && publicApi ? <PublicApp api={publicApi} /> : <App api={api} />}
+      {publicMatch && publicApi ? (
+        <PublicApp api={publicApi} />
+      ) : boardMode ? (
+        <BoardApp
+          api={api}
+          mode={boardMode}
+          viewId={new URLSearchParams(window.location.search).get("view")}
+        />
+      ) : (
+        <App api={api} />
+      )}
     </StrictMode>,
   );
 }

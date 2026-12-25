@@ -1,0 +1,202 @@
+/* The staff-room board (Issue #372): one day filling a monitor.
+   Every size follows --board-size, which BoardApp's fitBoard sets to
+   the largest text the day fits the screen in. */
+.board {
+  --board-size: 24px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  padding: 0.4em;
+  overflow: auto;
+  font-size: var(--board-size);
+  line-height: 1.35;
+}
+
+.board :is(h1, h2, ul) {
+  margin: 0;
+  padding: 0;
+}
+
+.board ul {
+  list-style: none;
+}
+
+.board small {
+  font-size: 0.65em;
+}
+
+.board-message {
+  align-items: center;
+  justify-content: center;
+}
+
+.board-head,
+.board-main,
+.board-strip {
+  display: flex;
+  gap: 0.4em;
+}
+
+.board-head,
+.board-strip,
+.board-foot {
+  flex: none;
+}
+
+.board-head-cell,
+.board-pane,
+.board-tile {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--table-border);
+  border-radius: 0.2em;
+  background: var(--surface);
+}
+
+.board h2 {
+  flex: none;
+  padding: 0.1em 0.6em;
+  background: var(--head-bg);
+  color: var(--head-text);
+  font-size: 0.65em;
+}
+
+.board-value {
+  padding: 0.15em 0.4em;
+  overflow-wrap: anywhere;
+}
+
+.board-date {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0.1em 0.5em;
+  border-radius: 0.2em;
+  background: var(--surface);
+  border: 1px solid var(--table-border);
+}
+
+.board-date h1 {
+  font-size: 2.2em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.board-date.kind-sat {
+  background: var(--sat-bg);
+}
+
+.board-date.kind-holiday {
+  background: var(--sun-bg);
+}
+
+.board-date.kind-sat .board-weekday {
+  color: var(--sat);
+}
+
+.board-date.kind-holiday .board-weekday {
+  color: var(--sun);
+}
+
+.board-mode,
+.board-sub {
+  font-size: 0.8em;
+  font-weight: 700;
+}
+
+.board-mode {
+  color: var(--accent);
+}
+
+.board-head-cell {
+  flex: 1 1 0;
+}
+
+.board-main {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.board-pane {
+  flex: 1 1 0;
+}
+
+.board-pane .board-value {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.board-pane li {
+  padding: 0.1em 0;
+  break-inside: avoid;
+}
+
+.board-pane li + li {
+  border-top: 1px solid var(--line-soft);
+}
+
+.board-two ul {
+  columns: 2;
+  column-gap: 0.8em;
+}
+
+.board-strip {
+  flex-wrap: wrap;
+}
+
+/* Without the wide panes, the strip has the screen to itself. */
+.board-head + .board-strip {
+  flex: 1 1 auto;
+}
+
+.board-tile {
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.board .entry-time {
+  font-size: 0.85em;
+}
+
+.board-empty {
+  color: var(--dim);
+}
+
+.board-warning {
+  color: var(--warn-text);
+  font-weight: 700;
+}
+
+.board-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 1.5em;
+  color: var(--dim);
+  font-size: max(12px, 0.45em);
+}
+
+.board-links {
+  display: flex;
+  gap: 1em;
+  margin-inline-start: auto;
+}
+
+.board-links a {
+  color: var(--accent);
+}
+
+.board-links a[aria-current] {
+  color: var(--text);
+  font-weight: 700;
+  text-decoration: none;
+}
