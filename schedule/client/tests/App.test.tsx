@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "../src/api";
 import { createDevApi } from "../src/devAdapter";
+import type { BootstrapData } from "../src/types";
 
 // Screen tests (Issue #34): the L1 month table and the L2 week
 // table drawn from the development adapter's preset data, the view
@@ -986,6 +987,65 @@ describe("401 / 403 handling", () => {
     render(<App api={api} initialAnchor="2026-11-15" />);
     await screen.findByText("開発用小学校");
     expect(screen.queryByRole("link", { name: "所属の管理" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the way to the school's timetable (Issue #371)", () => {
+  const NAME = "時間割表（新しいタブで開く）";
+  const openWith = async (overrides: Partial<BootstrapData>, api = createDevApi()) => {
+    render(
+      <App
+        api={{
+          ...api,
+          getBootstrap: async () => ({ ...(await api.getBootstrap()), ...overrides }),
+        }}
+        initialAnchor="2026-11-15"
+      />,
+    );
+    await screen.findByRole("button", { name: "設定" });
+  };
+
+  it("opens the session's own school's timetable in a new tab", async () => {
+    // The person belongs to two schools; the one this session is
+    // at names the address, whichever comes first in the list.
+    await openWith({
+      schools: [
+        { schoolId: "other", name: "別の学校", slug: "other-school" },
+        { schoolId: "dev-school", name: "開発用小学校", slug: "kaihatsu" },
+      ],
+    });
+    const link = screen.getByRole("link", { name: NAME });
+    expect(link).toHaveAttribute("href", "/kaihatsu/timetable/");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("stays through a view switch, and in the folded rail with its name in the tooltip", async () => {
+    await openWith({});
+    for (const name of ["職員用カレンダー", "職員用タイムライン"]) {
+      const tab = screen.getByRole("button", { name });
+      fireEvent.click(tab);
+      await waitFor(() => expect(tab).toHaveAttribute("aria-current", "true"));
+      expect(screen.getByRole("link", { name: NAME })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "メニューを折りたたむ" }));
+    const link = screen.getByRole("link", { name: NAME });
+    expect(link).toHaveClass("rail-btn");
+    expect(link).toHaveAttribute("href", "/dev-school/timetable/");
+    expect(link).toHaveAttribute("target", "_blank");
+    fireEvent.mouseEnter(link);
+    expect(document.querySelector(".sidebar-tooltip")?.textContent).toBe(NAME);
+    localStorage.clear();
+  });
+
+  it("is offered to a Viewer too", async () => {
+    render(<App api={createDevApi({ role: "Viewer" })} initialAnchor="2026-11-15" />);
+    expect(await screen.findByRole("link", { name: NAME })).toBeInTheDocument();
+  });
+
+  it("is not offered while the school's slug is not known", async () => {
+    await openWith({ schools: [{ schoolId: "dev-school", name: "開発用小学校", slug: null }] });
+    expect(screen.queryByRole("link", { name: NAME })).not.toBeInTheDocument();
   });
 });
 

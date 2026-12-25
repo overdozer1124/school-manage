@@ -11,6 +11,7 @@ import {
   ForbiddenError,
   UnauthorizedError,
   platformLoginUrl,
+  timetableUrl,
   type ScheduleApi,
 } from "./api";
 import { AttachmentUrlProvider } from "./AttachmentMark";
@@ -1418,6 +1419,7 @@ export function App({
   };
 
   const schoolName = bootstrap.school.name ?? "行事予定";
+  const timetableHref = timetableUrl(bootstrap);
   const listedViews = bootstrap.views.filter((v) => !v.isArchived);
 
   return (
@@ -1511,6 +1513,24 @@ export function App({
                 railActive ? renderRailSidebarItem(id) : renderSidebarItem(id),
               )}
             </div>
+            {/* The way to the school's timetable (Issue #371), in
+              a new tab so this table stays open. It leads out of
+              this app, so it stands at a fixed place below the
+              reader's own order of this app's items, for every
+              role. */}
+            {timetableHref && (
+              <a
+                className={`btn sidebar-app-link ${railActive ? "rail-btn" : "sidebar-action"}`}
+                href={timetableHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                {...railTipProps("時間割表（新しいタブで開く）")}
+              >
+                <NavIcon name="table" />
+                <span className={railActive ? "visually-hidden" : undefined}>時間割表</span>
+                <span className="visually-hidden">（新しいタブで開く）</span>
+              </a>
+            )}
             <div className="sidebar-foot">
               {display.button(railActive)}
               {/* The staff-room board (Issue #372) stands with the

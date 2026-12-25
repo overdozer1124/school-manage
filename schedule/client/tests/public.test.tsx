@@ -142,6 +142,9 @@ describe("public viewing screen (Issue #41)", () => {
     expect(screen.queryByRole("button", { name: "設定" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "当番・交代" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "発行・印刷" })).not.toBeInTheDocument();
+    // Nor the staff's way to the timetable (Issue #371).
+    expect(screen.queryByRole("link", { name: /時間割/ })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href*="/timetable"]')).toBeNull();
   });
 
   it("shows a struck original date on the public table", async () => {

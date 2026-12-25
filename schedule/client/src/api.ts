@@ -785,6 +785,17 @@ export function platformLoginUrl(returnPath?: string): string {
   return `/platform/login?return=${encodeURIComponent(target)}`;
 }
 
+/** The timetable's page of the school this session is at (Issue
+ *  #371): `/{slug}/timetable/` on the same domain (8-3-1). The
+ *  slug is that of the session's own school, not the one in this
+ *  page's address: the timetable admits only the members of the
+ *  school its address names. Null when the school's slug is not
+ *  known. */
+export function timetableUrl(bootstrap: Pick<BootstrapData, "school" | "schools">): string | null {
+  const slug = bootstrap.schools.find((s) => s.schoolId === bootstrap.school.id)?.slug;
+  return slug ? `/${encodeURIComponent(slug)}/timetable/` : null;
+}
+
 // ---- the public viewing client (Issue #41) ------------------------
 
 /** The two reads the public screen makes. There is deliberately
