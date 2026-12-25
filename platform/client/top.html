@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Empty inline icon: stops the browser fetching /favicon.ico,
+         which lives outside this app's routes. -->
+    <link rel="icon" href="data:," />
+    <title>school-manage｜学校の行事予定表と時間割</title>
+    <meta
+      name="description"
+      content="school-manage は、学校の行事予定表と時間割を管理するためのサービスです。"
+    />
+    <link rel="stylesheet" href="./src/top.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <p class="brand">school-manage</p>
+      <a class="header-login" href="/platform/login">ログイン</a>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>学校の行事予定表と時間割を、<wbr />ひとつの場所で。</h1>
+        <p>
+          school-manage
+          は、学校の行事予定表と時間割を管理するためのサービスです。先生方が同じ予定を見ながら、入力から印刷・公開までを進められます。
+        </p>
+        <a class="login-button" href="/platform/login">ログインする</a>
+        <p class="hint">ログインすると、所属する学校の行事予定表が開きます。</p>
+      </section>
+
+      <section aria-labelledby="features">
+        <h2 id="features">できること</h2>
+        <div class="products">
+          <section class="product" aria-labelledby="schedule">
+            <h3 id="schedule">行事予定表</h3>
+            <p>行事や出張、当番など、学校の毎日の予定をまとめます。</p>
+            <ul>
+              <li>月・週・年間の表やカレンダーで予定を見る</li>
+              <li>行事、出張・休暇、日番などの当番、給食を記録する</li>
+              <li>予定にファイルやリンクを付ける</li>
+              <li>予定の要望を出し、承認して予定に入れる</li>
+              <li>決まった予定表を発行し、印刷やPDFにして配る</li>
+              <li>保護者や生徒に向けて、ログインせずに見られる表を公開する</li>
+            </ul>
+          </section>
+          <section class="product" aria-labelledby="timetable">
+            <h3 id="timetable">時間割</h3>
+            <p>すべての先生とクラスを対象に、学校全体の時間割を作ります。</p>
+            <ul>
+              <li>学校全体の時間割を作り、直す</li>
+              <li>先生ごと、クラスごとの両方の見方で確かめる</li>
+              <li>先生・クラス・教室の重なりを確かめる</li>
+              <li>できた時間割を印刷する</li>
+            </ul>
+          </section>
+        </div>
+      </section>
+
+      <section class="start" aria-labelledby="start">
+        <h2 id="start">使い始めるには</h2>
+        <p>
+          利用には、所属する学校の管理者による招待と承認が必要です。初めてのときは、招待を受けたメールアドレスのGoogleアカウントで、ログイン画面からログインしてください。
+        </p>
+        <p>見られる情報は、所属する学校のものに限られます。</p>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <p>運営者：ODN（問い合わせ先はプライバシーポリシーに記載しています）</p>
+      <p><a href="/platform/privacy-policy">プライバシーポリシー</a></p>
+    </footer>
+  </body>
+</html>

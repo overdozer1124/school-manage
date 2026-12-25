@@ -13,6 +13,7 @@ import { createApp } from "../src/app.js";
 // nothing there. No database is involved — a fixture directory
 // stands in for the build output.
 const INDEX_HTML = '<!doctype html><html lang="ja"><body>ログイン画面</body></html>\n';
+const TOP_HTML = '<!doctype html><html lang="ja"><body>紹介ページ</body></html>\n';
 const APP_JS = "console.log('login');\n";
 
 let fixtureDir: string;
@@ -34,6 +35,7 @@ async function listen(
 beforeAll(async () => {
   fixtureDir = mkdtempSync(path.join(tmpdir(), "login-client-"));
   writeFileSync(path.join(fixtureDir, "index.html"), INDEX_HTML);
+  writeFileSync(path.join(fixtureDir, "top.html"), TOP_HTML);
   mkdirSync(path.join(fixtureDir, "assets"));
   writeFileSync(path.join(fixtureDir, "assets", "app.js"), APP_JS);
 
@@ -56,6 +58,16 @@ it("serves the public privacy policy entry without redirecting", async () => {
   const response = await fetch(`${baseUrl}/platform/privacy-policy`, { redirect: "error" });
   expect(response.status).toBe(200);
   expect(await response.text()).toBe(INDEX_HTML);
+});
+
+it("serves the top page at / and nowhere else (Issue #366)", async () => {
+  const response = await fetch(`${baseUrl}/`, { redirect: "error" });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toContain("text/html");
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.text()).toBe(TOP_HTML);
+  expect((await fetch(`${baseUrl}/anything`)).status).toBe(404);
+  expect((await fetch(`${bareBaseUrl}/`)).status).toBe(404);
 });
 
 describe("the login screens under /platform/login", () => {
