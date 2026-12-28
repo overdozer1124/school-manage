@@ -18,3 +18,4 @@ export * from "./lunch.js";
 export * from "./movement.js";
 export * from "./nameMark.js";
 export * from "./links.js";
+export * from "./leaveLines.js";

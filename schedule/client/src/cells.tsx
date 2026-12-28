@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import {
   applyEntryOrder,
   clockStartMinutes,
+  gatherLeaveLines,
   isGradeLunch,
   isValidTimeString,
   spanColor,
@@ -24,7 +25,13 @@ import {
 } from "@school-manage/calendar-types";
 import { ForbiddenError, UnauthorizedError, type ScheduleApi } from "./api";
 import { AttachmentMark, attachmentMarkRecord } from "./AttachmentMark";
-import { BadgeMark, EntryText, StyledPartsText, StyledVerticalParts } from "./cellText";
+import {
+  BadgeMark,
+  EntryText,
+  GatheredLeaveText,
+  StyledPartsText,
+  StyledVerticalParts,
+} from "./cellText";
 import { CellRosterPopup } from "./CellRosterPopup";
 import { ClockDial } from "./ClockPicker";
 import { entryNarrowRef } from "./entryNarrow";
@@ -67,6 +74,9 @@ import {
   matchRoleByName,
   matchStaffByName,
   participantCandidates,
+  personLineParts,
+  type PersonLineParts,
+  staffNameOf,
   plainDailyValue,
   provisionalLineText,
   provisionalTemplateOf,
@@ -197,6 +207,9 @@ interface CellProps {
    *  the school chose. Undefined keeps every line as a line —
    *  the year table, the two-column table and the day detail. */
   spanCell?: SpanCellModel | undefined;
+  /** The staff month table's leave drawing (Issue #387): leaves of
+   *  one time and classification stand in one line. */
+  gatherLeaves?: boolean | undefined;
 }
 
 /**
@@ -706,6 +719,7 @@ export function EntryCell({
   onDeactivate,
   showEventTime,
   spanCell,
+  gatherLeaves = false,
 }: CellProps) {
   const plan = entryPlan(day, column, bootstrap);
   // A cell of a span column gathers absences per period too
@@ -1231,6 +1245,63 @@ export function EntryCell({
     );
   };
 
+  const leaveParts = (entry: CellEntry) =>
+    entry.kind === "absence" && stringField(entry.record, "kind") === "leave"
+      ? personLineParts(entry.record, bootstrap, showEventTime !== false)
+      : null;
+  /** Several leaves of one time and classification in one line
+   *  (Issue #387). Each name opens its own leave, by the rule its
+   *  own line would (renderLine above), and keeps its own style,
+   *  badge and marks; its title says the line it stands for. The
+   *  shared words take a colour only when every name has it. */
+  const renderGathered = (entries: CellEntry[]) => {
+    const first = entries[0] as CellEntry;
+    const parts = leaveParts(first) as PersonLineParts;
+    const styles = entries.map((entry) => entryStyleClassName(entryStyleOf(entry.record)));
+    const shared = styles.every((style) => style === styles[0]) ? styles[0] : "";
+    const names = entries.map(({ record, text }, i) => {
+      const staffId = stringField(record, "staffId");
+      const name = (
+        <>
+          <EntryText
+            {...entryMarks(record)}
+            text={staffId ? staffNameOf(bootstrap, staffId) : "（不明）"}
+            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(record))}
+          />
+          <AttachmentMark record={record} />
+        </>
+      );
+      const styleClass = styles[i] ? ` ${styles[i]}` : "";
+      return canChange("absence", record) && "purpose" in record ? (
+        <button
+          type="button"
+          className={`entry-text entry-open leave-name${styleClass}`}
+          title={text}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (drag?.shouldSuppressClick()) return;
+            openDetail("absence", record);
+          }}
+        >
+          {name}
+        </button>
+      ) : (
+        <span className={`entry-text leave-name${styleClass}`}>{name}</span>
+      );
+    });
+    return (
+      <li
+        key={`gathered:${stringField(first.record, "id") ?? first.text}`}
+        className="entry-line leave-gathered"
+        ref={entryNarrowRef}
+      >
+        <span className={`entry-text${shared ? ` ${shared}` : ""}`}>
+          <GatheredLeaveText {...parts} names={names} />
+        </span>
+      </li>
+    );
+  };
+
   // The span drawing (Issue #267): the cell's spanning lines
   // stand first, in their lanes, each drawn as a piece on the
   // cell's left edge and — where the drawing writes one — a
@@ -1249,6 +1320,12 @@ export function EntryCell({
   const { spans: spanEntries, rest: restEntries } = spanCell
     ? spanLinesFirst(cellEntries, (entry) => pieceOf(entry)?.lane)
     : { spans: [] as CellEntry[], rest: cellEntries };
+  // Vertical strips stay one a leave: a row of names would only
+  // make the strip, and its day, longer.
+  const restLines =
+    gatherLeaves && !column.verticalWriting
+      ? gatherLeaveLines(restEntries, leaveParts, cellEntries.length)
+      : restEntries.map((entry) => [entry]);
   const spanOpen = (entry: CellEntry): (() => void) | undefined => {
     const editableEntry =
       canChange(entry.kind, entry.record) && (entry.kind === "event" || "purpose" in entry.record);
@@ -1335,7 +1412,12 @@ export function EntryCell({
                   })
                 : null;
             })}
-          {restEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text, entry))}
+          {restLines.map((entries) => {
+            const entry = entries[0] as CellEntry;
+            return entries.length > 1
+              ? renderGathered(entries)
+              : renderLine(entry.kind, entry.record, entry.text, entry);
+          })}
           {cellTasks.map((task) => (
             <DeadlineTaskLine key={`task:${task.id}`} task={task} onOpen={editor.onOpenTask} />
           ))}

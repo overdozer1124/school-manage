@@ -1445,6 +1445,28 @@ button.transposed-event:focus-visible,
   flex-wrap: wrap;
 }
 
+/* Leaves of one time and classification in one line (Issue
+   #387). Each name is its own box, no wider than the cell, so the
+   row breaks between names and the name's own rules above hold
+   inside it (Issue #379). The line asks the
+   automatic layout for no more than its widest name, so a day of
+   many leaves never widens the column at the others' cost. */
+.leave-gathered {
+  width: min-content;
+  min-width: 100%;
+}
+
+.leave-name,
+.leave-label {
+  display: inline-block;
+  max-width: 100%;
+  baseline-source: first;
+}
+
+.leave-name:not(:has(+ .leave-label)) .name-mark {
+  margin-inline-end: 0;
+}
+
 /* The drag edge on a resizable heading: a grip standing on
    the heading's right border, lit while the heading is
    hovered. The press is the resize's alone, and the drag is

@@ -10,6 +10,7 @@ import {
   clockStartMinutes,
   clockWholeHours,
   formatGroupedValues,
+  gatherLeaveLines,
   groupSameValues,
   isGradeLunch,
   lunchDisplayRows,
@@ -388,18 +389,18 @@ function entryLineHtml(
   const badgePart = badge ? `${badgeHtml(badge)} ` : "";
   const match = TIME_PREFIX.exec(line);
   if (!match) return `${badgePart}${title(line)}`;
-  const time = match[1] as string;
-  const range = TIME_RANGE_PARTS.exec(time);
-  const start = range ? (range[1] as string) : time;
-  const end = range ? (range[2] as string) : null;
-  const timeHtml =
-    end !== null
-      ? `<span class="entry-time-start">${esc(start)}</span><span class="entry-time-end">${esc(end)}</span>`
-      : `<span class="entry-time-start">${esc(start)}</span>`;
   // The badge stands between the time and the title (Issue
   // #251, 論点2): the time column keeps its width, and the
   // badge leads the title it marks.
-  return `<span class="entry-timed"><span class="entry-time">${timeHtml}</span> ${badgePart}<span class="entry-title">${title(line.slice(match[0].length))}</span></span>`;
+  return `<span class="entry-timed">${timeColumnHtml(match[1] as string)} ${badgePart}<span class="entry-title">${title(line.slice(match[0].length))}</span></span>`;
+}
+
+/** A line's leading time in its column, a range in two boxes. */
+function timeColumnHtml(time: string): string {
+  const range = TIME_RANGE_PARTS.exec(time);
+  const start = range ? (range[1] as string) : time;
+  const end = range ? `<span class="entry-time-end">${esc(range[2] as string)}</span>` : "";
+  return `<span class="entry-time"><span class="entry-time-start">${esc(start)}</span>${end}</span>`;
 }
 
 /** One entry's or value's text style as printed (Issue #250,
@@ -664,10 +665,61 @@ function absenceLineText(absence: Record_, ctx: PrintContext): string {
   return absenceLineTextWithName(absence, ctx, name);
 }
 
+/** What a person-led absence line (a leave) says around the name:
+ *  the screen's personLineParts (client/src/lib.ts), kept in step.
+ *  Null for an absence whose kind is not led by the person alone. */
+function personLineParts(
+  absence: Record_,
+  ctx: PrintContext,
+): { time: string; label: string; bracketed: boolean } | null {
+  const kind = stringField(absence, "kind") ?? "";
+  if (templateForKind(ctx, "absence", kind)?.displaySource !== "person") return null;
+  const subdivision = stringField(absence, "subdivisionKey");
+  const found = ctx.absenceSubdivisions.find((s) => s["code"] === kind && s["key"] === subdivision);
+  const word = subdivision && ((found && stringField(found, "label")) ?? subdivision);
+  const time = absence["time"];
+  const timeKind =
+    typeof time === "object" && time !== null ? (time as Record<string, unknown>)["kind"] : null;
+  // A leave taken by slots (Issue #202) reads as the name and
+  // the composed slots text, without brackets. A reader the
+  // classification is hidden from holds no subdivisionKey, and
+  // the generic word stands in its place, the marks and the
+  // added hours unchanged (Issue #203 論点6).
+  if (timeKind === "leave_slots") {
+    const slots = ctx.leaveSlots as unknown as LeaveSlot[];
+    return {
+      time: ctx.showEventTime === false ? "" : leaveSlotsTimePrefix(time as LeaveSlotsTime, slots),
+      label: leaveSlotsDisplayText(time as LeaveSlotsTime, slots, word || "休暇"),
+      bracketed: false,
+    };
+  }
+  const prefix = absenceTimeText(absence, ctx);
+  if (!word) return { time: prefix, label: "", bracketed: false };
+  // A whole day off reads as the name and 「年休1日」, without
+  // brackets (Issue #345). The record's own time decides, not the
+  // prefix, which is empty for a timed leave too when the view
+  // hides times.
+  if (timeKind === null || timeKind === "all_day") {
+    return { time: prefix, label: `${word}1日`, bracketed: false };
+  }
+  // A leave taken by the hour reads as the name and 「年休2h」
+  // (Issue #348); a time that is not whole hours by the clock
+  // keeps its brackets.
+  const hours = clockWholeHours(time);
+  if (hours !== null) return { time: prefix, label: `${word}${hours}h`, bracketed: false };
+  return { time: prefix, label: word, bracketed: true };
+}
+
 /** One absence's line under a supplied name: a group entered
  *  together under one role prints with the participants' names
  *  joined (Issue #204, decision F), exactly as on screen. */
 function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: string): string {
+  const parts = personLineParts(absence, ctx);
+  if (parts) {
+    const { time, label, bracketed } = parts;
+    if (label === "") return `${time}${name}`;
+    return bracketed ? `${time}${name}（${label}）` : `${time}${name} ${label}`;
+  }
   const kind = stringField(absence, "kind") ?? "";
   const template = templateForKind(ctx, "absence", kind);
   const purpose = stringField(absence, "purpose");
@@ -677,54 +729,6 @@ function absenceLineTextWithName(absence: Record_, ctx: PrintContext, name: stri
   // is every member's — the time prints exactly when all
   // members share it.
   const prefix = absenceTimeText(absence, ctx);
-  if (template?.displaySource === "person") {
-    const subdivision = stringField(absence, "subdivisionKey");
-    // A leave taken by slots (Issue #202) reads as the name and
-    // the composed slots text, without brackets — exactly as the
-    // screen's absenceLineText composes it. A reader the
-    // classification is hidden from holds no subdivisionKey, and
-    // the generic word stands in its place, the marks and the
-    // added hours unchanged (Issue #203 論点6).
-    const time = absence["time"];
-    if (
-      typeof time === "object" &&
-      time !== null &&
-      (time as Record<string, unknown>)["kind"] === "leave_slots"
-    ) {
-      const label = subdivision
-        ? ((ctx.absenceSubdivisions.find((s) => s["code"] === kind && s["key"] === subdivision)?.[
-            "label"
-          ] as string | undefined) ?? subdivision)
-        : "休暇";
-      const slots = ctx.leaveSlots as unknown as LeaveSlot[];
-
-      const slotPrefix =
-        ctx.showEventTime === false ? "" : leaveSlotsTimePrefix(time as LeaveSlotsTime, slots);
-      return `${slotPrefix}${name} ${leaveSlotsDisplayText(time as LeaveSlotsTime, slots, label)}`;
-    }
-    if (!subdivision) return `${prefix}${name}`;
-    const found = ctx.absenceSubdivisions.find(
-      (s) => s["code"] === kind && s["key"] === subdivision,
-    );
-    const label = (found && stringField(found, "label")) ?? subdivision;
-    // A whole day off reads as the name and 「年休1日」, without
-    // brackets, exactly as on screen (Issue #345). The record's own
-    // time decides, not the prefix, which is empty for a timed
-    // leave too when the view hides times.
-    if (
-      typeof time !== "object" ||
-      time === null ||
-      (time as Record<string, unknown>)["kind"] === "all_day"
-    ) {
-      return `${prefix}${name} ${label}1日`;
-    }
-    // A leave taken by the hour reads as the name and 「年休2h」,
-    // exactly as on screen (Issue #348); a time that is not whole
-    // hours by the clock keeps its brackets.
-    const hours = clockWholeHours(time);
-    if (hours !== null) return `${prefix}${name} ${label}${hours}h`;
-    return `${prefix}${name}（${label}）`;
-  }
   if (template?.displaySource === "person_title") {
     // Name, purpose, and the place in brackets (Issue #177):
     // 田中先生 県教研大会（県庁）. Either text may be missing.
@@ -1243,6 +1247,7 @@ function cellHtml(
   columns: ViewColumnRow[],
   ctx: PrintContext,
   narrowColumns: ReadonlySet<string>,
+  gatherLeaves = false,
 ): string {
   const lineClass = narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line";
   const names = nameMarkOf(ctx);
@@ -1269,7 +1274,7 @@ function cellHtml(
   if (column.sourceKind === "daily_item") {
     const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     if (item?.valueType === "event_list") {
-      const lines = entryStyledLines(day, column, columns, ctx);
+      const lines = entryRichLines(day, column, columns, ctx);
       if (column.verticalWriting) {
         return `<span class="cell-vertical">${lines
           .map(
@@ -1278,12 +1283,7 @@ function cellHtml(
           )
           .join("")}</span>`;
       }
-      return lines
-        .map(
-          (line) =>
-            `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</div>`,
-        )
-        .join("");
+      return stackedLinesHtml(lines, ctx, lineClass, gatherLeaves);
     }
     if (column.verticalWriting) {
       // The parts stand as strips, each in its own value's
@@ -1347,6 +1347,56 @@ function cellHtml(
     return text === "" ? "" : verticalHtml([text]);
   }
   return esc(dayAttributeText(day));
+}
+
+/**
+ * An entry column's stacked lines as HTML. With `gather` — the
+ * month table's (Issue #387) — the leaves of one time and
+ * classification print in one line, each name in its own frame and
+ * style, as the screen's month table draws them. `cellLines` counts
+ * the cell's lines, the spanning ones included.
+ */
+function stackedLinesHtml(
+  lines: RichPrintLine[],
+  ctx: PrintContext,
+  lineClass: string,
+  gather: boolean,
+  cellLines = lines.length,
+): string {
+  const names = nameMarkOf(ctx);
+  const partsOf = (line: RichPrintLine) =>
+    line.kind === "absence" && stringField(line.record, "kind") === "leave"
+      ? personLineParts(line.record, ctx)
+      : null;
+  const groups = gather ? gatherLeaveLines(lines, partsOf, cellLines) : lines.map((line) => [line]);
+  return groups
+    .map((group) => {
+      const line = group[0] as RichPrintLine;
+      const parts = group.length > 1 ? partsOf(line) : null;
+      if (!parts)
+        return `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</div>`;
+      const styles = group.map((member) => styleSuffix(member.style));
+      const shared = styles.every((style) => style === styles[0]) ? styles[0] : "";
+      const people = group
+        .map(({ record, badge, style }, i) => {
+          const staffId = stringField(record, "staffId");
+          const name = staffId ? staffName(ctx, staffId) : "（不明）";
+          return `<span class="leave-name${styles[i]}">${entryLineHtml(name, badge, style, names)}</span>`;
+        })
+        .join("・");
+      const label =
+        parts.label === ""
+          ? ""
+          : parts.bracketed
+            ? `<span class="leave-label">（${esc(parts.label)}）</span>`
+            : ` <span class="leave-label">${esc(parts.label)}</span>`;
+      const time = TIME_PREFIX.exec(`${parts.time}＿`);
+      const inner = time
+        ? `<span class="entry-timed">${timeColumnHtml(time[1] as string)} <span class="entry-title">${people}${label}</span></span>`
+        : `${esc(parts.time)}${people}${label}`;
+      return `<div class="${lineClass} leave-gathered${shared}">${inner}</div>`;
+    })
+    .join("");
 }
 
 /** Whether a column's cells draw an entry covering several days
@@ -1442,9 +1492,11 @@ function spanCellHtml(
   track: number,
   day: number,
   lineClass: string,
-  vertical = false,
-  names: PrintNameMark | null = null,
+  vertical: boolean,
+  ctx: PrintContext,
+  gatherLeaves: boolean,
 ): { attrs: string; inner: string } {
+  const names = nameMarkOf(ctx);
   const pieceByKey = new Map(pieces.map((p) => [p.key, p]));
   const indexed = dayLines.map((line, i) => ({ line, key: dayKeys[i] ?? null }));
   const { spans, rest } = spanLinesFirst(indexed, (entry) =>
@@ -1506,13 +1558,20 @@ function spanCellHtml(
       return `<${tag} class="${vertical ? "v-strip " : ""}span-label${label.quiet ? " span-label-quiet" : ""}${styleSuffix(line.style)}"><span class="span-dot" style="color:${spanColor(piece.lane, own)}"></span>${entryLineHtml(label.text, label.quiet ? null : line.badge, line.style, names)}</${tag}>`;
     })
     .join("");
-  const restHtml = rest
-    .map(({ line }) =>
-      vertical
-        ? `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</span>`
-        : `<div class="${lineClass}${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</div>`,
-    )
-    .join("");
+  const restHtml = vertical
+    ? rest
+        .map(
+          ({ line }) =>
+            `<span class="v-strip${styleSuffix(line.style)}">${entryLineHtml(line.text, line.badge, line.style, names)}</span>`,
+        )
+        .join("")
+    : stackedLinesHtml(
+        rest.map(({ line }) => line),
+        ctx,
+        lineClass,
+        gatherLeaves,
+        dayLines.length,
+      );
   // A column in vertical writing (Issue #241) stands the labels
   // and the other lines as upright strips side by side, the
   // labels first, as its cells always stand their lines.
@@ -1575,7 +1634,10 @@ function joinedCellHtml(day: RangeDay, column: ViewColumnRow, ctx: PrintContext)
  * cellHtml wraps in the document — composed by the same
  * entryLines / dailyCellText / dutyLines / dayAttributeText, so
  * the snapshot's text cannot drift from the document's — joined
- * by newlines into the one string the version diff compares.
+ * by newlines into the one string the version diff compares. The
+ * leaves the month table gathers into one line (Issue #387) stay
+ * one a line here: the gathering is the drawing's alone, so it is
+ * no difference from a version issued before it.
  */
 export function cellText(
   day: RangeDay,
@@ -1870,6 +1932,9 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
   // student table and the year table keep the repetition, as
   // their screens do (論点2).
   const spanStyle = ctx.spanStyle;
+  // The month table alone gathers its leaves (Issue #387), as its
+  // screen does.
+  const gatherLeaves = range.view.layout === "month_rows";
   const tableHtml = (days: RangeDay[], drawSpans = false): string => {
     const plans = new Map<string, SpanColumnPlan>();
     if (drawSpans && spanStyle) {
@@ -1895,11 +1960,12 @@ export function renderPublicationDocument(input: RenderPublicationInput): string
                 dayIndex,
                 narrowColumns.has(column.id) ? "entry-line entry-narrow" : "entry-line",
                 column.verticalWriting === true,
-                nameMarkOf(ctx),
+                ctx,
+                gatherLeaves,
               );
               return `<td${cell.attrs}>${cell.inner}</td>`;
             }
-            return `<td>${cellHtml(day, column, columns, ctx, narrowColumns)}</td>`;
+            return `<td>${cellHtml(day, column, columns, ctx, narrowColumns, gatherLeaves)}</td>`;
           })
           .join("");
         return `<tr${mark.closed ? ' class="closed"' : ""}><th scope="row" class="date-cell kind-${mark.kind}"><span class="date-num">${Number(day.date.slice(8, 10))}</span>${weekdaySpan(day.date, ctx)}${mark.sub ? `<span class="date-sub">${esc(mark.sub)}</span>` : ""}</th>${cells}</tr>`;
@@ -2121,6 +2187,11 @@ th.col-vertical .v-head { writing-mode: vertical-rl; }
 .v-strip .name-mark, .span-frame-text .name-mark { max-width: none; white-space: nowrap; }
 .name-mark-box, .name-mark-rounded, .name-mark-ellipse { display: inline-block; border: 1px solid; padding-inline: 4px; line-height: 1.35; margin-inline-end: 0.25em; vertical-align: baseline; }
 .name-mark-box { border-radius: 0; }
+/* Leaves of one time and classification in one line (Issue #387): the row breaks between names, and asks its column for no
+   more than its widest name, as on screen. */
+.leave-gathered { width: min-content; min-width: 100%; }
+.leave-name, .leave-label { display: inline-block; max-width: 100%; baseline-source: first; }
+.leave-name:not(:has(+ .leave-label)) .name-mark { margin-inline-end: 0; }
 .name-mark-rounded { border-radius: 5px; }
 .name-mark-ellipse { border-radius: 50%; padding-inline: 0.8em; }
 .part, .part-long { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
