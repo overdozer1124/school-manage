@@ -1913,6 +1913,73 @@ export function absenceLineText(
   return absenceLineTextWithName(absence, bootstrap, name, showTime);
 }
 
+/** What a person-led absence line (a leave) says around the name. */
+export interface PersonLineParts {
+  /** The leading time with its closing blank (「12:55〜16:40 」), or
+   *  "" for a whole day and in a view that hides times. */
+  time: string;
+  /** The classification as the line words it (「年休1日」「年休⑤」
+   *  「年休2h」「年休」), or "" when the reader may not see it. */
+  label: string;
+  /** The line sets the label in （） after the name. */
+  bracketed: boolean;
+}
+
+/**
+ * The parts absenceLineTextWithName composes a person-led line
+ * from, for a surface that sets them out differently (the
+ * staff-room board gathers leaves by them, Issue #386). Null for
+ * an absence whose kind is not led by the person alone.
+ */
+export function personLineParts(
+  absence: Record<string, unknown>,
+  bootstrap: BootstrapData,
+  showTime = true,
+): PersonLineParts | null {
+  const kind = stringField(absence, "kind") ?? "";
+  if (templateForKind(bootstrap, "absence", kind)?.displaySource !== "person") return null;
+  const subdivision = stringField(absence, "subdivisionKey");
+  // The line shows the school's word for the classification,
+  // not the stored key (Issue #36): the platform's subdivision
+  // definitions ride along in the bootstrap for exactly this.
+  const word =
+    subdivision &&
+    (bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)?.label ??
+      subdivision);
+  // A leave taken by slots (Issue #202) reads as the name and
+  // the composed slots text, without brackets: 「山田 1h＋年休
+  // ②③」. A record in the restricted shape holds no
+  // subdivisionKey; the classification's name is then replaced
+  // by the generic word, the marks and the added hours
+  // unchanged — 「山田 1h＋休暇②③」 (Issue #203 論点6).
+  const time = recordTime(absence);
+  if (time?.kind === "leave_slots") {
+    return {
+      time: showTime ? leaveSlotsTimePrefix(time, bootstrap.leaveSlots) : "",
+      label: leaveSlotsDisplayText(time, bootstrap.leaveSlots, word || "休暇"),
+      bracketed: false,
+    };
+  }
+  const prefix = absenceTimeText(absence, showTime);
+  if (!word) return { time: prefix, label: "", bracketed: false };
+  // A whole day off reads as the name and 「年休1日」, without
+  // brackets, so the name stands alone at the head and takes its
+  // frame (Issue #345). The record's own time decides, not the
+  // prefix: a view that hides times has no prefix for a timed
+  // leave either.
+  if (time === null || time.kind === "all_day") {
+    return { time: prefix, label: `${word}1日`, bracketed: false };
+  }
+  // A leave taken by the hour reads as the name and 「年休2h」, so
+  // its name takes the frame too (Issue #348) — again by the
+  // record's own time. A time that is not whole hours by the clock
+  // (13:25〜16:40, no end, a half day, periods) is never converted:
+  // it keeps its brackets.
+  const hours = clockWholeHours(time);
+  if (hours !== null) return { time: prefix, label: `${word}${hours}h`, bracketed: false };
+  return { time: prefix, label: word, bracketed: true };
+}
+
 /** The cell line of one absence under a name the caller supplies:
  *  a group of absences entered together under one role reads
  *  with the participants' names joined (Issue #204, Araki's
@@ -1930,49 +1997,16 @@ export function absenceLineTextWithName(
   name: string,
   showTime = true,
 ): string {
+  const parts = personLineParts(absence, bootstrap, showTime);
+  if (parts) {
+    const { time, label, bracketed } = parts;
+    if (label === "") return `${time}${name}`;
+    return bracketed ? `${time}${name}（${label}）` : `${time}${name} ${label}`;
+  }
   const kind = stringField(absence, "kind") ?? "";
   const template = templateForKind(bootstrap, "absence", kind);
   const purpose = stringField(absence, "purpose");
   const prefix = absenceTimeText(absence, showTime);
-  if (template?.displaySource === "person") {
-    const subdivision = stringField(absence, "subdivisionKey");
-    // A leave taken by slots (Issue #202) reads as the name and
-    // the composed slots text, without brackets: 「山田 1h＋年休
-    // ②③」. A record in the restricted shape holds no
-    // subdivisionKey; the classification's name is then replaced
-    // by the generic word, the marks and the added hours
-    // unchanged — 「山田 1h＋休暇②③」 (Issue #203 論点6).
-    const time = recordTime(absence);
-    if (time?.kind === "leave_slots") {
-      const label = subdivision
-        ? (bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)
-            ?.label ?? subdivision)
-        : "休暇";
-      const slotPrefix = showTime ? leaveSlotsTimePrefix(time, bootstrap.leaveSlots) : "";
-      return `${slotPrefix}${name} ${leaveSlotsDisplayText(time, bootstrap.leaveSlots, label)}`;
-    }
-    if (!subdivision) return `${prefix}${name}`;
-    // The line shows the school's word for the classification,
-    // not the stored key (Issue #36): the platform's subdivision
-    // definitions ride along in the bootstrap for exactly this.
-    const label =
-      bootstrap.absenceSubdivisions.find((s) => s.code === kind && s.key === subdivision)?.label ??
-      subdivision;
-    // A whole day off reads as the name and 「年休1日」, without
-    // brackets, so the name stands alone at the head and takes its
-    // frame (Issue #345). The record's own time decides, not the
-    // prefix: a view that hides times has no prefix for a timed
-    // leave either.
-    if (time === null || time.kind === "all_day") return `${prefix}${name} ${label}1日`;
-    // A leave taken by the hour reads as the name and 「年休2h」, so
-    // its name takes the frame too (Issue #348) — again by the
-    // record's own time. A time that is not whole hours by the clock
-    // (13:25〜16:40, no end, a half day, periods) is never converted:
-    // it keeps its brackets.
-    const hours = clockWholeHours(time);
-    if (hours !== null) return `${prefix}${name} ${label}${hours}h`;
-    return `${prefix}${name}（${label}）`;
-  }
   if (template?.displaySource === "person_title") {
     // Name, purpose, and the place in brackets (Issue #177):
     // 田中先生 県教研大会（県庁）. Either text may be missing.

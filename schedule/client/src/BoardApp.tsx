@@ -1,15 +1,29 @@
 import { addDays, entryMarks } from "@school-manage/calendar-types";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ForbiddenError, UnauthorizedError, platformLoginUrl, type ScheduleApi } from "./api";
 import {
   BOARD_LONG_READ_DAYS,
+  BOARD_MIN_PX,
   BOARD_READ_DAYS,
   boardColumns,
   boardExitHref,
+  boardLeaveFit,
+  boardLeaveLines,
+  boardLeaveSizes,
   boardSearch,
   boardViewOf,
+  isLeaveColumn,
   nextWeekday,
   nextWorkingDay,
+  type BoardLeaveLine,
   type BoardMode,
 } from "./board";
 import { EntryText, NameMarkProvider, StyledPartsText } from "./cellText";
@@ -267,7 +281,12 @@ function BoardDay({
           </h1>
           {mark.sub && <span className="board-sub">{mark.sub}</span>}
         </div>
-        {columns.head.map((column) => cell(column, "board-head-cell"))}
+        {columns.head.map((column) =>
+          cell(
+            column,
+            `board-head-cell ${column.sourceKind === "duty" ? "board-duty" : "board-leave"}`,
+          ),
+        )}
       </header>
       {columns.main.length > 0 && (
         <div className="board-main">{columns.main.map((column) => cell(column, "board-pane"))}</div>
@@ -361,8 +380,31 @@ function BoardCell({
     if (parts.length === 0) return empty;
     return <StyledPartsText parts={parts} lineBreak={column.lineBreakParts} />;
   }
-  const lines = entryCellLines(day, column, bootstrap, showEventTimeOf(range.view));
+  const showTime = showEventTimeOf(range.view);
+  const lines = entryCellLines(day, column, bootstrap, showTime);
   if (lines.length === 0 && tasks.length === 0) return empty;
+  const entryText = (record: Record<string, unknown>, text: string) => (
+    <EntryText
+      {...entryMarks(record)}
+      text={text}
+      badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(record))}
+    />
+  );
+  if (isLeaveColumn(column, bootstrap)) {
+    return (
+      <ul>
+        {boardLeaveLines(lines, day, bootstrap, showTime).map((line, i) =>
+          line.entry ? (
+            <li key={i} className={entryStyleClassName(entryStyleOf(line.entry.record))}>
+              {entryText(line.entry.record, line.entry.text)}
+            </li>
+          ) : (
+            <LeaveLine key={i} line={line} entryText={entryText} />
+          ),
+        )}
+      </ul>
+    );
+  }
   return (
     <ul>
       {lines.map((line, i) => (
@@ -370,11 +412,7 @@ function BoardCell({
           key={`${line.kind}:${String(line.record["id"] ?? i)}`}
           className={entryStyleClassName(entryStyleOf(line.record))}
         >
-          <EntryText
-            {...entryMarks(line.record)}
-            text={line.text}
-            badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
-          />
+          {entryText(line.record, line.text)}
         </li>
       ))}
       {tasks.map((task) => (
@@ -384,20 +422,57 @@ function BoardCell({
   );
 }
 
-/** The smallest text the board draws; a day that does not fit even
- *  so scrolls inside its panes rather than losing a line. */
-const BOARD_MIN_PX = 14;
+/** The leaves of one time and classification (Issue #386):
+ *  「12:55〜16:40 年休⑤：小山・江守」, each name in its own frame,
+ *  colour, badge and marks. The heading takes the colour only when
+ *  every name has it. */
+function LeaveLine({
+  line,
+  entryText,
+}: {
+  line: BoardLeaveLine;
+  entryText: (record: Record<string, unknown>, text: string) => ReactNode;
+}) {
+  const styles = line.people.map(({ record }) => entryStyleClassName(entryStyleOf(record)));
+  const shared = styles.every((style) => style === styles[0]) ? styles[0] : "";
+  return (
+    <li className={`board-leave-line ${shared}`}>
+      {(line.time || line.label) && (
+        <span className="board-leave-head">
+          {line.time && <span className="entry-time">{line.time}</span>}
+          {line.time && line.label && " "}
+          {line.label && `${line.label}：`}
+        </span>
+      )}
+      {line.time && !line.label && " "}
+      <span className="board-leave-names">
+        {line.people.map(({ name, record }, i) => (
+          <Fragment key={i}>
+            <span className={`board-leave-name ${styles[i]}`}>
+              {entryText(record, name)}
+              {i < line.people.length - 1 && "・"}
+            </span>
+            <wbr />
+          </Fragment>
+        ))}
+      </span>
+    </li>
+  );
+}
+
+const overflows = (el: HTMLElement): boolean =>
+  el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
 
 /** Finds the largest text the whole day fits the screen in, a wide
- *  pane taking two columns when that lets the text stay larger. */
-function fitBoard(root: HTMLElement): void {
+ *  pane taking two columns when that lets the text stay larger; a
+ *  day that does not fit even at BOARD_MIN_PX scrolls inside its
+ *  panes rather than losing a line. */
+function fitText(root: HTMLElement): number {
   const { clientWidth, clientHeight } = root;
-  if (clientWidth === 0 || clientHeight === 0) return;
-  const overflows = (el: HTMLElement) =>
-    el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
   const panes = [...root.querySelectorAll<HTMLElement>(".board-pane .board-value")];
   const fits = (size: number): boolean => {
     root.style.setProperty("--board-size", `${size}px`);
+    root.style.setProperty("--leave-size", `${boardLeaveSizes(size).at(-1)}px`);
     for (const pane of panes) pane.classList.remove("board-two");
     if (overflows(root)) return false;
     return panes.every((pane) => {
@@ -414,6 +489,39 @@ function fitBoard(root: HTMLElement): void {
     else high = middle - 1;
   }
   fits(low);
+  return low;
+}
+
+/**
+ * Fits the board to its screen. The leave panel's frame takes its
+ * height from the date beside it, not from its lines, so the whole
+ * day is fitted first without them; the leave text alone then steps
+ * down until every line stands in the frame (Issue #386). When not
+ * even the smallest step holds them, the frame grows to its lines —
+ * in one column or two, whichever is shorter — and the day is
+ * fitted again around it: nothing is cut off, and nobody scrolls a
+ * wall monitor.
+ */
+function fitBoard(root: HTMLElement): void {
+  if (root.clientWidth === 0 || root.clientHeight === 0) return;
+  const leaves = [...root.querySelectorAll<HTMLElement>(".board-leave .board-value")];
+  root.classList.remove("board-leave-grown");
+  for (const leave of leaves) leave.classList.remove("board-two");
+  const size = fitText(root);
+  if (leaves.length === 0) return;
+  const fit = boardLeaveFit(size, (tried) => {
+    root.style.setProperty("--leave-size", `${tried.size}px`);
+    for (const leave of leaves) leave.classList.toggle("board-two", tried.two);
+    return !leaves.some(overflows);
+  });
+  if (fit) return;
+  root.classList.add("board-leave-grown");
+  for (const leave of leaves) {
+    const two = leave.offsetHeight;
+    leave.classList.remove("board-two");
+    if (two < leave.offsetHeight) leave.classList.add("board-two");
+  }
+  fitText(root);
 }
 
 /** Fits the board after every drawing and whenever its size changes. */

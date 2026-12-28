@@ -1,4 +1,13 @@
 import { addDays, weekdayOf } from "@school-manage/calendar-types";
+import type { CellEntry } from "./cells";
+import {
+  absenceTimeText,
+  dayPeriodBands,
+  entryClockSpan,
+  eventTimeText,
+  personLineParts,
+  staffNameOf,
+} from "./lib";
 import type { BootstrapData, RangeDayData, ViewColumnData, ViewDefinitionData } from "./types";
 
 /**
@@ -116,7 +125,8 @@ export function boardViewOf(
 
 /** Where the board stands each of the table's columns. */
 export interface BoardColumns {
-  /** Beside the date: the duties and the leave. */
+  /** Beside the date: the duties first, next to it (Issue #386),
+   *  then the leave. */
   head: ViewColumnData[];
   /** The two wide panes: the events and 職員動静. */
   main: ViewColumnData[];
@@ -124,26 +134,175 @@ export interface BoardColumns {
   strip: ViewColumnData[];
 }
 
+const entryKeyOf = (
+  column: ViewColumnData,
+  bootstrap: Pick<BootstrapData, "itemDefinitions">,
+): string | null => {
+  const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  return column.sourceKind === "daily_item" && item?.valueType === "event_list" ? item.key : null;
+};
+
+/** Whether a column is the leave column. */
+export function isLeaveColumn(
+  column: ViewColumnData,
+  bootstrap: Pick<BootstrapData, "itemDefinitions" | "kindTemplates">,
+): boolean {
+  const key = entryKeyOf(column, bootstrap);
+  return (
+    key !== null &&
+    bootstrap.kindTemplates.some(
+      (t) => t.kindCode === "leave" && (t.key === key || t.kindCode === key),
+    )
+  );
+}
+
 /** Every column of the table, none left out, in the table's own
- *  order inside each place. */
+ *  order inside each place — but for the duties, which lead the
+ *  head whatever the table's order. */
 export function boardColumns(
   view: Pick<ViewDefinitionData, "columns">,
   bootstrap: Pick<BootstrapData, "itemDefinitions" | "kindTemplates">,
 ): BoardColumns {
   const placed: BoardColumns = { head: [], main: [], strip: [] };
   for (const column of [...view.columns].sort((a, b) => a.sort - b.sort)) {
-    const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
-    const entryKey =
-      column.sourceKind === "daily_item" && item?.valueType === "event_list" ? item.key : null;
-    const isLeave =
-      entryKey !== null &&
-      bootstrap.kindTemplates.some(
-        (t) => t.kindCode === "leave" && (t.key === entryKey || t.kindCode === entryKey),
-      );
-    if (column.sourceKind === "duty" || isLeave) placed.head.push(column);
-    else if (column.sourceKind === "event_category" || entryKey === "staff_movement")
+    if (column.sourceKind === "duty" || isLeaveColumn(column, bootstrap)) placed.head.push(column);
+    else if (
+      column.sourceKind === "event_category" ||
+      entryKeyOf(column, bootstrap) === "staff_movement"
+    )
       placed.main.push(column);
     else placed.strip.push(column);
   }
+  const isDuty = (column: ViewColumnData) => column.sourceKind === "duty";
+  placed.head = [...placed.head.filter(isDuty), ...placed.head.filter((c) => !isDuty(c))];
   return placed;
+}
+
+/** One line of the board's leave panel (Issue #386). */
+export interface BoardLeaveLine {
+  /** The time the line opens with (「12:55〜16:40」), or "". */
+  time: string;
+  /** The classification (「年休1日」「年休⑤」), or "" when the
+   *  reader may not see it. */
+  label: string;
+  /** Those the time and the classification hold for. */
+  people: { name: string; record: Record<string, unknown> }[];
+  /** An entry that is no leave record (a name or a title typed in
+   *  provisionally): it has no classification to gather by and
+   *  keeps the tables' own line. The other fields are then empty. */
+  entry: CellEntry | null;
+}
+
+/** Where a line stands among the day's: its start and end in
+ *  minutes, read off the time it shows; null without one. */
+function shownSpan(
+  time: string,
+  record: Record<string, unknown>,
+  day: RangeDayData,
+  bootstrap: BootstrapData,
+): [number, number] | null {
+  if (time === "") return null;
+  if (time === "午前") return [0, 12 * 60];
+  if (time === "午後") return [12 * 60, 24 * 60];
+  const clock = /^(\d{1,2}):(\d{2})〜(?:(\d{1,2}):(\d{2}))?$/.exec(time);
+  if (clock) {
+    const [, h, m, endH, endM] = clock;
+    return [Number(h) * 60 + Number(m), endH ? Number(endH) * 60 + Number(endM) : 24 * 60];
+  }
+  // A span of periods, by the day's own timetable.
+  const span = entryClockSpan(record, dayPeriodBands(bootstrap, day));
+  return span ? [span.start, span.end] : [24 * 60, 24 * 60];
+}
+
+/**
+ * The leave column's lines (cells.tsx's entryCellLines) gathered
+ * for the board (Issue #386): leaves that show the same time and
+ * the same classification stand in one line with their names in a
+ * row. Both come from the parts the tables compose the line from,
+ * and only what the line shows is compared, so gathering tells the
+ * room nothing the separate lines did not.
+ *
+ * The lines without a time — the whole days — come first, then the
+ * timed ones by start, the earlier end first on a tie. Lines that
+ * tie, and the names inside a line, keep the tables' order, the
+ * day's saved order included.
+ */
+export function boardLeaveLines(
+  lines: readonly CellEntry[],
+  day: RangeDayData,
+  bootstrap: BootstrapData,
+  showTime: boolean,
+): BoardLeaveLine[] {
+  const gathered = new Map<string, BoardLeaveLine>();
+  const placed: { line: BoardLeaveLine; span: [number, number] | null }[] = [];
+  for (const entry of lines) {
+    const { record } = entry;
+    const parts = entry.kind === "absence" ? personLineParts(record, bootstrap, showTime) : null;
+    if (!parts) {
+      const timeText = entry.kind === "event" ? eventTimeText : absenceTimeText;
+      placed.push({
+        line: { time: "", label: "", people: [], entry },
+        span: shownSpan(timeText(record, showTime).trimEnd(), record, day, bootstrap),
+      });
+      continue;
+    }
+    const time = parts.time.trimEnd();
+    const staffId = record["staffId"];
+    const person = {
+      name: typeof staffId === "string" ? staffNameOf(bootstrap, staffId) : "（不明）",
+      record,
+    };
+    const key = `${time}\n${parts.label}`;
+    const line = gathered.get(key);
+    if (line) {
+      line.people.push(person);
+      continue;
+    }
+    const opened: BoardLeaveLine = { time, label: parts.label, people: [person], entry: null };
+    gathered.set(key, opened);
+    placed.push({ line: opened, span: shownSpan(time, record, day, bootstrap) });
+  }
+  const none: [number, number] = [-1, -1];
+  return placed
+    .sort((a, b) => {
+      const [startA, endA] = a.span ?? none;
+      const [startB, endB] = b.span ?? none;
+      return startA - startB || endA - endB;
+    })
+    .map(({ line }) => line);
+}
+
+/** The smallest text the board draws. */
+export const BOARD_MIN_PX = 14;
+
+/** The leave panel's text against the board's, step by step. */
+const LEAVE_STEPS = [1, 0.9, 0.8, 0.7, 0.6] as const;
+
+/** The text sizes (px) the leave panel tries on a board drawn at
+ *  `boardSize`, the largest first: six tenths of the board's text at
+ *  the least, and never under BOARD_MIN_PX. */
+export function boardLeaveSizes(boardSize: number): number[] {
+  const sizes = LEAVE_STEPS.map((step) => Math.max(BOARD_MIN_PX, Math.round(boardSize * step)));
+  return [...new Set(sizes)];
+}
+
+/** How the leave panel is drawn. */
+export interface BoardLeaveFit {
+  size: number;
+  /** Its lines stand in two columns. */
+  two: boolean;
+}
+
+/** The first of the panel's drawings that `fits`: one column at
+ *  each size, then two columns at each. Null when none does. */
+export function boardLeaveFit(
+  boardSize: number,
+  fits: (fit: BoardLeaveFit) => boolean,
+): BoardLeaveFit | null {
+  for (const two of [false, true]) {
+    for (const size of boardLeaveSizes(boardSize)) {
+      if (fits({ size, two })) return { size, two };
+    }
+  }
+  return null;
 }

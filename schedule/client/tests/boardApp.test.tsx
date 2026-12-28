@@ -196,6 +196,82 @@ describe("the staff-room board", () => {
   });
 });
 
+describe("the board's head (Issue #386)", () => {
+  /** Leaves of the fixture's staff on every day read. */
+  const withLeaves = (leaves: Record<string, unknown>[]) =>
+    editedApi((day) => ({
+      ...day,
+      absences: leaves.map((leave, i) => ({
+        id: `leave-${i}`,
+        kind: "leave",
+        fromDate: day.date,
+        toDate: day.date,
+        subdivisionKey: "annual",
+        time: { kind: "all_day" },
+        ...leave,
+      })),
+    }));
+
+  it("stands the duty next to the date, before the leave, on both boards", async () => {
+    for (const mode of ["today", "next"] as const) {
+      await renderBoard(mode);
+      const head = document.querySelector(".board-head")!;
+      expect(head.children[0]).toHaveClass("board-date");
+      expect(head.children[1]).toHaveClass("board-duty");
+      expect([...head.children].at(-1)).toHaveClass("board-leave");
+      expect([...head.children].at(-1)).toBe(column("休暇"));
+      cleanup();
+    }
+  });
+
+  it("draws a gathered line's names each in its own frame", async () => {
+    const { masters } = await createDevApi().getBootstrap();
+    const [a, b, c] = masters.staff;
+    await renderBoard(
+      "today",
+      withLeaves([
+        { staffId: a!.id, time: { kind: "clock", startsAt: "13:25", endsAt: "16:40" } },
+        { staffId: b!.id },
+        { staffId: c!.id },
+      ]),
+    );
+    const lines = within(column("休暇")).getAllByRole("listitem");
+    expect(lines.map((line) => line.textContent)).toEqual([
+      `年休1日：${b!.name}・${c!.name}`,
+      `13:25〜16:40 年休：${a!.name}`,
+    ]);
+    expect(
+      lines.map((line) => [...line.querySelectorAll(".name-mark")].map((mark) => mark.textContent)),
+    ).toEqual([[b!.name, c!.name], [a!.name]]);
+  });
+
+  it("keeps each person's colour and marks inside the line", async () => {
+    const { masters } = await createDevApi().getBootstrap();
+    const [a, b] = masters.staff;
+    await renderBoard(
+      "today",
+      withLeaves([{ staffId: a!.id, textColor: "red", cancelled: true }, { staffId: b!.id }]),
+    );
+    const line = within(column("休暇")).getByRole("listitem");
+    expect(line).not.toHaveClass("entry-color-red");
+    const [first, second] = line.querySelectorAll(".board-leave-name");
+    expect(first).toHaveClass("entry-color-red");
+    expect(first).toHaveTextContent("中止");
+    expect(first!.querySelector("s")).toHaveTextContent(a!.name as string);
+    expect(second).not.toHaveClass("entry-color-red");
+    expect(second!.querySelector("s")).toBeNull();
+  });
+
+  it("does not put a leave's purpose or note on the wall", async () => {
+    const { masters } = await createDevApi().getBootstrap();
+    await renderBoard(
+      "today",
+      withLeaves([{ staffId: masters.staff[0]!.id, purpose: "通院のため", note: "内密の備考" }]),
+    );
+    expect(document.body).not.toHaveTextContent(/通院|内密/);
+  });
+});
+
 describe("the way in from the tables", () => {
   it("is a link in the sidebar's foot that opens the board beside the table", async () => {
     vi.useRealTimers();
