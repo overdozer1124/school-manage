@@ -171,6 +171,15 @@ export function createApp(deps: AppDeps = {}) {
     });
   }
 
+  // The icon browsers ask for on their own, whatever the page says
+  // (Issue #385): the same file the login build carries.
+  const faviconFile = path.join(loginDistDir, "favicon.ico");
+  if (existsSync(faviconFile)) {
+    app.get("/favicon.ico", (_req, res) => {
+      res.sendFile(faviconFile);
+    });
+  }
+
   // The top page (Issue #366): GET / introduces school-manage to a
   // person who is not signed in, and lets a signed-in person choose
   // between their school's schedule and timetable (Issue #370). Both

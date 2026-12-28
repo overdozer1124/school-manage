@@ -13,6 +13,9 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react()],
   base: "./",
+  // The icons both clients share (Issue #385), copied to the root
+  // of the build as they are.
+  publicDir: "../../assets/favicon",
   build: {
     outDir: "dist",
     emptyOutDir: true,

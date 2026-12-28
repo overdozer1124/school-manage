@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ViewDefinitionWithColumns } from "../src/db/views.js";
 import {
@@ -199,6 +201,20 @@ describe("calendarDayText: a leave taken by slots (Issue #202)", () => {
     d.absences = [restricted as never];
     expect(calendarDayText(d, [], ctx)).toContain("12:25〜16:40 山田太郎 1h＋休暇②③");
     expect(calendarDayText(d, [], ctx)).not.toContain("年休");
+  });
+});
+
+describe("renderPublicationDocument: the icon (Issue #385)", () => {
+  it("carries the site's icon in the document itself", () => {
+    const html = renderPublicationDocument(input("month_rows", [day("2026-11-01")]));
+    const uri = /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,([^"]*)">/.exec(
+      html,
+    )?.[1];
+    const file = readFileSync(
+      path.join(import.meta.dirname, "../../assets/favicon/favicon.svg"),
+      "utf8",
+    );
+    expect(decodeURIComponent(uri ?? "")).toBe(file.trim());
   });
 });
 
