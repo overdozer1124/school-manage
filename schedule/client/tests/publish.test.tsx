@@ -210,6 +210,78 @@ describe("publishing panel version history (Issue #48)", () => {
     expect(screen.getByText("10月5日版")).toBeInTheDocument();
   });
 
+  it("offers the months in school-year order, next January included (Issue #376)", async () => {
+    const api = createDevApi();
+    renderPanel(api);
+    await screen.findByText("11月10日版");
+    const filter = screen.getByLabelText("月で絞り込む");
+    const year = within(filter).getByRole("group", { name: "2026年度" });
+    expect(within(filter).getAllByRole("group")).toEqual([year]);
+    expect(
+      within(year)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual([
+      "2026年4月",
+      "2026年5月",
+      "2026年6月",
+      "2026年7月",
+      "2026年8月",
+      "2026年9月",
+      "2026年10月",
+      "2026年11月",
+      "2026年12月",
+      "2027年1月",
+      "2027年2月",
+      "2027年3月",
+    ]);
+
+    await api.createPublication({
+      viewId: "view-month-staff",
+      targetMonth: "2027-01",
+      versionLabel: "1月版",
+    });
+    cleanup();
+    renderPanel(api);
+    await screen.findByText("1月版");
+    fireEvent.change(screen.getByLabelText("月で絞り込む"), { target: { value: "2027-01" } });
+    expect(screen.getByLabelText("月で絞り込む")).toHaveDisplayValue("2027年1月");
+    expect(screen.getByText("1月版")).toBeInTheDocument();
+    expect(screen.queryByText("11月10日版")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "絞り込みをやめる" }));
+    expect(screen.getByLabelText("月で絞り込む")).toHaveDisplayValue("すべての月");
+    expect(screen.getByText("11月10日版")).toBeInTheDocument();
+  });
+
+  it("keeps every issued school year on offer while a filter is set (Issue #376)", async () => {
+    const api = createDevApi();
+    for (const [targetMonth, versionLabel] of [
+      ["2025-03", "前々年度の版"],
+      ["2027-04", "来年度の版"],
+    ] as const) {
+      await api.createPublication({ viewId: "view-month-staff", targetMonth, versionLabel });
+    }
+    renderPanel(api);
+    await screen.findByText("来年度の版");
+    const filter = screen.getByLabelText("月で絞り込む");
+    const years = () =>
+      within(filter)
+        .getAllByRole("group")
+        .map((g) => g.getAttribute("label"));
+    expect(years()).toEqual(["2024年度", "2026年度", "2027年度"]);
+
+    fireEvent.change(filter, { target: { value: "2025-03" } });
+    expect(screen.getByText("前々年度の版")).toBeInTheDocument();
+    expect(screen.queryByText("来年度の版")).not.toBeInTheDocument();
+    expect(years()).toEqual(["2024年度", "2026年度", "2027年度"]);
+
+    // Straight from one month to another, without clearing.
+    fireEvent.change(filter, { target: { value: "2027-04" } });
+    expect(screen.getByText("来年度の版")).toBeInTheDocument();
+    expect(screen.queryByText("前々年度の版")).not.toBeInTheDocument();
+  });
+
   it("shows the diff against the previous version, changed days only", async () => {
     const api = createDevApi();
     renderPanel(api);
