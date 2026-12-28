@@ -14,6 +14,7 @@ import { createApp } from "../src/app.js";
 // stands in for the build output.
 const INDEX_HTML = '<!doctype html><html lang="ja"><body>ログイン画面</body></html>\n';
 const TOP_HTML = '<!doctype html><html lang="ja"><body>紹介ページ</body></html>\n';
+const FAVICON = "icon bytes";
 const APP_JS = "console.log('login');\n";
 
 let fixtureDir: string;
@@ -36,6 +37,7 @@ beforeAll(async () => {
   fixtureDir = mkdtempSync(path.join(tmpdir(), "login-client-"));
   writeFileSync(path.join(fixtureDir, "index.html"), INDEX_HTML);
   writeFileSync(path.join(fixtureDir, "top.html"), TOP_HTML);
+  writeFileSync(path.join(fixtureDir, "favicon.ico"), FAVICON);
   mkdirSync(path.join(fixtureDir, "assets"));
   writeFileSync(path.join(fixtureDir, "assets", "app.js"), APP_JS);
 
@@ -68,6 +70,16 @@ it("serves the top page at / and nowhere else (Issue #366)", async () => {
   expect(await response.text()).toBe(TOP_HTML);
   expect((await fetch(`${baseUrl}/anything`)).status).toBe(404);
   expect((await fetch(`${bareBaseUrl}/`)).status).toBe(404);
+});
+
+it("answers the browser's own request for /favicon.ico (Issue #385)", async () => {
+  for (const url of [`${baseUrl}/favicon.ico`, `${baseUrl}/platform/login/favicon.ico`]) {
+    const response = await fetch(url, { redirect: "error" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/^image\//);
+    expect(await response.text()).toBe(FAVICON);
+  }
+  expect((await fetch(`${bareBaseUrl}/favicon.ico`)).status).toBe(404);
 });
 
 describe("the login screens under /platform/login", () => {

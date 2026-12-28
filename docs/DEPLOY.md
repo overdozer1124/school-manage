@@ -193,10 +193,13 @@ curl -s http://127.0.0.1:3102/healthz
 | パス | 振り分け先 |
 |---|---|
 | `/platform/…`（ログイン画面 `/platform/login` と API `/platform/api/v1/…`） | platform（3101） |
+| `/favicon.ico`（ブラウザが自動で取りに来るアイコン。Issue #385） | platform（3101） |
 | `/{slug}/schedule/…` | schedule（3102） |
 | `/{slug}/timetable/…` と `/`、`/login` | 時間割（既存の設定のまま、この手順では触らない） |
 
 platform は `GET /` にも答えます（Issue #366 の紹介ページ。ログイン済みの人には、所属する学校の行事予定表 `/{slug}/schedule/` と時間割表 `/{slug}/timetable/` を選ぶ画面を返します。Issue #370）。公開の `/` をここへ振り分けるのは時間割側の設定（`location = /`）の変更で、この雛形には書きません。紹介ページと選択画面の CSS は `/platform/login/assets/` から配るため、`/` のほかに足す振り分けはありません。
+
+アイコン（ファビコン）の元は `assets/favicon/` の1か所で、platform と schedule の画面のビルドがそれぞれの `dist/` に写します（Issue #385）。各画面は自分のパスの下（`/platform/login/favicon.svg`、`/{slug}/schedule/favicon.svg` など）を参照します。`/favicon.ico` の振り分けは、自分のアイコンを指定していない時間割の画面にも効きます。
 
 ログイン画面は `/platform/login` です（Issue #149）。`/login` は時間割 v4 がログインの入口に使っているため、この雛形では振り分けません（設計 8-3-1 の「ログインは共通基盤に寄せる」は、時間割が共通基盤へ移ったあとの話です）。platform の前置一致には `^~` を付け、時間割のサイトファイルにある正規表現の location（静的ファイル向けなど）に先を越されないようにしています。
 
@@ -254,6 +257,7 @@ curl -s http://127.0.0.1:3102/healthz   # schedule
 curl -sI http://school-manage.jp/platform/login | head -1    # → 301（HTTPS への転送）
 curl -s https://school-manage.jp/platform/login -o /dev/null -w '%{http_code}\n'   # → 200（ログイン画面）
 curl -s https://school-manage.jp/platform/api/v1/auth/me -o /dev/null -w '%{http_code}\n'   # → 401（未ログイン。platform が答えている証拠）
+curl -s https://school-manage.jp/favicon.ico -o /dev/null -w '%{http_code} %{content_type}\n'   # → 200 と image/ で始まる種類（アイコン）
 curl -s https://school-manage.jp/<学校の slug>/schedule/ -o /dev/null -w '%{http_code}\n'   # → 200（行事予定の画面）
 ```
 
@@ -301,6 +305,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 - `/etc/nginx/sites-available/timetable` の現在の内容（certbot 反映後の HTTPS ブロックの形、`server_name` の行、既存の `include` の置き場所）。足す 1 行の位置は、実際のファイルに合わせて決めてください。
 - サイトファイルの中にある既存の正規表現の location（`location ~` や `~*`、静的ファイル向けのものなど）の有無と、`include` を置く位置の前後関係。`/{slug}/schedule/` は正規表現の location で受けるため、正規表現どうしでは先に書かれたものが勝ちます。既存の正規表現が schedule のパスにも当てはまる場合は、`include` をそれより前に置いてください（platform の `/platform/` は `^~` で受けるので、正規表現に先を越されることはありません）。
+- サイトファイルや既存の `include` に `location = /favicon.ico` が既に無いこと。あると重複で `nginx -t` が失敗するので、どちらか一方だけを残してください（Issue #385）。
 - `sudo certbot certificates` で、`school-manage.jp` の証明書が有効期限内にあること。
 - DNS で `school-manage.jp` がこの VPS を向いていること。
 

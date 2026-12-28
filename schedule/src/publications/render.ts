@@ -48,6 +48,7 @@ import type {
   ViewColumnRow,
 } from "../db/schema.js";
 import type { RangeDay, RangeResult } from "../range/types.js";
+import { FAVICON_DATA_URI } from "./favicon.js";
 
 /**
  * The print renderer (Issue #40): turns one getRange bundle — the
@@ -2048,6 +2049,7 @@ ${rows}
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="${FAVICON_DATA_URI}">
 <title>${esc(schoolName)} ${esc(periodLabel)} 行事予定表（${esc(input.versionLabel)}）</title>
 <style>
 @page {
