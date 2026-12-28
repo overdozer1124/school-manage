@@ -224,6 +224,51 @@ describe("a fixed table's cells wrap instead of spilling (Issue #223)", () => {
   });
 });
 
+// Issue #379: the name's frame was the one nowrap box left in
+// a fixed table's cell, so at a narrow width it painted over
+// the next column. As above, this reads the rules' shape; the
+// widths themselves were measured in a browser.
+describe("a name's frame stays inside a fixed table's column (Issue #379)", () => {
+  const body = (rule: RegExp): string => {
+    const found = rule.exec(themeCss);
+    expect(found).not.toBeNull();
+    return found?.[1] ?? "";
+  };
+
+  it("caps the frame at the column and wraps only a name wider than it", () => {
+    const mark = body(
+      /\.rows-table\.cols-fixed\s+\.name-mark:not\(\.v-strip \*, \.entry-list-vertical \*, \.span-frame-text \*\)\s*\{([^}]*)\}/,
+    );
+    expect(mark).toMatch(/box-sizing\s*:\s*border-box/);
+    expect(mark).toMatch(/max-width\s*:\s*100%/);
+    expect(mark).toMatch(/white-space\s*:\s*normal/);
+    // keep-all: a name that fits the column moves whole to the
+    // next line instead of breaking at the leftover width.
+    expect(mark).toMatch(/word-break\s*:\s*keep-all/);
+    expect(mark).toMatch(/overflow-wrap\s*:\s*anywhere/);
+    // Elsewhere the name keeps its one line.
+    expect(body(/^\.name-mark\s*\{([^}]*)\}/m)).toMatch(/white-space\s*:\s*nowrap/);
+  });
+
+  it("keeps a read-only line's name whole beside long words, and inside the cell", () => {
+    const item = body(/\.rows-table\.cols-fixed \.entry-line > \.name-mark\s*\{([^}]*)\}/);
+    expect(item).toMatch(/flex\s*:\s*none/);
+    expect(item).toMatch(/max-width\s*:\s*calc\(100% - /);
+    expect(
+      body(
+        /\.entry-line\.entry-narrow:has\(> \.name-mark, > s > \.name-mark\),\s*\.rows-table\.cols-fixed \.entry-line:has\(> \.entry-badge \+ \.name-mark\)\s*\{([^}]*)\}/,
+      ),
+    ).toMatch(/display\s*:\s*block/);
+  });
+
+  it("lets a named title drop under its time only in a fixed table", () => {
+    expect(body(/\.rows-table\.cols-fixed \.entry-timed:has\(\.name-mark\)\s*\{([^}]*)\}/)).toMatch(
+      /flex-wrap\s*:\s*wrap/,
+    );
+    expect(body(/^\.entry-timed\s*\{([^}]*)\}/m)).toMatch(/flex-wrap\s*:\s*nowrap/);
+  });
+});
+
 // Issue #239: the settings screens' readability — the text
 // stands at 15px with 20px screen headings and no 12px words
 // left in the settings rules, the fields share one look, a

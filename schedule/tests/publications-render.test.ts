@@ -2293,6 +2293,24 @@ describe("a title's leading 【名前】 in the issued document (Issue #317)", (
     expect(html).toMatch(/\.name-mark-rounded\s*\{[^}]*border-radius:\s*5px/);
   });
 
+  it("keeps a name inside its cell, wrapping only one wider than it (Issue #379)", () => {
+    const html = renderPublicationDocument(docInput("calendar_grid"));
+    // The calendar's columns are fixed, so a nowrap name ran
+    // over the next day. break-word leaves the content-sized
+    // tables' least widths alone; anywhere would shrink their
+    // columns until every name broke.
+    const mark = /^\.name-mark \{([^}]*)\}/m.exec(html)?.[1] ?? "";
+    expect(mark).toMatch(/box-sizing:\s*border-box/);
+    expect(mark).toMatch(/max-width:\s*100%/);
+    expect(mark).toMatch(/white-space:\s*normal/);
+    expect(mark).toMatch(/word-break:\s*keep-all/);
+    expect(mark).toMatch(/overflow-wrap:\s*break-word/);
+    // An upright name runs down its strip in one line, as before.
+    expect(html).toMatch(
+      /\.v-strip \.name-mark, \.span-frame-text \.name-mark \{[^}]*max-width:\s*none;[^}]*white-space:\s*nowrap/,
+    );
+  });
+
   it("leaves classification marks, later marks and daily values as written", () => {
     const html = renderPublicationDocument(docInput());
     expect(html).toContain("【中】職員会議");

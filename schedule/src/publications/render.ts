@@ -2096,7 +2096,10 @@ th.col-vertical .v-head { writing-mode: vertical-rl; }
 .entry-badge-orange { color: #c2410c; border-color: #c2410c; background: #fdeee2; }
 .entry-badge-purple { color: #7e22ce; border-color: #7e22ce; background: #f3e8fd; }
 .entry-badge-pink { color: #be185d; border-color: #be185d; background: #fde7f1; }
-.name-mark { white-space: nowrap; }
+/* A name keeps to its cell (Issue #379): whole while it fits, wrapped in its own frame only when wider. break-word, not the
+   screen's anywhere: these columns size to their content, and anywhere would let them shrink until every name broke. */
+.name-mark { box-sizing: border-box; max-width: 100%; white-space: normal; word-break: keep-all; overflow-wrap: break-word; baseline-source: first; }
+.v-strip .name-mark, .span-frame-text .name-mark { max-width: none; white-space: nowrap; }
 .name-mark-box, .name-mark-rounded, .name-mark-ellipse { display: inline-block; border: 1px solid; padding-inline: 4px; line-height: 1.35; margin-inline-end: 0.25em; vertical-align: baseline; }
 .name-mark-box { border-radius: 0; }
 .name-mark-rounded { border-radius: 5px; }

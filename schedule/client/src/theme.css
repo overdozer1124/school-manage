@@ -1394,6 +1394,57 @@ button.transposed-event:focus-visible,
   white-space: normal;
 }
 
+/* The name's frame gives up its one-line stand inside a fixed
+   table too (Issue #379): its nowrap made a name wider than
+   its column paint over the next cell. A name that fits its
+   column stands whole as ever — keep-all moves it to the next
+   line rather than breaking it at a line's leftover width —
+   and only a name wider than the column wraps, inside its own
+   frame, which grows a line taller. Upright names (vertical
+   writing, 案B's frames) run down the cell, not across it, and
+   keep their one line. */
+.rows-table.cols-fixed .name-mark:not(.v-strip *, .entry-list-vertical *, .span-frame-text *) {
+  box-sizing: border-box;
+  max-width: 100%;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  /* A wrapped name's time stays beside its first line. */
+  baseline-source: first;
+}
+
+/* A read-only line without a time is itself the flex row, its
+   name and the words after it two items of it. The name never
+   shrinks for long words beside it, and leaves them the gaps
+   and a character's room (Issue #379). In a narrow cell
+   (.entry-narrow) that room is too little to read, and beside a
+   badge there may be none, so there the line flows as plain
+   text instead, as the editable cell's does. */
+.rows-table.cols-fixed .entry-line > .name-mark {
+  flex: none;
+  max-width: calc(100% - 6px - 1.25em);
+}
+
+.rows-table.cols-fixed .entry-line.entry-narrow:has(> .name-mark, > s > .name-mark),
+.rows-table.cols-fixed .entry-line:has(> .entry-badge + .name-mark) {
+  display: block;
+}
+
+.rows-table.cols-fixed .entry-line.entry-narrow > .name-mark,
+.rows-table.cols-fixed .entry-line > .entry-badge + .name-mark {
+  max-width: 100%;
+}
+
+/* A timed line's title keeps four characters beside the time
+   (.entry-title), so in a column too narrow for both — a leave
+   column at the 80px floor — the title and its name stood
+   outside the cell whatever the name's own rule. Only there,
+   where the two cannot stand side by side, the title takes the
+   line under the time (Issue #379). */
+.rows-table.cols-fixed .entry-timed:has(.name-mark) {
+  flex-wrap: wrap;
+}
+
 /* The drag edge on a resizable heading: a grip standing on
    the heading's right border, lit while the heading is
    hovered. The press is the resize's alone, and the drag is
