@@ -1,16 +1,24 @@
 import { datesInRange, weekdayOf } from "@school-manage/calendar-types";
 import { describe, expect, it } from "vitest";
 import {
+  BOARD_MIN_PX,
   boardColumns,
   boardExitHref,
+  boardLeaveFit,
+  boardLeaveLines,
+  boardLeaveSizes,
   boardModeOf,
   boardSearch,
   boardViewOf,
+  isLeaveColumn,
   isWorkingDay,
   nextWeekday,
   nextWorkingDay,
 } from "../src/board";
+import { entryCellLines } from "../src/cells";
 import { createDevApi } from "../src/devAdapter";
+import { absenceLineText } from "../src/lib";
+import type { RangeDayData } from "../src/types";
 
 // The staff-room board's rules (Issue #372). The days below are
 // shaped as the range read reports them: a recorded day type wins,
@@ -164,5 +172,214 @@ describe("the board's table and columns", () => {
       const placed = [...head, ...main, ...strip].map((c) => c.id).sort();
       expect(placed).toEqual(view.columns.map((c) => c.id).sort());
     }
+  });
+
+  it("stands the duties first in the head, whatever the table's order", async () => {
+    const bootstrap = await createDevApi().getBootstrap();
+    const view = bootstrap.views.find((v) => v.id === "view-month-staff")!;
+    const duty = view.columns.find((c) => c.sourceKind === "duty")!;
+    const leave = view.columns.find((c) => isLeaveColumn(c, bootstrap))!;
+    for (const [dutySort, leaveSort] of [
+      [900, 1],
+      [1, 900],
+    ]) {
+      const columns = view.columns.map((c) =>
+        c.id === duty.id
+          ? { ...c, sort: dutySort! }
+          : c.id === leave.id
+            ? { ...c, sort: leaveSort! }
+            : c,
+      );
+      const { head } = boardColumns({ columns }, bootstrap);
+      expect(head[0]!.sourceKind).toBe("duty");
+      expect(head.at(-1)!.id).toBe(leave.id);
+    }
+  });
+});
+
+describe("the leave panel's lines (Issue #386)", () => {
+  const ALL_DAY = { kind: "all_day" };
+  const SLOT_5 = {
+    kind: "leave_slots",
+    slotIds: ["slot-5"],
+    hoursBefore: null,
+    hoursAfter: null,
+    startsBefore: null,
+    startsAfter: null,
+  };
+  const clock = (startsAt: string, endsAt: string | null) => ({ kind: "clock", startsAt, endsAt });
+  const NAMES = ["田畑", "小山", "出藤", "寺井", "吉村", "ジェームス", "江守"];
+
+  type Leave = [name: string, subdivisionKey: string | null, time: unknown, more?: object];
+
+  /** The lines as they read, and as they came from the table. */
+  async function gather(leaves: Leave[], edit: Partial<RangeDayData> = {}, showTime = true) {
+    const api = createDevApi();
+    const boot = await api.getBootstrap();
+    const model = boot.masters.staff[0]!;
+    const bootstrap = {
+      ...boot,
+      masters: {
+        ...boot.masters,
+        staff: NAMES.map((name) => ({ ...model, id: `s-${name}`, name })),
+      },
+    };
+    const view = boot.views.find((v) => v.id === "view-month-staff")!;
+    const range = await api.getRange({ from: "2026-12-28", to: "2026-12-28", viewId: view.id });
+    const day: RangeDayData = {
+      ...range.days[0]!,
+      events: [],
+      entryOrder: [],
+      absences: leaves.map(([name, subdivisionKey, time, more]) => ({
+        id: `a-${name}`,
+        staffId: `s-${name}`,
+        kind: "leave",
+        fromDate: "2026-12-28",
+        toDate: "2026-12-28",
+        time,
+        ...(subdivisionKey ? { subdivisionKey } : {}),
+        ...more,
+      })),
+      ...edit,
+    };
+    const column = view.columns.find((c) => isLeaveColumn(c, bootstrap))!;
+    const entries = entryCellLines(day, column, bootstrap, showTime);
+    return {
+      bootstrap,
+      day,
+      lines: boardLeaveLines(entries, day, bootstrap, showTime).map(
+        ({ time, label, people, entry }) =>
+          entry ? entry.text : [time, label, people.map((p) => p.name).join("・")].join("|"),
+      ),
+    };
+  }
+
+  /** The day ODN photographed. */
+  const REPORTED: Leave[] = [
+    ["田畑", "special", ALL_DAY],
+    ["小山", "annual", SLOT_5],
+    ["出藤", "annual", ALL_DAY],
+    ["寺井", "annual", ALL_DAY],
+    ["吉村", "annual", ALL_DAY],
+    ["ジェームス", "annual", ALL_DAY],
+    ["江守", "annual", SLOT_5],
+  ];
+
+  it("gathers the same time and classification, whole days first", async () => {
+    expect((await gather(REPORTED)).lines).toEqual([
+      "|特休1日|田畑",
+      "|年休1日|出藤・寺井・吉村・ジェームス",
+      "12:55〜16:40|年休⑤|小山・江守",
+    ]);
+  });
+
+  it("keeps apart what differs in the time or in the classification", async () => {
+    const { lines } = await gather([
+      ["田畑", "annual", clock("13:25", "16:40")],
+      ["小山", "annual", clock("13:25", "16:00")],
+      ["出藤", "special", clock("13:25", "16:40")],
+      ["寺井", "annual", clock("08:10", "10:10")],
+      ["吉村", "annual", clock("13:25", null)],
+      ["ジェームス", "annual", { kind: "half_day", half: "am" }],
+      ["江守", "annual", { kind: "half_day", half: "pm" }],
+    ]);
+    // By start, the earlier end first; a tie keeps the table's order.
+    expect(lines).toEqual([
+      "午前|年休|ジェームス",
+      "08:10〜10:10|年休2h|寺井",
+      "午後|年休|江守",
+      "13:25〜16:00|年休|小山",
+      "13:25〜16:40|年休|田畑",
+      "13:25〜16:40|特休|出藤",
+      "13:25〜|年休|吉村",
+    ]);
+  });
+
+  it("keeps the day's saved order among the names and the untimed lines", async () => {
+    const saved = ["江守", "ジェームス", "田畑", "小山"].map((name) => ({
+      kind: "absence" as const,
+      id: `a-${name}`,
+    }));
+    expect((await gather(REPORTED, { entryOrder: saved })).lines).toEqual([
+      "|年休1日|ジェームス・出藤・寺井・吉村",
+      "|特休1日|田畑",
+      "12:55〜16:40|年休⑤|江守・小山",
+    ]);
+  });
+
+  it("shows no classification the reader may not see, and no hidden time", async () => {
+    // The restricted shape: no subdivisionKey at all.
+    const restricted = REPORTED.map(([name, , time]): Leave => [name, null, time]);
+    expect((await gather(restricted)).lines).toEqual([
+      "||田畑・出藤・寺井・吉村・ジェームス",
+      "12:55〜16:40|休暇⑤|小山・江守",
+    ]);
+    // A view without times: neither shown nor told by the order,
+    // and leaves that read alike stand together.
+    const timed: Leave[] = [
+      ["田畑", "annual", { kind: "half_day", half: "pm" }],
+      ["小山", "special", ALL_DAY],
+      ["出藤", "annual", { kind: "half_day", half: "am" }],
+    ];
+    expect((await gather(timed, {}, false)).lines).toEqual(["|年休|田畑・出藤", "|特休1日|小山"]);
+  });
+
+  it("leaves a provisional entry the line the tables give it", async () => {
+    const template = (await createDevApi().getBootstrap()).kindTemplates.find(
+      (t) => t.kindCode === "leave",
+    )!;
+    const provisional = {
+      id: "ev-provisional",
+      kind: "other",
+      kindLabel: template.name,
+      title: `来客（${template.name}）`,
+      assignees: [{ kind: "free_text", name: "来客" }],
+      startsOn: "2026-12-28",
+      time: { kind: "half_day", half: "am" },
+    };
+    const { lines } = await gather(REPORTED, { events: [provisional] });
+    expect(lines).toEqual([
+      "|特休1日|田畑",
+      "|年休1日|出藤・寺井・吉村・ジェームス",
+      "午前 来客",
+      "12:55〜16:40|年休⑤|小山・江守",
+    ]);
+  });
+
+  it("leaves the tables' own lines as they were", async () => {
+    const { bootstrap, day } = await gather([
+      ["田畑", "special", ALL_DAY],
+      ["小山", "annual", SLOT_5],
+      ["出藤", "annual", clock("13:25", "16:40")],
+      ["寺井", "annual", clock("08:10", "10:10")],
+      ["吉村", null, clock("08:10", "10:10")],
+      ["江守", null, SLOT_5],
+    ]);
+    expect(day.absences.map((a) => absenceLineText(a, bootstrap))).toEqual([
+      "田畑 特休1日",
+      "12:55〜16:40 小山 年休⑤",
+      "13:25〜16:40 出藤（年休）",
+      "08:10〜10:10 寺井 年休2h",
+      "08:10〜10:10 吉村",
+      "12:55〜16:40 江守 休暇⑤",
+    ]);
+  });
+});
+
+describe("the leave panel's text size (Issue #386)", () => {
+  it("steps down to six tenths of the board's, never under the board's floor", () => {
+    expect(boardLeaveSizes(40)).toEqual([40, 36, 32, 28, 24]);
+    expect(boardLeaveSizes(20)).toEqual([20, 18, 16, 14]);
+    expect(boardLeaveSizes(BOARD_MIN_PX)).toEqual([BOARD_MIN_PX]);
+  });
+
+  it("takes the largest that fits, one column before two, and says when none does", () => {
+    expect(boardLeaveFit(40, () => true)).toEqual({ size: 40, two: false });
+    expect(boardLeaveFit(40, ({ size }) => size <= 30)).toEqual({ size: 28, two: false });
+    expect(boardLeaveFit(40, ({ size, two }) => two && size <= 36)).toEqual({
+      size: 36,
+      two: true,
+    });
+    expect(boardLeaveFit(40, () => false)).toBeNull();
   });
 });

@@ -120,6 +120,74 @@
   flex: 1 1 0;
 }
 
+/* The duties stand beside the date in the width of one person
+   (Issue #386): a name with （交代） on a line, a warning on its own
+   under it. A longer line than that wraps. */
+.board-duty {
+  flex: 0 1 auto;
+  min-width: 5em;
+  max-width: 9.5em;
+}
+
+.board-duty small {
+  display: inline-block;
+}
+
+.board-duty small.board-warning {
+  display: block;
+  text-wrap: balance;
+}
+
+/* The leave has the rest of the head. Its lines lend the frame no
+   height — the date's stands — and take their own size, which
+   fitBoard steps down until they all fit. */
+.board-leave .board-value {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  font-size: var(--leave-size, 1em);
+}
+
+/* The last resort: more lines than the frame holds at the
+   smallest step, and the frame grows to them. */
+.board-leave-grown .board-leave .board-value {
+  flex: none;
+  overflow: visible;
+}
+
+.board-leave li {
+  break-inside: avoid;
+}
+
+/* A long row of names wraps inside its own side of the heading. */
+.board-leave-line {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.3em;
+}
+
+.board-leave-head {
+  flex: none;
+}
+
+.board-leave-names {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.board-leave-name {
+  display: inline-block;
+  margin-block: 0.06em;
+}
+
+.board-leave .entry-time {
+  width: auto;
+}
+
+.board-leave-name .name-mark {
+  margin-inline-end: 0.1em;
+}
+
 .board-main {
   flex: 1 1 0;
   min-height: 0;
