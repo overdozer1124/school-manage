@@ -6023,6 +6023,16 @@ ul.sx-rows:not(.sx-panel) {
   font-size: 13px;
 }
 
+/* The choice made at printing (Issue #378). */
+.publication-print-option {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
 .publication-edit-form {
   display: flex;
   flex-wrap: wrap;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import type { ScheduleApi } from "./api";
+import { fitDocumentToPage } from "./fitToPage";
 import {
   monthEndOf,
   monthLabel,
@@ -55,6 +56,11 @@ import type {
  * order (April to March), one group per school year. The panel
  * reads the view's whole history once and narrows it here, so
  * the months on offer do not shrink while a filter is set.
+ *
+ * Issue #378: 「1枚に収める」 shrinks what is printed to one
+ * sheet. It is a choice made at printing, off by default, and
+ * works on the print window's copy alone — so it serves every
+ * version already issued, and every role that can print.
  */
 export function PublishPanel({
   bootstrap,
@@ -95,6 +101,7 @@ export function PublishPanel({
   // filter, the row being edited, the row whose cancellation
   // is being confirmed, and the diff being read.
   const [monthFilter, setMonthFilter] = useState("");
+  const [fitToPage, setFitToPage] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState("");
   const [editNote, setEditNote] = useState("");
@@ -223,7 +230,9 @@ export function PublishPanel({
   /** Prints the stored document: it is opened as its own page
    *  (its @page rules carry the paper, orientation, margins and
    *  page numbers) and the browser's print dialog takes it from
-   *  there — saving as PDF is the same dialog's choice. */
+   *  there — saving as PDF is the same dialog's choice. With
+   *  「1枚に収める」 on (Issue #378), the window's copy is shrunk to
+   *  one sheet before the dialog opens. */
   const print = async (id: string) => {
     setError(null);
     try {
@@ -237,7 +246,19 @@ export function PublishPanel({
       win.document.write(doc.documentHtml);
       win.document.close();
       win.focus();
-      win.onload = () => win.print();
+      const printWindow = () => {
+        if (fitToPage && fitDocumentToPage(win.document, doc.printSettings) === null) {
+          win.close();
+          setError("1枚に収まりませんでした。「1枚に収める」を外して印刷してください。");
+          return;
+        }
+        win.print();
+      };
+      // A document with nothing further to fetch can finish loading
+      // inside close(): its load event may then have passed
+      // already, and a handler set now would never run.
+      if (win.document.readyState === "complete") printWindow();
+      else win.onload = printWindow;
     } catch (cause) {
       setError(errorText(cause, "文書を読み込めませんでした"));
     }
@@ -389,6 +410,17 @@ export function PublishPanel({
                 絞り込みをやめる
               </button>
             )}
+          </div>
+          <div className="publication-print-option">
+            <label>
+              <input
+                type="checkbox"
+                checked={fitToPage}
+                onChange={(e) => setFitToPage(e.target.checked)}
+              />{" "}
+              1枚に収める
+            </label>
+            <span className="dim">印刷するとき、全体が用紙1枚に入るように縮小します。</span>
           </div>
           {shown === null ? (
             <p>読み込み中…</p>

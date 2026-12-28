@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import type { ScheduleApi } from "../src/api";
 import { createDevApi, DEV_BOOTSTRAP } from "../src/devAdapter";
+import { fitDocumentToPage, printableAreaPx } from "../src/fitToPage";
 import { PublishPanel } from "../src/PublishPanel";
-import type { BootstrapData } from "../src/types";
+import type { BootstrapData, PrintSettingsData } from "../src/types";
 
 afterEach(cleanup);
 
@@ -608,5 +609,178 @@ describe("dev adapter documents for the other layouts (Issue #49)", () => {
         versionLabel: "だめな版",
       }),
     ).rejects.toThrow(/月曜日から/);
+  });
+});
+
+// Issue #378: 「1枚に収める」 shrinks the print window's copy of an
+// issued document to one sheet. jsdom has no layout, so the tests
+// give the document's root a box of their own: a content area that
+// takes less height the wider it is laid out, and a least width.
+
+const A4_LANDSCAPE: PrintSettingsData = {
+  paper: "A4",
+  orientation: "landscape",
+  marginMm: 10,
+  fontScale: "medium",
+};
+
+function giveLayout(doc: Document, content: { area: number; minWidth: number }) {
+  const root = doc.documentElement;
+  root.getBoundingClientRect = () => {
+    const width = Math.max(Number.parseFloat(root.style.minWidth), content.minWidth);
+    return new DOMRect(0, 0, width, content.area / width);
+  };
+}
+
+describe("fitDocumentToPage (Issue #378)", () => {
+  const blank = () => document.implementation.createHTMLDocument("");
+
+  it("takes the printable area from the paper, the orientation and the margins", () => {
+    // 277mm × 190mm, and 257mm × 380mm.
+    expect(printableAreaPx(A4_LANDSCAPE)).toEqual({ width: 1045, height: 717 });
+    expect(
+      printableAreaPx({ ...A4_LANDSCAPE, paper: "A3", orientation: "portrait", marginMm: 20 }),
+    ).toEqual({ width: 970, height: 1435 });
+  });
+
+  it("shrinks a tall document until its height fits, at the sheet's full width", () => {
+    const doc = blank();
+    const { width, height } = printableAreaPx(A4_LANDSCAPE);
+    giveLayout(doc, { area: width * height * 4, minWidth: 0 });
+    const scale = fitDocumentToPage(doc, A4_LANDSCAPE) as number;
+    // Four sheets' worth of content: half size, less the reserve.
+    expect(scale).toBeGreaterThan(0.48);
+    expect(scale).toBeLessThan(0.5);
+    expect(Number.parseFloat(doc.body.style.transform.slice("scale(".length))).toBeCloseTo(
+      scale,
+      4,
+    );
+    expect(Number.parseFloat(doc.body.style.width) * scale).toBeCloseTo(width, 1);
+    expect(Number.parseFloat(doc.body.style.height)).toBeLessThanOrEqual(height);
+  });
+
+  it("shrinks a wide document until its columns fit", () => {
+    const doc = blank();
+    const { width } = printableAreaPx(A4_LANDSCAPE);
+    giveLayout(doc, { area: 1000, minWidth: width * 2 });
+    const scale = fitDocumentToPage(doc, A4_LANDSCAPE) as number;
+    expect(scale).toBeGreaterThan(0.49);
+    expect(scale).toBeLessThan(0.501);
+  });
+
+  it("leaves a document that already fits as it is, never enlarging it", () => {
+    const doc = blank();
+    giveLayout(doc, { area: 1000, minWidth: 0 });
+    const before = doc.body.outerHTML;
+    expect(fitDocumentToPage(doc, A4_LANDSCAPE)).toBe(1);
+    expect(doc.body.outerHTML).toBe(before);
+    expect(doc.documentElement.style.cssText).toBe("");
+  });
+
+  it("says so when no scale fits", () => {
+    const doc = blank();
+    giveLayout(doc, { area: 1000, minWidth: 1_000_000 });
+    expect(fitDocumentToPage(doc, A4_LANDSCAPE)).toBeNull();
+  });
+});
+
+describe("printing on one sheet from the panel (Issue #378)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const setup = async (
+    content: { area: number; minWidth: number },
+    readyState: DocumentReadyState = "complete",
+  ) => {
+    const api = createDevApi();
+    const meta = await api.createPublication({
+      viewId: "view-month-staff",
+      targetMonth: "2026-11",
+      versionLabel: "配布版",
+    });
+    const stored = await api.getPublication({ id: meta.id });
+    const doc = document.implementation.createHTMLDocument("");
+    giveLayout(doc, content);
+    Object.defineProperty(doc, "readyState", { value: readyState });
+    const written: string[] = [];
+    Object.assign(doc, {
+      open: () => doc,
+      close: () => undefined,
+      write: (html: string) => void written.push(html),
+    });
+    const win = {
+      document: doc,
+      focus: vi.fn(),
+      close: vi.fn(),
+      // What the page looks like when the print dialog opens.
+      print: vi.fn(() => printedStyles.push(doc.body.style.cssText)),
+      onload: null as (() => void) | null,
+    };
+    const printedStyles: string[] = [];
+    vi.spyOn(window, "open").mockReturnValue(win as unknown as Window);
+    // A Viewer: printing is open to every role.
+    const viewer: BootstrapData = {
+      ...structuredClone(DEV_BOOTSTRAP),
+      role: "Viewer",
+      permissions: ["view.read"],
+    };
+    render(
+      <PublishPanel
+        bootstrap={viewer}
+        api={api}
+        view={viewer.views[0] as BootstrapData["views"][number]}
+        period={{ from: "2026-11-01", to: "2026-11-30" }}
+        periodLabel="2026年11月"
+        onClose={() => undefined}
+      />,
+    );
+    const print = async () => {
+      const row = (await screen.findByText("配布版")).closest("li") as HTMLElement;
+      fireEvent.click(within(row).getByRole("button", { name: "印刷／PDF" }));
+      await waitFor(() => expect(win.focus).toHaveBeenCalled());
+    };
+    return { api, meta, stored, win, written, printedStyles, print };
+  };
+
+  it("prints as it always has unless the choice is made", async () => {
+    const { stored, win, written, printedStyles, print } = await setup({
+      area: 5_000_000,
+      minWidth: 0,
+    });
+    expect(screen.getByLabelText("1枚に収める")).not.toBeChecked();
+    await print();
+    expect(written).toEqual([stored.documentHtml]);
+    expect(win.print).toHaveBeenCalledTimes(1);
+    expect(printedStyles).toEqual([""]);
+    expect(win.document.documentElement.style.cssText).toBe("");
+  });
+
+  it("waits for a document that is still loading", async () => {
+    const { win, print } = await setup({ area: 5_000_000, minWidth: 0 }, "loading");
+    await print();
+    expect(win.print).not.toHaveBeenCalled();
+    win.onload?.();
+    expect(win.print).toHaveBeenCalledTimes(1);
+  });
+
+  it("shrinks the window's copy before the dialog opens, never the stored document", async () => {
+    const { api, meta, stored, win, written, printedStyles, print } = await setup({
+      area: 5_000_000,
+      minWidth: 0,
+    });
+    fireEvent.click(screen.getByLabelText("1枚に収める"));
+    await print();
+    expect(written).toEqual([stored.documentHtml]);
+    expect(win.print).toHaveBeenCalledTimes(1);
+    expect(printedStyles[0]).toMatch(/transform: scale\(0\.\d+\)/);
+    expect((await api.getPublication({ id: meta.id })).documentHtml).toBe(stored.documentHtml);
+  });
+
+  it("does not open the dialog on a document it could not fit", async () => {
+    const { win, print } = await setup({ area: 1000, minWidth: 1_000_000 });
+    fireEvent.click(screen.getByLabelText("1枚に収める"));
+    await print();
+    expect(win.print).not.toHaveBeenCalled();
+    expect(win.close).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("alert")).toHaveTextContent("1枚に収まりませんでした");
   });
 });
