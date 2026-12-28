@@ -1,4 +1,4 @@
-import { addDays, weekdayOf } from "@school-manage/calendar-types";
+import { addDays, isValidDateString, weekdayOf } from "@school-manage/calendar-types";
 import type { CellEntry } from "./cells";
 import {
   absenceTimeText,
@@ -18,22 +18,42 @@ import type { BootstrapData, RangeDayData, ViewColumnData, ViewDefinitionData } 
  * The board is the signed-in schedule page itself, opened with
  * `?board=today` or `?board=next`: the two monitors each keep
  * their own address, and a login on the way returns to it.
+ * `?board=date&date=YYYY-MM-DD` opens one named day (Issue #392),
+ * which stays whatever the clock says.
  */
-export type BoardMode = "today" | "next";
+export type BoardMode = "today" | "next" | "date";
+
+/** The day a `?board=date` address names, or null when it names
+ *  none: no date, another form, or a day no calendar has. */
+export function boardDateOf(search: string): string | null {
+  const params = new URLSearchParams(search);
+  const date = params.get("date");
+  return params.get("board") === "date" && date !== null && isValidDateString(date) ? date : null;
+}
 
 /** The board the address asks for, or null for the ordinary
- *  screen. A value the board does not know reads as today. */
+ *  screen. A value the board does not know reads as today, and so
+ *  does a date board without a day it can show. */
 export function boardModeOf(search: string): BoardMode | null {
   const value = new URLSearchParams(search).get("board");
   if (value === null) return null;
-  return value === "next" ? "next" : "today";
+  if (value === "next") return "next";
+  return boardDateOf(search) === null ? "today" : "date";
 }
 
 /** The address's query for a board; the page's other parameters
- *  stay. Without a view the board picks the table itself. */
-export function boardSearch(search: string, mode: BoardMode, viewId: string | null): string {
+ *  stay. Without a view the board picks the table itself. `date` is
+ *  the date board's day, and the other boards' addresses drop it. */
+export function boardSearch(
+  search: string,
+  mode: BoardMode,
+  viewId: string | null,
+  date: string | null = null,
+): string {
   const params = new URLSearchParams(search);
   params.set("board", mode);
+  if (mode === "date" && date) params.set("date", date);
+  else params.delete("date");
   if (viewId) params.set("view", viewId);
   else params.delete("view");
   return `?${params.toString()}`;
@@ -43,6 +63,7 @@ export function boardSearch(search: string, mode: BoardMode, viewId: string | nu
 export function boardExitHref(pathname: string, search: string): string {
   const params = new URLSearchParams(search);
   params.delete("board");
+  params.delete("date");
   params.delete("view");
   const rest = params.toString();
   return rest ? `${pathname}?${rest}` : pathname;

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { BOARD_CLOCK_MS, BOARD_REFRESH_MS, BoardApp } from "../src/BoardApp";
@@ -60,7 +60,9 @@ describe("the staff-room board", () => {
     );
     const table = views.find((v) => v.columns.some((c) => c.id === shown[0]))!;
     expect(shown.sort()).toEqual(table.columns.map((c) => c.id).sort());
-    expect(document.querySelectorAll("button, input, select, textarea")).toHaveLength(0);
+    // The one field is the foot's way to another day (Issue #392).
+    const fields = [...document.querySelectorAll("button, input, select, textarea")];
+    expect(fields).toEqual([screen.getByLabelText("日付を選ぶ")]);
   });
 
   it("shows the next working day over the weekend", async () => {
@@ -193,6 +195,136 @@ describe("the staff-room board", () => {
     );
     expect(shownDate()).toBe("2026-11-16");
     expect(screen.getByRole("status")).toHaveTextContent("次の平日を表示しています");
+  });
+});
+
+describe("the board of a named day (Issue #392)", () => {
+  async function renderDate(date: string, api: ScheduleApi = createDevApi()) {
+    const onNavigate = vi.fn<(href: string) => void>();
+    render(<BoardApp api={api} mode="date" date={date} onNavigate={onNavigate} />);
+    await settle();
+    return onNavigate;
+  }
+
+  it("shows a past day and a far one, each with its own entries", async () => {
+    // Today is 2026-11-13; the fixture's 授業参観 is on the 6th.
+    await renderDate("2026-11-06");
+    expect(shownDate()).toBe("2026-11-06");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("11月6日（金）");
+    expect(document.querySelector(".board-mode")).toHaveTextContent("指定した日");
+    expect(document.title).toBe("掲示表示（指定した日）");
+    expect(within(column("行事")).getByText(/授業参観/)).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    cleanup();
+
+    await renderDate("2027-06-01");
+    expect(shownDate()).toBe("2027-06-01");
+  });
+
+  it("asks for the named day alone, its shared tasks included", async () => {
+    const api = createDevApi();
+    await api.createTask!({
+      scope: "shared",
+      title: "アンケート",
+      memo: null,
+      dueDate: "2026-11-06",
+      dueTime: null,
+    });
+    const getRange = vi.spyOn(api, "getRange");
+    const getDeadlineTasks = vi.spyOn(api, "getDeadlineTasks");
+    await renderDate("2026-11-06", api);
+    const day = { from: "2026-11-06", to: "2026-11-06" };
+    expect(getRange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(day));
+    expect(getDeadlineTasks).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ...day, sharedOnly: true }),
+    );
+    expect(column("〆切")).toHaveTextContent("アンケート");
+  });
+
+  it("stays on its day past midnight, and keeps reading that day", async () => {
+    const api = createDevApi();
+    const getRange = vi.spyOn(api, "getRange");
+    vi.setSystemTime(new Date(2026, 10, 13, 23, 59, 50));
+    // The day shown is today itself: the likeliest one to slip.
+    await renderDate("2026-11-13", api);
+    await settle(BOARD_CLOCK_MS);
+    expect(new Date().getDate()).toBe(14);
+    expect(shownDate()).toBe("2026-11-13");
+    expect(getRange).toHaveBeenCalledTimes(1);
+    await settle(BOARD_REFRESH_MS);
+    expect(getRange).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(getRange).toHaveBeenCalledTimes(3);
+    for (const [input] of getRange.mock.calls)
+      expect(input).toMatchObject({ from: "2026-11-13", to: "2026-11-13" });
+    expect(shownDate()).toBe("2026-11-13");
+  });
+
+  it("holds the shown day in its picker, beside the ways back", async () => {
+    await renderDate("2026-11-06");
+    const nav = within(screen.getByRole("navigation", { name: "掲示表示の切り替え" }));
+    expect(nav.getByLabelText("日付を選ぶ")).toHaveValue("2026-11-06");
+    expect(nav.getByRole("link", { name: "今日" })).toHaveAttribute("href", "?board=today");
+    expect(nav.getByRole("link", { name: "次の業務日" })).toHaveAttribute("href", "?board=next");
+  });
+
+  it("opens the day picked, keeping the table the address names", async () => {
+    const onNavigate = vi.fn();
+    render(
+      <BoardApp
+        api={createDevApi()}
+        mode="today"
+        viewId="view-month-staff"
+        onNavigate={onNavigate}
+      />,
+    );
+    await settle();
+    const picker = screen.getByLabelText("日付を選ぶ");
+    expect(picker).toHaveValue("");
+    fireEvent.change(picker, { target: { value: "2026-11-20" } });
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith(
+      "?board=date&date=2026-11-20&view=view-month-staff",
+    );
+  });
+
+  it("waits for a typed date to be finished", async () => {
+    const onNavigate = await renderDate("2026-11-06");
+    const picker = screen.getByLabelText("日付を選ぶ");
+    // The 1 of 12 passes through January.
+    fireEvent.keyDown(picker, { key: "1" });
+    fireEvent.change(picker, { target: { value: "2026-01-06" } });
+    // A reading in between leaves the field alone.
+    await settle(BOARD_REFRESH_MS);
+    expect(picker).toHaveValue("2026-01-06");
+    fireEvent.keyDown(picker, { key: "2" });
+    fireEvent.change(picker, { target: { value: "2026-12-06" } });
+    expect(onNavigate).not.toHaveBeenCalled();
+    fireEvent.keyDown(picker, { key: "Enter" });
+    fireEvent.blur(picker);
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith("?board=date&date=2026-12-06");
+  });
+
+  it("goes nowhere for a cleared field or a year half typed", async () => {
+    const onNavigate = await renderDate("2026-11-06");
+    const picker = screen.getByLabelText("日付を選ぶ");
+    fireEvent.change(picker, { target: { value: "" } });
+    fireEvent.change(picker, { target: { value: "0202-11-06" } });
+    fireEvent.blur(picker);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("offers the picker while loading and after a failed read", async () => {
+    const api = createDevApi();
+    api.getBootstrap = () => Promise.reject(new Error("offline"));
+    render(<BoardApp api={api} mode="date" date="2026-11-06" />);
+    expect(screen.getByText("読み込み中…")).toBeInTheDocument();
+    expect(screen.getByLabelText("日付を選ぶ")).toHaveValue("2026-11-06");
+    await settle();
+    expect(screen.getByRole("alert")).toHaveTextContent("offline");
+    expect(screen.getByLabelText("日付を選ぶ")).toHaveValue("2026-11-06");
   });
 });
 
