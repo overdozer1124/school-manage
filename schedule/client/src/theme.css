@@ -7292,6 +7292,163 @@ ul.sx-rows:not(.sx-panel) {
   font-size: 12px;
 }
 
+/* The tasks (Issue #380): the reader's list, and their lines in
+   the 〆切 column. The kind and a finished or overdue task are
+   always said in words beside the colour. */
+.task-chip {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.8em;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--accent);
+}
+.task-chip-personal,
+.task-line-personal .task-chip {
+  color: #166534;
+}
+.task-line-done .task-line-title {
+  text-decoration: line-through;
+}
+.task-line-done {
+  opacity: 0.75;
+}
+.task-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.task-card,
+.task-form {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.task-card {
+  border-left: 4px solid var(--accent);
+}
+.task-card p {
+  margin: 4px 0 0;
+}
+.task-card.task-overdue {
+  border-left-color: var(--danger);
+}
+.task-card.task-finished {
+  border-left-color: #15803d;
+}
+.task-card.task-focused {
+  background: var(--tint);
+}
+.task-card .task-form {
+  border: 0;
+  padding: 0;
+}
+.task-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.task-check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.task-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.task-finished .task-title {
+  text-decoration: line-through;
+}
+.task-overdue-mark,
+.task-overdue .task-due {
+  color: var(--danger);
+  font-weight: 700;
+}
+.task-done-at {
+  margin-left: 1em;
+}
+.task-memo {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.task-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.task-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.task-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.task-field textarea {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+}
+.task-due-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.task-panel section,
+.task-panel details {
+  margin-top: 16px;
+}
+.task-panel summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.task-progress {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-hover);
+}
+.task-progress h4 {
+  margin: 4px 0;
+}
+.task-progress ul {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+/* A sheet printed off the screen is passed around: no task, a
+   personal one least of all, goes onto paper. */
+@media print {
+  .task-line {
+    display: none;
+  }
+}
+
 /* Paper: the heads print as dark letters on white with the table's
    own lines (Issue #274 論点2). This block stands last so that it
    wins over the screen rules of the same weight — the calendar's

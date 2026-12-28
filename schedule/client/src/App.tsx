@@ -48,12 +48,19 @@ import { MyRequestsPanel } from "./requests";
 import { RowsTable, UndecidedSection } from "./RowsTable";
 import { SettingsPage } from "./SettingsPage";
 import { SummaryFailure, SummarySection, SummaryTable } from "./Summary";
+import { TasksPanel } from "./tasks";
 import { TransposedTable } from "./TransposedTable";
 import { TwoColumnTable } from "./TwoColumnTable";
 import { createUndoableApi } from "./undo";
 import { WeekTimeline } from "./WeekTimeline";
 import { YearTable } from "./YearTable";
-import type { BootstrapData, RangeData, RequestListData, SummaryData } from "./types";
+import type {
+  BootstrapData,
+  DeadlineTaskData,
+  RangeData,
+  RequestListData,
+  SummaryData,
+} from "./types";
 
 /**
  * The schedule screen (Issue #34): pick a view, move through its
@@ -98,6 +105,7 @@ const SIDEBAR_RAIL_KEY = "schedule.sidebarRail";
 const SIDEBAR_ITEM_IDS = [
   "period",
   "undo",
+  "tasks",
   "duties",
   "pending",
   "publish",
@@ -109,6 +117,7 @@ type SidebarItemId = (typeof SIDEBAR_ITEM_IDS)[number];
 const SIDEBAR_ITEM_LABELS: Record<SidebarItemId, string> = {
   period: "期間の移動",
   undo: "元に戻す・やり直す",
+  tasks: "タスク",
   duties: "当番・競合",
   pending: "確認待ち",
   publish: "発行・印刷",
@@ -217,6 +226,15 @@ export function App({
   const [pendingEntryCount, setPendingEntryCount] = useState(0);
   const queueCountId = useId();
   const [myRequestsOpen, setMyRequestsOpen] = useState(false);
+  // The tasks (Issue #380): those due in the period, kept with the
+  // view they were read for, and the reader's own list — opened
+  // from the sidebar, or on one task from its line in the table.
+  const [deadlineTasks, setDeadlineTasks] = useState<{
+    viewId: string;
+    items: DeadlineTaskData[];
+  } | null>(null);
+  const [taskTick, setTaskTick] = useState(0);
+  const [tasksOpen, setTasksOpen] = useState<{ focusId: string | null } | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The button that opened the settings page (Issue #166): the
@@ -604,6 +622,28 @@ export function App({
     };
   }, [screenApi, bootstrap, reloadTick]);
 
+  // The tasks of the 〆切 column (Issue #380), read apart from the
+  // range: the server answers them for a staff view only. A failed
+  // read only leaves them off the table.
+  useEffect(() => {
+    if (!bootstrap || !view || view.audience !== "staff" || !screenApi.getDeadlineTasks) {
+      setDeadlineTasks(null);
+      return;
+    }
+    let cancelled = false;
+    screenApi
+      .getDeadlineTasks({ viewId: view.id, ...rangeFor(view, anchor) })
+      .then((result) => {
+        if (!cancelled) setDeadlineTasks({ viewId: view.id, items: result.items });
+      })
+      .catch(() => {
+        if (!cancelled) setDeadlineTasks(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [screenApi, bootstrap, view, anchor, reloadTick, taskTick]);
+
   // The confirmation queue's own waiting entries (the tentative
   // absences and provisional events), counted for its badge with
   // the requests (Issue #266 論点6): an Editor's and an Admin's
@@ -634,14 +674,20 @@ export function App({
     };
   }, [screenApi, bootstrap, reloadTick]);
 
+  // While another view's range loads, the last view's tasks never
+  // stand in its table.
+  const tableTasks =
+    deadlineTasks && deadlineTasks.viewId === range?.view.id ? deadlineTasks.items : null;
   const editor = useMemo<CellEditorContext>(
     () => ({
       api: screenApi,
       onSaved: () => setReloadTick((t) => t + 1),
       onUnauthorizedError: () => handleError(new UnauthorizedError()),
       ...(requestList ? { requests: requestList.items } : {}),
+      ...(tableTasks ? { tasks: tableTasks } : {}),
+      onOpenTask: (id) => setTasksOpen({ focusId: id }),
     }),
-    [screenApi, handleError, requestList],
+    [screenApi, handleError, requestList, tableTasks],
   );
   // The requests this reader may decide, for the 確認待ち
   // count (論点6 (a)): an Editor's count leaves the leave
@@ -1009,6 +1055,8 @@ export function App({
     // can edit, like the confirmation queue below: a reader
     // who only views never makes a change to walk back.
     undo: bootstrap.role === "Editor" || bootstrap.role === "Admin",
+    // Every member has tasks, a Viewer included (Issue #380).
+    tasks: Boolean(screenApi.getTasks),
     duties: Boolean(rowsLayout && range && view.audience === "staff"),
     // The confirmation queue is the editors' work list; the
     // same place in the sidebar is a Viewer's own requests
@@ -1102,6 +1150,18 @@ export function App({
               </button>
             </div>
           </div>
+        );
+      case "tasks":
+        return (
+          <button
+            key={id}
+            type="button"
+            className="btn sidebar-action"
+            onClick={() => setTasksOpen({ focusId: null })}
+          >
+            <NavIcon name="list" />
+            <span>タスク</span>
+          </button>
         );
       case "duties":
         return (
@@ -1313,6 +1373,19 @@ export function App({
               <NavIcon name="redo" />
             </button>
           </div>
+        );
+      case "tasks":
+        return (
+          <button
+            key={id}
+            type="button"
+            className="btn rail-btn"
+            aria-label="タスク"
+            onClick={() => setTasksOpen({ focusId: null })}
+            {...railTipProps("タスク")}
+          >
+            <NavIcon name="list" />
+          </button>
         );
       case "duties":
         return (
@@ -1857,6 +1930,16 @@ export function App({
             api={screenApi}
             onClose={() => setMyRequestsOpen(false)}
             onChanged={() => setReloadTick((t) => t + 1)}
+            onUnauthorizedError={() => handleError(new UnauthorizedError())}
+          />
+        )}
+        {tasksOpen && (
+          <TasksPanel
+            bootstrap={bootstrap}
+            api={screenApi}
+            focusId={tasksOpen.focusId}
+            onClose={() => setTasksOpen(null)}
+            onChanged={() => setTaskTick((t) => t + 1)}
             onUnauthorizedError={() => handleError(new UnauthorizedError())}
           />
         )}

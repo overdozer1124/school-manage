@@ -82,6 +82,7 @@ import type {
   SummaryData,
   ViewDefinitionData,
   ViewMonthNoteData,
+  TaskData,
 } from "./types";
 
 /**
@@ -4053,7 +4054,91 @@ export function createDevApi(
       seed: options.seedRequests === true,
     }),
   );
+  Object.assign(
+    api,
+    createDevTaskMethods(
+      { userId: "dev-user", teacherId: "teacher-1", role: devRole },
+      async (viewId) =>
+        (await api.getBootstrap()).views.find((v) => v.id === viewId)?.audience === "staff",
+    ),
+  );
   return api;
+}
+
+// ---- tasks (Issue #380, dev fixtures) ----------------------------
+
+/** The fixture side of the tasks: a store per adapter instance,
+ *  empty at first, holding the fixture person's tasks and their own
+ *  completion under the server's rules. */
+function createDevTaskMethods(
+  reader: { userId: string; teacherId: string; role: string },
+  isStaffView: (viewId: string) => Promise<boolean>,
+): Partial<ScheduleApi> {
+  let seq = 0;
+  let tasks: TaskData[] = [];
+  const dueKey = (t: TaskData) => `${t.dueDate} ${t.dueTime ?? "99:99"}`;
+  const sorted = () => [...tasks].sort((a, b) => (dueKey(a) < dueKey(b) ? -1 : 1));
+  const find = (id: string) => {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) throw new ApiError(404, "タスクが見つかりません");
+    return task;
+  };
+  return {
+    getTasks: async () => ({ items: structuredClone(sorted()) }),
+    getDeadlineTasks: async ({ viewId, from, to, sharedOnly }) => ({
+      items: (await isStaffView(viewId))
+        ? sorted()
+            .filter((t) => t.dueDate >= from && t.dueDate <= to)
+            .filter((t) => !sharedOnly || t.scope === "shared")
+            .map(({ id, scope, title, dueDate, dueTime, completedAt }) => ({
+              id,
+              scope,
+              title,
+              dueDate,
+              dueTime,
+              done: !sharedOnly && completedAt !== null,
+            }))
+        : [],
+    }),
+    createTask: async (input) => {
+      const task: TaskData = {
+        ...input,
+        id: `dev-task-${++seq}`,
+        title: input.title.trim(),
+        creatorTeacherId: reader.teacherId,
+        mine: true,
+        completedAt: null,
+        canManage: true,
+        revision: 1,
+      };
+      tasks.push(task);
+      return structuredClone(task);
+    },
+    updateTask: async ({ id, revision, ...fields }) => {
+      const task = find(id);
+      if (task.revision !== revision) {
+        throw new ApiError(409, "ほかの画面で先に変更されました。今の内容を確かめてください");
+      }
+      Object.assign(task, fields, { revision: revision + 1 });
+      return structuredClone(task);
+    },
+    deleteTask: async ({ id }) => {
+      find(id);
+      tasks = tasks.filter((t) => t.id !== id);
+      return { deleted: true };
+    },
+    setTaskDone: async ({ id, done }) => {
+      const task = find(id);
+      task.completedAt = done ? (task.completedAt ?? new Date().toISOString()) : null;
+      return structuredClone(task);
+    },
+    getTaskProgress: async ({ id }) => ({
+      members: [
+        { userId: reader.userId, name: "田中先生", completedAt: find(id).completedAt },
+        { userId: "dev-colleague", name: "佐藤先生", completedAt: null },
+      ],
+    }),
+  };
 }
 
 // ---- public-view tokens (Issue #41, dev fixtures) ----------------

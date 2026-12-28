@@ -259,6 +259,16 @@ const ACTION_NAMES = [
   "rejectRequest",
   "revertRequestDecision",
   "checkRequestDuplicate",
+  // Issue #380: the members' tasks — one's own list, the 〆切
+  // column's lines, the writes, one's own completion, and a shared
+  // task's completion by everyone.
+  "getTasks",
+  "getDeadlineTasks",
+  "createTask",
+  "updateTask",
+  "deleteTask",
+  "setTaskDone",
+  "getTaskProgress",
 ] as const;
 
 /** The public viewing reads (Issue #41): the whole allowlist of

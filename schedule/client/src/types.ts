@@ -538,6 +538,36 @@ export interface RequestListData {
   visibility: RequestVisibilityData;
 }
 
+/** One task (Issue #380), as the server shows it to this reader:
+ *  their own personal task, or a shared one. */
+export interface TaskData {
+  id: string;
+  scope: "personal" | "shared";
+  title: string;
+  dueDate: string;
+  /** HH:MM, or null when the deadline names the day alone. */
+  dueTime: string | null;
+  memo: string | null;
+  creatorTeacherId: string | null;
+  mine: boolean;
+  /** When this reader finished it; null while they have not. */
+  completedAt: string | null;
+  /** This reader may change and delete it — and, for a shared
+   *  task, see everyone's completion. */
+  canManage: boolean;
+  revision: number;
+}
+
+/** A task as the 〆切 column draws it. */
+export type DeadlineTaskData = Pick<TaskData, "id" | "scope" | "title" | "dueDate" | "dueTime"> & {
+  done: boolean;
+};
+
+/** Everyone's completion of one shared task. */
+export interface TaskProgressData {
+  members: { userId: string; name: string; completedAt: string | null }[];
+}
+
 /**
  * One standard-setup application's result (Issue #159): what the
  * application inserted, and the standard pieces it skipped

@@ -321,7 +321,7 @@ describe("the left sidebar (Issue #176)", () => {
     }
     expect(screen.getByRole("button", { name: /^当番・競合/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "所属の管理" })).toBeInTheDocument();
-    expect(sidebarItemTexts()).toHaveLength(7);
+    expect(sidebarItemTexts()).toHaveLength(8);
     localStorage.clear();
   });
 
@@ -338,6 +338,7 @@ describe("the left sidebar (Issue #176)", () => {
     expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
       "undo",
       "period",
+      "tasks",
       "duties",
       "pending",
       "publish",
@@ -359,7 +360,7 @@ describe("the left sidebar (Issue #176)", () => {
     localStorage.setItem("schedule.sidebarOrder", JSON.stringify(["settings", "bogus", "view"]));
     await openApp();
     const texts = sidebarItemTexts();
-    expect(texts).toHaveLength(7);
+    expect(texts).toHaveLength(8);
     expect(texts[0]).toContain("設定");
     // The ids the save predates stand after the saved ones —
     // except the undo pair, which a save without it gets in
@@ -368,12 +369,13 @@ describe("the left sidebar (Issue #176)", () => {
     // the appended period move (Issue #243).
     expect(texts[1]).toContain("元に戻す");
     expect(texts[2]).toContain("期間");
-    expect(texts[6]).toContain("所属の管理");
+    expect(texts[7]).toContain("所属の管理");
     // The insert is written back, so it happens only once.
     expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
       "settings",
       "undo",
       "period",
+      "tasks",
       "duties",
       "pending",
       "publish",
@@ -389,7 +391,7 @@ describe("the left sidebar (Issue #176)", () => {
     localStorage.setItem("schedule.sidebarOrder", JSON.stringify(["settings", "duties", "period"]));
     await openApp();
     const texts = sidebarItemTexts();
-    expect(texts).toHaveLength(7);
+    expect(texts).toHaveLength(8);
     expect(texts[0]).toContain("設定");
     expect(texts[1]).toContain("当番");
     expect(texts[2]).toContain("期間");
@@ -399,6 +401,7 @@ describe("the left sidebar (Issue #176)", () => {
       "duties",
       "period",
       "undo",
+      "tasks",
       "pending",
       "publish",
       "members",
@@ -420,6 +423,7 @@ describe("the left sidebar (Issue #176)", () => {
     expect(rowLabels).toEqual([
       "期間の移動",
       "元に戻す・やり直す",
+      "タスク",
       "当番・競合",
       "確認待ち",
       "発行・印刷",
@@ -429,12 +433,13 @@ describe("the left sidebar (Issue #176)", () => {
     // Moving the one row moves both buttons together.
     fireEvent.click(screen.getByRole("button", { name: "元に戻す・やり直すを下へ" }));
     const after = sidebarItemTexts();
-    expect(after[1]).toContain("当番");
+    expect(after[1]).toContain("タスク");
     expect(after[2]).toContain("元に戻す");
     expect(JSON.parse(localStorage.getItem("schedule.sidebarOrder") ?? "[]")).toEqual([
       "period",
-      "duties",
+      "tasks",
       "undo",
+      "duties",
       "pending",
       "publish",
       "settings",
@@ -452,7 +457,7 @@ describe("the left sidebar (Issue #176)", () => {
     );
     await openApp();
     const texts = sidebarItemTexts();
-    expect(texts).toHaveLength(7);
+    expect(texts).toHaveLength(8);
     expect(texts[6]).toContain("元に戻す");
     localStorage.clear();
   });

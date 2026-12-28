@@ -3,7 +3,7 @@ import { Router, type Response } from "express";
 import { z } from "zod";
 import type { AuthConfig } from "../auth/config.js";
 import { AuthError } from "../auth/errors.js";
-import { requireSchoolAdmin } from "../auth/guards.js";
+import { requireMember, requireSchoolAdmin } from "../auth/guards.js";
 import type { AuthStore } from "../db/authStore.js";
 import {
   MembershipConflictError,
@@ -22,6 +22,11 @@ import type { Product, Role } from "../db/schema.js";
  * request can only ever reach the caller's school's memberships
  * (tenant isolation). Invitations carry no email sending: the
  * administrator passes the login URL to the invitee themselves.
+ *
+ * The one exception is GET /members/roster (Issue #380), open to
+ * every current member: who can use a product at the school, by
+ * person id and name alone — no address, role or status. Schedule
+ * needs it to tell a shared task's registrant who has not finished.
  */
 export interface MembersRouterDeps {
   config: AuthConfig;
@@ -104,6 +109,8 @@ const setRoleSchema = z.object({
   role: z.enum(["Admin", "Editor", "Viewer"]).nullable(),
 });
 
+const rosterQuerySchema = z.object({ product: z.enum(["schedule", "timetable"]) });
+
 const setTeacherSchema = z.object({
   teacherId: z.string().min(1).nullable(),
 });
@@ -117,6 +124,16 @@ export function createMembersRouter(deps: MembersRouterDeps): Router {
       const { claims } = await requireSchoolAdmin(deps, req);
       const items = await store.listMembers(claims.schoolId);
       res.json({ items });
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
+  router.get("/members/roster", async (req, res) => {
+    try {
+      const { claims } = await requireMember(deps, req);
+      const { product } = parseBody(rosterQuerySchema, req.query);
+      res.json({ items: await store.listRoster(claims.schoolId, product) });
     } catch (error) {
       handleError(res, error);
     }

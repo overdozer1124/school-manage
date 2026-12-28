@@ -84,7 +84,7 @@ describe("the staff-room board", () => {
     });
     await renderBoard("next", watched);
     await settle(BOARD_REFRESH_MS);
-    expect([...called].sort()).toEqual(["getBootstrap", "getRange"]);
+    expect([...called].sort()).toEqual(["getBootstrap", "getDeadlineTasks", "getRange"]);
   });
 
   it("draws an entry added since, on the next reading", async () => {

@@ -925,4 +925,74 @@ describe.skipIf(!url)("membership administration (Issue #128)", () => {
     );
     expect(enrolled.map((m) => m.schoolId)).toEqual([schoolA, schoolA, schoolA]);
   });
+
+  it("gives any member the roster: who can use a product today, by name alone (Issue #380)", async () => {
+    const admin = await adminCookieA();
+    const add = async (
+      email: string,
+      name: string,
+      extra: { roles?: { product: string; role: string }[]; startsOn?: string } = {},
+      approve = true,
+    ) => {
+      const invited = await request(
+        "POST",
+        "/platform/api/v1/members/invite",
+        { email, name, roles: [{ product: "schedule", role: "Viewer" }], ...extra },
+        { cookie: admin },
+      );
+      expect(invited.status).toBe(201);
+      const path = `/platform/api/v1/members/${invited.json.membershipId}`;
+      if (approve) {
+        expect((await request("POST", `${path}/approve`, {}, { cookie: admin })).status).toBe(200);
+      }
+      return path;
+    };
+    await db.insert(staffMembers).values({
+      schoolId: schoolA,
+      id: "roster-staff",
+      name: "名簿の名前",
+      shortName: "名簿",
+      sortOrder: 0,
+      revision: 1,
+      updatedBy: adminAPersonId,
+      updatedVia: "platform",
+    });
+    const linked = await add("roster-linked@example.jp", "登録名");
+    await request("PUT", `${linked}/teacher`, { teacherId: "roster-staff" }, { cookie: admin });
+    await add("roster-plain@example.jp", "名簿にない人");
+    await add("roster-invited@example.jp", "承認前の人", {}, false);
+    await add("roster-timetable@example.jp", "時間割だけの人", {
+      roles: [{ product: "timetable", role: "Editor" }],
+    });
+    await add("roster-future@example.jp", "来年度の人", { startsOn: "2099-04-01" });
+    const suspended = await add("roster-suspended@example.jp", "停止中の人");
+    await request("POST", `${suspended}/suspend`, {}, { cookie: admin });
+
+    const path = "/platform/api/v1/members/roster?product=schedule";
+    // A Viewer reads it, though the member list stays closed to them.
+    const viewer = await googleLogin("roster-plain@example.jp", "google-roster-plain");
+    const list = await request("GET", "/platform/api/v1/members", undefined, { cookie: viewer });
+    expect(list.status).toBe(403);
+    const roster = await request("GET", path, undefined, { cookie: viewer });
+    expect(roster.status).toBe(200);
+    const items = roster.json.items as unknown as Record<string, unknown>[];
+    for (const item of items) expect(Object.keys(item).sort()).toEqual(["name", "personId"]);
+    const names = items.map((i) => i["name"]);
+    expect(names).toContain("名簿の名前");
+    expect(names).toContain("名簿にない人");
+    for (const absent of ["登録名", "承認前の人", "時間割だけの人", "来年度の人", "停止中の人"]) {
+      expect(names).not.toContain(absent);
+    }
+
+    const adminB = await googleLogin(ADMIN_B, "google-admin-b");
+    const other = await request("GET", path, undefined, { cookie: adminB });
+    expect((other.json.items as unknown as { name: string }[]).map((i) => i.name)).not.toContain(
+      "名簿の名前",
+    );
+    expect((await request("GET", path)).status).toBe(401);
+    const unnamed = await request("GET", "/platform/api/v1/members/roster", undefined, {
+      cookie: viewer,
+    });
+    expect(unnamed.status).toBe(400);
+  });
 });
