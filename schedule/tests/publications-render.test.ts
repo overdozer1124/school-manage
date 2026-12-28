@@ -2355,3 +2355,91 @@ describe("a title's leading 【名前】 in the issued document (Issue #317)", (
     expect(calendarDayText(d, columns as never, rendered.context)).toContain("【佐藤】出張");
   });
 });
+
+describe("the month table's leaves gathered on paper (Issue #387)", () => {
+  const leave = (n: number, extra: Record<string, unknown> = {}) => ({
+    id: `leave-${n}`,
+    staffId: `s${n}`,
+    fromDate: "2026-11-16",
+    toDate: "2026-11-16",
+    kind: "leave",
+    subdivisionKey: "annual",
+    time: { kind: "all_day" },
+    ...extra,
+  });
+  const afternoon = { kind: "clock", startsAt: "13:25", endsAt: "16:40" };
+  const crowded = [
+    leave(1),
+    leave(2, { time: afternoon }),
+    leave(3, { textColor: "red" }),
+    leave(4, { time: afternoon }),
+    leave(5),
+  ];
+  const doc = (
+    absences: Record<string, unknown>[],
+    layout = "month_rows",
+    context: Record<string, unknown> = {},
+    columnExtra: Record<string, unknown> = {},
+  ) => {
+    const d = { ...day("2026-11-16"), absences: absences as never };
+    const base = input(layout, [d]);
+    const column = {
+      id: "col-leave",
+      sourceKind: "daily_item",
+      itemDefinitionId: "item-leave",
+      sort: 1,
+      ...columnExtra,
+    };
+    (base.range.view as unknown as { columns: unknown[] }).columns = [column];
+    Object.assign(base.context, {
+      itemDefinitions: [{ id: "item-leave", key: "leave", valueType: "event_list", options: [] }],
+      kindTemplates: [
+        {
+          key: "leave",
+          name: "休暇",
+          subjectKind: "absence",
+          kindCode: "leave",
+          displaySource: "person",
+        },
+      ],
+      absenceSubdivisions: [{ code: "leave", key: "annual", label: "年休" }],
+      staff: ["出藤", "小山", "寺井", "江守", "吉村"].map((name, i) => ({ id: `s${i + 1}`, name })),
+      nameMarkStyle: "rounded",
+      ...context,
+    });
+    const html = renderPublicationDocument(base);
+    const lines = [...html.matchAll(/<div class="entry-line[^"]*">(.*?)<\/div>/g)].map((m) =>
+      (m[1] as string).replace(/<[^>]+>/g, ""),
+    );
+    return { html, lines, text: cellText(d, column as never, [column] as never, base.context) };
+  };
+
+  it("prints one line a time and classification, with or without the span drawing", () => {
+    for (const context of [{}, { spanStyle: "line" }]) {
+      const { html, lines } = doc(crowded, "month_rows", context);
+      expect(lines).toEqual(["13:25〜16:40 小山・江守（年休）", "出藤・寺井・吉村 年休1日"]);
+      expect(html.match(/<span class="name-mark name-mark-rounded">/g)).toHaveLength(5);
+      // A name keeps its own colour; the shared words stay plain.
+      expect(html).toContain('<span class="leave-name entry-color-red">');
+      expect(html).not.toContain('leave-gathered entry-color-red"');
+    }
+  });
+
+  it("keeps the compared text one line a leave", () => {
+    expect(doc(crowded).text.split("\n")).toEqual([
+      "13:25〜16:40 小山（年休）",
+      "13:25〜16:40 江守（年休）",
+      "出藤 年休1日",
+      "寺井 年休1日",
+      "吉村 年休1日",
+    ]);
+  });
+
+  it("changes neither a day of two leaves nor the other tables", () => {
+    expect(doc([leave(1), leave(3)]).lines).toEqual(["出藤 年休1日", "寺井 年休1日"]);
+    expect(doc(crowded, "week_rows").lines).toHaveLength(5);
+    expect(doc(crowded, "month_rows", {}, { verticalWriting: true }).html).not.toContain(
+      '<div class="entry-line leave-gathered',
+    );
+  });
+});

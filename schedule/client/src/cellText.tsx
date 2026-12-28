@@ -186,6 +186,65 @@ export function splitEntryTime(text: string): {
   };
 }
 
+/** A line's leading time in its column, a range in two boxes. */
+function EntryTime({ split }: { split: NonNullable<ReturnType<typeof splitEntryTime>> }) {
+  return (
+    <span className="entry-time">
+      <span className="entry-time-start">{split.timeStart}</span>
+      {split.timeEnd !== null && <span className="entry-time-end">{split.timeEnd}</span>}
+    </span>
+  );
+}
+
+/**
+ * The leaves of one time and classification in one line (Issue
+ * #387): 「12:55〜16:40 小山・江守 年休⑤」. The time and the
+ * classification are written once, in their usual places; each name
+ * is the caller's own node, so it keeps its frame and its press.
+ */
+export function GatheredLeaveText({
+  time,
+  label,
+  bracketed,
+  names,
+}: {
+  time: string;
+  label: string;
+  bracketed: boolean;
+  names: ReactNode[];
+}) {
+  const line = (
+    <>
+      {names.map((name, i) => (
+        <Fragment key={i}>
+          {i > 0 && "・"}
+          {name}
+        </Fragment>
+      ))}
+      {label !== "" && (
+        <>
+          {!bracketed && " "}
+          <span className="leave-label">{bracketed ? `（${label}）` : label}</span>
+        </>
+      )}
+    </>
+  );
+  // The same split as a single line's, on the time alone.
+  const split = splitEntryTime(`${time}＿`);
+  if (!split)
+    return (
+      <>
+        {time}
+        {line}
+      </>
+    );
+  return (
+    <span className="entry-timed">
+      <EntryTime split={split} /> <span className="entry-title">{line}</span>
+    </span>
+  );
+}
+
 /**
  * An entry line with its leading time set apart: the time is
  * drawn quieter and in even-width figures, in a column of one
@@ -225,10 +284,7 @@ export function EntryText({
     );
   return (
     <span className="entry-timed">
-      <span className="entry-time">
-        <span className="entry-time-start">{split.timeStart}</span>
-        {split.timeEnd !== null && <span className="entry-time-end">{split.timeEnd}</span>}
-      </span>{" "}
+      <EntryTime split={split} />{" "}
       {badge ? (
         <>
           <BadgeMark badge={badge} />{" "}

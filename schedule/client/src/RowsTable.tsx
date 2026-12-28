@@ -358,6 +358,7 @@ export function RowsTable({
                     drag={drag}
                     showEventTime={showEventTimeOf(range.view)}
                     spanCell={spanPlans?.get(column.id)?.[index]}
+                    gatherLeaves={range.view.layout === "month_rows"}
                     columnWidth={
                       // The width the column stands at, as the
                       // heading above is judged by (Issue #241
@@ -533,6 +534,7 @@ export function TableBodyCell({
   showEventTime,
   columnWidth,
   spanCell,
+  gatherLeaves,
   active,
   seedText,
   onActivate,
@@ -557,6 +559,8 @@ export function TableBodyCell({
    *  rows tables; undefined (the year table, the day detail, the
    *  two-column table) keeps every line on its day. */
   spanCell?: SpanCellModel | undefined;
+  /** The month table alone gathers its leaves (Issue #387). */
+  gatherLeaves?: boolean | undefined;
   /** The table's editor context, or undefined for a read-only
    *  table (declared as a plain union, not an optional prop:
    *  the tables always pass it, undefined included). */
@@ -901,11 +905,11 @@ export function TableBodyCell({
       showEventTime,
     };
     if (column.sourceKind === "event_category")
-      return <EntryCell {...cellProps} spanCell={spanCell} />;
+      return <EntryCell {...cellProps} spanCell={spanCell} gatherLeaves={gatherLeaves} />;
     if (column.sourceKind === "daily_item") {
       const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
       return item?.valueType === "event_list" ? (
-        <EntryCell {...cellProps} spanCell={spanCell} />
+        <EntryCell {...cellProps} spanCell={spanCell} gatherLeaves={gatherLeaves} />
       ) : (
         <DailyCell {...cellProps} />
       );
