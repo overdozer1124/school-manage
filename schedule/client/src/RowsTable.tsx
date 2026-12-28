@@ -11,7 +11,8 @@ import {
   VerticalParts,
 } from "./cellText";
 import {
-  columnMayStandNarrow,
+  columnPadsNarrow,
+  columnStandsVertical,
   dateColumnWidthOf,
   dutyStandsTight,
   headedColumnWidths,
@@ -283,9 +284,18 @@ export function RowsTable({
                     // A column that may stand narrow (Issue
                     // #241) keeps its cells' side padding
                     // narrow too, and a vertical column's
-                    // heading stands upright with its values.
-                    columnMayStandNarrow(column, bootstrap.itemDefinitions) ? "col-narrow" : "",
-                    column.verticalWriting ? "col-vertical" : "",
+                    // heading stands upright with its values —
+                    // a narrowed duty column's too (Issue #384).
+                    columnPadsNarrow(
+                      column,
+                      colWidths?.[columnIndex] ?? null,
+                      bootstrap.itemDefinitions,
+                    )
+                      ? "col-narrow"
+                      : "",
+                    columnStandsVertical(column, colWidths?.[columnIndex] ?? null)
+                      ? "col-vertical"
+                      : "",
                   ]
                     .filter(Boolean)
                     .join(" ") || undefined
@@ -550,8 +560,9 @@ export function TableBodyCell({
    *  layout, its distributed width — or null while it has
    *  none (declared as a plain union, not an optional prop:
    *  the tables always pass it, undefined included). A duty
-   *  cell reads it to stand its holders tight in a column too
-   *  narrow for their full-size stand (Issue #241 re-review). */
+   *  cell reads it to stand its holders upright in a narrowed
+   *  column (Issue #384), and tight in one too narrow for their
+   *  full-size stand (Issue #241 re-review). */
   columnWidth: number | null | undefined;
   /** The cell's share of the span drawing (Issue #267), from the
    *  rows tables; undefined (the year table, the day detail, the
@@ -601,6 +612,11 @@ export function TableBodyCell({
       />
     );
   };
+
+  // Whether the cell's values stand upright at the width its
+  // column stands at: the column's own setting, or a duty column
+  // narrowed under the shared floor (Issue #384).
+  const standsVertical = columnStandsVertical(column, columnWidth ?? null);
 
   // A duty cell in vertical writing (Issue #241): the holders
   // stand as upright strips side by side — the afternoon
@@ -652,7 +668,7 @@ export function TableBodyCell({
   // a month not yet assigned does not fill the column with
   // alarms and the real overlaps keep standing out.
   const renderDutyCell = () => {
-    if (column.verticalWriting) return renderDutyCellVertical();
+    if (standsVertical) return renderDutyCellVertical();
     return dutyCellLines(day, column, bootstrap, conflicts).map((line, i) => {
       const unassigned = line.assignmentId === null;
       return (
@@ -936,7 +952,7 @@ export function TableBodyCell({
   // The span drawing's room (Issue #267): the cell keeps its
   // lanes' width on its left edge, and 案B its frame's least
   // height.
-  const narrow = columnMayStandNarrow(column, bootstrap.itemDefinitions);
+  const narrow = columnPadsNarrow(column, columnWidth ?? null, bootstrap.itemDefinitions);
   const spanProps = spanCellProps(spanCell, narrow ? "3px" : "10px");
   const classNames = [
     spanProps?.className ?? "",
@@ -946,8 +962,8 @@ export function TableBodyCell({
     // A column that may stand narrow (Issue #241) keeps its
     // cells' side padding narrow too, so the width the person
     // set is the width the value gets.
-    columnMayStandNarrow(column, bootstrap.itemDefinitions) ? "col-narrow" : "",
-    column.verticalWriting ? "col-vertical" : "",
+    narrow ? "col-narrow" : "",
+    standsVertical ? "col-vertical" : "",
   ]
     .filter(Boolean)
     .join(" ");

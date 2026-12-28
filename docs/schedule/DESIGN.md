@@ -236,7 +236,7 @@ School（学校テナント）
 | テーブル | 主要カラム | 説明 |
 |---|---|---|
 | `view_definitions` | id PK, school_id FK, name（職員用月表/生徒用月表/年間表/部活動表…）, **layout**（標準レイアウト5種＋拡張：§4.8.1 のカタログから選択）, layout_params_json（週の開始曜日、表示日数、時間軸の範囲などレイアウト固有のパラメータ）, audience（`staff`／`family`／`public`。§4.8.3）, period_scope（週/2週間/月/年） | 見せ方の定義。データを持たない |
-| `view_columns` | id PK, view_definition_id FK, source_kind（`event_category`/`daily_item`/`duty`/`day_attribute`）, item_definition_id / duty_definition_id nullable, target_group_id nullable（学年別に展開するか）, **group_same_values**（対象別の値が同じ場合にグループ化して表示するか。§4.8.2）, width_hint, sort | ビューの列構成。バス列の無いビュー、会議列だけのビュー、部別転置ビューはすべてこの組み替えで作る。転置（行＝部、列＝日）は拡張レイアウト layout=transposed ＋ target_group=部 で表現する |
+| `view_columns` | id PK, view_definition_id FK, source_kind（`event_category`/`daily_item`/`duty`/`day_attribute`）, item_definition_id / duty_definition_id nullable, target_group_id nullable（学年別に展開するか）, **group_same_values**（対象別の値が同じ場合にグループ化して表示するか。§4.8.2）, width_hint, vertical_writing, sort | ビューの列構成。width_hint は列の幅（px）で、下限は原則80。短い記号の項目の列、当番（duty）の列、縦書きにした日の種別などの列は24まで狭められる（Issue #241、#384）。当番の列は縦書きにしていなくても、幅が80未満のあいだは見出しと名前が縦書きになり、80以上に広げると横書きに戻る（画面・発行文書とも。Issue #384）。バス列の無いビュー、会議列だけのビュー、部別転置ビューはすべてこの組み替えで作る。転置（行＝部、列＝日）は拡張レイアウト layout=transposed ＋ target_group=部 で表現する |
 | `publications` | id PK, school_id FK, view_definition_id FK, target_month / range, version_label（例「5月18日修正」）, published_at, published_by, snapshot_note | 公開・改訂の履歴。ファイル差し替え運用（改訂版PDF）だったものを、版として追えるようにする |
 
 ### 4.8.1 標準レイアウトカタログ（2026-11-05、荒木の指定で確定）

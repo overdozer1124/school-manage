@@ -2,7 +2,8 @@ import { Fragment, useRef, type CSSProperties } from "react";
 import { COL_HEAD_CLASS, COL_HEAD_LABEL_CLASS, useHeadingFit } from "./headingFit";
 import type { CellEditorContext } from "./cells";
 import {
-  columnMayStandNarrow,
+  columnPadsNarrow,
+  columnStandsVertical,
   columnsUseFixedLayout,
   dateColumnWidthOf,
   effectiveColumnWidth,
@@ -172,10 +173,16 @@ export function YearTable({
                         className={
                           [
                             COL_HEAD_CLASS,
-                            columnMayStandNarrow(column, bootstrap.itemDefinitions)
+                            columnPadsNarrow(
+                              column,
+                              colWidths?.[i] ?? width,
+                              bootstrap.itemDefinitions,
+                            )
                               ? "col-narrow"
                               : "",
-                            column.verticalWriting ? "col-vertical" : "",
+                            columnStandsVertical(column, colWidths?.[i] ?? width)
+                              ? "col-vertical"
+                              : "",
                           ]
                             .filter(Boolean)
                             .join(" ") || undefined

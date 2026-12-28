@@ -1335,7 +1335,8 @@ function cellHtml(
     return joinedCellHtml(day, column, ctx);
   }
   if (column.sourceKind === "duty") {
-    if (column.verticalWriting) return verticalHtml(dutyVerticalParts(day, column, ctx), true);
+    if (dutyStandsVerticalOnPaper(column))
+      return verticalHtml(dutyVerticalParts(day, column, ctx), true);
     return dutyLines(day, column, ctx)
       .map((line) => `<div>${esc(line)}</div>`)
       .join("");
@@ -1794,9 +1795,24 @@ function narrowEntryColumnIds(
   return narrow;
 }
 
+/** The width under which a narrowed column turns upright on
+ *  paper: the screens' shared floor (COLUMN_WIDTH_FLOOR,
+ *  client/src/columnWidth.ts), kept the same here. */
+const UPRIGHT_UNDER_PX = 80;
+
+/** Whether a duty column's holders stand in vertical writing on
+ *  paper — the screens' rule (columnStandsVertical, Issue #384):
+ *  a column put in vertical writing, or one a person has
+ *  narrowed under the shared floor. */
+function dutyStandsVerticalOnPaper(column: ViewColumnRow): boolean {
+  if (column.verticalWriting) return true;
+  return column.widthHint != null && column.widthHint < UPRIGHT_UNDER_PX;
+}
+
 /** Whether a column's heading stands in vertical writing on
  *  paper — the screens' rule (Issue #241 論点2), in the
- *  renderer's own terms: a column in vertical writing, or a
+ *  renderer's own terms: a column in vertical writing, a
+ *  narrowed duty column with its holders (Issue #384), or a
  *  short-value column (○ × and one-letter codes, an item
  *  without targets or grade lunch) a person has narrowed under the shared
  *  floor of 80px. The heading stands upright so it still
@@ -1804,7 +1820,8 @@ function narrowEntryColumnIds(
  *  horizontal; widening the column stands it down again. */
 function headingStandsVerticalOnPaper(column: ViewColumnRow, ctx: PrintContext): boolean {
   if (column.verticalWriting) return true;
-  if (column.widthHint == null || column.widthHint >= 80) return false;
+  if (column.sourceKind === "duty") return dutyStandsVerticalOnPaper(column);
+  if (column.widthHint == null || column.widthHint >= UPRIGHT_UNDER_PX) return false;
   const item = ctx.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
   return (
     item !== undefined &&

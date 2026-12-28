@@ -2,7 +2,8 @@ import { useEffect, useId, useRef } from "react";
 import type { CellEditorContext } from "./cells";
 import {
   DATE_COLUMN_WIDTH,
-  columnMayStandNarrow,
+  columnPadsNarrow,
+  columnStandsVertical,
   columnsUseFixedLayout,
   effectiveColumnWidth,
   fixedColumnWidths,
@@ -165,10 +166,16 @@ export function DayDetail({
                       scope="col"
                       className={
                         [
-                          columnMayStandNarrow(column, bootstrap.itemDefinitions)
+                          columnPadsNarrow(
+                            column,
+                            colWidths?.[i] ?? width,
+                            bootstrap.itemDefinitions,
+                          )
                             ? "col-narrow"
                             : "",
-                          column.verticalWriting ? "col-vertical" : "",
+                          columnStandsVertical(column, colWidths?.[i] ?? width)
+                            ? "col-vertical"
+                            : "",
                         ]
                           .filter(Boolean)
                           .join(" ") || undefined

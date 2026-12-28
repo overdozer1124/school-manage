@@ -53,6 +53,7 @@ import {
   weekStartOf,
 } from "./lib";
 import { splitEntryTime } from "./cellText";
+import { columnStandsVertical } from "./columnWidth";
 import type {
   AbsenceSubdivisionData,
   AttachmentData,
@@ -1355,7 +1356,7 @@ function buildDevDocument(input: {
       : "";
   };
   const cellHtml = (day: RangeDayData, column: (typeof columns)[number]): string =>
-    column.verticalWriting
+    columnStandsVertical(column, column.widthHint)
       ? verticalCellHtml(day, column)
       : cellLines(day, column)
           .map((line) =>
@@ -1377,10 +1378,11 @@ function buildDevDocument(input: {
   const publishedText = input.publishedAt.toLocaleString("ja-JP");
   // Whether a heading stands upright, the server renderer's
   // rule in its own terms (Issue #241 re-review): a column in
-  // vertical writing, or a short-value column narrowed under
-  // the shared floor — not the vertical flag alone.
+  // vertical writing, a narrowed duty column (Issue #384), or
+  // a short-value column narrowed under the shared floor — not
+  // the vertical flag alone.
   const headingVertical = (column: (typeof columns)[number]): boolean => {
-    if (column.verticalWriting) return true;
+    if (columnStandsVertical(column, column.widthHint)) return true;
     if (column.widthHint == null || column.widthHint >= 80) return false;
     const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
     return (

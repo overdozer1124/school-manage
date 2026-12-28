@@ -261,6 +261,20 @@ describe("the popup's way in, by role and by screen", () => {
     expect(candidates).toHaveBeenCalledWith({ assignmentId: "as-pm" });
   });
 
+  it("opens from an upright name in a column only narrowed (Issue #384)", async () => {
+    const api = createDevApi();
+    const candidates = vi.spyOn(api, "getDutyChangeCandidates").mockResolvedValue(["teacher-3"]);
+    const range = halvesRange(false);
+    range.view.columns = range.view.columns.map((c) => ({ ...c, widthHint: 24 }));
+    render(<RowsTable bootstrap={DEV_BOOTSTRAP} range={range} editor={editorOf(api)} />);
+    const names = [...document.querySelectorAll<HTMLElement>(".v-strip .duty-holder")];
+    expect(names.map((n) => n.textContent)).toEqual(["佐藤先生", "田中先生"]);
+    expect(document.querySelector("tbody td")?.textContent).toBe("佐藤先生田中先生（交代）");
+    fireEvent.click(names[0] as HTMLElement);
+    expect(await screen.findByRole("dialog", { name: /（午後）の日番：佐藤先生/ })).toBe(popup());
+    expect(candidates).toHaveBeenCalledWith({ assignmentId: "as-pm" });
+  });
+
   it("over the day detail, Esc closes the popup alone", async () => {
     const range = halvesRange(false);
     const onClose = vi.fn();

@@ -1140,6 +1140,36 @@ describe("vertical writing in the issued document (Issue #241)", () => {
     );
   });
 
+  it.each([
+    [24, true],
+    [79, true],
+    [80, false],
+  ])(
+    "turns a duty column not in vertical writing by its width: %ipx (Issue #384)",
+    (w, upright) => {
+      const html = renderPublicationDocument(
+        docInput([
+          verticalColumn(
+            "col-duty",
+            "duty",
+            { dutyDefinitionId: "duty-day", verticalWriting: false, widthHint: w },
+            1,
+          ),
+        ]),
+      );
+      const strips =
+        '<td><span class="cell-vertical cell-vertical-duty"><span class="v-strip">松本</span><span class="v-strip">山田</span></span></td>';
+      const lines = "<td><div>午前 山田</div><div>午後 松本</div></td>";
+      expect(html).toContain(upright ? strips : lines);
+      expect(html).not.toContain(upright ? lines : strips);
+      expect(html).toContain(
+        upright
+          ? `<th scope="col" class="col-vertical" style="width:${w}px"><span class="v-head">日番</span></th>`
+          : `<th scope="col" style="width:${w}px">日番</th>`,
+      );
+    },
+  );
+
   it("stands a vertical daily value in a strip, and leaves a plain duty column horizontal", () => {
     const html = renderPublicationDocument(
       docInput([
