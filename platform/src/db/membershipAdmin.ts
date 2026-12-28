@@ -92,6 +92,12 @@ export interface MemberView {
   roles: MemberRoleView[];
 }
 
+/** One current member as a colleague may see them (Issue #380). */
+export interface RosterEntry {
+  personId: string;
+  name: string;
+}
+
 export interface InviteMemberInput {
   email: string;
   /** Display name for a person registered by this invite. An
@@ -112,6 +118,10 @@ export interface MembershipAdminStore {
     names: string[],
   ): Promise<{ id: string; name: string; shortName: string }[]>;
   listMembers(schoolId: string): Promise<MemberView[]>;
+  /** The people who can use a product at the school today: an
+   *  approved membership in its enrolment period, with a role in
+   *  the product. */
+  listRoster(schoolId: string, product: Product): Promise<RosterEntry[]>;
   inviteMember(
     actorPersonId: string,
     schoolId: string,
@@ -263,6 +273,40 @@ function assertNotLastAdmin(adminIds: Set<string>, membershipId: string): void {
 
 export function createMembershipAdminStore(db: Db): MembershipAdminStore {
   return {
+    async listRoster(schoolId, product) {
+      const rows = await db
+        .select({
+          personId: memberships.personId,
+          status: memberships.status,
+          startsOn: memberships.startsOn,
+          endsOn: memberships.endsOn,
+          displayName: persons.displayName,
+          staffName: staffMembers.name,
+          sortOrder: staffMembers.sortOrder,
+        })
+        .from(memberships)
+        .innerJoin(persons, eq(persons.id, memberships.personId))
+        .innerJoin(
+          productRoles,
+          and(eq(productRoles.membershipId, memberships.id), eq(productRoles.product, product)),
+        )
+        .leftJoin(
+          staffMembers,
+          and(
+            eq(staffMembers.schoolId, memberships.schoolId),
+            eq(staffMembers.id, memberships.teacherId),
+          ),
+        )
+        .where(eq(memberships.schoolId, schoolId))
+        // The staff master's own order; members without a staff
+        // record (nulls) come last.
+        .orderBy(asc(staffMembers.sortOrder), asc(persons.displayName), asc(memberships.personId));
+      const today = todayString();
+      return rows
+        .filter((row) => isMembershipCandidate(row, today))
+        .map((row) => ({ personId: row.personId, name: row.staffName ?? row.displayName }));
+    },
+
     async listMembers(schoolId) {
       const rows = await db
         .select()

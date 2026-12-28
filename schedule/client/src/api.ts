@@ -4,6 +4,7 @@ import type {
   ApplyRotationResultData,
   AttachmentData,
   BootstrapData,
+  DeadlineTaskData,
   DefinitionSetData,
   DutyAssignmentData,
   DutyChangeData,
@@ -37,6 +38,8 @@ import type {
   SummaryData,
   TargetGroupData,
   TargetRefData,
+  TaskData,
+  TaskProgressData,
   ViewColumnData,
   ViewDefinitionData,
   ViewMonthNoteData,
@@ -489,7 +492,25 @@ export interface ScheduleApi {
     reason: string | null;
   }): Promise<EntryRequestData>;
   revertRequestDecision?(input: { id: string; revision: number }): Promise<EntryRequestData>;
+  // Issue #380: the members' tasks, open to every role. Optional
+  // like the requests: an adapter without them offers no tasks.
+  getTasks?(): Promise<{ items: TaskData[] }>;
+  /** The tasks due in a period for a view's 〆切 column; empty for
+   *  any view but a staff one. */
+  getDeadlineTasks?(input: {
+    viewId: string;
+    from: string;
+    to: string;
+    sharedOnly?: boolean;
+  }): Promise<{ items: DeadlineTaskData[] }>;
+  createTask?(input: TaskFieldsInput & { scope: TaskData["scope"] }): Promise<TaskData>;
+  updateTask?(input: TaskFieldsInput & { id: string; revision: number }): Promise<TaskData>;
+  deleteTask?(input: { id: string; revision: number }): Promise<{ deleted: true }>;
+  setTaskDone?(input: { id: string; done: boolean }): Promise<TaskData>;
+  getTaskProgress?(input: { id: string }): Promise<TaskProgressData>;
 }
+
+export type TaskFieldsInput = Pick<TaskData, "title" | "dueDate" | "dueTime" | "memo">;
 
 export interface ScheduleApiOptions {
   /** Base of the action endpoints, relative to the page by default:
@@ -770,6 +791,13 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
       call<{ duplicate: EntryRequestDuplicateData | null }>("checkRequestDuplicate", input),
     rejectRequest: (input) => call<EntryRequestData>("rejectRequest", input),
     revertRequestDecision: (input) => call<EntryRequestData>("revertRequestDecision", input),
+    getTasks: () => call<{ items: TaskData[] }>("getTasks", {}),
+    getDeadlineTasks: (input) => call<{ items: DeadlineTaskData[] }>("getDeadlineTasks", input),
+    createTask: (input) => call<TaskData>("createTask", input),
+    updateTask: (input) => call<TaskData>("updateTask", input),
+    deleteTask: (input) => call<{ deleted: true }>("deleteTask", input),
+    setTaskDone: (input) => call<TaskData>("setTaskDone", input),
+    getTaskProgress: (input) => call<TaskProgressData>("getTaskProgress", input),
   };
 }
 

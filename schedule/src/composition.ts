@@ -15,6 +15,7 @@ import { createRoleAssignmentActions } from "./roles/actions.js";
 import { createStandardSetupActions } from "./standardSetup.js";
 import { createSummaryActions } from "./summary/actions.js";
 import { createSubdivisionRelayActions } from "./subdivisions/actions.js";
+import { createTaskActions } from "./tasks/actions.js";
 import { createViewActions } from "./views/actions.js";
 
 /** The database handle type, taken from createRangeActions so this
@@ -88,6 +89,10 @@ export function createScheduleActions(db: Db, platformClient: PlatformApiClient,
     // list), and the decisions, an approval making the entry
     // through the event relay above.
     ...createRequestActions(db, platformClient),
+    // Issue #380: the members' tasks. They are read by actions of
+    // their own and never join the range bundle, which the family
+    // tables, the public page and the issued documents share.
+    ...createTaskActions(db, platformClient),
   };
 }
 

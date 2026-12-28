@@ -187,6 +187,7 @@ type AuthContext = {
 | `event.write` | createEvent, updateEvent, deleteEvent, moveEvent | ○ | ○ | △自分が担当者の出張・研修・休暇だけ。登録は「仮」になる |
 | `event.confirm`（新設） | 仮の予定の確定 | ○ | ○ | － |
 | `request.decide`（2026-12-19 新設、Issue #266） | approveRequest, rejectRequest, revertRequestDecision, checkRequestDuplicate（要望の承認・却下と、その取り消し、重複の確認）。要望を出す・見る・取り下げるのは `view.read` | ○ | ○（休暇の要望は除く） | － |
+| `task.write`（2026-12-28 新設、Issue #380） | createTask, updateTask, deleteTask, setTaskDone, getTaskProgress（タスク。一覧と〆切の列の読み取り getTasks, getDeadlineTasks は `view.read`） | ○（ほかの人の自分のタスクは除く） | △自分のタスクと、自分が登録した共通タスクだけ。完了は誰でも自分の分だけ | △Editor と同じ（行事予定の DESIGN §4.7.4） |
 | `daily.write` | setDailyValue, moveDailyValues, setDayRecord | ○ | ○ | － |
 | `duty.write` | setDutyAssignment, previewRotation, applyRotation, applyDutyChange, waiveConflict | ○ | ○ | △自分の割当の交代の申し出だけ |
 | `import.events` | importEvents | ○ | ○ | － |
@@ -219,6 +220,9 @@ type AuthContext = {
 - 分類を返さない相手が休暇を保存しても、伏せた分類と自由記述は保存済みの値を引き継ぐ。分類を返す相手は分類を直せる。
 - 見せ方を切り替えると、すでにある休暇の見え方も変わる（設定の画面がそのことを知らせる）。
 - 集計・CSV 書き出し・テンプレートにも同じ規則を当てる。
+
+**メンバーの名簿（Issue #380、2026-12-28）**
+- 所属の一覧（`GET /platform/api/v1/members`）は学校の管理者だけのもののまま変えない。共通タスクの完了状況を登録した人（ビューアを含む）に見せるため、在籍中のメンバーなら読める `GET /platform/api/v1/members/roster?product=…` を別に置く。返すのは、その製品を今日使える人の ID と名前（教職員マスタに結び付いていればその名前）だけで、メールアドレス・役割・所属の状態は返さない。
 
 **未ログインの公開閲覧（保護者・児童生徒・地域）**
 - school-timetable の仕組み（`public_view_token`＋allowlist）に揃える。ただし行事予定では、**トークンを学校単位ではなくビュー単位にする**。ビューごとにトークンを分け、片方だけ無効化できるようにする（保護者用月表と生徒用月表は受け手が同じ family でも、ビューが別なのでトークンも別）。

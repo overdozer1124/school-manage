@@ -5,6 +5,7 @@ import {
   date,
   doublePrecision,
   foreignKey,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -1239,3 +1240,71 @@ export const entryRequests = pgTable(
 );
 
 export type EntryRequestRow = typeof entryRequests.$inferSelect;
+
+/**
+ * A task with a deadline (Issue #380, ODN's decisions of
+ * 2026-12-28). A "personal" task belongs to the member who
+ * registered it and is never shown to anyone else — an Admin
+ * included; a "shared" task is every member's. The scope is
+ * fixed when the task is made. Tasks are not events: they stay in
+ * this database, off the range bundle the family tables, the
+ * public page and the issued documents are drawn from.
+ */
+export const tasks = pgTable(
+  "tasks",
+  {
+    schoolId: text("school_id").notNull(),
+    id: text("id").notNull(),
+    /** "personal" or "shared". */
+    scope: text("scope").notNull(),
+    title: text("title").notNull(),
+    dueDate: date("due_date", { mode: "string" }).notNull(),
+    /** HH:MM, or null for a deadline that names the day alone. */
+    dueTime: text("due_time"),
+    memo: text("memo"),
+    /** The platform's person id of the member who registered it. */
+    createdBy: text("created_by").notNull(),
+    /** That member's staff id, when they have one: the screens
+     *  name them by it. */
+    creatorTeacherId: text("creator_teacher_id"),
+    revision: integer("revision").default(1).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.id] }),
+    index("tasks_school_due_idx").on(t.schoolId, t.dueDate),
+    check("tasks_scope_check", sql`${t.scope} in ('personal', 'shared')`),
+    check(
+      "tasks_due_time_check",
+      sql`${t.dueTime} is null or ${t.dueTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
+    ),
+  ],
+);
+
+export type TaskRow = typeof tasks.$inferSelect;
+
+/**
+ * One member's completion of one task (Issue #380): a row means
+ * done, and when. A shared task gathers one row per member who has
+ * finished it; deleting the task takes its rows with it.
+ */
+export const taskCompletions = pgTable(
+  "task_completions",
+  {
+    schoolId: text("school_id").notNull(),
+    taskId: text("task_id").notNull(),
+    userId: text("user_id").notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.taskId, t.userId] }),
+    foreignKey({
+      columns: [t.schoolId, t.taskId],
+      foreignColumns: [tasks.schoolId, tasks.id],
+      name: "task_completions_task_fk",
+    }).onDelete("cascade"),
+  ],
+);
+
+export type TaskCompletionRow = typeof taskCompletions.$inferSelect;

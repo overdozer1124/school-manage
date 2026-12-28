@@ -38,6 +38,11 @@ export const schedulePermissions = {
   // platform, which judges that write itself. A leave request
   // is narrowed further, to the Admin, inside the handler.
   "request.decide": ["Admin", "Editor"],
+  // Issue #380: every member registers tasks, personal and
+  // shared. Whose task may be changed — one's own, or a shared one
+  // by its registrant or an Admin — is enforced per row inside the
+  // handlers, as duty.write's Viewer restriction is.
+  "task.write": ["Admin", "Editor", "Viewer"],
 } as const satisfies PermissionTable;
 
 /** A schedule permission name: a key of the table above. */

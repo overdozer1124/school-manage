@@ -40,11 +40,13 @@ import {
   requestsForCell,
   type RequestFormTarget,
 } from "./requests";
+import { DeadlineTaskLine } from "./tasks";
 import {
   absenceDisplayEntries,
   absenceLineText,
   axisEntries,
   gradeStageGroups,
+  isDeadlineColumn,
   type GradeStageGroup,
   hasDailyBase,
   badgeDefinitionOf,
@@ -74,6 +76,7 @@ import {
 import type {
   BootstrapData,
   DailyValueData,
+  DeadlineTaskData,
   EntryRequestData,
   EventValueData,
   ItemDefinitionData,
@@ -154,6 +157,12 @@ export interface CellEditorContext {
    *  #266): their cells wear the request mark. Absent where the
    *  screen reads none. */
   requests?: EntryRequestData[];
+  /** The tasks due in the shown period (Issue #380): the 〆切
+   *  cells draw them under their entries. Absent on every table
+   *  but a staff one. */
+  tasks?: DeadlineTaskData[];
+  /** Opens a task in the reader's task list. */
+  onOpenTask?(id: string): void;
 }
 
 interface CellProps {
@@ -1277,6 +1286,12 @@ export function EntryCell({
   // request is never one of the cell's lines — only the mark
   // says it is there, for the readers the server sent it to.
   const cellRequests = requestsForCell(editor.requests, day.date, plan.templates);
+  // The day's tasks (Issue #380): lines of their own under the
+  // cell's entries, neither dragged nor reordered with them.
+  const cellTasks =
+    editor.tasks && isDeadlineColumn(column, bootstrap)
+      ? editor.tasks.filter((task) => task.dueDate === day.date)
+      : [];
   // A Viewer sends a request from the cell (論点2 (a)): every
   // kind the column offers — an event, or anyone's trip or
   // leave — not only the own absences they may enter directly.
@@ -1321,6 +1336,9 @@ export function EntryCell({
                 : null;
             })}
           {restEntries.map((entry) => renderLine(entry.kind, entry.record, entry.text, entry))}
+          {cellTasks.map((task) => (
+            <DeadlineTaskLine key={`task:${task.id}`} task={task} onOpen={editor.onOpenTask} />
+          ))}
         </ul>
         <RequestMark requests={cellRequests} onOpen={() => setRequestsOpen(true)} />
         {active && canRequest && (

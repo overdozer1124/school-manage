@@ -1809,6 +1809,23 @@ export function staffNameOf(bootstrap: BootstrapData, staffId: string): string {
   return bootstrap.masters.staff.find((s) => s.id === staffId)?.name ?? staffId;
 }
 
+/** Whether a column is the 〆切 column, where the tasks stand
+ *  (Issue #380): an event-list item under the deadline kind's
+ *  template, or — in a school that dropped the template — under the
+ *  kind's own key. */
+export function isDeadlineColumn(
+  column: Pick<ViewColumnData, "sourceKind" | "itemDefinitionId">,
+  bootstrap: Pick<BootstrapData, "itemDefinitions" | "kindTemplates">,
+): boolean {
+  if (column.sourceKind !== "daily_item") return false;
+  const item = bootstrap.itemDefinitions.find((i) => i.id === column.itemDefinitionId);
+  if (item?.valueType !== "event_list") return false;
+  return (
+    item.key === "deadline" ||
+    bootstrap.kindTemplates.some((t) => t.key === item.key && t.kindCode === "deadline")
+  );
+}
+
 /**
  * The absence kind template a provisional entry belongs to, if
  * the record is one (PR #75 review, 推奨 3): an entry typed into

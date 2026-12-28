@@ -24,11 +24,19 @@ import {
   entryBadgeIdOf,
   entryStyleClassName,
   entryStyleOf,
+  isDeadlineColumn,
   localToday,
   showEventTimeOf,
   weekdayLabel,
 } from "./lib";
-import type { BootstrapData, RangeData, RangeDayData, ViewColumnData } from "./types";
+import { DeadlineTaskLine } from "./tasks";
+import type {
+  BootstrapData,
+  DeadlineTaskData,
+  RangeData,
+  RangeDayData,
+  ViewColumnData,
+} from "./types";
 import "./board.css";
 
 /** How often the board reads everything again. */
@@ -42,6 +50,8 @@ interface BoardData {
   bootstrap: BootstrapData;
   /** Null when the school lists no table. */
   range: RangeData | null;
+  /** The shared tasks due in the days read. */
+  tasks: DeadlineTaskData[];
   loadedAt: Date;
 }
 
@@ -50,11 +60,14 @@ const systemNow = (): Date => new Date();
 /**
  * The staff-room board (Issue #372): one day of a table, as large
  * as the monitor allows, left standing all day. It is read-only
- * and makes only the two reads every staff table makes
- * (getBootstrap and getRange) with the signed-in person's own
- * session, so what it may show — a leave's hidden purpose above
+ * and makes only the reads every staff table makes (getBootstrap,
+ * getRange and the 〆切 column's tasks) with the signed-in person's
+ * own session, so what it may show — a leave's hidden purpose above
  * all — is decided by the server exactly as for the tables, and
- * the lines are built by the tables' own functions.
+ * the lines are built by the tables' own functions. Of the tasks
+ * (Issue #380) it asks for the shared ones alone: everyone in the
+ * room reads the monitor, so the signed-in person's own tasks have
+ * no place on it.
  *
  * It reads again every BOARD_REFRESH_MS and whenever the page
  * comes back into sight. A failed read keeps the last good day
@@ -103,9 +116,18 @@ export function BoardApp({
         if (range && mode === "next" && nextWorkingDay(range.days, from) === null) {
           range = await read(BOARD_LONG_READ_DAYS);
         }
+        const tasks =
+          range && api.getDeadlineTasks
+            ? await api.getDeadlineTasks({
+                viewId: range.view.id,
+                from: range.from,
+                to: range.to,
+                sharedOnly: true,
+              })
+            : { items: [] };
         if (outdated()) return;
         settled = turn;
-        setData({ bootstrap, range, loadedAt: now() });
+        setData({ bootstrap, range, tasks: tasks.items, loadedAt: now() });
         setFailure(null);
       } catch (cause) {
         if (outdated()) return;
@@ -177,6 +199,7 @@ export function BoardApp({
       <BoardDay
         bootstrap={data.bootstrap}
         range={range}
+        tasks={data.tasks.filter((task) => task.dueDate === day.date)}
         day={day}
         mode={mode}
         viewId={viewId}
@@ -194,6 +217,7 @@ export function BoardApp({
 function BoardDay({
   bootstrap,
   range,
+  tasks,
   day,
   mode,
   viewId,
@@ -203,6 +227,8 @@ function BoardDay({
 }: {
   bootstrap: BootstrapData;
   range: RangeData;
+  /** The day's shared tasks. */
+  tasks: DeadlineTaskData[];
   day: RangeDayData;
   mode: BoardMode;
   viewId: string | null;
@@ -219,7 +245,13 @@ function BoardDay({
     <section key={column.id} className={className} data-column-id={column.id}>
       <h2>{columnLabel(column, bootstrap)}</h2>
       <div className="board-value">
-        <BoardCell day={day} column={column} bootstrap={bootstrap} range={range} />
+        <BoardCell
+          day={day}
+          column={column}
+          bootstrap={bootstrap}
+          range={range}
+          tasks={isDeadlineColumn(column, bootstrap) ? tasks : []}
+        />
       </div>
     </section>
   );
@@ -292,11 +324,14 @@ function BoardCell({
   column,
   bootstrap,
   range,
+  tasks,
 }: {
   day: RangeDayData;
   column: ViewColumnData;
   bootstrap: BootstrapData;
   range: RangeData;
+  /** The day's shared tasks, for the 〆切 column alone. */
+  tasks: DeadlineTaskData[];
 }) {
   const empty = <span className="board-empty">—</span>;
   if (column.sourceKind === "day_attribute") return <>{dayAttributeText(day) || empty}</>;
@@ -327,7 +362,7 @@ function BoardCell({
     return <StyledPartsText parts={parts} lineBreak={column.lineBreakParts} />;
   }
   const lines = entryCellLines(day, column, bootstrap, showEventTimeOf(range.view));
-  if (lines.length === 0) return empty;
+  if (lines.length === 0 && tasks.length === 0) return empty;
   return (
     <ul>
       {lines.map((line, i) => (
@@ -341,6 +376,9 @@ function BoardCell({
             badge={badgeDefinitionOf(bootstrap, entryBadgeIdOf(line.record))}
           />
         </li>
+      ))}
+      {tasks.map((task) => (
+        <DeadlineTaskLine key={`task:${task.id}`} task={task} />
       ))}
     </ul>
   );
