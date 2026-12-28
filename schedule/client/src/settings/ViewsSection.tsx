@@ -6,10 +6,12 @@ import {
   clampColumnWidth,
   clampDateColumnWidth,
   dateColumnWidthOf,
+  effectiveColumnWidth,
   defaultDateColumnWidth,
   headingStandsVertical,
   minColumnWidth,
-  columnMayStandNarrow,
+  columnPadsNarrow,
+  columnStandsVertical,
 } from "../columnWidth";
 import { NavIcon } from "../NavIcon";
 import { EmptyState, Panel, ScreenHead, Switch, useListReturn } from "./ui";
@@ -279,6 +281,11 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
   const formHasDateColumn = form !== null && DATE_COLUMN_LAYOUTS.has(form.layout);
 
   const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(formOf(selected));
+
+  /** The width a column stands at in the preview: its set width
+   *  inside its bounds, or null while it has none. */
+  const previewWidthOf = (column: ViewColumnData): number | null =>
+    effectiveColumnWidth(column, formShowEventTime, items);
 
   const setColumnWidth = (index: number, widthHint: number | null) => {
     if (!form) return;
@@ -643,8 +650,10 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                           (Issue #241): the heading and the
                           values stand upright in vertical
                           strips on the rows tables and the
-                          publications. A duty or day column
-                          may then stand as narrow as 24px;
+                          publications. A day column may then
+                          stand as narrow as 24px, as a duty
+                          column may without it (Issue #384:
+                          narrowed, it turns by itself);
                           the event column and a free text
                           column keep their own width floors
                           either way (Issue #241 review). The
@@ -842,8 +851,10 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                             // The same side padding as the tables' own
                             // heading (Issue #271 review, MUST 3), so the
                             // preview's heading has the same room.
-                            columnMayStandNarrow(column, items) ? " col-narrow" : ""
-                          }${column.verticalWriting ? " col-vertical" : ""}`}
+                            columnPadsNarrow(column, previewWidthOf(column), items)
+                              ? " col-narrow"
+                              : ""
+                          }${columnStandsVertical(column, previewWidthOf(column)) ? " col-vertical" : ""}`}
                           title="ドラッグで並び替え"
                           {...columnDragProps(i)}
                         >
@@ -857,14 +868,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                             // with none stands at the automatic
                             // width the preview cannot measure,
                             // so it is judged by no width.
-                            column.widthHint == null
-                              ? null
-                              : clampColumnWidth(
-                                  column,
-                                  column.widthHint,
-                                  formShowEventTime,
-                                  items,
-                                ),
+                            previewWidthOf(column),
                             items,
                           ) ? (
                             <span className="v-head">{columnLabel(column, previewBootstrap)}</span>
@@ -883,7 +887,7 @@ export function ViewsSection({ ctx }: { ctx: SectionCtx }) {
                         <td>{day}</td>
                         {form.columns.map((column) => (
                           <td key={column.id}>
-                            {column.verticalWriting ? (
+                            {columnStandsVertical(column, previewWidthOf(column)) ? (
                               <VerticalParts parts={[sampleValue(column)]} />
                             ) : (
                               sampleValue(column)

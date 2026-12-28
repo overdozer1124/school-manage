@@ -635,6 +635,58 @@ describe("editing a narrow column (Issue #241 re-review)", () => {
   });
 });
 
+describe("a duty column narrowed without vertical writing (Issue #384)", () => {
+  const rangeAt = (widthHint: number) =>
+    rangeOf(viewWith([column("col-duty", "duty", 1, { dutyDefinitionId: "duty-day", widthHint })]));
+  const draws: [string, (range: RangeData) => void][] = [
+    ["rows table", (range) => void render(<RowsTable bootstrap={bootstrap} range={range} />)],
+    [
+      "year table",
+      (range) => void render(<YearTable bootstrap={bootstrap} range={{ ...range, days: [day] }} />),
+    ],
+    [
+      "day detail",
+      (range) =>
+        void render(<DayDetail bootstrap={bootstrap} range={range} day={day} onClose={() => {}} />),
+    ],
+  ];
+
+  it.each(draws)("stands the names and the heading upright under 80px: %s", (_, draw) => {
+    draw(rangeAt(79));
+    const cell = document.querySelector("td.col-vertical.col-narrow") as HTMLElement;
+    const strips = [...cell.querySelectorAll(".v-strip")].map((s) => s.textContent);
+    expect(strips).toEqual(["松本", "山田"]);
+    expect(document.querySelector("th.col-vertical.col-narrow .v-head")?.textContent).toBe("日番");
+  });
+
+  it.each(draws)("keeps the horizontal lines and the usual padding at 80px: %s", (_, draw) => {
+    draw(rangeAt(80));
+    expect(document.querySelector(".v-strip, .v-head, .col-vertical, .col-narrow")).toBeNull();
+    const lines = [...document.querySelectorAll(".duty-line")].map((l) => l.textContent);
+    expect(lines).toEqual(["午前 山田", "午後 松本"]);
+  });
+
+  it("keeps the overlap warning in its holder's strip, the pair tight at 24px", () => {
+    const range = rangeAt(24);
+    range.conflicts = [
+      {
+        kind: "absence",
+        date: "2026-11-16",
+        slot: "pm",
+        dutyDefinitionId: "duty-day",
+        assignmentId: "da-pm",
+        absenceKind: "business_trip",
+        certainty: "confirmed",
+      },
+    ] as unknown as RangeData["conflicts"];
+    render(<RowsTable bootstrap={bootstrap} range={range} />);
+    expect(document.querySelector("td .cell-vertical-tight")).not.toBeNull();
+    const strips = [...document.querySelectorAll("td .v-strip")].map((s) => s.textContent);
+    expect(strips[0]).toMatch(/^松本 ⚠ .*と重なっています$/);
+    expect(strips[1]).toBe("山田");
+  });
+});
+
 describe("the settings screen's vertical toggle (Issue #241)", () => {
   it("turns a column's vertical writing on and saves it with the view", async () => {
     const api = createDevApi();

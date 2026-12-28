@@ -48,10 +48,10 @@ import { zoomOf } from "./zoom";
  * Every other column's floor is 80px — except the columns
  * whose values are short (Issue #241): a daily item of
  * choices (○ × and one-letter codes, the mark columns) and
- * a duty or day column standing in vertical writing may go
- * down to 24px, the width of one character and the narrowed
- * cells' padding, so a month table can hold its mark columns
- * the way a spreadsheet does. The event column and a column
+ * a duty column (Issue #384), or a day column standing in
+ * vertical writing, may go down to 24px, the width of one
+ * character and the narrowed cells' padding, so a month table
+ * can hold its mark columns the way a spreadsheet does. The event column and a column
  * of free text keep their own floors even in vertical
  * writing (Issue #241 review): standing a line upright does
  * not shrink what the line needs, and prose cannot be
@@ -90,7 +90,9 @@ export function isShortValueItem(item: ItemDefinitionData | undefined): boolean 
 }
 
 /** Whether a column may stand at the narrow floor (Issue
- *  #241): a daily item of short choices, or a duty / day /
+ *  #241): a daily item of short choices, a duty column
+ *  whatever its writing (Issue #384 — narrowed, it stands its
+ *  holders upright by itself, columnStandsVertical), or a day /
  *  value column standing in vertical writing. The column's
  *  kind is judged before the vertical flag (Issue #241
  *  review): an event column keeps its own floor and a free
@@ -99,6 +101,7 @@ export function isShortValueItem(item: ItemDefinitionData | undefined): boolean 
  *  shrink what a line needs. */
 export function columnMayStandNarrow(column: ViewColumnData, items: ItemDefinitionData[]): boolean {
   if (column.sourceKind === "event_category") return false;
+  if (column.sourceKind === "duty") return true;
   if (column.sourceKind === "daily_item") {
     const item = items.find((i) => i.id === column.itemDefinitionId);
     if (isShortValueItem(item)) return true;
@@ -106,6 +109,39 @@ export function columnMayStandNarrow(column: ViewColumnData, items: ItemDefiniti
     return column.verticalWriting === true;
   }
   return column.verticalWriting === true;
+}
+
+/** Whether a column's values stand in vertical writing at the
+ *  width it stands at in the table being drawn: a column put in
+ *  vertical writing, or a duty column narrowed under the shared
+ *  floor (Issue #384). The boundary is that floor, 80px: until
+ *  Issue #384 no duty column in horizontal writing could stand
+ *  under it, so every width a school has already seen keeps its
+ *  horizontal lines, and it is the width at which a narrowed
+ *  column's heading turns (headingStandsVertical), so the
+ *  heading and the names turn together. It is judged by the
+ *  column, never by each name's length: a column mixing the two
+ *  writings would lose the strips' places (afternoon left,
+ *  morning right). A null width is the automatic layout, which
+ *  grows to fit its words. The issued document keeps the same
+ *  rule (publications/render.ts, dutyStandsVerticalOnPaper). */
+export function columnStandsVertical(column: ViewColumnData, width: number | null): boolean {
+  if (column.verticalWriting) return true;
+  return column.sourceKind === "duty" && width != null && width < COLUMN_WIDTH_FLOOR;
+}
+
+/** Whether a column's cells and heading keep the narrow side
+ *  padding (theme.css's .col-narrow): the columns that may stand
+ *  narrow — but a duty column only while its names stand
+ *  upright, so one at an ordinary width keeps the usual padding
+ *  (Issue #384). */
+export function columnPadsNarrow(
+  column: ViewColumnData,
+  width: number | null,
+  items: ItemDefinitionData[],
+): boolean {
+  if (column.sourceKind === "duty") return columnStandsVertical(column, width);
+  return columnMayStandNarrow(column, items);
 }
 
 /** The dated column's width in the fixed layout: the width
@@ -233,7 +269,8 @@ export function effectiveColumnWidth(
 }
 
 /** Whether a column's heading stands in vertical writing
- *  (Issue #241 論点2): a column put in vertical writing, or a
+ *  (Issue #241 論点2): a column whose values stand upright (a
+ *  narrowed duty column among them, Issue #384), or a
  *  short-value column a person has narrowed under the shared
  *  floor — its heading stands upright so it still reads at
  *  that width, while the column's values stay horizontal
@@ -249,7 +286,7 @@ export function headingStandsVertical(
   width: number | null,
   items: ItemDefinitionData[],
 ): boolean {
-  if (column.verticalWriting) return true;
+  if (columnStandsVertical(column, width)) return true;
   if (width == null || width >= COLUMN_WIDTH_FLOOR) return false;
   return isShortValueItem(items.find((i) => i.id === column.itemDefinitionId));
 }
@@ -307,8 +344,22 @@ export function fixedTableMinWidth(
   return total;
 }
 
-/** A column's least width as the table shows it: its floor,
- *  plus the room its cells keep for the span drawing (Issue
+/** The least width an unsized column is given: its floor — but
+ *  a duty column in horizontal writing keeps the shared floor
+ *  (Issue #384). It goes under it, and turns its names upright,
+ *  only when a person sets it so, never because another column
+ *  was sized. */
+function unsizedColumnFloor(
+  column: ViewColumnData,
+  showEventTime: boolean,
+  items: ItemDefinitionData[],
+): number {
+  if (column.sourceKind === "duty" && !column.verticalWriting) return COLUMN_WIDTH_FLOOR;
+  return minColumnWidth(column, showEventTime, items);
+}
+
+/** An unsized column's least width as the table shows it: its
+ *  floor, plus the room its cells keep for the span drawing (Issue
  *  #267 — the lanes on the cell's left edge, which the floor's
  *  time column and title floor still need beside them). */
 function shownColumnFloor(
@@ -317,7 +368,11 @@ function shownColumnFloor(
   items: ItemDefinitionData[],
   roomOf: (column: ViewColumnData) => number,
 ): number {
-  return minColumnWidth(column, showEventTime, items) + Math.max(0, Math.ceil(roomOf(column)));
+  return unsizedColumnFloor(column, showEventTime, items) + spanRoom(column, roomOf);
+}
+
+function spanRoom(column: ViewColumnData, roomOf: (column: ViewColumnData) => number): number {
+  return Math.max(0, Math.ceil(roomOf(column)));
 }
 
 /** A column's width as the fixed table shows it: a handed
@@ -335,10 +390,11 @@ function shownColumnWidth(
   items: ItemDefinitionData[],
   roomOf: (column: ViewColumnData) => number,
 ): number {
-  const floor = shownColumnFloor(column, showEventTime, items, roomOf);
-  return width == null
-    ? floor
-    : Math.max(floor, clampColumnWidth(column, width, showEventTime, items));
+  if (width == null) return shownColumnFloor(column, showEventTime, items, roomOf);
+  return Math.max(
+    minColumnWidth(column, showEventTime, items) + spanRoom(column, roomOf),
+    clampColumnWidth(column, width, showEventTime, items),
+  );
 }
 
 /** The width each column of a fixed-layout table stands at,
@@ -557,8 +613,9 @@ export function useDateColumnResize(storedWidth: number, resize: ColumnResizeCon
  * on the move, for the cursor. `needs` is the width each
  * heading that stands across needs (Issue #356): the drag starts
  * from the width the column is shown at and stops at the
- * heading's need — except a short-value column, which may go on
- * down to the width where its heading stands upright.
+ * heading's need — except a short-value or a duty column (Issue
+ * #384), which may go on down to the width where its heading
+ * stands upright.
  */
 export function useColumnResize(
   columns: ViewColumnData[],
@@ -619,7 +676,10 @@ export function useColumnResize(
       need,
       widthOf(column) ?? (head ? head.clientWidth : minColumnWidth(column, showEventTime, items)),
     );
-    const least = isShortValueItem(items.find((i) => i.id === column.itemDefinitionId)) ? 0 : need;
+    const turnsUpright =
+      column.sourceKind === "duty" ||
+      isShortValueItem(items.find((i) => i.id === column.itemDefinitionId));
+    const least = turnsUpright ? 0 : need;
     const clamp = (width: number) =>
       Math.max(least, clampColumnWidth(column, width, showEventTime, items));
     dragRef.current = {

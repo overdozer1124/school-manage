@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import {
+  columnPadsNarrow,
+  columnStandsVertical,
   clampColumnWidth,
   columnsUseFixedLayout,
   effectiveColumnWidth,
@@ -250,10 +252,10 @@ describe("the narrow floor and vertical writing (Issue #241)", () => {
   const lunch = column("col-lunch", "daily_item", 2, { itemDefinitionId: "item-lunch" });
   const duty = column("col-duty", "duty", 3, { dutyDefinitionId: "duty-day" });
 
-  it("floors a short-value column and a vertical column at 24, and nothing else", () => {
-    // A duty column stands at the shared floor until it is
-    // put in vertical writing; then it may stand narrow too.
-    expect(minColumnWidth(duty, true, items)).toBe(80);
+  it("floors a short-value, a duty and a vertical column at 24, and nothing else", () => {
+    // A duty column may stand narrow whatever its writing: it
+    // turns its names upright by itself (Issue #384).
+    expect(minColumnWidth(duty, true, items)).toBe(24);
     expect(minColumnWidth({ ...duty, verticalWriting: true }, true, items)).toBe(24);
     // A free-text item's column keeps the shared floor, so
     // prose cannot be crushed a character at a time.
@@ -366,6 +368,60 @@ describe("the floors against vertical writing and stored widths (Issue #241 revi
     // heading up.
     expect(headingStandsVertical({ ...duty, verticalWriting: true }, null, items)).toBe(true);
     expect(headingStandsVertical(events, 30, items)).toBe(false);
+  });
+});
+
+describe("a duty column narrowed without vertical writing (Issue #384)", () => {
+  const duty = column("col-duty", "duty", 2, { dutyDefinitionId: "duty-day" });
+  const events = column("col-events", "event_category", 1, { widthHint: 200 });
+
+  it("turns upright under 80px, its heading and padding with it, and back at 80", () => {
+    for (const [width, upright] of [
+      [24, true],
+      [79, true],
+      [80, false],
+      [120, false],
+      [null, false],
+    ] as const) {
+      expect(columnStandsVertical(duty, width)).toBe(upright);
+      expect(headingStandsVertical(duty, width, items)).toBe(upright);
+      expect(columnPadsNarrow(duty, width, items)).toBe(upright);
+    }
+    expect(columnStandsVertical({ ...duty, verticalWriting: true }, 200)).toBe(true);
+    // The rule is the duty column's alone.
+    expect(columnStandsVertical(column("c", "day_attribute", 3), 30)).toBe(false);
+    expect(minColumnWidth(column("c", "day_attribute", 3), true, items)).toBe(80);
+  });
+
+  it("keeps an unsized duty column at 80 when another column is the sized one", () => {
+    const widthOf = (c: ViewColumnData) => c.widthHint;
+    expect(fixedColumnWidths([events, duty], widthOf, true, null, items)).toEqual([200, 80]);
+    expect(fixedTableMinWidth([events, duty], widthOf, true, items)).toBe(100 + 200 + 80);
+    const sized = { ...duty, widthHint: 24 };
+    expect(fixedColumnWidths([events, sized], widthOf, true, null, items)).toEqual([200, 24]);
+    expect(fixedTableMinWidth([events, sized], widthOf, true, items)).toBe(100 + 200 + 24);
+  });
+
+  it("drags down to 24px, turning upright on the way, and back across when widened", async () => {
+    const onSave = vi.fn(async () => {});
+    const view = viewWith([events, { ...duty, widthHint: 100 }]);
+    render(<RowsTable bootstrap={bootstrap} range={rangeOf(view)} columnResize={{ onSave }} />);
+    const head = () => document.querySelector('th[data-column-id="col-duty"]') as HTMLElement;
+    const width = () =>
+      (document.querySelectorAll(".rows-table colgroup col")[2] as HTMLElement).style.width;
+    expect(head().querySelector(".v-head")).toBeNull();
+    const handle = document.querySelectorAll(".col-resize-handle")[1] as HTMLElement;
+    fireEvent.pointerDown(handle, { clientX: 100, clientY: 10, button: 0, pointerType: "mouse" });
+    fireEvent.pointerMove(window, { clientX: -200, clientY: 10 });
+    expect(width()).toBe("24px");
+    expect(head().querySelector(".v-head")).not.toBeNull();
+    fireEvent.pointerMove(window, { clientX: 80, clientY: 10 });
+    expect(width()).toBe("80px");
+    expect(head().querySelector(".v-head")).toBeNull();
+    fireEvent.pointerMove(window, { clientX: -200, clientY: 10 });
+    fireEvent.pointerUp(window);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith("col-duty", 24);
   });
 });
 
@@ -657,6 +713,35 @@ describe("the settings screen's column width (Issue #223)", () => {
     fireEvent.change(saved, { target: { value: "10" } });
     fireEvent.blur(saved);
     expect(saved.value).toBe("24");
+  }, 20000);
+
+  it("takes a duty column down to 24 without vertical writing, the preview turning with it (Issue #384)", async () => {
+    const api = createDevApi();
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await screen.findByText("開発用小学校");
+    const inPage = await openViews();
+    const uprightHeads = () =>
+      [...document.querySelectorAll(".settings-page th .v-head")].map((h) => h.textContent);
+    const width = inPage.getByLabelText("日番の幅（px）") as HTMLInputElement;
+    expect(width.min).toBe("24");
+    expect(uprightHeads()).not.toContain("日番");
+    fireEvent.change(width, { target: { value: "10" } });
+    fireEvent.blur(width);
+    expect(width.value).toBe("24");
+    expect(uprightHeads()).toContain("日番");
+    expect(document.querySelector(".settings-page td .v-strip")).not.toBeNull();
+    fireEvent.change(width, { target: { value: "80" } });
+    expect(uprightHeads()).not.toContain("日番");
+    expect(document.querySelector(".settings-page td .v-strip")).toBeNull();
+    fireEvent.change(width, { target: { value: "24" } });
+    fireEvent.click(inPage.getByRole("button", { name: "表を保存" }));
+    await waitFor(async () => {
+      const boot = await api.getBootstrap();
+      const view = boot.views.find((v) => v.id === "view-month-staff");
+      const duty = view?.columns.find((c) => c.sourceKind === "duty");
+      expect(duty?.widthHint).toBe(24);
+      expect(duty?.verticalWriting).toBe(false);
+    });
   }, 20000);
 });
 
