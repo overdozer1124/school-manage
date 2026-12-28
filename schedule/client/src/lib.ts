@@ -343,6 +343,19 @@ export function publicationPeriodOf(pub: {
   return { from: `${pub.targetMonth}-01`, to: monthEndOf(`${pub.targetMonth}-01`) };
 }
 
+/** The school years the version history's month filter offers
+ *  (Issue #376), oldest first: the year on screen and every
+ *  year a version was issued for. Each is offered whole, so
+ *  any issued month can be picked, whichever year it is in. */
+export function publicationFilterYears(
+  publications: readonly { targetMonth: string }[],
+  periodFrom: string,
+): number[] {
+  const years = new Set([schoolYearOf(periodFrom)]);
+  for (const pub of publications) years.add(schoolYearOf(pub.targetMonth));
+  return [...years].sort((a, b) => a - b);
+}
+
 // ---- the period move in the tables' heads (Issue #242) ----------
 
 /**

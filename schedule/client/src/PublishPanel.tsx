@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import type { ScheduleApi } from "./api";
-import { monthEndOf, publicationPeriodLabel, publicationPeriodOf } from "./lib";
+import {
+  monthEndOf,
+  monthLabel,
+  publicationFilterYears,
+  publicationPeriodLabel,
+  publicationPeriodOf,
+  schoolYearMonths,
+} from "./lib";
 import { useDialogFocus } from "./useDialogFocus";
 import type {
   BootstrapData,
@@ -43,6 +50,11 @@ import type {
  * a history row names its version's period whenever it is not
  * a plain month. The month filter stays: every version's
  * target month is the month its period starts in.
+ *
+ * Issue #376: the filter is a list of months in school-year
+ * order (April to March), one group per school year. The panel
+ * reads the view's whole history once and narrows it here, so
+ * the months on offer do not shrink while a filter is set.
  */
 export function PublishPanel({
   bootstrap,
@@ -94,13 +106,8 @@ export function PublishPanel({
   } | null>(null);
 
   const load = useCallback(async () => {
-    setPublications(
-      await api.getPublications({
-        viewId: view.id,
-        ...(monthFilter ? { targetMonth: monthFilter } : {}),
-      }),
-    );
-  }, [api, view.id, monthFilter]);
+    setPublications(await api.getPublications({ viewId: view.id }));
+  }, [api, view.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +118,10 @@ export function PublishPanel({
       cancelled = true;
     };
   }, [load]);
+
+  const filterYears = publicationFilterYears(publications ?? [], period.from);
+  const shown =
+    publications?.filter((p) => monthFilter === "" || p.targetMonth === monthFilter) ?? null;
 
   const publish = async () => {
     const label = versionLabel.trim();
@@ -353,12 +364,25 @@ export function PublishPanel({
           <div className="publication-filter">
             <label>
               月で絞り込む{" "}
-              <input
-                type="month"
+              <select
                 aria-label="月で絞り込む"
                 value={monthFilter}
                 onChange={(e) => setMonthFilter(e.target.value)}
-              />
+              >
+                <option value="">すべての月</option>
+                {filterYears.map((schoolYear) => (
+                  <optgroup key={schoolYear} label={`${schoolYear}年度`}>
+                    {schoolYearMonths(schoolYear).map(({ year, month }) => {
+                      const key = `${year}-${String(month).padStart(2, "0")}`;
+                      return (
+                        <option key={key} value={key}>
+                          {monthLabel(key)}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                ))}
+              </select>
             </label>
             {monthFilter && (
               <button type="button" className="btn" onClick={() => setMonthFilter("")}>
@@ -366,15 +390,15 @@ export function PublishPanel({
               </button>
             )}
           </div>
-          {publications === null ? (
+          {shown === null ? (
             <p>読み込み中…</p>
-          ) : publications.length === 0 ? (
+          ) : shown.length === 0 ? (
             <p className="dim">
               {monthFilter ? "その月はまだ発行されていません。" : "まだ発行されていません。"}
             </p>
           ) : (
             <ul className="publication-list">
-              {publications.map((publication) => (
+              {shown.map((publication) => (
                 <li
                   key={publication.id}
                   className={publication.cancelledAt ? "publication-cancelled-row" : undefined}
