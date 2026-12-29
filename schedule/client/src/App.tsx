@@ -16,7 +16,6 @@ import {
 } from "./api";
 import { AttachmentUrlProvider } from "./AttachmentMark";
 import { boardSearch } from "./board";
-import { ganttSearch } from "./gantt";
 import { CalendarGrid } from "./CalendarGrid";
 import { NameMarkProvider } from "./cellText";
 import type { CellEditorContext } from "./cells";
@@ -43,7 +42,7 @@ import {
 import { MonthNotesHeader } from "./MonthNotes";
 import { NavIcon } from "./NavIcon";
 import { PendingPanel } from "./PendingPanel";
-import { MonthTabs, PeriodNav, ViewTabs, type PeriodNavContext } from "./PeriodNav";
+import { DayGanttTab, MonthTabs, PeriodNav, ViewTabs, type PeriodNavContext } from "./PeriodNav";
 import { PublishPanel } from "./PublishPanel";
 import { MyRequestsPanel } from "./requests";
 import { RowsTable, UndecidedSection } from "./RowsTable";
@@ -213,6 +212,9 @@ export function App({
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [viewId, setViewId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<string>(initialAnchor ?? todayText());
+  // 今日 may leave the anchor as it was; the count still tells the
+  // gantt's tab to forget the day pressed before (Issue #401).
+  const [todayPresses, setTodayPresses] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [forbiddenMessage, setForbiddenMessage] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -1045,6 +1047,7 @@ export function App({
     onToday: () => {
       closeRailPanelFromPick();
       setAnchor(todayText());
+      setTodayPresses((n) => n + 1);
     },
   };
   // Which sidebar items this reader and view offer. An item the
@@ -1626,19 +1629,6 @@ export function App({
                 <NavIcon name="monitor" />
                 {!railActive && <span>掲示表示</span>}
               </a>
-              {/* The one-day gantt of the staff's absences (Issue
-                  #395), beside the table as the board is. */}
-              <a
-                className={railActive ? "btn rail-btn" : "btn btn-quiet sidebar-tool"}
-                href={ganttSearch(window.location.search)}
-                target="_blank"
-                rel="noopener"
-                aria-label="一日の動静"
-                {...railTipProps("一日の動静")}
-              >
-                <NavIcon name="gantt" />
-                {!railActive && <span>一日の動静</span>}
-              </a>
               {railActive ? (
                 <>
                   {/* The foot's tools fold with the rest (Issue
@@ -1915,7 +1905,9 @@ export function App({
                 view.layout === "year_columns") && <SummaryFailure message={summaryError} />}
             {supported && !range && <p>読み込み中…</p>}
             <div className="sheet-tabs">
-              <ViewTabs views={listedViews} currentViewId={view.id} onSelect={setViewId} />
+              <ViewTabs views={listedViews} currentViewId={view.id} onSelect={setViewId}>
+                <DayGanttTab key={`${view.id}|${anchor}|${todayPresses}`} content={contentRef} />
+              </ViewTabs>
               {supported && !yearForm && <MonthTabs nav={periodNav} />}
             </div>
           </div>

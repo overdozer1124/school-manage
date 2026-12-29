@@ -53,6 +53,15 @@ export function ganttSearch(search: string, date: string | null = null): string 
   return `?${params.toString()}`;
 }
 
+/** The day of the table cell a press or a keystroke falls in, or
+ *  null outside the days. The year table's cells carry their day
+ *  as the drop target's only. */
+export function tableDayAt(target: EventTarget | null): string | null {
+  const cell =
+    target instanceof Element ? target.closest<HTMLElement>("[data-date], [data-drop-date]") : null;
+  return cell?.dataset["date"] ?? cell?.dataset["dropDate"] ?? null;
+}
+
 /** The way back to the ordinary screen. */
 export function ganttExitHref(pathname: string, search: string): string {
   const params = new URLSearchParams(search);

@@ -139,12 +139,125 @@ describe("the one-day gantt", () => {
   });
 });
 
-describe("the way in from the tables", () => {
-  it("is a link in the sidebar's foot that opens the gantt beside the table", async () => {
-    render(<App api={createDevApi()} initialAnchor="2026-11-15" />);
-    const link = await screen.findByRole("link", { name: "一日の動静" });
-    expect(link.closest(".sidebar-foot")).not.toBeNull();
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("href", "?gantt=1");
+describe("the way in from the tables (Issue #401)", () => {
+  const YEAR_VIEW = "職員用年間表";
+  const tab = () => screen.getByRole("link", { name: "一日の動静" });
+  const row = (date: string) =>
+    waitFor(() => {
+      const found = document.querySelector<HTMLElement>(`tbody tr[data-date="${date}"]`);
+      expect(found).not.toBeNull();
+      return found!;
+    });
+  async function renderTable(anchor = "2026-11-15") {
+    render(<App api={createDevApi()} initialAnchor={anchor} />);
+    await screen.findByRole("link", { name: "一日の動静" });
+  }
+
+  it("is the last of the view tabs, opening in the same window, and not in the sidebar", async () => {
+    await renderTable();
+    const views = screen.getByRole("group", { name: "表の切り替え" });
+    expect(views.lastElementChild).toBe(tab());
+    expect(tab()).not.toHaveAttribute("target");
+    const foot = document.querySelector(".sidebar-foot") as HTMLElement;
+    expect(within(foot).queryByText("一日の動静")).toBeNull();
+    expect(within(foot).getByRole("link", { name: "掲示表示" })).toHaveAttribute(
+      "target",
+      "_blank",
+    );
+  });
+
+  it("opens today while a month is only being looked at", async () => {
+    await renderTable();
+    await row("2026-11-15");
+    expect(tab()).toHaveAttribute("href", "?gantt=1");
+    expect(tab()).toHaveAttribute("title", "今日の動静を開く");
+    fireEvent.click(screen.getByRole("button", { name: "5月" }));
+    await row("2026-05-01");
+    expect(tab()).toHaveAttribute("href", "?gantt=1");
+  });
+
+  it("opens the day last pressed in the table", async () => {
+    await renderTable();
+    fireEvent.click((await row("2026-11-17")).querySelector("th")!);
+    expect(tab()).toHaveAttribute("href", "?gantt=1&date=2026-11-17");
+    expect(tab()).toHaveAttribute("title", "11月17日の動静を開く");
+    fireEvent.click((await row("2026-11-20")).querySelector("td")!);
+    expect(tab()).toHaveAttribute("href", "?gantt=1&date=2026-11-20");
+    // A press outside the days picks none.
+    fireEvent.click(document.querySelector(".app-content thead")!);
+    expect(tab()).toHaveAttribute("href", "?gantt=1&date=2026-11-20");
+  });
+
+  it("counts an entry's own press, whose handler stops the bubbling", async () => {
+    await renderTable();
+    fireEvent.click((await row("2026-11-17")).querySelector("button.entry-open")!);
+    expect(tab()).toHaveAttribute("href", "?gantt=1&date=2026-11-17");
+  });
+
+  it("counts input begun by the keyboard, not the focus passing through", async () => {
+    await renderTable();
+    const cell = (await row("2026-11-17")).querySelector<HTMLElement>("td[tabindex]")!;
+    cell.focus();
+    fireEvent.keyDown(cell, { key: "Tab" });
+    fireEvent.keyDown(cell, { key: "z", ctrlKey: true });
+    expect(tab()).toHaveAttribute("href", "?gantt=1");
+    fireEvent.keyDown(cell, { key: "Process" });
+    expect(tab()).toHaveAttribute("href", "?gantt=1&date=2026-11-17");
+  });
+
+  it("forgets the day with another period, another table, or 今日", async () => {
+    // The anchor is today already: 今日 does not move the table.
+    await renderTable(localToday());
+    const other = `${localToday().slice(0, 8)}${localToday().endsWith("-10") ? "11" : "10"}`;
+    const press = async () => {
+      fireEvent.click((await row(other)).querySelector("th")!);
+      expect(tab()).toHaveAttribute("href", `?gantt=1&date=${other}`);
+    };
+    await press();
+    fireEvent.click(screen.getByRole("button", { name: "今日" }));
+    expect(tab()).toHaveAttribute("href", "?gantt=1");
+    await press();
+    fireEvent.click(screen.getByRole("button", { name: "次の月" }));
+    expect(tab()).toHaveAttribute("href", "?gantt=1");
+    fireEvent.click(screen.getByRole("button", { name: "前の月" }));
+    await press();
+    fireEvent.click(screen.getByRole("button", { name: YEAR_VIEW }));
+    expect(tab()).toHaveAttribute("href", "?gantt=1");
+  });
+
+  it("reads the day off the year table's cells", async () => {
+    await renderTable();
+    fireEvent.click(screen.getByRole("button", { name: YEAR_VIEW }));
+    const yearCell = await waitFor(() => {
+      const found = document.querySelector('.year-table td[data-drop-date="2026-06-03"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    fireEvent.click(yearCell);
+    expect(tab()).toHaveAttribute("href", "?gantt=1&date=2026-06-03");
+  });
+
+  it.each([
+    ["calendar_grid", '.grid-cell[data-date="2026-11-17"]'],
+    ["week_timeline", '[data-date="2026-11-17"]'],
+    ["transposed", 'th[data-date="2026-11-17"]'],
+  ])("reads the day off the %s layout", async (layout, selector) => {
+    const api = createDevApi();
+    const boot = await api.getBootstrap();
+    const view = boot.views.find((v) => v.layout === layout)!;
+    render(
+      <App
+        api={{ ...api, getBootstrap: async () => ({ ...boot, views: [view] }) }}
+        initialAnchor="2026-11-17"
+      />,
+    );
+    const day = await waitFor(() => {
+      const found = document.querySelector(selector);
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(tab()).toHaveAttribute("href", "?gantt=1");
+    fireEvent.click(day);
+    expect(tab()).toHaveAttribute("href", "?gantt=1&date=2026-11-17");
   });
 });

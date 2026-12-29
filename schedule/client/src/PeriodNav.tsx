@@ -1,5 +1,14 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
+import { ganttSearch, tableDayAt } from "./gantt";
 import { schoolYearMonths } from "./lib";
 
 /**
@@ -330,10 +339,13 @@ export function ViewTabs({
   views,
   currentViewId,
   onSelect,
+  children,
 }: {
   views: readonly { id: string; name: string }[];
   currentViewId: string;
   onSelect(viewId: string): void;
+  /** Tabs that stand after the school's own views. */
+  children?: ReactNode;
 }) {
   return (
     <div className="view-tabs" role="group" aria-label="表の切り替え">
@@ -347,7 +359,48 @@ export function ViewTabs({
           {v.name}
         </button>
       ))}
+      {children}
     </div>
+  );
+}
+
+/**
+ * The tab to the one-day gantt (Issue #401): a link, in the same
+ * window as the other tabs switch in. It opens on the day the
+ * reader last pressed, or began input on, in the table (content);
+ * on today without one. Showing a month or a week picks no day,
+ * and neither does Tab walking the focus through the cells. The
+ * caller keys it by the table and period shown, so another table
+ * or period starts from today again. The day is kept here, not in
+ * the App: a press in a table must not redraw the whole table.
+ */
+export function DayGanttTab({ content }: { content: RefObject<HTMLElement | null> }) {
+  const [day, setDay] = useState<string | null>(null);
+  useEffect(() => {
+    const el = content.current;
+    if (!el) return;
+    const onPress = (e: Event) => {
+      const pressed = tableDayAt(e.target);
+      if (pressed) setDay(pressed);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // "Process" is an IME's keystroke; one letter is typed text.
+      if (e.key === "Enter" || e.key === "Process" || e.key.length === 1) onPress(e);
+    };
+    // Captured: the entries' own handlers stop the bubbling.
+    el.addEventListener("click", onPress, true);
+    el.addEventListener("keydown", onKey, true);
+    return () => {
+      el.removeEventListener("click", onPress, true);
+      el.removeEventListener("keydown", onKey, true);
+    };
+  }, [content]);
+  const dayWord = day ? `${Number(day.slice(5, 7))}月${Number(day.slice(8, 10))}日` : "今日";
+  return (
+    <a href={ganttSearch(window.location.search, day)} title={`${dayWord}の動静を開く`}>
+      一日の動静
+    </a>
   );
 }
 

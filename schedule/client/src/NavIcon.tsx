@@ -34,9 +34,7 @@ export type NavIconName =
   // Issue #266: the staff's requests (a speech bubble).
   | "message"
   // Issue #372: the staff-room board (a monitor on its stand).
-  | "monitor"
-  // Issue #395: the one-day gantt (bars against a time axis).
-  | "gantt";
+  | "monitor";
 
 export function NavIcon({ name }: { name: NavIconName }) {
   const shapes = {
@@ -188,7 +186,6 @@ export function NavIcon({ name }: { name: NavIconName }) {
         <path d="M8 21h8m-4-4v4" />
       </>
     ),
-    gantt: <path d="M3 3v18h18M7 7h7m-3 5h9M8 17h6" />,
     message: <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   };
   return (
