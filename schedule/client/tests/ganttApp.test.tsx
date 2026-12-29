@@ -1,4 +1,6 @@
 import "@testing-library/jest-dom/vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
@@ -56,6 +58,21 @@ describe("the one-day gantt", () => {
     expect(parseFloat(bar.style.width)).toBeCloseTo((1 / 9) * 100);
     expect(bar).toHaveClass("tone-leave");
     expect(within(rowOf("行事")).getByRole("img").closest("li")).toHaveClass("tone-event");
+  });
+
+  it("writes the periods in navy on white cells (Issue #400)", async () => {
+    const css = ["theme.css", "gantt.css"].map((name) =>
+      readFileSync(join(__dirname, "../src", name), "utf8"),
+    );
+    render(<style>{css.join("\n")}</style>);
+    await renderDay("2026-11-17");
+    const periods = [...document.querySelectorAll(".gantt-periods > span")];
+    expect(periods.map((period) => period.textContent)).toContain("1限");
+    for (const period of periods) {
+      const style = getComputedStyle(period);
+      expect(style.backgroundColor).toBe("rgb(255, 255, 255)");
+      expect(style.color).toBe("rgb(30, 58, 95)");
+    }
   });
 
   it("gives the whole text under the pointer and on the keyboard's focus", async () => {
