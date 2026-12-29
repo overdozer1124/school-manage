@@ -1245,8 +1245,9 @@ export type EntryRequestRow = typeof entryRequests.$inferSelect;
  * A task with a deadline (Issue #380, ODN's decisions of
  * 2026-12-28). A "personal" task belongs to the member who
  * registered it and is never shown to anyone else — an Admin
- * included; a "shared" task is every member's. The scope is
- * fixed when the task is made. Tasks are not events: they stay in
+ * included; a "shared" task is every member's, or that of the
+ * members it is narrowed to (taskAssignees, Issue #394). The scope
+ * is fixed when the task is made. Tasks are not events: they stay in
  * this database, off the range bundle the family tables, the
  * public page and the issued documents are drawn from.
  */
@@ -1308,3 +1309,27 @@ export const taskCompletions = pgTable(
 );
 
 export type TaskCompletionRow = typeof taskCompletions.$inferSelect;
+
+/**
+ * The members a shared task is narrowed to (Issue #394), one row
+ * each. A task without a row is every member's — which is what
+ * every task made before this table is. Deleting the task takes
+ * its rows with it.
+ */
+export const taskAssignees = pgTable(
+  "task_assignees",
+  {
+    schoolId: text("school_id").notNull(),
+    taskId: text("task_id").notNull(),
+    /** The platform's person id, as in task_completions. */
+    userId: text("user_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.schoolId, t.taskId, t.userId] }),
+    foreignKey({
+      columns: [t.schoolId, t.taskId],
+      foreignColumns: [tasks.schoolId, tasks.id],
+      name: "task_assignees_task_fk",
+    }).onDelete("cascade"),
+  ],
+);

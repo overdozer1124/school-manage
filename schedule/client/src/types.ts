@@ -550,6 +550,12 @@ export interface TaskData {
   memo: string | null;
   creatorTeacherId: string | null;
   mine: boolean;
+  /** The members a shared task is narrowed to (Issue #394), by
+   *  person id; empty when it is everyone's. */
+  assigneeIds: string[];
+  /** The task is this reader's to finish. False only on a narrowed
+   *  one they see as its registrant or as an Admin. */
+  assigned: boolean;
   /** When this reader finished it; null while they have not. */
   completedAt: string | null;
   /** This reader may change and delete it — and, for a shared
@@ -563,7 +569,13 @@ export type DeadlineTaskData = Pick<TaskData, "id" | "scope" | "title" | "dueDat
   done: boolean;
 };
 
-/** Everyone's completion of one shared task. */
+/** The members a shared task can be narrowed to (Issue #394). */
+export interface TaskRosterData {
+  members: { userId: string; name: string }[];
+}
+
+/** Everyone's completion of one shared task — of a narrowed one,
+ *  its assignees'. */
 export interface TaskProgressData {
   members: { userId: string; name: string; completedAt: string | null }[];
 }

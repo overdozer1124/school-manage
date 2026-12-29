@@ -7482,6 +7482,22 @@ ul.sx-rows:not(.sx-panel) {
   padding: 0;
   border: 0;
 }
+.task-assignees {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.task-assignees p {
+  margin: 4px 0;
+}
+.task-assignees input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+}
+.task-assignee-names {
+  overflow-wrap: anywhere;
+}
 .task-field {
   display: flex;
   flex-direction: column;
