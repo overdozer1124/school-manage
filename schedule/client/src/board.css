@@ -255,6 +255,8 @@
 
 .board-links {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   gap: 1em;
   margin-inline-start: auto;
 }
@@ -263,8 +265,13 @@
   color: var(--accent);
 }
 
-.board-links a[aria-current] {
+.board-links [aria-current] {
   color: var(--text);
   font-weight: 700;
   text-decoration: none;
+}
+
+.board-date-picker input {
+  margin-inline-start: 0.4em;
+  font: inherit;
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BOARD_MIN_PX,
   boardColumns,
+  boardDateOf,
   boardExitHref,
   boardLeaveFit,
   boardLeaveLines,
@@ -145,6 +146,47 @@ describe("the board's addresses", () => {
     expect(boardModeOf("?board=today")).toBe("today");
     expect(boardModeOf("?board=next")).toBe("next");
     expect(boardModeOf("?board=1")).toBe("today");
+  });
+
+  it("opens the day a date address names, past or future (Issue #392)", () => {
+    for (const date of ["2020-02-29", "2026-11-13", "2031-04-01"]) {
+      const search = `?board=date&date=${date}`;
+      expect(boardModeOf(search)).toBe("date");
+      expect(boardDateOf(search)).toBe(date);
+    }
+  });
+
+  it("reads a date address without a real day as today", () => {
+    for (const rest of [
+      "",
+      "&date=",
+      "&date=2026-02-30",
+      "&date=2026-13-01",
+      "&date=2027-02-29",
+      "&date=2026-2-3",
+      "&date=2026/11/13",
+      "&date=20261113",
+      "&date=tomorrow",
+    ]) {
+      expect(boardModeOf(`?board=date${rest}`)).toBe("today");
+      expect(boardDateOf(`?board=date${rest}`)).toBeNull();
+    }
+  });
+
+  it("takes a date for the date board alone", () => {
+    expect(boardModeOf("?date=2026-11-13")).toBeNull();
+    expect(boardModeOf("?board=next&date=2026-11-13")).toBe("next");
+    expect(boardDateOf("?board=next&date=2026-11-13")).toBeNull();
+  });
+
+  it("carries the other parameters to a date, and drops the date on the way out", () => {
+    const dated = boardSearch("?dev=1&board=today&view=v1", "date", "v1", "2026-11-20");
+    expect(dated).toBe("?dev=1&board=date&view=v1&date=2026-11-20");
+    expect(boardSearch(dated, "date", "v1", "2026-10-01")).toBe(
+      "?dev=1&board=date&view=v1&date=2026-10-01",
+    );
+    expect(boardSearch(dated, "today", "v1")).toBe("?dev=1&board=today&view=v1");
+    expect(boardExitHref("/a/schedule/", dated)).toBe("/a/schedule/?dev=1");
   });
 
   it("keeps the page's other parameters going in and out", () => {

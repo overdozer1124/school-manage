@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { BoardApp } from "./BoardApp";
-import { boardModeOf } from "./board";
+import { boardDateOf, boardModeOf } from "./board";
 import { PublicApp } from "./PublicApp";
 import { createPublicApi, createScheduleApi, type PublicApi, type ScheduleApi } from "./api";
 import { devAdapterEnabled } from "./devSwitch";
@@ -30,9 +30,9 @@ import "./theme.css";
  * the path alone — it mounts the read-only public screen with the
  * token from the URL, and the signed-in app is never mounted.
  *
- * `?board=today` / `?board=next` opens the staff-room board (Issue
- * #372) instead of the tables: the same signed-in API口, and never
- * on a public path.
+ * `?board=today` / `?board=next` / `?board=date&date=YYYY-MM-DD`
+ * opens the staff-room board (Issues #372, #392) instead of the
+ * tables: the same signed-in API口, and never on a public path.
  */
 const useDev = devAdapterEnabled(
   window.location.search,
@@ -78,6 +78,7 @@ async function start(root: HTMLElement): Promise<void> {
         <BoardApp
           api={api}
           mode={boardMode}
+          date={boardDateOf(window.location.search)}
           viewId={new URLSearchParams(window.location.search).get("view")}
         />
       ) : (

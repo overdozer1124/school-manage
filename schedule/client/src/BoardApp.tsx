@@ -1,4 +1,4 @@
-import { addDays, entryMarks } from "@school-manage/calendar-types";
+import { addDays, entryMarks, isValidDateString } from "@school-manage/calendar-types";
 import {
   Fragment,
   useCallback,
@@ -58,7 +58,11 @@ export const BOARD_REFRESH_MS = 2 * 60 * 1000;
 /** How often the board looks at the clock for a new day. */
 export const BOARD_CLOCK_MS = 15 * 1000;
 
-const MODE_LABELS: Record<BoardMode, string> = { today: "今日", next: "次の業務日" };
+const MODE_LABELS: Record<BoardMode, string> = {
+  today: "今日",
+  next: "次の業務日",
+  date: "指定した日",
+};
 
 interface BoardData {
   bootstrap: BootstrapData;
@@ -86,27 +90,36 @@ const systemNow = (): Date => new Date();
  * It reads again every BOARD_REFRESH_MS and whenever the page
  * comes back into sight. A failed read keeps the last good day
  * up, with a note saying so. The days read run past the shown
- * one, so the change of date redraws at once and then reads.
+ * one, so the change of date redraws at once and then reads. The
+ * date board (Issue #392) reads its one day alone and does not
+ * follow the clock.
  */
 export function BoardApp({
   api,
   mode,
+  date: namedDate = null,
   viewId = null,
   onUnauthorized,
+  onNavigate = (href) => window.location.assign(href),
   now = systemNow,
 }: {
   api: ScheduleApi;
   mode: BoardMode;
+  /** The day the address names, for the date board. */
+  date?: string | null;
   /** The table the address names. */
   viewId?: string | null;
   /** Tests observe the redirect instead of navigating. */
   onUnauthorized?: () => void;
+  /** Tests observe the date picker's move instead of navigating. */
+  onNavigate?: (href: string) => void;
   /** Tests set the clock. Must keep its identity between renders. */
   now?: () => Date;
 }) {
   const [data, setData] = useState<BoardData | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [today, setToday] = useState(() => localToday(now()));
+  const fixedDate = mode === "date" ? namedDate : null;
   const onUnauthorizedRef = useRef(onUnauthorized);
   onUnauthorizedRef.current = onUnauthorized;
 
@@ -121,12 +134,12 @@ export function BoardApp({
       // A slow answer never replaces a newer one.
       const outdated = () => stopped || turn < settled;
       try {
-        const from = localToday(now());
+        const from = fixedDate ?? localToday(now());
         const bootstrap = await api.getBootstrap();
         const view = boardViewOf(bootstrap.views, viewId);
         const read = (days: number) =>
           view ? api.getRange({ from, to: addDays(from, days), viewId: view.id }) : null;
-        let range = await read(BOARD_READ_DAYS);
+        let range = await read(fixedDate ? 0 : BOARD_READ_DAYS);
         if (range && mode === "next" && nextWorkingDay(range.days, from) === null) {
           range = await read(BOARD_LONG_READ_DAYS);
         }
@@ -156,8 +169,10 @@ export function BoardApp({
         setFailure(cause instanceof Error ? cause.message : "読み込みに失敗しました");
       }
     };
-    /** Follows the clock; true when the date has changed. */
+    /** Follows the clock; true when the date has changed. A named
+     *  day never does. */
     const followDate = (): boolean => {
+      if (fixedDate) return false;
       const date = localToday(now());
       if (date === shownToday) return false;
       shownToday = date;
@@ -182,17 +197,18 @@ export function BoardApp({
       window.clearInterval(clock);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [api, mode, viewId, now]);
+  }, [api, mode, fixedDate, viewId, now]);
 
-  // The two monitors' windows are told apart by their titles.
+  // The monitors' windows are told apart by their titles.
   useEffect(() => {
     document.title = `掲示表示（${MODE_LABELS[mode]}）`;
   }, [mode]);
 
   const range = data?.range ?? null;
   const working = range && mode === "next" ? nextWorkingDay(range.days, today) : null;
-  const date = mode === "today" ? today : (working ?? nextWeekday(today));
+  const date = mode === "next" ? (working ?? nextWeekday(today)) : (fixedDate ?? today);
   const day = range?.days.find((d) => d.date === date);
+  const links = <BoardLinks mode={mode} date={fixedDate} viewId={viewId} onNavigate={onNavigate} />;
 
   if (!data || !range || !day) {
     return (
@@ -204,7 +220,7 @@ export function BoardApp({
         ) : (
           <p>読み込み中…</p>
         )}
-        <BoardLinks mode={mode} viewId={viewId} />
+        {links}
       </main>
     );
   }
@@ -216,7 +232,7 @@ export function BoardApp({
         tasks={data.tasks.filter((task) => task.dueDate === day.date)}
         day={day}
         mode={mode}
-        viewId={viewId}
+        links={links}
         loadedAt={data.loadedAt}
         failed={failure !== null}
         guessed={mode === "next" && working === null}
@@ -234,7 +250,7 @@ function BoardDay({
   tasks,
   day,
   mode,
-  viewId,
+  links,
   loadedAt,
   failed,
   guessed,
@@ -245,7 +261,8 @@ function BoardDay({
   tasks: DeadlineTaskData[];
   day: RangeDayData;
   mode: BoardMode;
-  viewId: string | null;
+  /** The way to the other boards, in the foot. */
+  links: ReactNode;
   loadedAt: Date;
   /** The latest read failed; what stands is the one before. */
   failed: boolean;
@@ -312,13 +329,24 @@ function BoardDay({
         ) : (
           <span>{time} 更新</span>
         )}
-        <BoardLinks mode={mode} viewId={viewId} />
+        {links}
       </footer>
     </main>
   );
 }
 
-function BoardLinks({ mode, viewId }: { mode: BoardMode; viewId: string | null }) {
+function BoardLinks({
+  mode,
+  date,
+  viewId,
+  onNavigate,
+}: {
+  mode: BoardMode;
+  /** The date board's day. */
+  date: string | null;
+  viewId: string | null;
+  onNavigate: (href: string) => void;
+}) {
   const { pathname, search } = window.location;
   return (
     <nav className="board-links" aria-label="掲示表示の切り替え">
@@ -331,8 +359,62 @@ function BoardLinks({ mode, viewId }: { mode: BoardMode; viewId: string | null }
           {MODE_LABELS[target]}
         </a>
       ))}
+      <BoardDatePicker
+        key={date}
+        date={date}
+        onPick={(picked) => onNavigate(boardSearch(search, "date", viewId, picked))}
+      />
       <a href={boardExitHref(pathname, search)}>表に戻る</a>
     </nav>
+  );
+}
+
+/** Keys that rewrite part of a date field. */
+const DATE_TYPING_KEY = /^(?:\d|Backspace|Delete|ArrowUp|ArrowDown)$/;
+
+/**
+ * The way to any day (Issue #392). A day chosen in the calendar
+ * opens at once. A date typed in the field passes through other real
+ * dates on its way (the 1 of 12 is January), so that one waits for
+ * Enter or for the field to be left. The field keeps its own value,
+ * so the board's readings do not undo a half-typed date.
+ */
+function BoardDatePicker({
+  date,
+  onPick,
+}: {
+  date: string | null;
+  onPick: (date: string) => void;
+}) {
+  const typing = useRef(false);
+  const open = (input: HTMLInputElement) => {
+    typing.current = false;
+    const picked = input.value;
+    if (picked === (date ?? "") || !isValidDateString(picked)) return;
+    // Back on this page, the field must name this page's day again.
+    input.value = date ?? "";
+    onPick(picked);
+  };
+  return (
+    <label className="board-date-picker" aria-current={date ? "page" : undefined}>
+      日付を選ぶ
+      <input
+        type="date"
+        autoComplete="off"
+        defaultValue={date ?? ""}
+        onPointerDown={() => {
+          typing.current = false;
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") open(e.currentTarget);
+          else if (!e.altKey && DATE_TYPING_KEY.test(e.key)) typing.current = true;
+        }}
+        onChange={(e) => {
+          if (!typing.current) open(e.currentTarget);
+        }}
+        onBlur={(e) => open(e.currentTarget)}
+      />
+    </label>
   );
 }
 
