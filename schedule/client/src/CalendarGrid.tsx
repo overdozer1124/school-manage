@@ -3,6 +3,7 @@ import { Fragment, useMemo, useState, type PointerEvent as ReactPointerEvent } f
 import { applyEntryOrder, clockStartMinutes } from "@school-manage/calendar-types";
 import { AttachmentMark, attachmentMarkRecord } from "./AttachmentMark";
 import { BadgedText, NameMarkOff } from "./cellText";
+import { DayGanttLink } from "./DayGanttLink";
 import type { CellEditorContext } from "./cells";
 import { DayDetail } from "./DayDetail";
 import type { EventDragContext } from "./drag";
@@ -508,7 +509,9 @@ export function CalendarGrid({
                         }}
                       >
                         <div className="grid-cell-head">
-                          <span className="grid-date-num">{Number(date.slice(8, 10))}</span>
+                          <span className="grid-date-num">
+                            <DayGanttLink date={date}>{Number(date.slice(8, 10))}</DayGanttLink>
+                          </span>
                           {holidayNames.map((name) => (
                             <span key={name} className="grid-holiday">
                               {name}

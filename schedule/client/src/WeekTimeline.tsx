@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent 
 import { UnauthorizedError } from "./api";
 import { AttachmentMark, attachmentMarkRecord } from "./AttachmentMark";
 import { BadgedText } from "./cellText";
+import { DayGanttLink } from "./DayGanttLink";
 import { buildEventRecord, type CellEditorContext } from "./cells";
 import { DetailModal, type DetailTarget } from "./DetailModal";
 import type { EventDragContext } from "./drag";
@@ -493,7 +494,9 @@ export function WeekTimeline({
                 className={`timeline-day-head kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
               >
                 <span className="timeline-day-label">
-                  {showWeekdayOf(range.view) ? dayLabel(day.date) : dateOnlyLabel(day.date)}
+                  <DayGanttLink date={day.date}>
+                    {showWeekdayOf(range.view) ? dayLabel(day.date) : dateOnlyLabel(day.date)}
+                  </DayGanttLink>
                 </span>
                 {holidayNames.map((name) => (
                   <span key={name} className="grid-holiday">

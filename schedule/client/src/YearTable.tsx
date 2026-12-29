@@ -1,5 +1,6 @@
 import { Fragment, useRef, type CSSProperties } from "react";
 import { COL_HEAD_CLASS, COL_HEAD_LABEL_CLASS, useHeadingFit } from "./headingFit";
+import { DayGanttLink } from "./DayGanttLink";
 import type { CellEditorContext } from "./cells";
 import {
   columnPadsNarrow,
@@ -236,10 +237,12 @@ export function YearTable({
                         {...(drag ? drag.dropTargetProps(date) : {})}
                         className={`date-cell kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
                       >
-                        <span className="date-num">{dayNum}</span>{" "}
-                        {showWeekdayOf(range.view) && (
-                          <span className="date-weekday">{weekdayLabel(date)}</span>
-                        )}
+                        <DayGanttLink date={date}>
+                          <span className="date-num">{dayNum}</span>{" "}
+                          {showWeekdayOf(range.view) && (
+                            <span className="date-weekday">{weekdayLabel(date)}</span>
+                          )}
+                        </DayGanttLink>
                         {mark.sub && <span className="date-sub">{mark.sub}</span>}
                       </th>
                       {columns.map((column, i) => (

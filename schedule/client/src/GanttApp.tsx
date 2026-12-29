@@ -17,6 +17,8 @@ import {
   ganttModel,
   ganttPosition,
   ganttSearch,
+  openingView,
+  tablePlaceOf,
   type GanttAxis,
   type GanttBar,
   type GanttRow,
@@ -98,9 +100,17 @@ export function GanttApp({
   const shown = data && data.day.date === date ? data : null;
   const mark = shown && dayMark(ganttDay(shown.day), shown.bootstrap.masters.dayPatterns);
   const { pathname, search } = window.location;
+  // The table the way back opens, by the rule it opens by.
+  const table = data && openingView(data.bootstrap.views, tablePlaceOf(search).viewId);
   return (
     <main className="gantt" data-date={date}>
       <header className="gantt-head">
+        {/* First, at the top left: near the date pressed to come
+            here (Issue #404). */}
+        <a className="btn btn-quiet gantt-back" href={ganttExitHref(pathname, search)}>
+          <span aria-hidden="true">← </span>
+          {table?.name ?? "予定表"}に戻る
+        </a>
         <h1 className={mark ? `kind-${mark.kind || "plain"}` : undefined}>
           {Number(date.slice(0, 4))}年{Number(date.slice(5, 7))}月{Number(date.slice(8, 10))}日
           <span className="gantt-weekday">（{weekdayLabel(date)}）</span>
@@ -117,9 +127,6 @@ export function GanttApp({
             翌日
           </button>
           <BoardDatePicker key={date} date={date} onPick={show} />
-          <a className="btn btn-quiet" href={ganttExitHref(pathname, search)}>
-            表に戻る
-          </a>
         </nav>
       </header>
       {failure && <p role="alert">{shown ? `更新できていません（${failure}）` : failure}</p>}

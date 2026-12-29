@@ -17,6 +17,8 @@ import {
 import { AttachmentUrlProvider } from "./AttachmentMark";
 import { boardSearch } from "./board";
 import { CalendarGrid } from "./CalendarGrid";
+import { DayGanttLinks } from "./DayGanttLink";
+import { openingView, tablePlaceOf, withoutTablePlace } from "./gantt";
 import { NameMarkProvider } from "./cellText";
 import type { CellEditorContext } from "./cells";
 import { MoveConfirmDialog, useEventDrag } from "./drag";
@@ -42,7 +44,7 @@ import {
 import { MonthNotesHeader } from "./MonthNotes";
 import { NavIcon } from "./NavIcon";
 import { PendingPanel } from "./PendingPanel";
-import { DayGanttTab, MonthTabs, PeriodNav, ViewTabs, type PeriodNavContext } from "./PeriodNav";
+import { MonthTabs, PeriodNav, ViewTabs, type PeriodNavContext } from "./PeriodNav";
 import { PublishPanel } from "./PublishPanel";
 import { MyRequestsPanel } from "./requests";
 import { RowsTable, UndecidedSection } from "./RowsTable";
@@ -210,11 +212,30 @@ export function App({
   // a failed summary read dims only the counts, never the table.
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [summaryError, setSummaryError] = useState<string | null>(null);
-  const [viewId, setViewId] = useState<string | null>(null);
-  const [anchor, setAnchor] = useState<string>(initialAnchor ?? todayText());
-  // 今日 may leave the anchor as it was; the count still tells the
-  // gantt's tab to forget the day pressed before (Issue #401).
-  const [todayPresses, setTodayPresses] = useState(0);
+  const [viewId, setViewId] = useState<string | null>(
+    () => tablePlaceOf(window.location.search).viewId,
+  );
+  const [anchor, setAnchor] = useState<string>(
+    () => initialAnchor ?? tablePlaceOf(window.location.search).anchor ?? todayText(),
+  );
+  // The address names a table only on the way back from the one-day
+  // gantt (Issue #404); a page the browser kept whole comes back
+  // with it, too.
+  useEffect(() => {
+    const strip = () => {
+      const { pathname, search, hash } = window.location;
+      const place = tablePlaceOf(search);
+      if (place.viewId === null && place.anchor === null) return;
+      window.history.replaceState(
+        window.history.state,
+        "",
+        withoutTablePlace(pathname, search) + hash,
+      );
+    };
+    strip();
+    window.addEventListener("pageshow", strip);
+    return () => window.removeEventListener("pageshow", strip);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [forbiddenMessage, setForbiddenMessage] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -502,10 +523,7 @@ export function App({
         // Archived views are not switch choices (Issue #87): the
         // opening view is the first one on the list, and a view
         // archived while it was open gives its place up too.
-        const listed = result.views.filter((v) => !v.isArchived);
-        setViewId((current) =>
-          current && listed.some((v) => v.id === current) ? current : (listed[0]?.id ?? null),
-        );
+        setViewId((current) => openingView(result.views, current)?.id ?? null);
       })
       .catch((cause: unknown) => {
         if (!cancelled) handleError(cause);
@@ -1047,7 +1065,6 @@ export function App({
     onToday: () => {
       closeRailPanelFromPick();
       setAnchor(todayText());
-      setTodayPresses((n) => n + 1);
     },
   };
   // Which sidebar items this reader and view offer. An item the
@@ -1819,83 +1836,86 @@ export function App({
                 このレイアウト（{view.layout}）は今後の Issue で対応します。
               </p>
             )}
-            {supported && range && view.layout === "year_columns" && (
-              <YearTable
-                bootstrap={bootstrap}
-                range={tableRange ?? range}
-                editor={editor}
-                drag={drag}
-                periodNav={periodNav}
-              />
-            )}
-            {supported && range && view.layout === "year_columns" && summary && (
-              <SummaryTable summary={summary} />
-            )}
-            {supported && range && view.layout === "calendar_grid" && (
-              <CalendarGrid
-                bootstrap={bootstrap}
-                range={tableRange ?? range}
-                anchor={anchor}
-                editor={editor}
-                drag={drag}
-                periodNav={periodNav}
-              />
-            )}
-            {supported && range && view.layout === "week_timeline" && (
-              <WeekTimeline
-                bootstrap={bootstrap}
-                range={tableRange ?? range}
-                editor={editor}
-                drag={drag}
-                periodNav={periodNav}
-              />
-            )}
-            {supported && range && view.layout === "transposed" && (
-              <TransposedTable
-                bootstrap={bootstrap}
-                range={tableRange ?? range}
-                editor={editor}
-                drag={drag}
-                periodNav={periodNav}
-              />
-            )}
-            {rowsLayout && range && (
-              <>
-                <RowsTable
+            {/* A staff table's dates open the day's gantt (Issue #404). */}
+            <DayGanttLinks viewId={view.audience === "staff" ? view.id : null} anchor={anchor}>
+              {supported && range && view.layout === "year_columns" && (
+                <YearTable
                   bootstrap={bootstrap}
                   range={tableRange ?? range}
                   editor={editor}
                   drag={drag}
                   periodNav={periodNav}
-                  columnResize={columnResize}
                 />
-                <UndecidedSection events={undecidedForMonth(range, anchor)} />
-                {view.layout === "month_rows" && summary && (
-                  <SummarySection period={summary.months[0] ?? summary.total} />
-                )}
-              </>
-            )}
-            {supported && range && view.layout === "two_column" && (
-              <>
-                <MonthNotesHeader
-                  key={`${range.view.id}:${anchor.slice(0, 7)}`}
-                  range={range}
+              )}
+              {supported && range && view.layout === "year_columns" && summary && (
+                <SummaryTable summary={summary} />
+              )}
+              {supported && range && view.layout === "calendar_grid" && (
+                <CalendarGrid
+                  bootstrap={bootstrap}
+                  range={tableRange ?? range}
                   anchor={anchor}
-                  api={screenApi}
-                  canEdit={bootstrap.permissions.includes("daily.write")}
-                  onSaved={editor.onSaved}
+                  editor={editor}
+                  drag={drag}
+                  periodNav={periodNav}
                 />
-                <TwoColumnTable
+              )}
+              {supported && range && view.layout === "week_timeline" && (
+                <WeekTimeline
                   bootstrap={bootstrap}
                   range={tableRange ?? range}
                   editor={editor}
                   drag={drag}
                   periodNav={periodNav}
                 />
-                <UndecidedSection events={undecidedForMonth(range, anchor)} />
-                {summary && <SummarySection period={summary.months[0] ?? summary.total} />}
-              </>
-            )}
+              )}
+              {supported && range && view.layout === "transposed" && (
+                <TransposedTable
+                  bootstrap={bootstrap}
+                  range={tableRange ?? range}
+                  editor={editor}
+                  drag={drag}
+                  periodNav={periodNav}
+                />
+              )}
+              {rowsLayout && range && (
+                <>
+                  <RowsTable
+                    bootstrap={bootstrap}
+                    range={tableRange ?? range}
+                    editor={editor}
+                    drag={drag}
+                    periodNav={periodNav}
+                    columnResize={columnResize}
+                  />
+                  <UndecidedSection events={undecidedForMonth(range, anchor)} />
+                  {view.layout === "month_rows" && summary && (
+                    <SummarySection period={summary.months[0] ?? summary.total} />
+                  )}
+                </>
+              )}
+              {supported && range && view.layout === "two_column" && (
+                <>
+                  <MonthNotesHeader
+                    key={`${range.view.id}:${anchor.slice(0, 7)}`}
+                    range={range}
+                    anchor={anchor}
+                    api={screenApi}
+                    canEdit={bootstrap.permissions.includes("daily.write")}
+                    onSaved={editor.onSaved}
+                  />
+                  <TwoColumnTable
+                    bootstrap={bootstrap}
+                    range={tableRange ?? range}
+                    editor={editor}
+                    drag={drag}
+                    periodNav={periodNav}
+                  />
+                  <UndecidedSection events={undecidedForMonth(range, anchor)} />
+                  {summary && <SummarySection period={summary.months[0] ?? summary.total} />}
+                </>
+              )}
+            </DayGanttLinks>
             {supported &&
               range &&
               !summary &&
@@ -1905,9 +1925,7 @@ export function App({
                 view.layout === "year_columns") && <SummaryFailure message={summaryError} />}
             {supported && !range && <p>読み込み中…</p>}
             <div className="sheet-tabs">
-              <ViewTabs views={listedViews} currentViewId={view.id} onSelect={setViewId}>
-                <DayGanttTab key={`${view.id}|${anchor}|${todayPresses}`} content={contentRef} />
-              </ViewTabs>
+              <ViewTabs views={listedViews} currentViewId={view.id} onSelect={setViewId} />
               {supported && !yearForm && <MonthTabs nav={periodNav} />}
             </div>
           </div>

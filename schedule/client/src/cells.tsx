@@ -248,6 +248,9 @@ export function useCloseOnOutsidePointer(active: boolean, onClose: () => void) {
       // click: closing here would move the name from under the
       // pointer first. The click itself ends this cell's turn.
       if (target.closest(".duty-holder")) return;
+      // Likewise a date (Issue #404): its click leaves the page,
+      // after the time editor's draft is saved.
+      if (target.closest(".day-gantt-link")) return;
       // A press on another activatable cell must not close this
       // editor: closing re-renders the table before the mouse is
       // released, and the browser then delivers the click to the

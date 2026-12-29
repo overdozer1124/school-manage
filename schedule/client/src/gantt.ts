@@ -18,7 +18,7 @@ import {
   timeLanes,
   type DayPeriodBand,
 } from "./lib";
-import type { BootstrapData, DayGanttData, RangeDayData } from "./types";
+import type { BootstrapData, DayGanttData, RangeDayData, ViewDefinitionData } from "./types";
 
 /**
  * The one-day gantt's rules (Issue #395), apart from its drawing
@@ -43,30 +43,69 @@ export function ganttDateOf(search: string): string | null {
   return date !== null && isValidDateString(date) ? date : null;
 }
 
-/** The address's query for the gantt of a day (today without one);
- *  the page's other parameters stay, the board's do not. */
-export function ganttSearch(search: string, date: string | null = null): string {
+/** The address's query for the gantt of a day. The page's other
+ *  parameters stay, the table to go back to among them; the
+ *  board's do not. */
+export function ganttSearch(search: string, date: string): string {
   const params = new URLSearchParams(search);
-  for (const key of ["board", "view", "date"]) params.delete(key);
+  params.delete("board");
   params.set("gantt", "1");
-  if (date) params.set("date", date);
+  params.set("date", date);
   return `?${params.toString()}`;
 }
 
-/** The day of the table cell a press or a keystroke falls in, or
- *  null outside the days. The year table's cells carry their day
- *  as the drop target's only. */
-export function tableDayAt(target: EventTarget | null): string | null {
-  const cell =
-    target instanceof Element ? target.closest<HTMLElement>("[data-date], [data-drop-date]") : null;
-  return cell?.dataset["date"] ?? cell?.dataset["dropDate"] ?? null;
+/** The table a day was pressed in (Issue #404): its view, and the
+ *  date its period is read from. */
+export interface TablePlace {
+  viewId: string;
+  anchor: string;
 }
 
-/** The way back to the ordinary screen. */
-export function ganttExitHref(pathname: string, search: string): string {
+/** The address's query with the table written into it, for the
+ *  tables' screen to open on again. */
+export function tableSearch(search: string, { viewId, anchor }: TablePlace): string {
   const params = new URLSearchParams(search);
-  params.delete("gantt");
-  params.delete("date");
+  params.set("view", viewId);
+  params.set("anchor", anchor);
+  return `?${params.toString()}`;
+}
+
+/** The table the address names; null for what it does not name,
+ *  or names as no calendar has it. */
+export function tablePlaceOf(search: string): { [K in keyof TablePlace]: string | null } {
+  const params = new URLSearchParams(search);
+  const anchor = params.get("anchor");
+  return {
+    viewId: params.get("view"),
+    anchor: anchor !== null && isValidDateString(anchor) ? anchor : null,
+  };
+}
+
+/** The view the tables' screen opens on: the one named, or the
+ *  first on the list when that is not (or no longer) on it.
+ *  Archived views are not on the list (Issue #87). */
+export function openingView(
+  views: readonly ViewDefinitionData[],
+  viewId: string | null,
+): ViewDefinitionData | null {
+  const listed = views.filter((v) => !v.isArchived);
+  return listed.find((v) => v.id === viewId) ?? listed[0] ?? null;
+}
+
+/** The address without the table: read once, it would only go
+ *  stale as the reader moves on. */
+export function withoutTablePlace(pathname: string, search: string): string {
+  return hrefWithout(pathname, search, ["view", "anchor"]);
+}
+
+/** The way back to the tables' screen. */
+export function ganttExitHref(pathname: string, search: string): string {
+  return hrefWithout(pathname, search, ["gantt", "date"]);
+}
+
+function hrefWithout(pathname: string, search: string, keys: readonly string[]): string {
+  const params = new URLSearchParams(search);
+  for (const key of keys) params.delete(key);
   const rest = params.toString();
   return rest ? `${pathname}?${rest}` : pathname;
 }
