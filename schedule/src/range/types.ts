@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   dateStringSchema,
   entryRefSchema,
+  type DayGanttEntries,
   type DutyConflict,
   type EntryRef,
 } from "@school-manage/calendar-types";
@@ -100,6 +101,24 @@ export const getBootstrapInputSchema = z.object({
   cookie: nonEmptyString,
 });
 export type GetBootstrapInput = z.infer<typeof getBootstrapInputSchema>;
+
+/** The one-day gantt's request (Issue #395). */
+export const getDayGanttInputSchema = z.object({
+  date: dateStringSchema,
+  cookie: nonEmptyString,
+});
+export type GetDayGanttInput = z.infer<typeof getDayGanttInputSchema>;
+
+/** The one-day gantt's answer (Issue #395). Every field is named
+ *  here or in DayGanttEntries: no platform record is passed on
+ *  whole, so what a leave is for has no way onto the screen. */
+export interface DayGanttResult extends DayGanttEntries {
+  date: string;
+  /** What the heading and the periods' clock times are read from;
+   *  the day's own note is left out. */
+  day: { dayType: string; dayTypeLabel: string | null; dayScheduleId: string | null };
+  holidays: { name: string }[];
+}
 
 /**
  * The longest range one getRange call may span: one year. A school

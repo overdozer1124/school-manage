@@ -16,6 +16,7 @@ import {
 } from "./api";
 import { AttachmentUrlProvider } from "./AttachmentMark";
 import { boardSearch } from "./board";
+import { ganttSearch } from "./gantt";
 import { CalendarGrid } from "./CalendarGrid";
 import { NameMarkProvider } from "./cellText";
 import type { CellEditorContext } from "./cells";
@@ -1624,6 +1625,19 @@ export function App({
               >
                 <NavIcon name="monitor" />
                 {!railActive && <span>掲示表示</span>}
+              </a>
+              {/* The one-day gantt of the staff's absences (Issue
+                  #395), beside the table as the board is. */}
+              <a
+                className={railActive ? "btn rail-btn" : "btn btn-quiet sidebar-tool"}
+                href={ganttSearch(window.location.search)}
+                target="_blank"
+                rel="noopener"
+                aria-label="一日の動静"
+                {...railTipProps("一日の動静")}
+              >
+                <NavIcon name="gantt" />
+                {!railActive && <span>一日の動静</span>}
               </a>
               {railActive ? (
                 <>

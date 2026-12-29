@@ -1,0 +1,299 @@
+/* The one-day gantt (Issue #395). Who is away stands out: the bars
+   that keep a person away are filled dark — a leave plain in rust, a
+   trip striped in navy — and an event is an outline on white, so the
+   three are told apart without the colour too. */
+.gantt {
+  --gantt-name: 8.5em;
+  --gantt-lane-height: 26px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100vh;
+  height: 100dvh;
+  padding: 12px 16px;
+  font-size: 14px;
+}
+
+.gantt :is(h1, p, ul) {
+  margin: 0;
+  padding: 0;
+}
+
+.gantt ul {
+  list-style: none;
+}
+
+.gantt-head,
+.gantt-nav,
+.gantt-summary,
+.gantt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.gantt-head,
+.gantt-summary {
+  flex: none;
+  justify-content: space-between;
+}
+
+.gantt-head h1 {
+  font-size: 22px;
+}
+
+.gantt-head h1 small {
+  margin-inline-start: 0.5em;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.gantt-head .kind-sat .gantt-weekday {
+  color: var(--sat);
+}
+
+.gantt-head .kind-holiday .gantt-weekday {
+  color: var(--sun);
+}
+
+.gantt-legend li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gantt-swatch {
+  width: 26px;
+  height: 14px;
+}
+
+.gantt-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--table-border);
+  border-radius: var(--radius-table);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.gantt-table {
+  width: 100%;
+  min-width: 860px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.gantt-table :is(th, td) {
+  padding: 0;
+  border-bottom: 1px solid var(--table-line);
+}
+
+.gantt-staff tr:last-child > * {
+  border-bottom: none;
+}
+
+.gantt-table tr > th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: var(--gantt-name);
+  padding: 4px 8px;
+  border-right: 1px solid var(--table-border);
+  background: var(--surface);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.gantt-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--head-bg);
+  color: var(--head-text);
+}
+
+.gantt-table thead th:first-child {
+  z-index: 4;
+  background: var(--head-bg);
+}
+
+.gantt-staff th {
+  font-weight: 400;
+}
+
+.gantt-table .gantt-away > th:first-child {
+  border-left: 4px solid var(--warn-text);
+  background: var(--warn-bg);
+  font-weight: 700;
+}
+
+.gantt-hours,
+.gantt-periods {
+  position: relative;
+  height: 24px;
+  line-height: 24px;
+}
+
+.gantt-periods {
+  height: 20px;
+  border-top: 1px solid var(--head-line);
+  color: var(--head-dim);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+:is(.gantt-hours, .gantt-periods) > span {
+  position: absolute;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.gantt-hours > span {
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid var(--head-line);
+  text-align: start;
+}
+
+.gantt-periods > span {
+  background: var(--accent-active);
+  text-align: center;
+}
+
+.gantt-table .gantt-events > *,
+.gantt-table .gantt-count > * {
+  background: var(--tint);
+}
+
+.gantt-table .gantt-count > * {
+  border-bottom: 2px solid var(--accent);
+}
+
+.gantt-count .gantt-hours > span {
+  border-color: var(--table-line);
+  color: var(--dim);
+  text-align: center;
+}
+
+.gantt-count .gantt-hours > .gantt-some {
+  color: var(--warn-text);
+  font-weight: 700;
+}
+
+/* A row: the hours ruled behind, the bars in their lanes. */
+.gantt-track {
+  position: relative;
+  height: calc(var(--gantt-lanes) * var(--gantt-lane-height) + 6px);
+  background-image: linear-gradient(to right, var(--table-line) 1px, transparent 1px);
+  background-size: calc(100% / var(--gantt-hours)) 100%;
+}
+
+.gantt-bar {
+  position: absolute;
+  top: calc(var(--gantt-lane) * var(--gantt-lane-height) + 4px);
+  box-sizing: border-box;
+  height: calc(var(--gantt-lane-height) - 2px);
+}
+
+.gantt-bar,
+.gantt-swatch {
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+
+.tone-event {
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.tone-leave {
+  background: var(--warn-text);
+  color: #ffffff;
+}
+
+.tone-trip {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--accent) 0 7px,
+    color-mix(in srgb, var(--accent) 82%, #ffffff) 7px 14px
+  );
+  color: #ffffff;
+}
+
+/* An end nobody has given. */
+.gantt-open {
+  border-inline-end: 4px dotted var(--surface);
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.gantt-open.tone-event {
+  border-inline-end-color: var(--accent);
+}
+
+.gantt-cancelled .gantt-bar-text {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+.gantt-bar-text {
+  display: block;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 0 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  font-size: 13px;
+  line-height: calc(var(--gantt-lane-height) - 4px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gantt-bar-text:focus-visible {
+  outline: 3px solid var(--sat);
+  outline-offset: 1px;
+}
+
+.gantt-tip {
+  position: fixed;
+  z-index: 50;
+  box-sizing: border-box;
+  max-width: min(420px, calc(100vw - 12px));
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+@media print {
+  .gantt {
+    height: auto;
+  }
+
+  .gantt-nav {
+    display: none;
+  }
+
+  .gantt-scroll {
+    overflow: visible;
+  }
+
+  .gantt-bar,
+  .gantt-swatch {
+    print-color-adjust: exact;
+  }
+}

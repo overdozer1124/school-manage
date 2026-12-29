@@ -221,7 +221,10 @@ export function leaveSlotsDaySpan(
  * any break between the slots. Keep the outer limits in minutes until after validation:
  * clamping at midnight would hide an overrun. Duty conflicts still use
  * leaveSlotsClockRanges, where gaps and explicit starts matter. */
-function leaveSlotLimits(time: LeaveSlotsTime, slots: readonly LeaveSlotLike[]) {
+export function leaveSlotLimits(
+  time: LeaveSlotsTime,
+  slots: readonly LeaveSlotLike[],
+): { start: number; end: number } | null {
   const chosen = slots.filter((slot) => time.slotIds.includes(slot.id));
   if (!chosen.length || chosen.length !== time.slotIds.length) return null;
   const first = Math.min(...chosen.map((slot) => timeToMinutes(slot.startsAt)));

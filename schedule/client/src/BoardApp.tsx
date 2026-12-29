@@ -379,7 +379,7 @@ const DATE_TYPING_KEY = /^(?:\d|Backspace|Delete|ArrowUp|ArrowDown)$/;
  * Enter or for the field to be left. The field keeps its own value,
  * so the board's readings do not undo a half-typed date.
  */
-function BoardDatePicker({
+export function BoardDatePicker({
   date,
   onPick,
 }: {

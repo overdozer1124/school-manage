@@ -1,4 +1,4 @@
-import type { NameMarkStyle, SpanStyle } from "@school-manage/calendar-types";
+import type { DayGanttEntries, NameMarkStyle, SpanStyle } from "@school-manage/calendar-types";
 
 /**
  * The shapes the schedule screens read (Issue #34). These mirror the
@@ -367,6 +367,14 @@ export interface RangeDayData {
   entryOrder: { kind: "event" | "absence"; id: string }[];
   dailyValues: DailyValueData[];
   dutyAssignments: DutyAssignmentData[];
+}
+
+/** One day for the gantt screen, as getDayGantt answers it (Issue
+ *  #395): no leave's purpose, note or place is in it. */
+export interface DayGanttData extends DayGanttEntries {
+  date: string;
+  day: { dayType: string; dayTypeLabel: string | null; dayScheduleId: string | null };
+  holidays: { name: string }[];
 }
 
 export interface DailyValueData {

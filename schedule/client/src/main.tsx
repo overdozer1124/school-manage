@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { BoardApp } from "./BoardApp";
 import { boardDateOf, boardModeOf } from "./board";
+import { GanttApp } from "./GanttApp";
+import { ganttDateOf, isGanttAddress } from "./gantt";
 import { PublicApp } from "./PublicApp";
 import { createPublicApi, createScheduleApi, type PublicApi, type ScheduleApi } from "./api";
 import { devAdapterEnabled } from "./devSwitch";
@@ -33,6 +35,8 @@ import "./theme.css";
  * `?board=today` / `?board=next` / `?board=date&date=YYYY-MM-DD`
  * opens the staff-room board (Issues #372, #392) instead of the
  * tables: the same signed-in API口, and never on a public path.
+ * `?gantt=1` (`&date=YYYY-MM-DD`) opens the one-day gantt of the
+ * staff's absences (Issue #395) under the same conditions.
  */
 const useDev = devAdapterEnabled(
   window.location.search,
@@ -81,6 +85,8 @@ async function start(root: HTMLElement): Promise<void> {
           date={boardDateOf(window.location.search)}
           viewId={new URLSearchParams(window.location.search).get("view")}
         />
+      ) : isGanttAddress(window.location.search) ? (
+        <GanttApp api={api} initialDate={ganttDateOf(window.location.search)} />
       ) : (
         <App api={api} />
       )}

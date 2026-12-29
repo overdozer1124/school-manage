@@ -11,6 +11,7 @@ import {
   withoutLeavePrivateFields,
   audienceItems,
   datesInRange,
+  dayGanttEntries,
   isVisibleTo,
   standardViewsFor,
   summarizeRange,
@@ -2631,6 +2632,20 @@ export function createDevApi(
     },
     async getRange(input) {
       return devRange(input);
+    },
+    async getDayGantt({ date }) {
+      const { day, holidays } = devDay(date);
+      return structuredClone({
+        date,
+        day: {
+          dayType: String(day["dayType"]),
+          dayTypeLabel: null,
+          dayScheduleId: (day["dayScheduleId"] as string | null) ?? null,
+        },
+        holidays: holidays.map((holiday) => ({ name: String(holiday["name"]) })),
+        // The server's own shaping, so a leave's words stay behind here too.
+        ...dayGanttEntries(date, state.events, state.absences, boot.kindTemplates),
+      });
     },
     async getSummary(input) {
       return devSummary(input);
