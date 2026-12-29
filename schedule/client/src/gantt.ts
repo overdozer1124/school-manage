@@ -108,8 +108,9 @@ export interface GanttRow {
 export interface GanttModel {
   axis: GanttAxis;
   events: GanttRow;
-  /** The whole roster in its order, then whoever is away without
-   *  being on it. */
+  /** Everyone: the whole roster in its order, then whoever is away
+   *  without being on it — those with a bar that day first
+   *  (busyFirst). */
   staff: GanttRow[];
   /** How many people are away in each hour of the axis. */
   awayByHour: { start: number; count: number }[];
@@ -281,6 +282,16 @@ function rowOf(id: string, name: string, drafts: readonly Draft[], axis: GanttAx
   return { id, name, bars, lanes: laneCount, away: bars.some((bar) => bar.tone !== "event") };
 }
 
+/** The rows holding any bar — an absence or an event, timed or whole
+ *  — over the empty ones; each half keeps the order it came in, and
+ *  no row is dropped (Issue #398). */
+function busyFirst(rows: readonly GanttRow[]): GanttRow[] {
+  return [
+    ...rows.filter((row) => row.bars.length > 0),
+    ...rows.filter((row) => row.bars.length === 0),
+  ];
+}
+
 /** The day's shape lib's day helpers read. */
 export function ganttDay(data: DayGanttData): RangeDayData {
   return {
@@ -335,11 +346,11 @@ export function ganttModel(data: DayGanttData, bootstrap: BootstrapData): GanttM
     .map((member) => member.id);
   const listed = new Set(roster);
   const unlisted = [...byStaff.keys()].filter((id) => !listed.has(id));
-  const staff = [
+  const staff = busyFirst([
     ...roster.map((id) => rowOf(id, staffNameOf(bootstrap, id), byStaff.get(id) ?? [], axis)),
     ...unlisted.map((id) => rowOf(id, "（名簿にない職員）", byStaff.get(id) ?? [], axis)),
     ...[...others].map(([id, { name, drafts }]) => rowOf(id, name, drafts, axis)),
-  ];
+  ]);
 
   const awayByHour: GanttModel["awayByHour"] = [];
   for (let start = axis.start; start < axis.end; start += 60) {

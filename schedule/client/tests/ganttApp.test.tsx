@@ -35,8 +35,9 @@ describe("the one-day gantt", () => {
     expect(screen.getAllByRole("rowheader").map((th) => th.textContent)).toEqual([
       "行事",
       "不在の人数",
-      "田中先生",
+      // The one with a bar over the rest, who keep the roster's order.
       "佐藤先生",
+      "田中先生",
       "鈴木先生",
     ]);
     const events = within(rowOf("行事")).getAllByRole("img");

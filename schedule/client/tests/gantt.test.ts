@@ -8,6 +8,7 @@ import {
   ganttPosition,
   ganttSearch,
   isGanttAddress,
+  type GanttRow,
 } from "../src/gantt";
 import { DEV_BOOTSTRAP } from "../src/devAdapter";
 import type { BootstrapData, DayGanttData } from "../src/types";
@@ -43,6 +44,8 @@ const trip = (time: unknown, over: Partial<DayGanttAway> = {}): DayGanttAway => 
   location: "県庁",
   ...over,
 });
+/** A person's row, wherever the day's order puts it. */
+const rowFor = (staff: GanttRow[], id: string) => staff.find((row) => row.id === id)!;
 const model = (
   { events = [], away = [], dayType = "class_day" }: Partial<DayGanttData> & { dayType?: string },
   bootstrap: BootstrapData = DEV_BOOTSTRAP,
@@ -91,7 +94,7 @@ describe("a bar's place", () => {
     });
     expect(axis).toEqual({ start: 7 * 60, end: 17 * 60 });
     expect(events.bars[0]).toMatchObject({ start: 7 * 60, end: 17 * 60 });
-    expect(staff[1]!.bars[0]).toMatchObject({ start: 7 * 60 + 10, end: 12 * 60 });
+    expect(rowFor(staff, "teacher-2").bars[0]).toMatchObject({ start: 7 * 60 + 10, end: 12 * 60 });
   });
 
   it("follows periods, half days and leave slots", () => {
@@ -170,18 +173,22 @@ describe("a bar's words", () => {
 });
 
 describe("the rows", () => {
-  it("list the whole roster in its order, the free included", () => {
+  it("list the whole roster, the free included, whoever has a bar on top", () => {
     const { staff } = model({ away: [leave({ kind: "all_day" })] });
     expect(staff.map((row) => [row.name, row.bars.length, row.away])).toEqual([
-      ["田中先生", 0, false],
       ["佐藤先生", 1, true],
+      ["田中先生", 0, false],
       ["鈴木先生", 0, false],
     ]);
   });
 
   it("give an event of several people to each of them, without calling them away", () => {
     const { staff } = model({ events: [event({ staffIds: ["teacher-1", "teacher-3"] })] });
-    expect(staff.map((row) => row.bars.map((bar) => bar.tone))).toEqual([["event"], [], ["event"]]);
+    expect(staff.map((row) => [row.id, row.bars.map((bar) => bar.tone)])).toEqual([
+      ["teacher-1", ["event"]],
+      ["teacher-3", ["event"]],
+      ["teacher-2", []],
+    ]);
     expect(staff.some((row) => row.away)).toBe(false);
   });
 
@@ -193,7 +200,7 @@ describe("the rows", () => {
       cancelled: true,
       text: "15:30〜16:30 【中止】 職員会議",
     });
-    expect(staff[0]!.bars).toEqual([]);
+    expect(staff.map((row) => row.bars)).toEqual([[], [], []]);
   });
 
   it("put overlapping bars in lanes of their own", () => {
@@ -201,8 +208,9 @@ describe("the rows", () => {
       events: [event({ time: clock("09:30", "10:30"), staffIds: ["teacher-2"] })],
       away: [leave(clock("09:00", "10:00"))],
     });
-    expect(staff[1]).toMatchObject({ lanes: 2 });
-    expect(staff[1]!.bars.map((bar) => bar.lane)).toEqual([0, 1]);
+    const row = rowFor(staff, "teacher-2");
+    expect(row).toMatchObject({ lanes: 2 });
+    expect(row.bars.map((bar) => bar.lane)).toEqual([0, 1]);
   });
 
   it("lose nobody who is away without being on the roster", () => {
@@ -215,11 +223,14 @@ describe("the rows", () => {
         trip(null, { ...nobody, id: "d", staffIds: ["gone"] }),
       ],
     });
-    expect(staff.slice(3).map((row) => row.name)).toEqual([
+    expect(staff.map((row) => row.name)).toEqual([
       "（名簿にない職員）",
       "外部講師",
       "教務主任（担当未定）",
       "（担当未定）",
+      "田中先生",
+      "佐藤先生",
+      "鈴木先生",
     ]);
   });
 
@@ -235,6 +246,59 @@ describe("the rows", () => {
     };
     expect(model({}, bootstrap).staff.map((row) => row.name)).toEqual(["田中先生", "鈴木先生"]);
     expect(model({ away: [leave(null)] }, bootstrap).staff).toHaveLength(3);
+  });
+});
+
+describe("the rows' order (Issue #398)", () => {
+  const order = (day: Parameters<typeof model>[0]) => model(day).staff.map((row) => row.id);
+  const [one, two, three] = ["teacher-1", "teacher-2", "teacher-3"] as const;
+
+  it("puts whoever has a bar over whoever has none, whatever the bar is", () => {
+    expect(order({})).toEqual([one, two, three]);
+    const timed = clock("10:00", "11:00");
+    for (const day of [
+      { away: [leave(timed, { staffIds: [three] })] },
+      { away: [trip(timed, { staffIds: [three] })] },
+      { events: [event({ staffIds: [three] })] },
+    ]) {
+      expect(order(day)).toEqual([three, one, two]);
+    }
+  });
+
+  it("keeps the roster's order among those with a bar and among those without", () => {
+    // 鈴木 comes first in the data and in the day, 佐藤 after.
+    const day = {
+      away: [
+        trip(clock("08:10", "09:00"), { staffIds: [three] }),
+        leave(clock("15:00", "16:00"), { staffIds: [two] }),
+      ],
+    };
+    expect(order(day)).toEqual([two, three, one]);
+    expect(order({ events: [event({ staffIds: [two] })] })).toEqual([two, one, three]);
+  });
+
+  it("keeps those off the roster behind the roster's own bars, over the free", () => {
+    const away = [
+      trip(null, { id: "a", staffIds: [], names: ["外部講師"] }),
+      trip(null, { id: "b", staffIds: ["gone"] }),
+      leave(null, { staffIds: [three] }),
+    ];
+    expect(order({ away })).toEqual([three, "gone", "name:外部講師", one, two]);
+  });
+
+  it("counts a bar of the whole day, or without a time, as any other", () => {
+    for (const time of [{ kind: "all_day" }, null]) {
+      expect(order({ away: [leave(time, { staffIds: [three] })] })).toEqual([three, one, two]);
+      expect(order({ events: [event({ time, staffIds: [three] })] })).toEqual([three, one, two]);
+    }
+  });
+
+  it("follows each day's own entries", () => {
+    const monday = { away: [leave(null, { staffIds: [three] })] };
+    const tuesday = { events: [event({ staffIds: [two] })] };
+    expect(order(monday)).toEqual([three, one, two]);
+    expect(order(tuesday)).toEqual([two, one, three]);
+    expect(order(monday)).toEqual([three, one, two]);
   });
 });
 
