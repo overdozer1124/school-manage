@@ -547,7 +547,7 @@ button.transposed-event:focus-visible,
     border-left: 1px solid var(--table-line);
   }
 
-  .sheet-tabs button {
+  .sheet-tabs :is(button, a) {
     box-sizing: border-box;
     flex: none;
     white-space: nowrap;
@@ -570,13 +570,21 @@ button.transposed-event:focus-visible,
     min-width: 80px;
   }
 
-  .sheet-tabs button:hover {
+  /* The one-day gantt's tab (Issue #401) is a link: its word is
+     centred, and not underlined, as a button's is. */
+  .sheet-tabs a {
+    display: inline-flex;
+    align-items: center;
+    text-decoration: none;
+  }
+
+  .sheet-tabs :is(button, a):hover {
     background: var(--surface-hover);
     color: var(--accent);
     border-color: var(--accent);
   }
 
-  .sheet-tabs button:focus-visible {
+  .sheet-tabs :is(button, a):focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
