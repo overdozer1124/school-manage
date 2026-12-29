@@ -121,6 +121,8 @@ const ACTION_NAMES = [
   // (school.admin; the automatic application is getBootstrap's).
   "applyStandardSetup",
   "getRange",
+  // Issue #395: the one-day gantt of the events and the staff.
+  "getDayGantt",
   // Issue #47: the derived summary (school days and the
   // aggregatable items' day counts, per month and per target).
   "getSummary",

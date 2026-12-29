@@ -1462,7 +1462,7 @@ export function minutesToTimeText(minutes: number): string {
 
 /** A record's CalendarTime, when it carries one in a known
  *  shape (events and absences both carry `time`). */
-function recordTime(record: Record<string, unknown>): CalendarTime | null {
+export function recordTime(record: Record<string, unknown>): CalendarTime | null {
   const time = record["time"];
   if (typeof time !== "object" || time === null) return null;
   const t = time as Record<string, unknown>;

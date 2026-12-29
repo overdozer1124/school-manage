@@ -4,6 +4,7 @@ import {
   audienceColumns,
   audienceItems,
   datesInRange,
+  dayGanttEntries,
   defaultDayType,
   eventDateSpan,
   viewAudienceRank,
@@ -35,8 +36,10 @@ import { unwrapPlatformResult, type PlatformApiClient } from "../platformClient.
 import {
   MAX_RANGE_DAYS,
   getBootstrapInputSchema,
+  getDayGanttInputSchema,
   getRangeInputSchema,
   setDayEntryOrderInputSchema,
+  type DayGanttResult,
   type RangeDay,
   type RangeResult,
   type RangeUndecided,
@@ -459,6 +462,36 @@ export function createRangeActions(
     getRange: scheduleAction("view.read", async ({ auth, request }): Promise<RangeResult> => {
       const input = getRangeInputSchema.parse(request);
       return computeRange(db, platformClient, dutyPlatform, auth.schoolId, input);
+    }),
+
+    // The one-day gantt (Issue #395): a day's events and who is
+    // away, for the staff alone — view.read, and the platform's own
+    // judgment of the caller on every read. The leave privacy
+    // shaping is the platform's first; dayGanttEntries then drops a
+    // leave's own words for every reader. Moved entries' old days
+    // are not asked for: nobody is away on a day a trip has left.
+    getDayGantt: scheduleAction("view.read", async ({ auth, request }): Promise<DayGanttResult> => {
+      const { date, cookie } = getDayGanttInputSchema.parse(request);
+      const range = `from=${date}&to=${date}`;
+      const [dayRecords, holidayRecords, events, absences, templates] = await Promise.all([
+        platformItems(platformClient, `${DAYS_PATH}?${range}`, cookie),
+        platformItems(platformClient, `${HOLIDAYS_PATH}?${range}`, cookie),
+        platformItems(platformClient, `${EVENTS_PATH}?${range}&audience=staff`, cookie),
+        platformItems(platformClient, `${ABSENCES_PATH}?${range}`, cookie),
+        templatesStore.getKindTemplates(db, auth.schoolId),
+      ]);
+      const recorded = dayRecords.find((record) => record["date"] === date);
+      const holidays = holidayRecords.filter((record) => record["date"] === date);
+      return {
+        date,
+        day: {
+          dayType: dayTypeFor(date, recorded, holidays.length > 0),
+          dayTypeLabel: recorded ? stringField(recorded, "dayTypeLabel") : null,
+          dayScheduleId: recorded ? stringField(recorded, "dayScheduleId") : null,
+        },
+        holidays: holidays.map((record) => ({ name: stringField(record, "name") ?? "" })),
+        ...dayGanttEntries(date, events, absences, templates),
+      };
     }),
 
     // Saving one day's entry order (Issue #178) is a

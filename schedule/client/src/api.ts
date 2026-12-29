@@ -4,6 +4,7 @@ import type {
   ApplyRotationResultData,
   AttachmentData,
   BootstrapData,
+  DayGanttData,
   DeadlineTaskData,
   DefinitionSetData,
   DutyAssignmentData,
@@ -107,6 +108,9 @@ export interface ScheduleApi {
    *  caller navigates to /platform/login afterwards either way. */
   logout(): Promise<void>;
   getRange(input: { from: string; to: string; viewId: string }): Promise<RangeData>;
+  /** One day's events and who is away (Issue #395), for the staff.
+   *  Optional in the interface, as the tasks are. */
+  getDayGantt?(input: { date: string }): Promise<DayGanttData>;
   // Issue #47: the derived summary (school days and the
   // aggregatable items' day counts) of one view over one
   // period — view.read's on the server, like getRange.
@@ -797,6 +801,7 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
       call<{ duplicate: EntryRequestDuplicateData | null }>("checkRequestDuplicate", input),
     rejectRequest: (input) => call<EntryRequestData>("rejectRequest", input),
     revertRequestDecision: (input) => call<EntryRequestData>("revertRequestDecision", input),
+    getDayGantt: (input) => call<DayGanttData>("getDayGantt", input),
     getTasks: () => call<{ items: TaskData[] }>("getTasks", {}),
     getDeadlineTasks: (input) => call<{ items: DeadlineTaskData[] }>("getDeadlineTasks", input),
     createTask: (input) => call<TaskData>("createTask", input),

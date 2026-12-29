@@ -646,6 +646,61 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     expect(result.eventValues.map((v) => v.subjectId)).toEqual(["ev-day"]);
   });
 
+  it("the one-day gantt carries the day's events and absences, but no leave's words (Issue #395)", async () => {
+    // Even the reader the platform shows everything to.
+    const result = await range.getDayGantt.run(auth(A, "Admin"), { date: DATE, cookie: COOKIE });
+    expect(result).toEqual({
+      date: DATE,
+      day: { dayType: "event_day", dayTypeLabel: null, dayScheduleId: null },
+      holidays: [{ name: "テスト休日" }],
+      events: [
+        { id: "ev-day", title: "運動会", time: null, cancelled: false, staffIds: [] },
+        { id: "ev-staff-only", title: "職員会議", time: null, cancelled: false, staffIds: [] },
+      ],
+      away: [
+        {
+          id: "abs-leave",
+          kind: "leave",
+          staffIds: ["teacher-a1"],
+          names: [],
+          roleIds: [],
+          time: { kind: "all_day" },
+          subdivisionKey: "annual",
+        },
+      ],
+    });
+    // The words the platform did hand over: 目的, 備考, and the
+    // additional items' value.
+    expect(JSON.stringify(result)).not.toMatch(/私用|メモ|追加項目|purpose|note/);
+  });
+
+  it("the one-day gantt keeps back the classification the platform kept back (Issue #395)", async () => {
+    const result = await range.getDayGantt.run(auth(A, "Viewer"), {
+      date: DATE,
+      cookie: RESTRICTED_COOKIE,
+    });
+    expect(result.away.map((away) => away.id)).toEqual(["abs-leave"]);
+    expect(result.away[0]).not.toHaveProperty("subdivisionKey");
+  });
+
+  it("the one-day gantt answers the staff's roles alone, for a real day (Issue #395)", async () => {
+    const request = { date: "2027-10-04", cookie: COOKIE };
+    for (const role of ["Admin", "Editor", "Viewer"] as const) {
+      const result = await range.getDayGantt.run(auth(A, role), request);
+      expect(result.day.dayType).toBe("closed_day");
+      expect(result.away).toEqual([]);
+    }
+    const before = fakePlatform.absenceRequests;
+    await expect(range.getDayGantt.run(auth(A, "Student" as Role), request)).rejects.toMatchObject({
+      status: 403,
+    });
+    // Refused before anything was read.
+    expect(fakePlatform.absenceRequests).toBe(before);
+    await expect(
+      range.getDayGantt.run(auth(A, "Viewer"), { ...request, date: "2027-02-30" }),
+    ).rejects.toThrow();
+  });
+
   it("returns undecided events under their school year when the range covers it", async () => {
     const result = await range.getRange.run(auth(A, "Editor"), {
       from: "2027-04-01",

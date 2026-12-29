@@ -53,6 +53,11 @@ const deps: ScheduleAppDeps = {
         return { days: [] };
       },
     },
+    getDayGantt: {
+      async run() {
+        return { events: [], away: [] };
+      },
+    },
     // Issue #35: a write action rides the same endpoint pattern.
     createEvent: {
       async run(_auth: never, request: never) {
@@ -151,6 +156,19 @@ describe("schedule HTTP app (Issue #34)", () => {
     });
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: "認証が必要です" });
+  });
+
+  it("gives the one-day gantt to nobody without a sign-in, nor on the public route (Issue #395)", async () => {
+    const ask = (route: "api" | "public") =>
+      fetch(`${baseUrl}/test-school/schedule/${route}/getDayGantt`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ date: "2027-10-02", token: "good-token" }),
+      });
+    mode = "unauthenticated";
+    expect((await ask("api")).status).toBe(401);
+    mode = "ok";
+    expect((await ask("public")).status).toBe(404);
   });
 
   it("answers 403 when the action refuses for permission", async () => {
