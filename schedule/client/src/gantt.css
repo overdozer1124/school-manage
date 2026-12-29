@@ -40,7 +40,10 @@
   justify-content: space-between;
 }
 
+/* The way back and the day stand together at the left, the day's
+   own moves at the right. */
 .gantt-head h1 {
+  margin-inline-end: auto;
   font-size: 22px;
 }
 
@@ -124,6 +127,13 @@
 
 .gantt-staff th {
   font-weight: 400;
+}
+
+/* Every other row of the staff as they stand on the screen (Issue
+   #404), whatever put them in that order. The colour is opaque:
+   the names stay over the bars that scroll under them. */
+.gantt-table .gantt-staff tr:nth-child(even) > * {
+  background: var(--surface-hover);
 }
 
 .gantt-table .gantt-away > th:first-child {
@@ -284,6 +294,7 @@
     height: auto;
   }
 
+  .gantt-back,
   .gantt-nav {
     display: none;
   }

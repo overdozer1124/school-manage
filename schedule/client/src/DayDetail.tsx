@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { DayGanttLink } from "./DayGanttLink";
 import type { CellEditorContext } from "./cells";
 import {
   DATE_COLUMN_WIDTH,
@@ -205,8 +206,10 @@ export function DayDetail({
                 className={`kind-${mark.kind || "plain"}${mark.closed ? " closed" : ""}`}
               >
                 <th scope="row" className={`date-cell kind-${mark.kind || "plain"}`}>
-                  <span className="date-num">{Number(day.date.slice(8, 10))}</span>{" "}
-                  <span className="date-weekday">{weekdayLabel(day.date)}</span>
+                  <DayGanttLink date={day.date}>
+                    <span className="date-num">{Number(day.date.slice(8, 10))}</span>{" "}
+                    <span className="date-weekday">{weekdayLabel(day.date)}</span>
+                  </DayGanttLink>
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
                 {columns.map((column, i) => (

@@ -17,6 +17,7 @@ import {
 import { AttachmentMark } from "./AttachmentMark";
 import { COL_HEAD_CLASS, useHeadingFit } from "./headingFit";
 import { BadgeMark, EntryText } from "./cellText";
+import { DayGanttLink } from "./DayGanttLink";
 import { entryNarrowRef } from "./entryNarrow";
 import {
   DailyCell,
@@ -341,10 +342,12 @@ export function TransposedTable({
                   {monthStart && (
                     <span className="date-month">{Number(day.date.slice(5, 7))}月</span>
                   )}
-                  <span className="date-num">{Number(day.date.slice(8, 10))}</span>{" "}
-                  {showWeekdayOf(range.view) && (
-                    <span className="date-weekday">{weekdayLabel(day.date)}</span>
-                  )}
+                  <DayGanttLink date={day.date}>
+                    <span className="date-num">{Number(day.date.slice(8, 10))}</span>{" "}
+                    {showWeekdayOf(range.view) && (
+                      <span className="date-weekday">{weekdayLabel(day.date)}</span>
+                    )}
+                  </DayGanttLink>
                   {mark.sub && <span className="date-sub">{mark.sub}</span>}
                 </th>
               );

@@ -7,11 +7,15 @@ import {
   ganttModel,
   ganttPosition,
   ganttSearch,
+  openingView,
+  tablePlaceOf,
+  tableSearch,
+  withoutTablePlace,
   isGanttAddress,
   type GanttRow,
 } from "../src/gantt";
 import { DEV_BOOTSTRAP } from "../src/devAdapter";
-import type { BootstrapData, DayGanttData } from "../src/types";
+import type { BootstrapData, DayGanttData, ViewDefinitionData } from "../src/types";
 
 // The one-day gantt's rules (Issue #395). The fixture's roster is
 // teacher-1 (田中), teacher-2 (佐藤) and teacher-3 (鈴木).
@@ -328,8 +332,32 @@ describe("the address", () => {
     expect(ganttDateOf("?gantt=1&date=2026-11-17")).toBe("2026-11-17");
     expect(ganttDateOf("?gantt=1&date=2026-02-30")).toBeNull();
     expect(ganttDateOf("?gantt=1")).toBeNull();
-    expect(ganttSearch("?dev=1&board=date&date=2026-11-01&view=v")).toBe("?dev=1&gantt=1");
+    expect(ganttSearch("?dev=1&board=date&date=2026-11-01", "2026-11-02")).toBe(
+      "?dev=1&date=2026-11-02&gantt=1",
+    );
     expect(ganttSearch("?gantt=1&date=2026-11-01", "2026-11-02")).toBe("?gantt=1&date=2026-11-02");
     expect(ganttExitHref("/a/schedule/", "?gantt=1&date=2026-11-01")).toBe("/a/schedule/");
+  });
+
+  it("carries the table to go back to (Issue #404)", () => {
+    const table = tableSearch("?dev=1", { viewId: "v 1", anchor: "2026-11-15" });
+    const next = ganttSearch(ganttSearch(table, "2026-11-17"), "2026-11-18");
+    expect(ganttDateOf(next)).toBe("2026-11-18");
+    expect(ganttExitHref("/a/schedule/", next)).toBe(`/a/schedule/${table}`);
+    expect(tablePlaceOf(table)).toEqual({ viewId: "v 1", anchor: "2026-11-15" });
+    expect(withoutTablePlace("/a/schedule/", table)).toBe("/a/schedule/?dev=1");
+    expect(tablePlaceOf("?anchor=2026-02-30")).toEqual({ viewId: null, anchor: null });
+  });
+
+  it("opens the table named, or the first one listed", () => {
+    const views = [
+      { id: "old", isArchived: true },
+      { id: "first", isArchived: false },
+      { id: "second", isArchived: false },
+    ] as ViewDefinitionData[];
+    expect(openingView(views, "second")?.id).toBe("second");
+    expect(openingView(views, "old")?.id).toBe("first");
+    expect(openingView(views, null)?.id).toBe("first");
+    expect(openingView([], "first")).toBeNull();
   });
 });
