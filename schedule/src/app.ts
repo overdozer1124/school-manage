@@ -269,6 +269,8 @@ const ACTION_NAMES = [
   "deleteTask",
   "setTaskDone",
   "getTaskProgress",
+  // Issue #394: the members a shared task can be narrowed to.
+  "getTaskRoster",
 ] as const;
 
 /** The public viewing reads (Issue #41): the whole allowlist of

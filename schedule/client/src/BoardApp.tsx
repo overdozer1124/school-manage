@@ -68,7 +68,7 @@ interface BoardData {
   bootstrap: BootstrapData;
   /** Null when the school lists no table. */
   range: RangeData | null;
-  /** The shared tasks due in the days read. */
+  /** The tasks shared with everyone due in the days read. */
   tasks: DeadlineTaskData[];
   loadedAt: Date;
 }

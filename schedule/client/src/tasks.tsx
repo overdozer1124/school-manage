@@ -1,23 +1,35 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { UnauthorizedError, type ScheduleApi } from "./api";
+import { isCommitEnter } from "./cells";
 import { entryNarrowRef } from "./entryNarrow";
 import { dayLabel, formatIssuedAt, localToday } from "./lib";
+import { RosterChecklist, rosterMatches } from "./RosterChecklist";
 import { useDialogFocus } from "./useDialogFocus";
-import type { BootstrapData, DeadlineTaskData, TaskData, TaskProgressData } from "./types";
+import type {
+  BootstrapData,
+  DeadlineTaskData,
+  TaskData,
+  TaskProgressData,
+  TaskRosterData,
+} from "./types";
 
 /**
  * The members' tasks on the screen (Issue #380, ODN's decisions of
  * 2026-12-28).
  *
  * - TasksPanel is each member's own list — their personal tasks
- *   and every shared one, in deadline order — where tasks are
+ *   and the shared ones, in deadline order — where tasks are
  *   registered, changed and marked finished. The registrant of a
  *   shared task (and the Admin) opens everyone's completion there.
+ *   A shared task may be narrowed to some members (Issue #394);
+ *   choosing nobody leaves it everyone's.
  * - DeadlineTaskLine is a task's line in the 〆切 column of a staff
- *   table, and of the staff-room board (shared tasks only).
+ *   table, and of the staff-room board (only the tasks shared with
+ *   everyone).
  *
  * What a reader may see is the server's to judge: another member's
- * personal task, and other members' completions, are never sent.
+ * personal task, a task narrowed to others, and other members'
+ * completions are never sent.
  */
 
 const SCOPE_LABELS: Record<TaskData["scope"], string> = {
@@ -90,22 +102,114 @@ export function DeadlineTaskLine({
   );
 }
 
+/** The members to choose from: null while they are read, or the
+ *  reason they could not be. */
+type TaskRoster = TaskRosterData["members"] | { error: string } | null;
+
+const NAMES_SHOWN = 5;
+
+/** Whom a narrowed task is for: the names, the first few when there
+ *  are many. One no longer on the roster is counted, not named. */
+function assigneesText(ids: string[], roster: TaskRoster): string {
+  const names = Array.isArray(roster)
+    ? roster.filter((m) => ids.includes(m.userId)).map((m) => m.name)
+    : [];
+  const shown = names.slice(0, NAMES_SHOWN);
+  if (shown.length === 0) return `${ids.length}人`;
+  const rest = ids.length - shown.length;
+  return `${shown.join("、")}${rest > 0 ? `、ほか${rest}人` : ""}（${ids.length}人）`;
+}
+
+/** Chooses whom a shared task is for (Issue #394), from the names an
+ *  unnarrowed task counts. The line above the list always says in
+ *  words whom the task goes to, nobody chosen being everyone. */
+function AssigneeField({
+  chosen,
+  roster,
+  onChange,
+  onCommit,
+}: {
+  chosen: string[];
+  roster: TaskRoster;
+  onChange(ids: string[]): void;
+  /** Enter on a checkbox saves, as in the form's other fields. */
+  onCommit(): void;
+}) {
+  const [query, setQuery] = useState("");
+  // Those on the task when the form opened: one who has left the
+  // roster since stays on the list, to be seen and taken off.
+  const [initial] = useState(chosen);
+  const members = Array.isArray(roster) ? roster : [];
+  const left = initial.filter((id) => !members.some((m) => m.userId === id));
+  const people = [
+    ...members.map((m) => ({ id: m.userId, name: m.name })),
+    ...left.map((id) => ({ id, name: "今は行事予定を使えない人" })),
+  ];
+  return (
+    <fieldset className="task-assignees">
+      <legend>割り当てる相手（任意）</legend>
+      <p className="dim">選んだ人だけに出ます。誰も選ばなければ、全員が対象です。</p>
+      <p className="task-assignee-names" aria-live="polite">
+        今の対象：<strong>{chosen.length === 0 ? "全員" : assigneesText(chosen, roster)}</strong>
+      </p>
+      {roster === null && <p className="dim">名簿を読み込み中…</p>}
+      {roster !== null && !Array.isArray(roster) && (
+        <p className="duty-panel-error" role="alert">
+          {roster.error}
+        </p>
+      )}
+      {Array.isArray(roster) && (
+        <>
+          <input
+            type="text"
+            aria-label="名前で絞り込む"
+            placeholder="名前で絞り込む"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter here ends the narrowing; it must not register a
+              // task whose assignees are still being chosen.
+              if (isCommitEnter(e)) e.preventDefault();
+            }}
+          />
+          <RosterChecklist
+            staff={people}
+            query={query}
+            isChosen={(id) => chosen.includes(id)}
+            disabled={false}
+            onToggle={(id) =>
+              onChange(chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id])
+            }
+            onCommit={onCommit}
+          />
+          {rosterMatches(people, query).length === 0 && (
+            <p className="dim">当てはまる人がいません。</p>
+          )}
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 interface TaskDraft {
   scope: TaskData["scope"];
   title: string;
   dueDate: string;
   dueTime: string;
   memo: string;
+  assigneeIds: string[];
 }
 
 /** Registers a task, or — given one — changes it. The kind is
  *  chosen once, when the task is registered. */
 function TaskForm({
   task,
+  roster,
   onSave,
   onCancel,
 }: {
   task: TaskData | null;
+  roster: TaskRoster;
   onSave(draft: TaskDraft): Promise<void>;
   onCancel(): void;
 }) {
@@ -115,14 +219,14 @@ function TaskForm({
     dueDate: task?.dueDate ?? localToday(),
     dueTime: task?.dueTime ?? "",
     memo: task?.memo ?? "",
+    assigneeIds: task?.assigneeIds ?? [],
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scopeName = useId();
   const set = (part: Partial<TaskDraft>) => setDraft((d) => ({ ...d, ...part }));
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     if (busy) return;
     if (!draft.title.trim()) return setError("件名を入れてください");
     if (!draft.dueDate) return setError("締め切りの日付を入れてください");
@@ -140,7 +244,10 @@ function TaskForm({
     <form
       className="task-form"
       aria-label={task ? "タスクの変更" : "タスクの登録"}
-      onSubmit={(e) => void submit(e)}
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void submit();
+      }}
       noValidate
     >
       {!task && (
@@ -156,7 +263,9 @@ function TaskForm({
               />
               {SCOPE_LABELS[scope]}
               <span className="dim">
-                {scope === "personal" ? "（自分だけに見える）" : "（学校のメンバー全員に出す）"}
+                {scope === "personal"
+                  ? "（自分だけに見える）"
+                  : "（学校のメンバーに出す。相手も選べる）"}
               </span>
             </label>
           ))}
@@ -199,6 +308,14 @@ function TaskForm({
           onChange={(e) => set({ memo: e.target.value })}
         />
       </label>
+      {draft.scope === "shared" && (
+        <AssigneeField
+          chosen={draft.assigneeIds}
+          roster={roster}
+          onChange={(assigneeIds) => set({ assigneeIds })}
+          onCommit={() => void submit()}
+        />
+      )}
       {error && (
         <p className="duty-panel-error" role="alert">
           {error}
@@ -247,6 +364,9 @@ function TaskProgress({ task, api }: { task: TaskData; api: ScheduleApi }) {
     );
   }
   if (!progress) return <p className="dim">読み込み中…</p>;
+  if (progress.members.length === 0) {
+    return <p className="dim">対象の人の中に、今この行事予定を使える人がいません。</p>;
+  }
   const waiting = progress.members.filter((m) => m.completedAt === null);
   const finished = progress.members.filter((m) => m.completedAt !== null);
   return (
@@ -277,12 +397,14 @@ function TaskProgress({ task, api }: { task: TaskData; api: ScheduleApi }) {
 function TaskCard({
   task,
   bootstrap,
+  roster,
   api,
   focused,
   act,
 }: {
   task: TaskData;
   bootstrap: BootstrapData;
+  roster: TaskRoster;
   api: ScheduleApi;
   /** Opened from its line in the table. */
   focused: boolean;
@@ -300,7 +422,9 @@ function TaskCard({
   }, [focused]);
 
   const done = task.completedAt !== null;
-  const overdue = !done && isPastDue(task);
+  // A deadline passes only for those the task is for.
+  const overdue = task.assigned && !done && isPastDue(task);
+  const narrowed = task.assigneeIds.length > 0;
   const registrant = task.creatorTeacherId
     ? bootstrap.masters.staff.find((s) => s.id === task.creatorTeacherId)?.name
     : undefined;
@@ -328,6 +452,7 @@ function TaskCard({
       {mode === "edit" ? (
         <TaskForm
           task={task}
+          roster={roster}
           onCancel={() => setMode("view")}
           onSave={async (draft) => {
             await act(
@@ -339,6 +464,7 @@ function TaskCard({
                   dueDate: draft.dueDate,
                   dueTime: draft.dueTime || null,
                   memo: draft.memo || null,
+                  ...(task.scope === "shared" ? { assigneeIds: draft.assigneeIds } : {}),
                 }),
               `「${draft.title.trim()}」を変更しました。`,
             );
@@ -348,23 +474,27 @@ function TaskCard({
       ) : (
         <>
           <div className="task-card-head">
-            <label className="task-check">
-              <input
-                type="checkbox"
-                checked={done}
-                disabled={busy}
-                aria-label={`「${task.title}」を完了にする`}
-                onChange={() =>
-                  void run(
-                    () => api.setTaskDone!({ id: task.id, done: !done }),
-                    done
-                      ? `「${task.title}」を未完了に戻しました。`
-                      : `「${task.title}」を完了にしました。`,
-                  )
-                }
-              />
+            {task.assigned ? (
+              <label className="task-check">
+                <input
+                  type="checkbox"
+                  checked={done}
+                  disabled={busy}
+                  aria-label={`「${task.title}」を完了にする`}
+                  onChange={() =>
+                    void run(
+                      () => api.setTaskDone!({ id: task.id, done: !done }),
+                      done
+                        ? `「${task.title}」を未完了に戻しました。`
+                        : `「${task.title}」を完了にしました。`,
+                    )
+                  }
+                />
+                <span className="task-title">{task.title}</span>
+              </label>
+            ) : (
               <span className="task-title">{task.title}</span>
-            </label>
+            )}
             <span className={`task-chip task-chip-${task.scope}`}>{SCOPE_LABELS[task.scope]}</span>
             {overdue && <span className="task-overdue-mark">期限切れ</span>}
           </div>
@@ -375,6 +505,9 @@ function TaskCard({
             )}
           </p>
           {task.memo && <p className="task-memo">{task.memo}</p>}
+          {narrowed && (
+            <p className="task-assignee-names">対象：{assigneesText(task.assigneeIds, roster)}</p>
+          )}
           {task.scope === "shared" && (
             <p className="dim">登録した人：{task.mine ? "自分" : (registrant ?? "職員")}</p>
           )}
@@ -387,7 +520,7 @@ function TaskCard({
                   aria-expanded={progressOpen}
                   onClick={() => setProgressOpen((open) => !open)}
                 >
-                  みんなの完了状況
+                  {narrowed ? "対象の人の完了状況" : "みんなの完了状況"}
                 </button>
               )}
               <button type="button" className="btn btn-small" onClick={() => setMode("edit")}>
@@ -402,7 +535,7 @@ function TaskCard({
             <div className="task-actions" role="group" aria-label="削除の確認">
               <span>
                 {task.scope === "shared"
-                  ? "全員の一覧と〆切の列から消えます。削除しますか？"
+                  ? `${narrowed ? "対象の人" : "全員"}の一覧と〆切の列から消えます。削除しますか？`
                   : "このタスクを削除しますか？"}
               </span>
               <button
@@ -459,6 +592,7 @@ export function TasksPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [roster, setRoster] = useState<TaskRoster>(null);
   const unauthorizedRef = useRef(onUnauthorizedError);
   unauthorizedRef.current = onUnauthorizedError;
 
@@ -476,6 +610,24 @@ export function TasksPanel({
     void load();
   }, [load]);
 
+  // The names, for the form and for the narrowed tasks. Without them
+  // the list still stands; only the choosing waits.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      let next: TaskRoster;
+      try {
+        next = (await api.getTaskRoster!()).members;
+      } catch (cause) {
+        next = { error: errorText(cause, "名簿を読み込めませんでした") };
+      }
+      if (!cancelled) setRoster(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
   const act = async (write: () => Promise<unknown>, message: string) => {
     setNotice(null);
     try {
@@ -492,8 +644,11 @@ export function TasksPanel({
     }
   };
 
-  const open = (items ?? []).filter((t) => t.completedAt === null);
+  const open = (items ?? []).filter((t) => t.assigned && t.completedAt === null);
   const finished = (items ?? []).filter((t) => t.completedAt !== null);
+  // Narrowed to others, and seen as their registrant or as an Admin:
+  // nothing here waits for the reader.
+  const forOthers = (items ?? []).filter((t) => !t.assigned);
   const overdueCount = open.filter((t) => isPastDue(t)).length;
   const list = (tasks: TaskData[]) => (
     <ul className="task-list">
@@ -502,6 +657,7 @@ export function TasksPanel({
           key={task.id}
           task={task}
           bootstrap={bootstrap}
+          roster={roster}
           api={api}
           focused={task.id === focusId}
           act={act}
@@ -527,7 +683,7 @@ export function TasksPanel({
           </button>
         </div>
         <p className="dim">
-          自分のタスクと、全員への共通タスクです。どちらも締め切りの日に、職員用の表の〆切の列へ出ます。
+          自分のタスクと、自分が対象の共通タスクです。どちらも締め切りの日に、職員用の表の〆切の列へ出ます。
         </p>
         {notice && (
           <p className="move-notice move-notice-done" role="status">
@@ -542,6 +698,7 @@ export function TasksPanel({
         {adding ? (
           <TaskForm
             task={null}
+            roster={roster}
             onCancel={() => setAdding(false)}
             onSave={async (draft) => {
               await act(
@@ -552,6 +709,9 @@ export function TasksPanel({
                     dueDate: draft.dueDate,
                     dueTime: draft.dueTime || null,
                     memo: draft.memo || null,
+                    // Chosen before turning to a personal task, they
+                    // are not part of it.
+                    ...(draft.scope === "shared" ? { assigneeIds: draft.assigneeIds } : {}),
                   }),
                 `「${draft.title.trim()}」を${SCOPE_LABELS[draft.scope]}に登録しました。`,
               );
@@ -573,6 +733,12 @@ export function TasksPanel({
               </h3>
               {open.length > 0 ? list(open) : <p>未完了のタスクはありません。</p>}
             </section>
+            {forOthers.length > 0 && (
+              <details open>
+                <summary>自分は対象でない共通タスク（{forOthers.length}件）</summary>
+                {list(forOthers)}
+              </details>
+            )}
             {finished.length > 0 && (
               <details open={finished.some((t) => t.id === focusId) || undefined}>
                 <summary>完了済み（{finished.length}件）</summary>

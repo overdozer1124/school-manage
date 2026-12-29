@@ -162,6 +162,115 @@ describe("the task list", () => {
   });
 });
 
+// Issue #394: a shared task narrowed to some members.
+describe("the assignees of a shared task", () => {
+  it("offers the choice on a shared task alone, and says that nobody chosen is everyone", async () => {
+    const api = createDevApi();
+    const createTask = vi.spyOn(api, "createTask");
+    await renderApp(api);
+    const panel = await openPanel();
+    fireEvent.click(panel.getByRole("button", { name: "タスクを登録" }));
+    expect(panel.queryByRole("group", { name: /割り当てる相手/ })).toBeNull();
+    fireEvent.click(panel.getByRole("radio", { name: /共通タスク/ }));
+    const field = panel.getByRole("group", { name: /割り当てる相手/ });
+    expect(field).toHaveTextContent("誰も選ばなければ、全員が対象です");
+    expect(field).toHaveTextContent("今の対象：全員");
+    const names = await within(field).findByRole("list", { name: "名簿から選ぶ" });
+    expect(within(names).getAllByRole("checkbox")).toHaveLength(2);
+
+    fireEvent.change(panel.getByLabelText("件名"), { target: { value: "全員へ" } });
+    fireEvent.click(panel.getByRole("button", { name: "登録する" }));
+    await panel.findByRole("status");
+    expect(createTask).toHaveBeenCalledWith(expect.objectContaining({ assigneeIds: [] }));
+    expect(panel.getByRole("listitem")).not.toHaveTextContent("対象：");
+  });
+
+  it("registers for those chosen, names them, and offers the registrant left out no completion", async () => {
+    const api = createDevApi();
+    await renderApp(api);
+    const panel = await openPanel();
+    fireEvent.click(panel.getByRole("button", { name: "タスクを登録" }));
+    fireEvent.click(panel.getByRole("radio", { name: /共通タスク/ }));
+    fireEvent.change(panel.getByLabelText("件名"), { target: { value: "調査の回答" } });
+    fireEvent.change(panel.getByLabelText("締め切りの日付"), { target: { value: "2020-01-10" } });
+    const search = await panel.findByLabelText("名前で絞り込む");
+    fireEvent.change(search, { target: { value: "佐藤" } });
+    expect(panel.queryByRole("checkbox", { name: "田中先生" })).toBeNull();
+    fireEvent.click(panel.getByRole("checkbox", { name: "佐藤先生" }));
+    expect(panel.getByRole("group", { name: /割り当てる相手/ })).toHaveTextContent(
+      "今の対象：佐藤先生（1人）",
+    );
+    fireEvent.click(panel.getByRole("button", { name: "登録する" }));
+
+    expect(await panel.findByText("自分は対象でない共通タスク（1件）")).toBeInTheDocument();
+    const card = panel.getByRole("listitem");
+    expect(card).toHaveTextContent("対象：佐藤先生（1人）");
+    // Not the reader's to finish: neither a box to check, nor
+    // counted, nor overdue.
+    expect(within(card).queryByRole("checkbox")).toBeNull();
+    expect(within(card).queryByText("期限切れ")).toBeNull();
+    expect(panel.getByText("未完了（0件）")).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "対象の人の完了状況" }));
+    const progress = await within(card).findByRole("group", { name: /完了状況/ });
+    expect(progress).toHaveTextContent("まだ（1人）");
+    expect(progress).not.toHaveTextContent("田中先生");
+    fireEvent.click(within(card).getByRole("button", { name: "削除" }));
+    expect(card).toHaveTextContent("対象の人の一覧と〆切の列から消えます");
+  });
+
+  it("changes them, back to everyone too, and keeps one who has left the roster in sight", async () => {
+    const api = createDevApi();
+    await create(api, {
+      scope: "shared",
+      title: "調査の回答",
+      assigneeIds: ["dev-user", "someone-gone"],
+    });
+    const updateTask = vi.spyOn(api, "updateTask");
+    await renderApp(api);
+    const panel = await openPanel();
+    expect(await panel.findByText("対象：田中先生、ほか1人（2人）")).toBeInTheDocument();
+    fireEvent.click(panel.getByRole("button", { name: "変更" }));
+    expect(panel.getByRole("checkbox", { name: "田中先生" })).toBeChecked();
+    expect(panel.getByRole("checkbox", { name: "佐藤先生" })).not.toBeChecked();
+    fireEvent.click(panel.getByRole("checkbox", { name: "今は行事予定を使えない人" }));
+    fireEvent.click(panel.getByRole("checkbox", { name: "田中先生" }));
+    expect(panel.getByRole("group", { name: /割り当てる相手/ })).toHaveTextContent(
+      "今の対象：全員",
+    );
+    fireEvent.click(panel.getByRole("button", { name: "変更を保存" }));
+    expect(await panel.findByRole("status")).toHaveTextContent("変更しました");
+    expect(updateTask).toHaveBeenCalledWith(expect.objectContaining({ assigneeIds: [] }));
+    expect(panel.queryByText(/^対象：/)).toBeNull();
+  });
+
+  it("keeps the assignees through a change made while the names cannot be read", async () => {
+    const api = {
+      ...createDevApi(),
+      getTaskRoster: () => Promise.reject(new Error("名簿につながりません")),
+    };
+    await create(api, { scope: "shared", assigneeIds: ["dev-user"] });
+    await renderApp(api);
+    const panel = await openPanel();
+    expect(panel.getByText("対象：1人")).toBeInTheDocument();
+    fireEvent.click(panel.getByRole("button", { name: "変更" }));
+    expect(await panel.findByRole("alert")).toHaveTextContent("名簿につながりません");
+    fireEvent.click(panel.getByRole("button", { name: "変更を保存" }));
+    await panel.findByRole("status");
+    expect((await api.getTasks!()).items[0]?.assigneeIds).toEqual(["dev-user"]);
+  });
+
+  it("does not register the task on Enter in the name filter", async () => {
+    const api = createDevApi();
+    await renderApp(api);
+    const panel = await openPanel();
+    fireEvent.click(panel.getByRole("button", { name: "タスクを登録" }));
+    fireEvent.click(panel.getByRole("radio", { name: /共通タスク/ }));
+    const search = await panel.findByLabelText("名前で絞り込む");
+    // False: the browser's own submission was held back.
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+  });
+});
+
 describe("the 〆切 column", () => {
   it("opens the pressed task in the list, and starts no input in the cell", async () => {
     const api = createDevApi();
@@ -195,12 +304,19 @@ describe("the 〆切 column", () => {
     await create(api, { dueDate: today });
     const shared = await create(api, { dueDate: today, scope: "shared", title: "アンケート" });
     await api.setTaskDone!({ id: shared.id, done: true });
+    await create(api, {
+      dueDate: today,
+      scope: "shared",
+      title: "一部の人へ",
+      assigneeIds: ["dev-user"],
+    });
     render(<BoardApp api={api} mode="today" />);
     const heading = await screen.findByRole("heading", { level: 2, name: "〆切" });
     const column = heading.closest("section") as HTMLElement;
     expect(column.querySelectorAll(".task-line")).toHaveLength(1);
     expect(column).toHaveTextContent("共通 アンケート");
     expect(document.body).not.toHaveTextContent("成績の入力");
+    expect(document.body).not.toHaveTextContent("一部の人へ");
     expect(document.body).not.toHaveTextContent("（済）");
   });
 });

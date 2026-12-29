@@ -8,12 +8,13 @@ import { createDb, type Db } from "../src/db/client.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { createPlatformApiClient } from "../src/platformClient.js";
 import { createPublicPlatformClient } from "../src/publicViews/publicPlatform.js";
-import type { DeadlineTask, TaskProgress, TaskView } from "../src/tasks/types.js";
+import type { DeadlineTask, TaskProgress, TaskRoster, TaskView } from "../src/tasks/types.js";
 
 // The members' tasks (Issue #380), over HTTP with the production
 // assembly: who may see a personal task, who may see everyone's
 // completion of a shared one, who may change what, and that no task
 // reaches a family table, the public page or an issued document.
+// Since Issue #394, also whom a shared task is narrowed to.
 const url = process.env.SCHEDULE_DATABASE_URL;
 
 const A = "school-a";
@@ -368,6 +369,7 @@ describe.skipIf(!url)("tasks (Issue #380)", () => {
   it("keeps every task out of the family and public tables, the public page and issued documents", async () => {
     await create("viewer", "personal");
     await create("viewer", "shared");
+    await create("viewer", "shared", { title: `絞った${SHARED}`, assigneeIds: ["viewer"] });
     const clean = (value: unknown, where: string) =>
       expect(JSON.stringify(value), where).not.toMatch(/XYZ/);
 
@@ -398,10 +400,212 @@ describe.skipIf(!url)("tasks (Issue #380)", () => {
         clean(await res.json(), `${action} ${viewId}`);
       }
       // Nor does the public route serve the task actions.
-      for (const action of ["getTasks", "getDeadlineTasks", "getTaskProgress"]) {
+      for (const action of ["getTasks", "getDeadlineTasks", "getTaskProgress", "getTaskRoster"]) {
         const res = await post(`public/${action}`, { token, viewId, from: FROM, to: TO });
         expect(res.status).toBe(404);
       }
     }
+  });
+
+  // ---- a shared task narrowed to some members (Issue #394) -------
+
+  describe("narrowed to some members", () => {
+    /** Registered by the editor, for the colleague alone: the
+     *  viewer is left out, and so are the registrant and the Admin,
+     *  who see it all the same. */
+    const narrowed = (extra: object = {}) =>
+      create("editor", "shared", { assigneeIds: ["colleague"], ...extra });
+    const own = async (who: string) => (await ok<{ items: TaskView[] }>(who, "getTasks")).items[0];
+    const change = (task: TaskView, extra: object = {}) => ({
+      id: task.id,
+      revision: task.revision,
+      title: task.title,
+      dueDate: task.dueDate,
+      ...extra,
+    });
+
+    it("shows it to the assignee, the registrant and the Admin, in the list and the column", async () => {
+      const task = await narrowed();
+      expect(task).toMatchObject({ assigneeIds: ["colleague"], assigned: false, mine: true });
+      const seen = { colleague: [true, false], editor: [false, true], admin: [false, true] };
+      for (const [who, [assigned, canManage]] of Object.entries(seen)) {
+        expect(await own(who), who).toMatchObject({
+          id: task.id,
+          assigneeIds: ["colleague"],
+          assigned,
+          canManage,
+          completedAt: null,
+        });
+        expect((await inColumn(who)).map((t) => t.id)).toEqual([task.id]);
+      }
+    });
+
+    it("is, to anyone else, a task that does not exist", async () => {
+      const task = await narrowed();
+      expect(await titles("viewer")).toEqual([]);
+      expect(await inColumn("viewer")).toEqual([]);
+      expect(await titles("outsider")).toEqual([]);
+      const attempts: [string, object][] = [
+        ["updateTask", change(task, { assigneeIds: ["viewer"] })],
+        ["deleteTask", { id: task.id, revision: task.revision }],
+        ["setTaskDone", { id: task.id, done: true }],
+        ["setTaskDone", { id: task.id, done: false }],
+        ["getTaskProgress", { id: task.id }],
+      ];
+      for (const who of ["viewer", "outsider"]) {
+        for (const [action, body] of attempts) {
+          const refused = await call(who, action, body);
+          expect(refused, `${who} ${action}`).toEqual(
+            await call(who, action, { ...body, id: "no-such-task" }),
+          );
+          expect(refused.status).toBe(404);
+        }
+      }
+    });
+
+    it("lets only the assignee finish it — not its registrant, nor the Admin", async () => {
+      const { id } = await narrowed();
+      for (const who of ["editor", "admin"]) {
+        for (const done of [true, false]) {
+          expect((await call(who, "setTaskDone", { id, done })).status, who).toBe(403);
+        }
+      }
+      expect(await queryClient`select * from task_completions`).toHaveLength(0);
+      const done = await ok<TaskView>("colleague", "setTaskDone", { id, done: true });
+      expect(done.completedAt).not.toBeNull();
+      expect((await inColumn("colleague"))[0]?.done).toBe(true);
+      expect((await inColumn("editor"))[0]?.done).toBe(false);
+      const back = await ok<TaskView>("colleague", "setTaskDone", { id, done: false });
+      expect(back.completedAt).toBeNull();
+      // Chosen themselves, the registrant finishes it like anyone.
+      const both = await narrowed({ title: "自分も", assigneeIds: ["editor", "colleague"] });
+      expect(both.assigned).toBe(true);
+      await ok("editor", "setTaskDone", { id: both.id, done: true });
+    });
+
+    it("leaves changing it and everyone's completion to the registrant and the Admin", async () => {
+      const task = await narrowed({ assigneeIds: ["colleague", "admin"] });
+      await ok("colleague", "setTaskDone", { id: task.id, done: true });
+      for (const who of ["editor", "admin"]) {
+        const progress = await ok<TaskProgress>(who, "getTaskProgress", { id: task.id });
+        // The assignees alone, not the whole roster.
+        expect(progress.members.map((m) => [m.name, m.completedAt !== null])).toEqual([
+          ["colleague先生", true],
+          ["admin先生", false],
+        ]);
+      }
+      for (const [action, body] of [
+        ["getTaskProgress", { id: task.id }],
+        ["updateTask", change(task)],
+        ["deleteTask", { id: task.id, revision: task.revision }],
+      ] as const) {
+        expect((await call("colleague", action, body)).status, action).toBe(403);
+      }
+      await ok("admin", "deleteTask", { id: task.id, revision: task.revision });
+      expect(await queryClient`select * from task_assignees`).toHaveLength(0);
+    });
+
+    it("is everyone's when nobody is chosen, or the choice is not mentioned", async () => {
+      for (const extra of [{}, { assigneeIds: [] }]) {
+        const task = await create("editor", "shared", extra);
+        expect(task).toMatchObject({ assigneeIds: [], assigned: true });
+        for (const who of ["viewer", "colleague", "editor", "admin"]) {
+          expect(await titles(who)).toEqual([SHARED]);
+          await ok(who, "setTaskDone", { id: task.id, done: true });
+        }
+        const progress = await ok<TaskProgress>("editor", "getTaskProgress", { id: task.id });
+        expect(progress.members).toHaveLength(4);
+        await ok("editor", "deleteTask", { id: task.id, revision: task.revision });
+      }
+      // No assignee, no reason to ask the platform for the roster.
+      expect(rosterCookies).toEqual(["editor", "editor"]);
+    });
+
+    it("moves with a change of the assignees, keeping what was finished", async () => {
+      const task = await narrowed();
+      await ok("colleague", "setTaskDone", { id: task.id, done: true });
+      const moved = await ok<TaskView>(
+        "editor",
+        "updateTask",
+        change(task, { assigneeIds: ["viewer", "viewer"] }),
+      );
+      expect(moved).toMatchObject({ assigneeIds: ["viewer"], revision: 2 });
+      expect(await titles("viewer")).toEqual([SHARED]);
+      expect(await titles("colleague")).toEqual([]);
+      const progress = await ok<TaskProgress>("editor", "getTaskProgress", { id: task.id });
+      expect(progress.members.map((m) => m.name)).toEqual(["viewer先生"]);
+      expect(await queryClient`select user_id from task_completions`).toEqual([
+        { user_id: "colleague" },
+      ]);
+      // Opened to everyone, it finds the colleague's completion again.
+      await ok("editor", "updateTask", change(moved, { assigneeIds: [] }));
+      expect((await own("colleague"))?.completedAt).not.toBeNull();
+      expect(await titles("admin")).toEqual([SHARED]);
+    });
+
+    it("does not tell one taken off it of the completion they left", async () => {
+      const task = await create("editor", "shared");
+      await ok("admin", "setTaskDone", { id: task.id, done: true });
+      await ok("editor", "updateTask", change(task, { assigneeIds: ["colleague"] }));
+      expect(await own("admin")).toMatchObject({ assigned: false, completedAt: null });
+      expect((await inColumn("admin"))[0]?.done).toBe(false);
+    });
+
+    it("keeps the assignees through a save that does not mention them", async () => {
+      const task = await narrowed();
+      const saved = await ok<TaskView>("editor", "updateTask", change(task, { title: "新しい" }));
+      expect(saved.assigneeIds).toEqual(["colleague"]);
+      expect(await titles("viewer")).toEqual([]);
+    });
+
+    it("takes assignees from the roster only, but keeps one who has since left it", async () => {
+      const bad = { scope: "shared", title: SHARED, dueDate: DUE, assigneeIds: ["left"] };
+      expect((await call("editor", "createTask", bad)).status).toBe(400);
+      expect(await titles("admin")).toEqual([]);
+      const task = await narrowed();
+      expect(
+        (await call("editor", "updateTask", change(task, { assigneeIds: ["left"] }))).status,
+      ).toBe(400);
+      await queryClient`insert into task_assignees values (${A}, ${task.id}, 'left')`;
+      const kept = await ok<TaskView>(
+        "editor",
+        "updateTask",
+        change(task, { assigneeIds: ["left", "viewer"] }),
+      );
+      expect(kept.assigneeIds).toEqual(["left", "viewer"]);
+      // One who cannot use the product today is not counted.
+      const progress = await ok<TaskProgress>("editor", "getTaskProgress", { id: task.id });
+      expect(progress.members.map((m) => m.userId)).toEqual(["viewer"]);
+    });
+
+    it("has no place on a personal task", async () => {
+      const personal = { scope: "personal", title: PERSONAL, dueDate: DUE };
+      expect(
+        (await call("viewer", "createTask", { ...personal, assigneeIds: ["colleague"] })).status,
+      ).toBe(400);
+      const task = await create("viewer", "personal");
+      expect(
+        (await call("viewer", "updateTask", change(task, { assigneeIds: ["colleague"] }))).status,
+      ).toBe(400);
+      expect(await titles("colleague")).toEqual([]);
+    });
+
+    it("never stands on the staff-room board, whoever is signed in there", async () => {
+      const all = await create("editor", "shared", { title: "全員へ" });
+      await narrowed();
+      for (const who of ["viewer", "colleague", "editor", "admin"]) {
+        const board = await inColumn(who, "view-staff", { sharedOnly: true });
+        expect(board.map((t) => t.id)).toEqual([all.id]);
+      }
+    });
+
+    it("offers every member the names to choose from, under their own session", async () => {
+      const { members } = await ok<TaskRoster>("viewer", "getTaskRoster");
+      expect(members[1]).toEqual({ userId: "colleague", name: "colleague先生" });
+      expect(members).toHaveLength(4);
+      expect(rosterCookies).toEqual(["viewer"]);
+      rosterStatus = 403;
+      expect((await call("viewer", "getTaskRoster")).status).toBe(403);
+    });
   });
 });

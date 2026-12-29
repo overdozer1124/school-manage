@@ -40,6 +40,7 @@ import type {
   TargetRefData,
   TaskData,
   TaskProgressData,
+  TaskRosterData,
   ViewColumnData,
   ViewDefinitionData,
   ViewMonthNoteData,
@@ -508,9 +509,14 @@ export interface ScheduleApi {
   deleteTask?(input: { id: string; revision: number }): Promise<{ deleted: true }>;
   setTaskDone?(input: { id: string; done: boolean }): Promise<TaskData>;
   getTaskProgress?(input: { id: string }): Promise<TaskProgressData>;
+  /** Whom a shared task can be narrowed to (Issue #394). */
+  getTaskRoster?(): Promise<TaskRosterData>;
 }
 
-export type TaskFieldsInput = Pick<TaskData, "title" | "dueDate" | "dueTime" | "memo">;
+export type TaskFieldsInput = Pick<TaskData, "title" | "dueDate" | "dueTime" | "memo"> & {
+  /** Empty for everyone; left out of a change, they stay. */
+  assigneeIds?: string[];
+};
 
 export interface ScheduleApiOptions {
   /** Base of the action endpoints, relative to the page by default:
@@ -798,6 +804,7 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     deleteTask: (input) => call<{ deleted: true }>("deleteTask", input),
     setTaskDone: (input) => call<TaskData>("setTaskDone", input),
     getTaskProgress: (input) => call<TaskProgressData>("getTaskProgress", input),
+    getTaskRoster: () => call<TaskRosterData>("getTaskRoster", {}),
   };
 }
 

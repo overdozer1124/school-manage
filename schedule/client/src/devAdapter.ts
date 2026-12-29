@@ -4085,13 +4085,18 @@ function createDevTaskMethods(
     if (!task) throw new ApiError(404, "タスクが見つかりません");
     return task;
   };
+  const roster = [
+    { userId: reader.userId, name: "田中先生" },
+    { userId: "dev-colleague", name: "佐藤先生" },
+  ];
+  const isAssigned = (ids: string[]) => ids.length === 0 || ids.includes(reader.userId);
   return {
     getTasks: async () => ({ items: structuredClone(sorted()) }),
     getDeadlineTasks: async ({ viewId, from, to, sharedOnly }) => ({
       items: (await isStaffView(viewId))
         ? sorted()
             .filter((t) => t.dueDate >= from && t.dueDate <= to)
-            .filter((t) => !sharedOnly || t.scope === "shared")
+            .filter((t) => !sharedOnly || (t.scope === "shared" && t.assigneeIds.length === 0))
             .map(({ id, scope, title, dueDate, dueTime, completedAt }) => ({
               id,
               scope,
@@ -4109,6 +4114,8 @@ function createDevTaskMethods(
         title: input.title.trim(),
         creatorTeacherId: reader.teacherId,
         mine: true,
+        assigneeIds: input.assigneeIds ?? [],
+        assigned: isAssigned(input.assigneeIds ?? []),
         completedAt: null,
         canManage: true,
         revision: 1,
@@ -4122,6 +4129,8 @@ function createDevTaskMethods(
         throw new ApiError(409, "ほかの画面で先に変更されました。今の内容を確かめてください");
       }
       Object.assign(task, fields, { revision: revision + 1 });
+      task.assigned = isAssigned(task.assigneeIds);
+      if (!task.assigned) task.completedAt = null;
       return structuredClone(task);
     },
     deleteTask: async ({ id }) => {
@@ -4131,15 +4140,21 @@ function createDevTaskMethods(
     },
     setTaskDone: async ({ id, done }) => {
       const task = find(id);
+      if (!task.assigned) {
+        throw new ApiError(403, "完了を付けられるのは、このタスクの対象の人だけです");
+      }
       task.completedAt = done ? (task.completedAt ?? new Date().toISOString()) : null;
       return structuredClone(task);
     },
-    getTaskProgress: async ({ id }) => ({
-      members: [
-        { userId: reader.userId, name: "田中先生", completedAt: find(id).completedAt },
-        { userId: "dev-colleague", name: "佐藤先生", completedAt: null },
-      ],
-    }),
+    getTaskProgress: async ({ id }) => {
+      const { assigneeIds, completedAt } = find(id);
+      return {
+        members: roster
+          .filter((m) => assigneeIds.length === 0 || assigneeIds.includes(m.userId))
+          .map((m) => ({ ...m, completedAt: m.userId === reader.userId ? completedAt : null })),
+      };
+    },
+    getTaskRoster: async () => ({ members: structuredClone(roster) }),
   };
 }
 
