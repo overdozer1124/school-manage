@@ -8,6 +8,7 @@ import type {
   DeadlineTaskData,
   DefinitionSetData,
   DutyAssignmentData,
+  DeleteDutyChangeResultData,
   DutyChangeData,
   DutyConflictData,
   DutyDefinitionData,
@@ -231,6 +232,10 @@ export interface ScheduleApi {
   proposeDutyChange(input: DutyChangeProposal): Promise<DutyChangeData>;
   applyDutyChange(input: { id: string }): Promise<DutyChangeData>;
   declineDutyChange(input: { id: string }): Promise<DutyChangeData>;
+  /** Deletes a change record and settles the assignments again
+   *  (Issue #407; the Admin's alone). Optional in the interface:
+   *  without it the panel offers no deletion. */
+  deleteDutyChange?(input: { id: string }): Promise<DeleteDutyChangeResultData>;
   getDutyChanges(input?: { dutyDefinitionId?: string }): Promise<DutyChangeData[]>;
   getDutyConflicts(input: {
     from: string;
@@ -721,6 +726,7 @@ export function createScheduleApi(options: ScheduleApiOptions = {}): ScheduleApi
     proposeDutyChange: (input) => call<DutyChangeData>("proposeDutyChange", input),
     applyDutyChange: (input) => call<DutyChangeData>("applyDutyChange", input),
     declineDutyChange: (input) => call<DutyChangeData>("declineDutyChange", input),
+    deleteDutyChange: (input) => call<DeleteDutyChangeResultData>("deleteDutyChange", input),
     getDutyChanges: (input) => call<DutyChangeData[]>("getDutyChanges", input ?? {}),
     getDutyConflicts: (input) => call<DutyConflictData[]>("getDutyConflicts", input),
     waiveConflict: (input) => call<unknown>("waiveConflict", input),

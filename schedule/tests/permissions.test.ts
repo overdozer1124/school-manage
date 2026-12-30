@@ -20,6 +20,7 @@ describe("schedule permission table", () => {
       "view.read": ["Admin", "Editor", "Viewer"],
       "daily.write": ["Admin", "Editor"],
       "duty.write": ["Admin", "Editor", "Viewer"],
+      "duty.deleteChange": ["Admin"],
       publish: ["Admin", "Editor"],
       "view.layout": ["Admin", "Editor"],
       "master.write": ["Admin", "Editor"],

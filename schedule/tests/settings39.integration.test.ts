@@ -167,6 +167,7 @@ const EXPECTED_ACTIONS = [
   "proposeDutyChange",
   "applyDutyChange",
   "declineDutyChange",
+  "deleteDutyChange",
   "getDutyChanges",
   "getDutyConflicts",
   "waiveConflict",

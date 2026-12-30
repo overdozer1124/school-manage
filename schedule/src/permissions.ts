@@ -23,6 +23,9 @@ export const schedulePermissions = {
   "view.read": ["Admin", "Editor", "Viewer"],
   "daily.write": ["Admin", "Editor"],
   "duty.write": ["Admin", "Editor", "Viewer"],
+  // Issue #407: deleting a duty change's record (the Admin's
+  // alone, unlike the changes themselves).
+  "duty.deleteChange": ["Admin"],
   publish: ["Admin", "Editor"],
   "view.layout": ["Admin", "Editor"],
   // Locations are schedule's own master (DESIGN schedule 4.5.1), so

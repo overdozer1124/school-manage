@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
-import type { AbsenceKind } from "@school-manage/calendar-types";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { removeDutyChange, type AbsenceKind } from "@school-manage/calendar-types";
 import type { Db } from "./client.js";
 import {
+  auditLog,
   dutyAssignments,
   dutyChanges,
   dutyConflictWaivers,
@@ -243,6 +244,141 @@ export async function declineChange(
       throw new Error(`duty change is not proposed: ${id}`);
     }
     return rows[0] as DutyChangeRow;
+  });
+}
+
+export interface DeleteChangeResult {
+  /** The record as it stood when it was deleted. */
+  deleted: DutyChangeRow;
+  /** The assignments whose holder or mark the deletion moved. */
+  assignments: DutyAssignmentRow[];
+}
+
+/**
+ * Deletes a change record (Issue #407, DESIGN schedule 4.7.1), in
+ * one transaction with what follows from it. A proposed or
+ * declined record never touched an assignment and simply goes. For
+ * an applied one, the assignments it bears on are worked out again
+ * from the original holder and the remaining applied changes
+ * (removeDutyChange), and the remaining records' holders are
+ * carried forward to match.
+ *
+ * Only an assignment that still stands as the changes left it is
+ * rewritten: one set by hand since then (origin "manual") is a
+ * later decision and is kept, and one that no longer exists is
+ * passed over. An assignment no change governs any more becomes
+ * "manual" — whether it was automatic or hand-set before the first
+ * change is not recorded, and as "manual" the restored holder is
+ * safe from the next automatic generation.
+ *
+ * The row itself is removed; the audit log keeps it, written in
+ * the same transaction.
+ */
+export async function deleteChange(
+  db: Db,
+  schoolId: string,
+  id: string,
+  actor: string,
+): Promise<DeleteChangeResult> {
+  return db.transaction(async (tx) => {
+    const named = await tx
+      .select({ dutyDefinitionId: dutyChanges.dutyDefinitionId })
+      .from(dutyChanges)
+      .where(and(eq(dutyChanges.schoolId, schoolId), eq(dutyChanges.id, id)));
+    if (!named[0]) {
+      throw new Error(`duty change not found: ${id}`);
+    }
+    // FOR UPDATE over the duty's whole history, proposals too: an
+    // apply holds its proposal's row lock while it moves the
+    // assignments, so it lands wholly before this read or waits
+    // until the deletion is done. A swap reaches other days, so
+    // the lock is per duty, not per assignment.
+    const history = (await tx
+      .select()
+      .from(dutyChanges)
+      .where(
+        and(
+          eq(dutyChanges.schoolId, schoolId),
+          eq(dutyChanges.dutyDefinitionId, named[0].dutyDefinitionId),
+        ),
+      )
+      .orderBy(asc(dutyChanges.id))
+      .for("update")) as DutyChangeRow[];
+    const deleted = history.find((c) => c.id === id);
+    if (!deleted) {
+      // Another deletion of the same record got here first.
+      throw new Error(`duty change not found: ${id}`);
+    }
+    await tx
+      .delete(dutyChanges)
+      .where(and(eq(dutyChanges.schoolId, schoolId), eq(dutyChanges.id, id)));
+
+    const now = new Date();
+    const assignments: DutyAssignmentRow[] = [];
+    let rewritten: ReturnType<typeof removeDutyChange>["rewritten"] = [];
+    if (deleted.status === "applied") {
+      const applied = history
+        .filter((c) => c.status === "applied")
+        .sort(
+          (x, y) =>
+            (x.appliedAt?.getTime() ?? 0) - (y.appliedAt?.getTime() ?? 0) ||
+            x.createdAt.getTime() - y.createdAt.getTime(),
+        );
+      const removal = removeDutyChange(applied, id);
+      rewritten = removal.rewritten;
+      for (const { id: changeId, fromPersonId, toPersonId } of rewritten) {
+        await tx
+          .update(dutyChanges)
+          .set({ fromPersonId, toPersonId })
+          .where(and(eq(dutyChanges.schoolId, schoolId), eq(dutyChanges.id, changeId)));
+      }
+      const rows = (await tx
+        .select()
+        .from(dutyAssignments)
+        .where(
+          and(
+            eq(dutyAssignments.schoolId, schoolId),
+            inArray(
+              dutyAssignments.id,
+              removal.holders.map((h) => h.assignmentId),
+            ),
+          ),
+        )
+        .orderBy(asc(dutyAssignments.date), asc(dutyAssignments.id))
+        .for("update")) as DutyAssignmentRow[];
+      for (const row of rows) {
+        const holder = removal.holders.find((h) => h.assignmentId === row.id);
+        if (!holder || row.origin !== "swap" || row.personId !== holder.before) continue;
+        const origin = holder.swapped ? "swap" : "manual";
+        if (row.personId === holder.personId && row.origin === origin) continue;
+        const updated = await tx
+          .update(dutyAssignments)
+          .set({ personId: holder.personId, origin, updatedBy: actor, updatedAt: now })
+          .where(and(eq(dutyAssignments.schoolId, schoolId), eq(dutyAssignments.id, row.id)))
+          .returning();
+        assignments.push(updated[0] as DutyAssignmentRow);
+      }
+    }
+
+    await tx.insert(auditLog).values({
+      id: randomUUID(),
+      schoolId,
+      personId: actor,
+      action: "duty_change.delete",
+      target: `duty_change:${id}`,
+      summary: JSON.stringify({
+        change: deleted,
+        rewrittenChanges: rewritten,
+        assignments: assignments.map((a) => ({
+          id: a.id,
+          date: a.date,
+          slot: a.slot,
+          personId: a.personId,
+          origin: a.origin,
+        })),
+      }),
+    });
+    return { deleted, assignments };
   });
 }
 
