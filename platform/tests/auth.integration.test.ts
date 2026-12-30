@@ -14,6 +14,7 @@ import {
   auditLog,
   memberships,
   persons,
+  platformAdmins,
   productEntitlements,
   productRoles,
   schools,
@@ -753,6 +754,82 @@ describe.skipIf(!url)("auth API", () => {
     // Issue #131: a stopped entitlement is named as a contract
     // problem, not a bare 「権限がありません」.
     expect(stopped.json.error).toContain("行事予定の契約が有効ではありません");
+  });
+
+  describe("operator lookup (Issue #406)", () => {
+    const OPERATOR = "/platform/api/v1/auth/operator";
+
+    beforeAll(async () => {
+      // An operator with no product role, at school B whose schedule
+      // entitlement is suspended: /context refuses this person, so a
+      // 200 below shows that none of those gates apply here.
+      await db.insert(persons).values({
+        id: "p-operator",
+        email: "operator@example.jp",
+        displayName: "運営者",
+        passwordHash: await hashPassword("operator-pass-1"),
+      });
+      await tenantDb(db, B).insert(memberships, {
+        id: "m-operator-b",
+        personId: "p-operator",
+        status: "approved",
+      });
+      await db.insert(platformAdmins).values({ personId: "p-operator" });
+    });
+
+    it("answers 200 for an operator, without school data or an audit row", async () => {
+      const login = await post("/platform/api/v1/auth/login", {
+        email: "operator@example.jp",
+        password: "operator-pass-1",
+      });
+      expect(login.status).toBe(200);
+      const cookie = cookieOf(login.setCookie);
+      expect((await get("/platform/api/v1/auth/context?product=schedule", { cookie })).status).toBe(
+        403,
+      );
+
+      const auditBefore = await db.$count(auditLog);
+      const operator = await get(OPERATOR, { cookie });
+      expect(operator.status).toBe(200);
+      // The whole body: nothing about a school may appear.
+      expect(operator.json).toEqual({
+        userId: "p-operator",
+        email: "operator@example.jp",
+        isSuperAdmin: true,
+      });
+      expect(await db.$count(auditLog)).toBe(auditBefore);
+    });
+
+    it("refuses a signed-in person who is not an operator with 403", async () => {
+      // A school's Admin is still not a platform operator.
+      const login = await post("/platform/api/v1/auth/login", {
+        email: "single@example.jp",
+        password: "single-pass-1",
+      });
+      expect(login.status).toBe(200);
+      const refused = await get(OPERATOR, { cookie: cookieOf(login.setCookie) });
+      expect(refused.status).toBe(403);
+      expect(refused.json.error).toContain("運営者の権限が確認できませんでした");
+    });
+
+    it("refuses a request without a valid session with 401", async () => {
+      expect((await get(OPERATOR)).status).toBe(401);
+      expect((await get(OPERATOR, { cookie: "platform_session=not-a-token" })).status).toBe(401);
+    });
+
+    it.each(["school-selection", "password-change"])(
+      "refuses a %s token with 401, even for an operator",
+      async (purpose) => {
+        // Placed in the session cookie itself, so that the token's
+        // kind — not a missing cookie — is what gets refused.
+        const token = jwt.sign({ personId: "p-operator", purpose }, SECRET, {
+          algorithm: "HS256",
+          expiresIn: "10m",
+        });
+        const refused = await get(OPERATOR, { cookie: `platform_session=${token}` });
+        expect(refused.status).toBe(401);
+      },
+    );
   });
 
   it("writes audit rows for success and failure, without secrets", async () => {
