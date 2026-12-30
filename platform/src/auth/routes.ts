@@ -11,6 +11,7 @@ import {
   completePasswordChange,
   getAuthContext,
   getMe,
+  getOperatorStatus,
   loginWithGoogle,
   loginWithPassword,
   selectSchool,
@@ -412,6 +413,23 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       const product = typeof req.query.product === "string" ? req.query.product : "";
       const context = await getAuthContext(ctx, claims, product);
       res.json(context);
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
+  // The operator lookup (Issue #406): a product server forwards the
+  // session cookie, as for /context, to ask only whether this person
+  // is a platform operator. 401 (not logged in) and 403 (logged in,
+  // not an operator) are kept apart in the same way.
+  router.get("/operator", async (req, res) => {
+    try {
+      const claims = requireClaims(deps, readSessionToken(req));
+      if (isSelectionClaims(claims) || isPasswordChangeClaims(claims)) {
+        throw new AuthError(401, "認証が必要です");
+      }
+      const operator = await getOperatorStatus(ctx, claims);
+      res.json(operator);
     } catch (error) {
       handleError(res, error);
     }

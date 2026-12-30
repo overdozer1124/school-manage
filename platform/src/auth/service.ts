@@ -596,6 +596,36 @@ export async function getAuthContext(
   };
 }
 
+export interface OperatorStatusResult {
+  /** The platform's person id. */
+  userId: string;
+  email: string;
+  isSuperAdmin: true;
+}
+
+/**
+ * Whether the session's person is a platform operator (Issue #406).
+ * Unlike getAuthContext this deliberately ignores the membership,
+ * the product role, the entitlement and the session's school: an
+ * operator works across schools, so only the platform_admins row
+ * counts, and the answer names no school. The row is read on every
+ * call, so removing an operator takes effect at once.
+ */
+export async function getOperatorStatus(
+  ctx: Ctx,
+  claims: SessionClaims,
+): Promise<OperatorStatusResult> {
+  const person = await ctx.store.findPersonById(claims.personId);
+  if (!person) throw new AuthError(401, "認証が必要です");
+  if (!(await ctx.store.isPlatformAdmin(person.id))) {
+    throw new AuthError(
+      403,
+      "運営者の権限が確認できませんでした。この操作は運営者として登録された人だけが利用できます。",
+    );
+  }
+  return { userId: person.id, email: person.email, isSuperAdmin: true };
+}
+
 /**
  * Sets a person's password (Issue #128): the setPassword of
  * school-timetable's routers/auth.ts, ported to HTTP+JSON. This is
