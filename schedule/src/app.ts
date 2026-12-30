@@ -164,6 +164,8 @@ const ACTION_NAMES = [
   "proposeDutyChange",
   "applyDutyChange",
   "declineDutyChange",
+  // Issue #407: the Admin's deletion of a change record.
+  "deleteDutyChange",
   "getDutyChanges",
   "getDutyConflicts",
   "waiveConflict",

@@ -15,10 +15,12 @@ import {
   planRotation,
   planSegmentedRotation,
   rankDutyCandidates,
+  removeDutyChange,
   resolveDayFacts,
   slotsForGranularity,
   slotsOverlap,
   weekStartOf,
+  type AppliedDutyChangeFact,
   type DutyAbsenceFact,
   type DutyAssignmentFact,
   type DutyDayFacts,
@@ -600,5 +602,75 @@ describe("planSegmentedRotation (Issue #215)", () => {
       ],
     );
     expect(planned.map((p) => p.personId)).toEqual(["a", "a", "b"]);
+  });
+});
+
+// Taking one change out of a duty's history (Issue #407).
+describe("removeDutyChange", () => {
+  const substitute = (
+    id: string,
+    a: string,
+    from: string | null,
+    to: string,
+  ): AppliedDutyChangeFact => ({
+    id,
+    kind: "substitute",
+    assignmentAId: a,
+    assignmentBId: null,
+    fromPersonId: from,
+    toPersonId: to,
+  });
+  const swap = (id: string, a: string, b: string, from: string, to: string) => ({
+    ...substitute(id, a, from, to),
+    kind: "swap",
+    assignmentBId: b,
+  });
+  const standing = (changes: AppliedDutyChangeFact[], removed: string) =>
+    Object.fromEntries(
+      removeDutyChange(changes, removed).holders.map((h) => [
+        h.assignmentId,
+        [h.personId, h.swapped],
+      ]),
+    );
+  /** The history as it stands after a removal. */
+  const without = (changes: AppliedDutyChangeFact[], removed: string) => {
+    const { rewritten } = removeDutyChange(changes, removed);
+    return changes
+      .filter((c) => c.id !== removed)
+      .map((c) => ({ ...c, ...rewritten.find((r) => r.id === c.id) }));
+  };
+
+  it("returns the only change's assignment to its original holder", () => {
+    expect(standing([substitute("1", "x", "A", "B")], "1")).toEqual({ x: ["A", false] });
+    expect(standing([substitute("1", "x", null, "B")], "1")).toEqual({ x: [null, false] });
+  });
+
+  it("keeps the original holder known whichever change goes first", () => {
+    const there = substitute("1", "x", "A", "B");
+    const back = substitute("2", "x", "B", "A");
+    expect(standing([there, back], "2")).toEqual({ x: ["B", true] });
+    expect(standing([there, back], "1")).toEqual({ x: ["A", true] });
+    // With the first gone the second starts at the original
+    // holder, so removing it too still ends there.
+    const rest = without([there, back], "1");
+    expect(rest).toEqual([{ ...back, fromPersonId: "A" }]);
+    expect(standing(rest, "2")).toEqual({ x: ["A", false] });
+  });
+
+  it("replays a chain of swaps over every assignment it reaches", () => {
+    // x:A y:B z:C — swap x/y, then y/z.
+    const chain = [swap("1", "x", "y", "A", "B"), swap("2", "y", "z", "A", "C")];
+    expect(standing(chain, "2")).toEqual({ x: ["B", true], y: ["A", true], z: ["C", false] });
+    expect(standing(chain, "1")).toEqual({ x: ["A", false], y: ["C", true], z: ["B", true] });
+    expect(standing(without(chain, "1"), "2")).toEqual({ y: ["B", false], z: ["C", false] });
+  });
+
+  it("does not reach across a hand-set holder", () => {
+    // B took over from A; the cell was then set to C by hand, and
+    // D took over from C.
+    const changes = [substitute("1", "x", "A", "B"), substitute("2", "x", "C", "D")];
+    expect(standing(changes, "1")).toEqual({ x: ["D", true] });
+    expect(standing(changes, "2")).toEqual({ x: ["C", false] });
+    expect(removeDutyChange(changes, "1").rewritten).toEqual([]);
   });
 });

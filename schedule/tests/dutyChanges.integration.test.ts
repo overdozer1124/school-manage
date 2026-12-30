@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type AuthContext, type Role } from "@school-manage/platform-client";
 import { createDb, type Db } from "../src/db/client.js";
 import * as changeStore from "../src/db/dutyChanges.js";
-import { dutyAssignments } from "../src/db/schema.js";
+import { auditLog, dutyAssignments } from "../src/db/schema.js";
 import { runMigrations } from "../src/db/migrate.js";
 import { createDefinitionActions } from "../src/definitions/actions.js";
 import { createDutyActions } from "../src/duties/actions.js";
@@ -670,5 +670,210 @@ describe.skipIf(!url)("schedule duty changes and conflicts", () => {
     expect((await assignmentsOn("2026-06-10")).find((r) => r.id === pm?.id)?.personId).toBe(
       "teacher-a4",
     );
+  });
+
+  // Deleting a change's record (Issue #407).
+  describe("deleting a change record", () => {
+    /** Sets one day's holder by hand and answers its assignment. */
+    async function dayDuty(date: string, personId: string) {
+      return duties.setDutyAssignment.run(editorA, {
+        dutyDefinitionId: "duty-day",
+        date,
+        slot: "all_day",
+        personId,
+      });
+    }
+    async function change(input: {
+      kind: "swap" | "substitute";
+      assignmentAId: string;
+      assignmentBId?: string;
+      toPersonId?: string;
+    }) {
+      const proposed = await duties.proposeDutyChange.run(editorA, input);
+      return duties.applyDutyChange.run(editorA, { id: proposed.id });
+    }
+    const remove = (id: string) => duties.deleteDutyChange.run(adminA, { id });
+    /** [holder, origin] of an assignment; "swap" is what the table
+     *  marks （交代）. */
+    async function standing(id: string) {
+      const row = await changeStore.getAssignmentById(db, A, id);
+      return [row?.personId, row?.origin];
+    }
+    const recordOf = async (id: string) =>
+      (await duties.getDutyChanges.run(adminA, {})).find((c) => c.id === id);
+
+    it("refuses an Editor and a Viewer, and another school's Admin", async () => {
+      const day = await dayDuty("2026-07-01", "teacher-a1");
+      const applied = await change({
+        kind: "substitute",
+        assignmentAId: day.id,
+        toPersonId: "teacher-a2",
+      });
+      for (const refused of [editorA, auth(A, "Viewer", "teacher-a1"), auth(A, "Viewer")]) {
+        await expect(
+          duties.deleteDutyChange.run(refused, { id: applied.id }),
+        ).rejects.toMatchObject({ status: 403 });
+      }
+      await expect(
+        duties.deleteDutyChange.run(auth(B, "Admin"), { id: applied.id }),
+      ).rejects.toThrow("not found");
+      expect(await standing(day.id)).toEqual(["teacher-a2", "swap"]);
+      expect(await recordOf(applied.id)).toBeDefined();
+    });
+
+    it("returns a day with one record to its holder and unmarked, leaving an audit row", async () => {
+      const day = await dayDuty("2026-07-02", "teacher-a1");
+      const applied = await change({
+        kind: "substitute",
+        assignmentAId: day.id,
+        toPersonId: "teacher-a2",
+      });
+      const result = await remove(applied.id);
+      expect(result.assignments).toMatchObject([
+        { id: day.id, date: "2026-07-02", personId: "teacher-a1" },
+      ]);
+      expect(await standing(day.id)).toEqual(["teacher-a1", "manual"]);
+      expect(await recordOf(applied.id)).toBeUndefined();
+      await expect(remove(applied.id)).rejects.toThrow("not found");
+
+      const audit = await db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.target, `duty_change:${applied.id}`));
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({
+        schoolId: A,
+        personId: adminA.userId,
+        action: "duty_change.delete",
+      });
+      expect(JSON.parse(audit[0]?.summary as string)).toMatchObject({
+        change: {
+          id: applied.id,
+          fromPersonId: "teacher-a1",
+          toPersonId: "teacher-a2",
+          status: "applied",
+          requestedBy: editorA.userId,
+        },
+        assignments: [{ id: day.id, personId: "teacher-a1", origin: "manual" }],
+      });
+    });
+
+    it("a restored automatic day is not refilled by the next generation", async () => {
+      const range = { dutyDefinitionId: "duty-ampm", from: "2026-07-13", to: "2026-07-13" };
+      await duties.applyRotation.run(editorA, range);
+      const am = (await assignmentsOn("2026-07-13")).find((r) => r.slot === "am");
+      expect(am?.origin).toBe("auto");
+      const other = am?.personId === "teacher-a4" ? "teacher-a1" : "teacher-a4";
+      const applied = await change({
+        kind: "substitute",
+        assignmentAId: am?.id as string,
+        toPersonId: other,
+      });
+      await remove(applied.id);
+      expect(await standing(am?.id as string)).toEqual([am?.personId, "manual"]);
+      const plan = await duties.previewRotation.run(editorA, range);
+      expect(plan.find((c) => c.slot === "am")?.action).toBe("keep");
+    });
+
+    it.each([
+      ["the later first", 1],
+      ["the earlier first", 0],
+    ])("settles two records on one day, there and back: %s", async (_name, first) => {
+      const day = await dayDuty(first === 0 ? "2026-07-03" : "2026-07-06", "teacher-a1");
+      const there = await change({
+        kind: "substitute",
+        assignmentAId: day.id,
+        toPersonId: "teacher-a2",
+      });
+      const back = await change({
+        kind: "substitute",
+        assignmentAId: day.id,
+        toPersonId: "teacher-a1",
+      });
+      expect(await standing(day.id)).toEqual(["teacher-a1", "swap"]);
+      const order = first === 0 ? [there, back] : [back, there];
+      await remove(order[0]?.id as string);
+      // One record left: the day still reads as changed, by it.
+      expect(await standing(day.id)).toEqual([first === 0 ? "teacher-a1" : "teacher-a2", "swap"]);
+      expect(await recordOf(order[1]?.id as string)).toMatchObject({
+        fromPersonId: "teacher-a1",
+        toPersonId: first === 0 ? "teacher-a1" : "teacher-a2",
+      });
+      await remove(order[1]?.id as string);
+      expect(await standing(day.id)).toEqual(["teacher-a1", "manual"]);
+    });
+
+    it("returns both sides of a swap", async () => {
+      const x = await dayDuty("2026-07-07", "teacher-a1");
+      const y = await dayDuty("2026-07-08", "teacher-a2");
+      const swapped = await change({ kind: "swap", assignmentAId: x.id, assignmentBId: y.id });
+      expect(await standing(x.id)).toEqual(["teacher-a2", "swap"]);
+      const result = await remove(swapped.id);
+      expect(result.assignments.map((a) => a.id)).toEqual([x.id, y.id]);
+      expect(await standing(x.id)).toEqual(["teacher-a1", "manual"]);
+      expect(await standing(y.id)).toEqual(["teacher-a2", "manual"]);
+    });
+
+    it("replays a chain of swaps when its first link goes", async () => {
+      const x = await dayDuty("2026-07-09", "teacher-a1");
+      const y = await dayDuty("2026-07-10", "teacher-a2");
+      const z = await dayDuty("2026-07-14", "teacher-a3");
+      const first = await change({ kind: "swap", assignmentAId: x.id, assignmentBId: y.id });
+      const second = await change({ kind: "swap", assignmentAId: y.id, assignmentBId: z.id });
+      expect(await standing(z.id)).toEqual(["teacher-a1", "swap"]);
+      await remove(first.id);
+      expect(await standing(x.id)).toEqual(["teacher-a1", "manual"]);
+      expect(await standing(y.id)).toEqual(["teacher-a3", "swap"]);
+      expect(await standing(z.id)).toEqual(["teacher-a2", "swap"]);
+      await remove(second.id);
+      expect(await standing(y.id)).toEqual(["teacher-a2", "manual"]);
+      expect(await standing(z.id)).toEqual(["teacher-a3", "manual"]);
+    });
+
+    it("keeps a holder set by hand after the change", async () => {
+      const day = await dayDuty("2026-07-15", "teacher-a1");
+      const applied = await change({
+        kind: "substitute",
+        assignmentAId: day.id,
+        toPersonId: "teacher-a2",
+      });
+      await dayDuty("2026-07-15", "teacher-a3");
+      expect((await remove(applied.id)).assignments).toEqual([]);
+      expect(await standing(day.id)).toEqual(["teacher-a3", "manual"]);
+      expect(await recordOf(applied.id)).toBeUndefined();
+    });
+
+    it("deletes a proposed or declined record without touching the assignment", async () => {
+      const day = await dayDuty("2026-07-16", "teacher-a1");
+      const input = {
+        kind: "substitute" as const,
+        assignmentAId: day.id,
+        toPersonId: "teacher-a2",
+      };
+      const proposed = await duties.proposeDutyChange.run(editorA, input);
+      const declined = await duties.proposeDutyChange.run(editorA, input);
+      await duties.declineDutyChange.run(editorA, { id: declined.id });
+      for (const { id } of [proposed, declined]) {
+        expect((await remove(id)).assignments).toEqual([]);
+        expect(await recordOf(id)).toBeUndefined();
+      }
+      expect(await standing(day.id)).toEqual(["teacher-a1", "manual"]);
+    });
+
+    it("two deletions at once on one day still end at the original holder", async () => {
+      const day = await dayDuty("2026-07-17", "teacher-a1");
+      const substitute = (toPersonId: string) =>
+        change({ kind: "substitute", assignmentAId: day.id, toPersonId });
+      const one = await substitute("teacher-a2");
+      const two = await substitute("teacher-a3");
+      const second = createDb(url as string);
+      try {
+        const duties2 = createDutyActions(second.db, fakePlatform);
+        await Promise.all([remove(one.id), duties2.deleteDutyChange.run(adminA, { id: two.id })]);
+      } finally {
+        await second.queryClient.end();
+      }
+      expect(await standing(day.id)).toEqual(["teacher-a1", "manual"]);
+    });
   });
 });

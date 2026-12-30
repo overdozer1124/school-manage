@@ -1,4 +1,4 @@
-import { movementOrigin, entryMarks } from "@school-manage/calendar-types";
+import { movementOrigin, entryMarks, removeDutyChange } from "@school-manage/calendar-types";
 import {
   MAX_LINKS_PER_ENTRY,
   linkUrlOf,
@@ -3131,6 +3131,35 @@ export function createDevApi(
       change.status = "declined";
       change.approvedBy = "dev-user";
       return structuredClone(change);
+    },
+
+    async deleteDutyChange(input) {
+      // The changes stand in the order they were proposed; the
+      // replay needs the order they were applied in.
+      const index = changes.findIndex((c) => c.id === input.id);
+      const deleted = changes[index];
+      if (!deleted) throw new Error(`duty change not found: ${input.id}`);
+      const moved: DutyAssignmentData[] = [];
+      if (deleted.status === "applied") {
+        const applied = changes
+          .filter((c) => c.status === "applied")
+          .sort((x, y) => (x.appliedAt ?? "").localeCompare(y.appliedAt ?? ""));
+        const { holders, rewritten } = removeDutyChange(applied, deleted.id);
+        for (const { id, ...names } of rewritten) {
+          Object.assign(changes.find((c) => c.id === id) as DutyChangeData, names);
+        }
+        for (const holder of holders) {
+          const a = findAssignment(holder.assignmentId);
+          if (a.origin !== "swap" || a.personId !== holder.before) continue;
+          const origin = holder.swapped ? "swap" : "manual";
+          if (a.personId === holder.personId && a.origin === origin) continue;
+          a.personId = holder.personId;
+          a.origin = origin;
+          moved.push(a);
+        }
+      }
+      changes.splice(index, 1);
+      return structuredClone({ deleted, assignments: moved });
     },
 
     async getDutyChanges() {

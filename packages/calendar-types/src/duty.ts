@@ -734,3 +734,98 @@ export function rankDutyCandidates(input: RankDutyCandidatesInput): string[] {
   }
   return ordered;
 }
+
+/** One applied duty change as the replay reads it (Issue #407):
+ *  from / to are the holders it met when it was applied — the
+ *  holders of assignment A and, for a swap, assignment B. */
+export interface AppliedDutyChangeFact {
+  id: string;
+  kind: string;
+  assignmentAId: string;
+  assignmentBId: string | null;
+  fromPersonId: string | null;
+  toPersonId: string | null;
+}
+
+/** Where one assignment stands after a replay. */
+export interface ReplayedDutyHolder {
+  assignmentId: string;
+  /** The holder all the changes had left: an assignment naming
+   *  anyone else was set by hand after them. */
+  before: string | null;
+  /** The holder the remaining changes leave. */
+  personId: string | null;
+  /** Whether a remaining change still governs the assignment
+   *  (the table's swapped mark). */
+  swapped: boolean;
+}
+
+export interface DutyChangeRemoval {
+  /** Every assignment the changes name, in order of appearance. */
+  holders: ReplayedDutyHolder[];
+  /** The remaining changes whose recorded holders no longer match
+   *  what they now exchange, with the holders to record. */
+  rewritten: { id: string; fromPersonId: string | null; toPersonId: string | null }[];
+}
+
+/**
+ * Takes one applied change out of a duty's history and works out
+ * who holds each assignment then (Issue #407): the original holder
+ * plus the remaining changes, applied again in order.
+ *
+ * `changes` are the duty's applied changes in the order they were
+ * applied, the removed one among them. The original holder is not
+ * stored anywhere; it is the holder the first change naming the
+ * assignment recorded. Two runs go side by side — all the changes,
+ * and all but the removed one. Where a change recorded a holder
+ * the full run does not arrive at, somebody set the assignment by
+ * hand in between: both runs restart from the recorded holder, so
+ * a removal never reaches across a hand-set name.
+ *
+ * The remaining changes' recorded holders are carried forward to
+ * what they exchange now. That keeps the records a continuous
+ * chain starting at the original holder, so the next removal (of
+ * the then-first change included) can be worked out the same way.
+ */
+export function removeDutyChange(
+  changes: readonly AppliedDutyChangeFact[],
+  removedId: string,
+): DutyChangeRemoval {
+  const holders = new Map<string, ReplayedDutyHolder>();
+  const rewritten: DutyChangeRemoval["rewritten"] = [];
+  const meet = (assignmentId: string, recorded: string | null): ReplayedDutyHolder => {
+    let holder = holders.get(assignmentId);
+    if (!holder) {
+      holder = { assignmentId, before: recorded, personId: recorded, swapped: false };
+      holders.set(assignmentId, holder);
+    } else if (holder.before !== recorded) {
+      holder.before = recorded;
+      holder.personId = recorded;
+      holder.swapped = false;
+    }
+    return holder;
+  };
+  for (const change of changes) {
+    const a = meet(change.assignmentAId, change.fromPersonId);
+    const b =
+      change.kind === "swap" && change.assignmentBId !== null
+        ? meet(change.assignmentBId, change.toPersonId)
+        : null;
+    if (change.id !== removedId) {
+      const fromPersonId = a.personId;
+      const toPersonId = b ? b.personId : change.toPersonId;
+      if (fromPersonId !== change.fromPersonId || toPersonId !== change.toPersonId) {
+        rewritten.push({ id: change.id, fromPersonId, toPersonId });
+      }
+      a.personId = toPersonId;
+      a.swapped = true;
+      if (b) {
+        b.personId = fromPersonId;
+        b.swapped = true;
+      }
+    }
+    a.before = change.toPersonId;
+    if (b) b.before = change.fromPersonId;
+  }
+  return { holders: [...holders.values()], rewritten };
+}

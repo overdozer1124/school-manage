@@ -26,7 +26,8 @@ import type {
  * proposals. A Viewer only ever proposes — and only from an
  * assignment they hold; the panel does not offer them operations
  * on anyone else's assignment, and the server enforces the same
- * rule per row regardless.
+ * rule per row regardless. Deleting a record from the history
+ * (Issue #407) is the Admin's alone, on the server too.
  */
 export function DutyPanel({
   bootstrap,
@@ -221,6 +222,36 @@ export function DutyPanel({
     } catch (cause) {
       fail(cause);
     } finally {
+      setBusy(false);
+    }
+  };
+
+  // Deleting a record (Issue #407) takes two presses: the first
+  // names it here, and the question stands in its row.
+  const canDelete = bootstrap.role === "Admin" && api.deleteDutyChange !== undefined;
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const deleteChange = async (change: DutyChangeData) => {
+    if (busy || !api.deleteDutyChange) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const { assignments } = await api.deleteDutyChange({ id: change.id });
+      const settled = assignments.map((a) => {
+        const slot = slotLabel(a.slot);
+        return `${dayLabel(a.date)}${slot && `（${slot}）`}は${staffName(bootstrap, a.personId)}`;
+      });
+      setNotice(
+        settled.length > 0
+          ? `交代の記録を削除し、担当を決め直しました（${settled.join("、")}）。`
+          : "交代の記録を削除しました。当番の担当は変わっていません。",
+      );
+      onChanged();
+    } catch (cause) {
+      fail(cause);
+    } finally {
+      setDeletingId(null);
+      await refreshChanges();
       setBusy(false);
     }
   };
@@ -641,6 +672,41 @@ export function DutyPanel({
                           見送る
                         </button>
                       </>
+                    )}
+                    {canDelete && deletingId !== ch.id && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="btn btn-small"
+                        onClick={() => setDeletingId(ch.id)}
+                      >
+                        削除
+                      </button>
+                    )}
+                    {canDelete && deletingId === ch.id && (
+                      <div className="task-actions" role="group" aria-label="削除の確認">
+                        <span>
+                          {ch.status === "applied"
+                            ? "この記録を消し、担当を元の担当と残りの記録から決め直します。削除しますか？"
+                            : "この記録を消します。当番の担当は変わりません。削除しますか？"}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="btn btn-small btn-danger"
+                          onClick={() => void deleteChange(ch)}
+                        >
+                          削除する
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="btn btn-small"
+                          onClick={() => setDeletingId(null)}
+                        >
+                          やめる
+                        </button>
+                      </div>
                     )}
                   </li>
                 );

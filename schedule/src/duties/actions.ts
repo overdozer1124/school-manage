@@ -367,6 +367,14 @@ export function createDutyActions(db: Db, platform?: DutyPlatformSource) {
       return changeStore.declineChange(db, auth.schoolId, id, auth.userId);
     }),
 
+    // Deleting a record undoes what colleagues agreed on, so it is
+    // the Admin's alone (Issue #407): the permission table refuses
+    // the others before the handler runs.
+    deleteDutyChange: scheduleAction("duty.deleteChange", async ({ auth, request }) => {
+      const { id } = dutyChangeIdInputSchema.parse(request);
+      return changeStore.deleteChange(db, auth.schoolId, id, auth.userId);
+    }),
+
     getDutyChanges: scheduleAction("view.read", async ({ auth, request }) => {
       const input = getDutyChangesInputSchema.parse(request);
       return changeStore.listChanges(db, auth.schoolId, input.dutyDefinitionId);

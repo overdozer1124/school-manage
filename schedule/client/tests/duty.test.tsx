@@ -262,6 +262,69 @@ describe("duty marks and the panel, against the development adapter", () => {
   });
 });
 
+// Deleting a change's record from the history (Issue #407).
+describe("deleting a change record from the panel", () => {
+  const rowOf = (date: string) => document.querySelector(`tr[data-date="${date}"]`) as HTMLElement;
+
+  /** The month on screen and the panel open, 11/12 (鈴木先生's)
+   *  having been handed on to each of the people in turn. */
+  async function openPanel(role: "Admin" | "Editor" | "Viewer", ...people: string[]) {
+    const api = createDevApi({ role });
+    const [day] = (await api.getDutyAssignments?.({ from: "2026-11-12", to: "2026-11-12" })) ?? [];
+    for (const toPersonId of people) {
+      const { id } = await api.proposeDutyChange({
+        kind: "substitute",
+        assignmentAId: day?.id as string,
+        toPersonId,
+      });
+      await api.applyDutyChange({ id });
+    }
+    render(<App api={api} initialAnchor="2026-11-15" />);
+    await waitFor(() => expect(rowOf("2026-11-12").textContent).toContain("（交代）"));
+    fireEvent.click(screen.getByRole("button", { name: /当番・競合/ }));
+    const dialog = await screen.findByRole("dialog", { name: "当番・競合・交代" });
+    await within(dialog).findAllByText("適用済");
+    return within(dialog);
+  }
+
+  it("an Admin deletes the record after a confirmation, and the table goes back", async () => {
+    const panel = await openPanel("Admin", "teacher-1");
+    expect(rowOf("2026-11-12").textContent).toContain("田中先生");
+
+    fireEvent.click(panel.getByRole("button", { name: "削除" }));
+    const ask = within(panel.getByRole("group", { name: "削除の確認" }));
+    fireEvent.click(ask.getByRole("button", { name: "やめる" }));
+    expect(panel.getByText("適用済")).toBeInTheDocument();
+
+    fireEvent.click(panel.getByRole("button", { name: "削除" }));
+    fireEvent.click(panel.getByRole("button", { name: "削除する" }));
+    await panel.findByText("まだ交代の記録はありません。");
+    expect(panel.getByText(/担当を決め直しました（11\/12（木）は鈴木先生）/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(rowOf("2026-11-12").textContent).toContain("鈴木先生");
+      expect(rowOf("2026-11-12").textContent).not.toContain("（交代）");
+    });
+  });
+
+  it("with one of two records gone, the table follows the other", async () => {
+    const panel = await openPanel("Admin", "teacher-1", "teacher-3");
+    expect(rowOf("2026-11-12").textContent).toContain("鈴木先生");
+    // The newest record stands first in the history.
+    fireEvent.click(panel.getAllByRole("button", { name: "削除" })[0] as HTMLElement);
+    fireEvent.click(panel.getByRole("button", { name: "削除する" }));
+    await waitFor(() => {
+      expect(rowOf("2026-11-12").textContent).toContain("田中先生");
+      expect(rowOf("2026-11-12").textContent).toContain("（交代）");
+    });
+    expect(panel.getAllByText("適用済")).toHaveLength(1);
+  });
+
+  it.each(["Editor", "Viewer"] as const)("offers %s no deletion", async (role) => {
+    const panel = await openPanel(role, "teacher-1");
+    expect(panel.queryByRole("button", { name: "削除" })).not.toBeInTheDocument();
+  });
+});
+
 describe("the duty panel for a Viewer", () => {
   const viewerBootstrap = (): BootstrapData => {
     const bootstrap = structuredClone(DEV_BOOTSTRAP);

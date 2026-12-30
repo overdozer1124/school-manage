@@ -455,6 +455,13 @@ export interface DutyChangeData {
   appliedAt: string | null;
 }
 
+/** What deleting a change record did (Issue #407): the record,
+ *  and the assignments whose holder or mark moved with it. */
+export interface DeleteDutyChangeResultData {
+  deleted: DutyChangeData;
+  assignments: DutyAssignmentData[];
+}
+
 /** One cell of a rotation preview (Issue #30): who the rotation
  *  would put there, and what applying would do to the cell. */
 export interface RotationPlanCellData {

@@ -190,6 +190,7 @@ type AuthContext = {
 | `task.write`（2026-12-28 新設、Issue #380） | createTask, updateTask, deleteTask, setTaskDone, getTaskProgress, getTaskRoster（タスク。getTaskRoster は割り当てる相手の候補、Issue #394。一覧と〆切の列の読み取り getTasks, getDeadlineTasks は `view.read`） | ○（ほかの人の自分のタスクは除く） | △自分のタスクと、自分が登録した共通タスクだけ。完了は誰でも自分の分だけで、相手を選んだ共通タスクでは対象の人だけ（管理者・登録した人も同じ） | △Editor と同じ（行事予定の DESIGN §4.7.4） |
 | `daily.write` | setDailyValue, moveDailyValues, setDayRecord | ○ | ○ | － |
 | `duty.write` | setDutyAssignment, previewRotation, applyRotation, applyDutyChange, waiveConflict | ○ | ○ | △自分の割当の交代の申し出だけ |
+| `duty.deleteChange`（2026-12-30 新設、Issue #407） | deleteDutyChange（当番の交代の記録の削除。担当は残りの記録から決め直す。行事予定の DESIGN §4.7.1） | ○ | － | － |
 | `import.events` | importEvents | ○ | ○ | － |
 | `publish` | createPublication, updatePublication, deletePublication | ○ | ○ | － |
 | `view.layout` | setViewColumnWidths | ○ | ○ | －（列幅はビューの共有設定なので。個人ごとの幅にするなら別の扱い）。2026-12-22 Issue #320：Viewer は表の見出しの端のドラッグで、自分の端末だけの列幅（列の幅と日付列の幅）を持てる。保存先は端末の localStorage（`schedule.columnWidths.v1`）で、サーバーには送らない。職員画面だけで読み書きし、個人の幅があれば学校共有の幅より優先する。表の表示調整パネルの「列幅を初期値に戻す」で消せる。2026-12-23 Issue #332：見出しの端のドラッグは権限によらず常に個人の列幅として保存し、サーバー（学校共有）の値は変えない。学校共有の列幅は表の設定画面の数値入力からだけ変える。個人の列幅はアカウントごとに分け、保存先は `schedule.columnWidths.v2:<userId>`。端末単位だった旧キー `schedule.columnWidths.v1` は別アカウントの値かもしれないので読まず、引き継がない。リセットは今のアカウントの分だけを消す |
@@ -261,7 +262,7 @@ type AuthContext = {
 - `events`・`daily_values`・`duty_assignments`：`created_by`・`updated_by`・`updated_at`。`events` には `confirmed_by`・`confirmed_at` も持たせる。
 - `duty_changes`：`requested_by`・`approved_by`。from／to は person_id で持ち、`status`（proposed／applied／declined）を実際に使う（R-4）。
 - `duty_conflict_waivers`：`waived_by`（R-1(e)）。
-- 公開トークンの発行・無効化、役割の変更、テンプレートの取込、プリセットの適用は `audit_log` に残す。
+- 公開トークンの発行・無効化、役割の変更、テンプレートの取込、プリセットの適用、当番の交代の記録の削除（Issue #407）は `audit_log` に残す。
 
 ### 4.8 通信面
 
