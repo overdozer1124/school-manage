@@ -22,6 +22,7 @@ import {
   productRoles,
   schools,
 } from "./schema.js";
+import type { TimetableUserRow } from "./timetableSource.js";
 import { candidateMemberships, todayString } from "../auth/membership.js";
 
 /**
@@ -701,6 +702,501 @@ export async function setupRegisterSchool(
 
     return { schoolId, slug, created, notes };
   });
+}
+
+type TimetableRole = "Admin" | "Editor" | "Viewer";
+
+const TIMETABLE_ROLES: readonly string[] = ["Admin", "Editor", "Viewer"];
+
+/** The timetable's special school for its super administrators; the
+ *  platform has no such school and never migrates its rows. */
+const TIMETABLE_SYSTEM_SCHOOL = "system";
+
+/**
+ * Why something was left out of the migration. None of these is ever
+ * resolved automatically (PHASE3 design §2.5): the person, the school
+ * or the row is skipped and reported, and everyone else goes on.
+ */
+export type TimetableMigrationConflictKind =
+  /** Person: the rows carry different Google ids. */
+  | "google-id-mismatch"
+  /** New person: the rows carry different names. */
+  | "name-mismatch"
+  /** New person: different passwords and no Google id to fall back on. */
+  | "password-mismatch"
+  /** New person: a unique constraint of persons is in the way. */
+  | "person-not-unique"
+  /** School: the timetable role already on the platform differs. */
+  | "role-mismatch"
+  /** School: the existing membership is not valid today. */
+  | "membership-inactive"
+  /** School: several rows of one person there disagree on the role. */
+  | "duplicate-rows"
+  /** Row: the platform has no school with this slug. */
+  | "unknown-school"
+  /** Row: a role outside Admin / Editor / Viewer. */
+  | "unknown-role";
+
+export interface TimetableMigrationConflict {
+  kind: TimetableMigrationConflictKind;
+  /** Personal: for the --map-out file only, never for the summary. */
+  email: string;
+  /** Null when the whole person was left out. */
+  schoolSlug: string | null;
+}
+
+/** One line of the map handed to the timetable side (§2.7). */
+export interface TimetableMigrationMapping {
+  schoolSlug: string;
+  email: string;
+  /** Null in a dry run for a person who does not exist yet. */
+  personId: string | null;
+  role: TimetableRole;
+  teacherId: string | null;
+  /** False when the membership and the role were already there. */
+  changed: boolean;
+}
+
+interface TimetableMigrationCreated {
+  persons: number;
+  memberships: number;
+  roles: number;
+}
+
+export interface MigrateTimetableUsersResult {
+  applied: boolean;
+  sourceRows: number;
+  /** People (by lower-cased email), each in exactly one class. */
+  people: {
+    /** (A) Already on the platform. */
+    both: number;
+    /** (B) Only in the timetable. */
+    timetableOnly: number;
+    /** (C) The email is not a real address (local accounts). */
+    localAccount: number;
+    /** (D) Only rows of schools the platform does not have. */
+    unknownSchoolOnly: number;
+  };
+  /** Rows set aside before the classification above. */
+  skippedRows: { system: number; unapproved: number };
+  /** What this run created — or, in a dry run, would create. */
+  created: TimetableMigrationCreated;
+  /** Schools of people that already had both membership and role. */
+  unchanged: number;
+  /** The breakdown decision M1 is made from. */
+  passwords: {
+    both: {
+      withPlatformPassword: number;
+      withoutPlatformPassword: number;
+      /** Of those without: the timetable password will not carry over. */
+      withoutPlatformButTimetable: number;
+      /** People with several timetable passwords, equal or not. */
+      hashesEqual: number;
+      hashesDiffer: number;
+      hashesDifferWithoutPlatform: number;
+    };
+    /** People left out for another conflict are not counted here. */
+    timetableOnly: {
+      single: number;
+      hashesEqual: number;
+      /** Different passwords: only the Google id is moved. */
+      differToGoogle: number;
+      /** Different passwords, no Google id: left out. */
+      differExcluded: number;
+      noPassword: number;
+    };
+  };
+  /** Slugs the platform does not have, with their row counts. */
+  unknownSchools: { slug: string; rows: number }[];
+  conflicts: TimetableMigrationConflict[];
+  mappings: TimetableMigrationMapping[];
+}
+
+function distinct(values: (string | null)[]): string[] {
+  return [...new Set(values.filter((v): v is string => v !== null && v !== ""))];
+}
+
+/** Local accounts carry an email column such as "a@stage4.local". */
+function isRealEmail(email: string): boolean {
+  const domain = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+  return EMAIL_PATTERN.test(email) && !domain.includes(".local");
+}
+
+/**
+ * Whether a new person's timetable password moves (decision M1). The
+ * platform holds one password per person, so passwords that differ
+ * between schools are never chosen between: the person signs in with
+ * Google, or is left out when they have no Google id.
+ */
+function decidePassword(
+  hashes: string[],
+  hasGoogleId: boolean,
+): { move: string | null } | "exclude" {
+  if (hashes.length <= 1) return { move: hashes[0] ?? null };
+  return hasGoogleId ? { move: null } : "exclude";
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  const cause = err instanceof Error && err.cause !== undefined ? err.cause : err;
+  return (cause as { code?: unknown } | null)?.code === "23505";
+}
+
+interface TimetablePersonOutcome {
+  created: TimetableMigrationCreated;
+  unchanged: number;
+  conflicts: TimetableMigrationConflict[];
+  mappings: TimetableMigrationMapping[];
+}
+
+/**
+ * One person's rows, all approved and at known schools with known
+ * roles. Ensures what is missing and nothing else; with apply off the
+ * same decisions are made and only the inserts are left out.
+ */
+async function migrateTimetablePerson(
+  tx: Tx,
+  input: {
+    email: string;
+    rows: TimetableUserRow[];
+    schoolIds: Map<string, string>;
+    /** Google ids that more than one timetable email claims. */
+    sharedGoogleIds: Set<string>;
+    passwords: MigrateTimetableUsersResult["passwords"];
+    apply: boolean;
+  },
+): Promise<TimetablePersonOutcome> {
+  const { email, rows, passwords, apply } = input;
+  const outcome: TimetablePersonOutcome = {
+    created: { persons: 0, memberships: 0, roles: 0 },
+    unchanged: 0,
+    conflicts: [],
+    mappings: [],
+  };
+  const conflict = (kind: TimetableMigrationConflictKind, schoolSlug: string | null = null) => {
+    outcome.conflicts.push({ kind, email, schoolSlug });
+    return outcome;
+  };
+
+  const person = await findPersonByEmail(tx, email);
+  const googleIds = distinct(rows.map((r) => r.googleId));
+  const googleId = googleIds[0] ?? null;
+  const hashes = distinct(rows.map((r) => r.passwordHash));
+  const hashRows = rows.filter((r) => r.passwordHash).length;
+
+  if (person) {
+    const counts = passwords.both;
+    if (person.passwordHash) {
+      counts.withPlatformPassword += 1;
+    } else {
+      counts.withoutPlatformPassword += 1;
+      if (hashes.length > 0) counts.withoutPlatformButTimetable += 1;
+    }
+    if (hashes.length > 1) {
+      counts.hashesDiffer += 1;
+      if (!person.passwordHash) counts.hashesDifferWithoutPlatform += 1;
+    } else if (hashRows > 1) {
+      counts.hashesEqual += 1;
+    }
+  }
+
+  if (googleIds.length > 1) return conflict("google-id-mismatch");
+
+  // A new person's name and login means are settled before anything
+  // is written. An existing person's are never touched.
+  let newPerson: typeof persons.$inferInsert | undefined;
+  if (!person) {
+    const names = distinct(rows.map((r) => r.name.trim()));
+    const displayName = names[0];
+    if (names.length !== 1 || !displayName) return conflict("name-mismatch");
+    if (googleId) {
+      const holder = await tx
+        .select({ id: persons.id })
+        .from(persons)
+        .where(eq(persons.googleId, googleId))
+        .limit(1);
+      if (holder.length > 0 || input.sharedGoogleIds.has(googleId)) {
+        return conflict("person-not-unique");
+      }
+    }
+
+    const counts = passwords.timetableOnly;
+    const decision = decidePassword(hashes, googleId !== null);
+    if (decision === "exclude") {
+      counts.differExcluded += 1;
+      return conflict("password-mismatch");
+    }
+    if (hashes.length > 1) counts.differToGoogle += 1;
+    else if (hashRows > 1) counts.hashesEqual += 1;
+    else if (hashRows === 1) counts.single += 1;
+    else counts.noPassword += 1;
+
+    newPerson = {
+      id: randomUUID(),
+      email,
+      displayName,
+      googleId,
+      passwordHash: decision.move,
+    };
+  }
+
+  const today = todayString();
+  const bySlug = new Map<string, TimetableUserRow[]>();
+  for (const row of rows) bySlug.set(row.schoolId, [...(bySlug.get(row.schoolId) ?? []), row]);
+
+  for (const [slug, schoolRows] of bySlug) {
+    const schoolId = input.schoolIds.get(slug) as string;
+    const roles = distinct(schoolRows.map((r) => r.role));
+    if (roles.length > 1) {
+      conflict("duplicate-rows", slug);
+      continue;
+    }
+    const role = roles[0] as TimetableRole;
+
+    const membershipRows = person
+      ? await tx
+          .select()
+          .from(memberships)
+          .where(and(eq(memberships.schoolId, schoolId), eq(memberships.personId, person.id)))
+      : [];
+    const current = candidateMemberships(membershipRows, today)[0];
+    if (membershipRows.length > 0 && !current) {
+      // Suspended, invited or out of its period: a decision about the
+      // person that a migration must not undo.
+      conflict("membership-inactive", slug);
+      continue;
+    }
+    const existingRole = current
+      ? (
+          await tx
+            .select()
+            .from(productRoles)
+            .where(
+              and(eq(productRoles.membershipId, current.id), eq(productRoles.product, "timetable")),
+            )
+            .limit(1)
+        )[0]
+      : undefined;
+    if (existingRole && existingRole.role !== role) {
+      conflict("role-mismatch", slug);
+      continue;
+    }
+
+    // The person is created with their first school, so one whose
+    // schools were all left out does not appear at all.
+    if (newPerson && outcome.created.persons === 0) {
+      if (apply) await tx.insert(persons).values(newPerson);
+      outcome.created.persons = 1;
+    }
+    const personId = person?.id ?? (newPerson?.id as string);
+    const membershipId = current?.id ?? randomUUID();
+    if (!current) {
+      if (apply) {
+        await tx.insert(memberships).values({
+          id: membershipId,
+          schoolId,
+          personId,
+          status: "approved",
+          approvedAt: new Date(),
+          startsOn: today,
+        });
+      }
+      outcome.created.memberships += 1;
+    }
+    if (!existingRole) {
+      if (apply) {
+        await tx
+          .insert(productRoles)
+          .values({ id: randomUUID(), schoolId, membershipId, product: "timetable", role });
+      }
+      outcome.created.roles += 1;
+    } else {
+      outcome.unchanged += 1;
+    }
+
+    for (const teacherId of new Set(schoolRows.map((r) => r.teacherId || null))) {
+      outcome.mappings.push({
+        schoolSlug: slug,
+        email,
+        personId: person || apply ? personId : null,
+        role,
+        teacherId,
+        changed: !existingRole,
+      });
+    }
+  }
+  return outcome;
+}
+
+/**
+ * Moves the timetable product's users onto the platform (Issue #412,
+ * PHASE3 design §2): for each person — all rows with one lower-cased
+ * email — the approved membership and the timetable role that are
+ * missing at each of their schools, and the person itself with their
+ * login means when the platform does not have them yet.
+ *
+ * Only what is missing is added, one transaction per person, so a run
+ * that stopped halfway is completed by running it again. An existing
+ * person's password, Google id, memberships and schedule roles are
+ * never altered, and the timetable's teacher ids go to the map only:
+ * a membership's teacher_id names a platform staff member, which is a
+ * different set of ids.
+ *
+ * Without apply everything runs in one read-only transaction, so the
+ * database itself guarantees that a dry run writes nothing — the
+ * audit entry included.
+ */
+export async function migrateTimetableUsers(
+  db: Db,
+  input: { rows: TimetableUserRow[]; apply: boolean },
+): Promise<MigrateTimetableUsersResult> {
+  const { apply } = input;
+  const result: MigrateTimetableUsersResult = {
+    applied: apply,
+    sourceRows: input.rows.length,
+    people: { both: 0, timetableOnly: 0, localAccount: 0, unknownSchoolOnly: 0 },
+    skippedRows: { system: 0, unapproved: 0 },
+    created: { persons: 0, memberships: 0, roles: 0 },
+    unchanged: 0,
+    passwords: {
+      both: {
+        withPlatformPassword: 0,
+        withoutPlatformPassword: 0,
+        withoutPlatformButTimetable: 0,
+        hashesEqual: 0,
+        hashesDiffer: 0,
+        hashesDifferWithoutPlatform: 0,
+      },
+      timetableOnly: {
+        single: 0,
+        hashesEqual: 0,
+        differToGoogle: 0,
+        differExcluded: 0,
+        noPassword: 0,
+      },
+    },
+    unknownSchools: [],
+    conflicts: [],
+    mappings: [],
+  };
+
+  // One person = one lower-cased email, as the platform's unique index.
+  const people = new Map<string, TimetableUserRow[]>();
+  for (const row of input.rows) {
+    if (row.schoolId === TIMETABLE_SYSTEM_SCHOOL) {
+      result.skippedRows.system += 1;
+    } else if (!row.approved) {
+      result.skippedRows.unapproved += 1;
+    } else {
+      const key = row.email.trim().toLowerCase();
+      people.set(key, [...(people.get(key) ?? []), row]);
+    }
+  }
+
+  const emailsByGoogleId = new Map<string, Set<string>>();
+  for (const [key, rows] of people) {
+    for (const googleId of distinct(rows.map((r) => r.googleId))) {
+      emailsByGoogleId.set(googleId, (emailsByGoogleId.get(googleId) ?? new Set()).add(key));
+    }
+  }
+  const sharedGoogleIds = new Set(
+    [...emailsByGoogleId].filter(([, emails]) => emails.size > 1).map(([googleId]) => googleId),
+  );
+
+  const migrateAll = async (
+    reader: Db | Tx,
+    perPerson: <T>(work: (tx: Tx) => Promise<T>) => Promise<T>,
+  ) => {
+    const schoolIds = new Map<string, string>();
+    for (const school of await reader.select().from(schools)) {
+      if (school.slug) schoolIds.set(school.slug, school.schoolId);
+    }
+    const unknownSchools = new Map<string, number>();
+
+    for (const rows of people.values()) {
+      const email = (rows[0] as TimetableUserRow).email.trim();
+      if (!isRealEmail(email)) {
+        result.people.localAccount += 1;
+        continue;
+      }
+
+      const eligible: TimetableUserRow[] = [];
+      let knownSchool = false;
+      for (const row of rows) {
+        if (!schoolIds.has(row.schoolId)) {
+          unknownSchools.set(row.schoolId, (unknownSchools.get(row.schoolId) ?? 0) + 1);
+          result.conflicts.push({ kind: "unknown-school", email, schoolSlug: row.schoolId });
+          continue;
+        }
+        knownSchool = true;
+        if (TIMETABLE_ROLES.includes(row.role)) eligible.push(row);
+        else result.conflicts.push({ kind: "unknown-role", email, schoolSlug: row.schoolId });
+      }
+      if (!knownSchool) {
+        result.people.unknownSchoolOnly += 1;
+        continue;
+      }
+
+      const exists = await perPerson(
+        async (tx) => (await findPersonByEmail(tx, email)) !== undefined,
+      );
+      if (exists) result.people.both += 1;
+      else result.people.timetableOnly += 1;
+      if (eligible.length === 0) continue;
+
+      let outcome: TimetablePersonOutcome;
+      try {
+        outcome = await perPerson((tx) =>
+          migrateTimetablePerson(tx, {
+            email,
+            rows: eligible,
+            schoolIds,
+            sharedGoogleIds,
+            passwords: result.passwords,
+            apply,
+          }),
+        );
+      } catch (err) {
+        // Someone took the email or Google id since it was checked;
+        // the person's transaction is rolled back as a whole.
+        if (!apply || !isUniqueViolation(err)) throw err;
+        result.conflicts.push({ kind: "person-not-unique", email, schoolSlug: null });
+        continue;
+      }
+      result.created.persons += outcome.created.persons;
+      result.created.memberships += outcome.created.memberships;
+      result.created.roles += outcome.created.roles;
+      result.unchanged += outcome.unchanged;
+      result.conflicts.push(...outcome.conflicts);
+      result.mappings.push(...outcome.mappings);
+    }
+    result.unknownSchools = [...unknownSchools].map(([slug, count]) => ({ slug, rows: count }));
+  };
+
+  if (!apply) {
+    await db.transaction((tx) => migrateAll(tx, (work) => work(tx)), { accessMode: "read only" });
+    return result;
+  }
+
+  const audit = async (note: string) => {
+    const { people: p, created: c } = result;
+    // Counts only: the audit log must not name the people moved.
+    await db.insert(auditLog).values({
+      id: randomUUID(),
+      action: "setup.migrate_timetable_users",
+      target: "persons",
+      summary: `時間割の利用者を移行${note}（両側にいる人=${p.both}・時間割側だけの人=${p.timetableOnly}・対象外のローカルアカウント=${p.localAccount}・対応表に無い学校だけの人=${p.unknownSchoolOnly}、作成: 人=${c.persons}・所属=${c.memberships}・時間割の役割=${c.roles}、変更なし=${result.unchanged}、競合で外した件数=${result.conflicts.length}）`,
+    });
+  };
+  try {
+    await migrateAll(db, (work) => db.transaction(work));
+  } catch (err) {
+    // The people done so far are committed; leave a record of them,
+    // but let the original failure be the one that is reported.
+    await audit("（途中で停止）").catch(() => undefined);
+    throw err;
+  }
+  await audit("");
+  return result;
 }
 
 export interface SetupPlatformAdminInput {

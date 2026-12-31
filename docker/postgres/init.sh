@@ -11,6 +11,8 @@
 # share platform_test with the platform package's suite, which runs
 # at the same time. The login roles have no CREATEDB, so the
 # database is provisioned here, next to the other test databases.
+# platform_test_timetable_src stands in for the timetable product's
+# database in the platform package's migration tests (Issue #412).
 # A role for one database gets no CONNECT privilege on the other database,
 # so credentials cannot cross the platform / schedule boundary (8-3-2).
 # Passwords are passed as psql variables, never interpolated into the SQL
@@ -30,14 +32,17 @@ CREATE DATABASE schedule OWNER schedule_app;
 CREATE DATABASE platform_test OWNER platform_app;
 CREATE DATABASE schedule_test OWNER schedule_app;
 CREATE DATABASE platform_test_purpose_cmd OWNER platform_app;
+CREATE DATABASE platform_test_timetable_src OWNER platform_app;
 REVOKE CONNECT ON DATABASE platform FROM PUBLIC;
 REVOKE CONNECT ON DATABASE schedule FROM PUBLIC;
 REVOKE CONNECT ON DATABASE platform_test FROM PUBLIC;
 REVOKE CONNECT ON DATABASE schedule_test FROM PUBLIC;
 REVOKE CONNECT ON DATABASE platform_test_purpose_cmd FROM PUBLIC;
+REVOKE CONNECT ON DATABASE platform_test_timetable_src FROM PUBLIC;
 GRANT CONNECT ON DATABASE platform TO platform_app;
 GRANT CONNECT ON DATABASE schedule TO schedule_app;
 GRANT CONNECT ON DATABASE platform_test TO platform_app;
 GRANT CONNECT ON DATABASE schedule_test TO schedule_app;
 GRANT CONNECT ON DATABASE platform_test_purpose_cmd TO platform_app;
+GRANT CONNECT ON DATABASE platform_test_timetable_src TO platform_app;
 SQL

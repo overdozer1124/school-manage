@@ -32,10 +32,23 @@ function required(flags: Map<string, string>, name: string): string {
 }
 
 function redact(message: string): string {
-  const url = process.env.PLATFORM_DATABASE_URL;
   let out = message;
-  if (url) out = out.split(url).join("(接続文字列)");
+  for (const url of [process.env.PLATFORM_DATABASE_URL, process.env.TIMETABLE_DATABASE_URL]) {
+    if (url) out = out.split(url).join("(接続文字列)");
+  }
   return out.replace(/postgres(ql)?:\/\/\S+/g, "(接続文字列)");
+}
+
+/**
+ * A failed query's own message lists its parameters — emails, and in
+ * the timetable migration password hashes too — so only the database's
+ * reason underneath is shown.
+ */
+function safeMessage(err: Error): string {
+  if (!err.message.startsWith("Failed query")) return redact(err.message);
+  return err.cause instanceof Error
+    ? `データベースの処理に失敗しました（${redact(err.cause.message)}）`
+    : "データベースの処理に失敗しました";
 }
 
 type SetupKind = "school" | "platform-admin" | "school-type" | "school-masters" | "register-school";
@@ -124,11 +137,15 @@ async function main(kind: SetupKind): Promise<void> {
 }
 
 export function runSetupCli(kind: SetupKind): void {
-  main(kind).catch((err: unknown) => {
+  runCli(() => main(kind));
+}
+
+export function runCli(command: () => Promise<void>): void {
+  command().catch((err: unknown) => {
     if (err instanceof SetupError) {
       console.error(`エラー: ${err.message}`);
     } else if (err instanceof Error) {
-      console.error(`エラー: ${redact(err.message)}`);
+      console.error(`エラー: ${safeMessage(err)}`);
     } else {
       console.error("エラー: 不明なエラーが発生しました");
     }

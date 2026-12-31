@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "build": "pnpm run build:server && pnpm run build:client",
-    "build:server": "esbuild src/index.ts src/setup/setupSchool.ts src/setup/setupPlatformAdmin.ts src/setup/setupSchoolType.ts src/setup/setupSchoolMasters.ts src/setup/setupRegisterSchool.ts --bundle --platform=node --format=esm --target=node22 --packages=external --alias:@school-manage/calendar-types=../packages/calendar-types/src/index.ts --alias:@school-manage/platform-client=../packages/platform-client/src/index.ts --outdir=dist",
+    "build:server": "esbuild src/index.ts src/setup/setupSchool.ts src/setup/setupPlatformAdmin.ts src/setup/setupSchoolType.ts src/setup/setupSchoolMasters.ts src/setup/setupRegisterSchool.ts src/setup/setupMigrateTimetableUsers.ts --bundle --platform=node --format=esm --target=node22 --packages=external --alias:@school-manage/calendar-types=../packages/calendar-types/src/index.ts --alias:@school-manage/platform-client=../packages/platform-client/src/index.ts --outdir=dist",
     "build:client": "vite build client",
     "dev:client": "vite client",
     "start:prod": "node dist/index.js",
@@ -16,6 +16,7 @@
     "setup:school-type:prod": "node dist/setup/setupSchoolType.js",
     "setup:school-masters:prod": "node dist/setup/setupSchoolMasters.js",
     "setup:register-school:prod": "node dist/setup/setupRegisterSchool.js",
+    "setup:migrate-timetable-users:prod": "node dist/setup/setupMigrateTimetableUsers.js",
     "typecheck": "tsc --noEmit && tsc --noEmit -p client/tsconfig.json",
     "test": "vitest run && vitest run --config client/vitest.config.ts",
     "db:generate": "drizzle-kit generate",
@@ -24,7 +25,8 @@
     "setup:platform-admin": "tsx src/setup/setupPlatformAdmin.ts",
     "setup:school-type": "tsx src/setup/setupSchoolType.ts",
     "setup:school-masters": "tsx src/setup/setupSchoolMasters.ts",
-    "setup:register-school": "tsx src/setup/setupRegisterSchool.ts"
+    "setup:register-school": "tsx src/setup/setupRegisterSchool.ts",
+    "setup:migrate-timetable-users": "tsx src/setup/setupMigrateTimetableUsers.ts"
   },
   "dependencies": {
     "@school-manage/calendar-types": "workspace:*",
