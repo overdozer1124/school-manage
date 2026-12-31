@@ -15,11 +15,14 @@ import { createMasterStore, type MasterStore } from "./masters.js";
 import { createMembershipAdminStore, type MembershipAdminStore } from "./membershipAdmin.js";
 import { runMigrations } from "./migrate.js";
 import {
+  migrateTimetableUsers,
   setupPlatformAdmin,
   setupRegisterSchool,
   setupSchool,
   setupSchoolMasters,
   setupSchoolType,
+  SetupError,
+  type MigrateTimetableUsersResult,
   type SetupPlatformAdminInput,
   type SetupPlatformAdminResult,
   type SetupRegisterSchoolInput,
@@ -31,6 +34,7 @@ import {
   type SetupSchoolTypeInput,
   type SetupSchoolTypeResult,
 } from "./setup.js";
+import { readTimetableUsers } from "./timetableSource.js";
 import { createWebhookStore, type WebhookStore } from "./webhooks.js";
 
 /**
@@ -137,6 +141,7 @@ export interface SetupRunner {
   setupSchoolType(input: SetupSchoolTypeInput): Promise<SetupSchoolTypeResult>;
   setupSchoolMasters(input: SetupSchoolMastersInput): Promise<SetupSchoolMastersResult>;
   setupRegisterSchool(input: SetupRegisterSchoolInput): Promise<SetupRegisterSchoolResult>;
+  migrateTimetableUsers(input: { apply: boolean }): Promise<MigrateTimetableUsersResult>;
   close(): Promise<void>;
 }
 
@@ -162,6 +167,18 @@ export function createSetupRunnerFromEnv(): SetupRunner {
     async setupRegisterSchool(input) {
       await runMigrations(db);
       return setupRegisterSchool(db, input);
+    },
+    async migrateTimetableUsers({ apply }) {
+      const timetableUrl = process.env.TIMETABLE_DATABASE_URL;
+      if (!timetableUrl) {
+        throw new SetupError(
+          "環境変数 TIMETABLE_DATABASE_URL（時間割 DB への読み取り接続）が設定されていません",
+        );
+      }
+      const rows = await readTimetableUsers(timetableUrl);
+      // A dry run writes nothing at all, pending migrations included.
+      if (apply) await runMigrations(db);
+      return migrateTimetableUsers(db, { rows, apply });
     },
     async close() {
       await queryClient.end();
