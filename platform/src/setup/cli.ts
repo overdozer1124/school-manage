@@ -38,9 +38,9 @@ function redact(message: string): string {
   return out.replace(/postgres(ql)?:\/\/\S+/g, "(接続文字列)");
 }
 
-async function main(
-  kind: "school" | "platform-admin" | "school-type" | "school-masters",
-): Promise<void> {
+type SetupKind = "school" | "platform-admin" | "school-type" | "school-masters" | "register-school";
+
+async function main(kind: SetupKind): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
   const runner = createSetupRunnerFromEnv();
   try {
@@ -62,6 +62,8 @@ async function main(
       console.log(`  校種: ${SCHOOL_TYPE_LABELS[result.schoolType]}`);
       console.log(`  管理者: ${result.adminEmail}（person_id: ${result.adminPersonId}）`);
       console.log(`  行事予定の契約: schedule / plan=${result.plan} / active`);
+      console.log(`  時間割の契約: timetable / plan=${result.plan} / active`);
+      console.log("  管理者の役割: schedule=Admin / timetable=Admin");
       console.log(
         "ログイン: 管理者は、登録したメールアドレスの Google アカウントで Google ログインしてください。このコマンドはパスワードを発行しません。",
       );
@@ -90,6 +92,23 @@ async function main(
       console.log(
         "行事予定の標準構成は、この出力の school_id と school_type を、行事予定の setup:standard に渡して入れてください。",
       );
+    } else if (kind === "register-school") {
+      const adminEmail = flags.get("admin-email");
+      const adminName = flags.get("admin-name");
+      const result = await runner.setupRegisterSchool({
+        slug: required(flags, "slug"),
+        schoolName: required(flags, "name"),
+        schoolType: required(flags, "school-type"),
+        ...(adminEmail !== undefined ? { adminEmail } : {}),
+        ...(adminName !== undefined ? { adminName } : {}),
+      });
+      console.log(
+        result.created.length > 0 ? "学校を台帳に登録しました。" : "登録済み（変更なし）",
+      );
+      console.log(`  school_id: ${result.schoolId}`);
+      console.log(`  slug: ${result.slug}`);
+      for (const item of result.created) console.log(`  作成: ${item}`);
+      for (const note of result.notes) console.log(`  注意: ${note}`);
     } else {
       const name = flags.get("name");
       const result = await runner.setupPlatformAdmin({
@@ -104,9 +123,7 @@ async function main(
   }
 }
 
-export function runSetupCli(
-  kind: "school" | "platform-admin" | "school-type" | "school-masters",
-): void {
+export function runSetupCli(kind: SetupKind): void {
   main(kind).catch((err: unknown) => {
     if (err instanceof SetupError) {
       console.error(`エラー: ${err.message}`);

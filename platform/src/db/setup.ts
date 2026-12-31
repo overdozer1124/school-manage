@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   SCHOOL_TYPE_LABELS,
   defaultDayPatternsFor,
@@ -22,7 +22,7 @@ import {
   productRoles,
   schools,
 } from "./schema.js";
-import { todayString } from "../auth/membership.js";
+import { candidateMemberships, todayString } from "../auth/membership.js";
 
 /**
  * The first-run bootstrap (Issue #127, DESIGN-AUTH-TENANCY §0 D-2,
@@ -210,12 +210,24 @@ async function insertDefaultDayPatterns(
   return inserted;
 }
 
+/** An active timetable entitlement starting today, with no end. */
+async function insertTimetableEntitlement(tx: Tx, schoolId: string, plan: string): Promise<void> {
+  await tx.insert(productEntitlements).values({
+    id: randomUUID(),
+    schoolId,
+    product: "timetable",
+    plan,
+    status: "active",
+    startsOn: todayString(),
+  });
+}
+
 export interface SetupSchoolInput {
   slug: string;
   schoolName: string;
   adminEmail: string;
   adminName?: string;
-  /** Entitlement plan for the schedule product (default "standard"). */
+  /** Entitlement plan, the same for both products (default "standard"). */
   plan?: string;
   /**
    * The school's 校種 (Issue #158): one of elementary / junior_high /
@@ -240,7 +252,9 @@ export interface SetupSchoolResult {
  * Creates the first school and its administrator in one transaction:
  * the school, the administrator's person row (email only) with an
  * approved membership, the schedule product role Admin on that
- * membership, and an active schedule entitlement starting today. The
+ * membership, and an active schedule entitlement starting today,
+ * followed by the same role and entitlement for the timetable
+ * product (Issue #410: a new school starts with both products). The
  * school also starts with its type's grades and day patterns
  * (calendar-types' defaults, Issue #158), created in the same
  * transaction as the school itself, so a school is never seen
@@ -302,13 +316,27 @@ export async function setupSchool(db: Db, input: SetupSchoolInput): Promise<Setu
       startsOn: todayString(),
     });
 
+    // The timetable half (Issue #410): the same membership is also
+    // the timetable Admin, and the timetable entitlement carries the
+    // schedule one's plan. Added after the schedule rows, which stay
+    // exactly as they were.
+    await tx.insert(productRoles).values({
+      id: randomUUID(),
+      schoolId,
+      membershipId,
+      product: "timetable",
+      role: "Admin",
+    });
+
+    await insertTimetableEntitlement(tx, schoolId, plan);
+
     await tx.insert(auditLog).values({
       id: randomUUID(),
       schoolId,
       personId: admin.personId,
       action: "setup.school",
       target: "school",
-      summary: `最初の学校を作成（slug=${slug}、校種=${SCHOOL_TYPE_LABELS[schoolType]}、管理者=${adminEmail}）`,
+      summary: `最初の学校を作成（slug=${slug}、校種=${SCHOOL_TYPE_LABELS[schoolType]}、管理者=${adminEmail}、行事予定と時間割の役割・契約を含む）`,
     });
 
     return {
@@ -509,6 +537,170 @@ export async function setupSchoolMasters(
     dayPatternsCreated: seeded.dayPatternsCreated,
     subdivisionsCreated: createdSubdivisions.length,
   };
+}
+
+export interface SetupRegisterSchoolInput {
+  slug: string;
+  schoolName: string;
+  /** elementary / junior_high / compulsory. */
+  schoolType: string;
+  /** Only when given: also make this person a timetable Admin. */
+  adminEmail?: string;
+  /** Required when adminEmail does not belong to an existing person. */
+  adminName?: string;
+}
+
+export interface SetupRegisterSchoolResult {
+  schoolId: string;
+  slug: string;
+  /** What this run created, in order; empty when nothing was missing. */
+  created: string[];
+  /** Existing rows that were kept as they are but do not open the
+   *  timetable today, for the operator to look at. */
+  notes: string[];
+}
+
+/**
+ * Registers a school that so far exists only in the timetable
+ * product (Issue #410), and gives a school the platform already has
+ * its missing timetable entitlement. Only what is missing is added,
+ * so a repeated run changes nothing; rows that exist are never
+ * altered, not even an entitlement that has ended or been suspended
+ * (closing one is a deliberate act this command must not undo).
+ *
+ * A slug that is taken by a school with another name or type refuses
+ * the whole run: the ledger must not silently disagree with what the
+ * operator believes they are registering.
+ *
+ * Nothing of the schedule product is touched: no schedule role, no
+ * schedule entitlement, and no grades or day patterns (those are
+ * seeded by setup:school-masters if the school starts using it).
+ */
+export async function setupRegisterSchool(
+  db: Db,
+  input: SetupRegisterSchoolInput,
+): Promise<SetupRegisterSchoolResult> {
+  const slug = requireSlug(input.slug);
+  const schoolName = requireText(input.schoolName, "学校名");
+  const schoolType = requireSchoolType(input.schoolType);
+  const adminEmail = input.adminEmail === undefined ? undefined : requireEmail(input.adminEmail);
+  const adminName = input.adminName?.trim() || undefined;
+  if (adminName && !adminEmail) {
+    throw new SetupError("--admin-name は --admin-email と一緒に指定してください");
+  }
+
+  return db.transaction(async (tx) => {
+    const created: string[] = [];
+    const notes: string[] = [];
+
+    // The row lock makes two runs for one school take turns, so
+    // neither can miss the entitlement the other is adding.
+    const schoolRows = await tx
+      .select()
+      .from(schools)
+      .where(eq(schools.slug, slug))
+      .limit(1)
+      .for("update");
+    const existing = schoolRows[0];
+    if (existing && (existing.name !== schoolName || existing.schoolType !== schoolType)) {
+      throw new SetupError(
+        `slug "${slug}" の学校は登録済みですが、名前または校種が指定と一致しません（登録済み: 名前=${existing.name}、校種=${existing.schoolType ?? "未設定"}／指定: 名前=${schoolName}、校種=${schoolType}）。何も変更していません`,
+      );
+    }
+    const schoolId = existing?.schoolId ?? randomUUID();
+    if (!existing) {
+      await tx.insert(schools).values({ schoolId, slug, name: schoolName, schoolType });
+      created.push("学校");
+    }
+
+    const today = todayString();
+    const entitlements = await tx
+      .select()
+      .from(productEntitlements)
+      .where(
+        and(
+          eq(productEntitlements.schoolId, schoolId),
+          eq(productEntitlements.product, "timetable"),
+        ),
+      );
+    if (entitlements.length === 0) {
+      await insertTimetableEntitlement(tx, schoolId, "standard");
+      created.push("時間割の契約（timetable / plan=standard / active）");
+    } else if (
+      !entitlements.some(
+        (e) =>
+          e.status === "active" && e.startsOn <= today && (e.endsOn === null || e.endsOn >= today),
+      )
+    ) {
+      notes.push("時間割の契約は登録済みですが、今日は有効ではありません（そのままにしました）");
+    }
+
+    let adminPersonId: string | undefined;
+    if (adminEmail) {
+      const admin = await findOrCreatePerson(tx, adminEmail, adminName);
+      adminPersonId = admin.personId;
+      if (admin.created) created.push(`管理者の人（${adminEmail}）`);
+
+      // One row per enrolment period: prefer the one that is valid
+      // today, else the latest.
+      const membershipRows = await tx
+        .select()
+        .from(memberships)
+        .where(and(eq(memberships.schoolId, schoolId), eq(memberships.personId, admin.personId)))
+        .orderBy(desc(memberships.createdAt));
+      const current = candidateMemberships(membershipRows, today)[0];
+      const membership = current ?? membershipRows[0];
+      const membershipId = membership?.id ?? randomUUID();
+      if (!membership) {
+        await tx.insert(memberships).values({
+          id: membershipId,
+          schoolId,
+          personId: admin.personId,
+          status: "approved",
+          approvedAt: new Date(),
+        });
+        created.push("管理者の所属（承認済み）");
+      } else if (!current) {
+        notes.push(
+          "管理者の所属は登録済みですが、今日は有効ではありません（未承認・停止・期間外。そのままにしました）",
+        );
+      }
+
+      const roleRows = await tx
+        .select()
+        .from(productRoles)
+        .where(
+          and(eq(productRoles.membershipId, membershipId), eq(productRoles.product, "timetable")),
+        )
+        .limit(1);
+      const role = roleRows[0];
+      if (!role) {
+        await tx.insert(productRoles).values({
+          id: randomUUID(),
+          schoolId,
+          membershipId,
+          product: "timetable",
+          role: "Admin",
+        });
+        created.push("管理者の役割（timetable=Admin）");
+      } else if (role.role !== "Admin") {
+        notes.push(
+          `管理者には時間割の役割 ${role.role} が登録済みです（Admin には変えていません）`,
+        );
+      }
+    }
+
+    await tx.insert(auditLog).values({
+      id: randomUUID(),
+      schoolId,
+      ...(adminPersonId ? { personId: adminPersonId } : {}),
+      action: "setup.register_school",
+      target: "school",
+      summary: `学校を台帳に登録（slug=${slug}、校種=${SCHOOL_TYPE_LABELS[schoolType]}、作成=${created.length > 0 ? created.join("・") : "なし"}、管理者の指定=${adminEmail ?? "なし"}）`,
+    });
+
+    return { schoolId, slug, created, notes };
+  });
 }
 
 export interface SetupPlatformAdminInput {

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadAuthConfig } from "../src/auth/config.js";
 import type { GoogleAuthClient, GoogleProfile } from "../src/auth/google.js";
+import { todayString } from "../src/auth/membership.js";
 import { createAuthStore } from "../src/db/authStore.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { runMigrations } from "../src/db/migrate.js";
@@ -205,8 +206,26 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
     expect(personRows[0]?.passwordHash).toBeNull();
     expect(personRows[0]?.googleId).toBeNull();
 
+    // Both products are initialised (Issue #410): the administrator
+    // is Admin of each on the one membership, and each has an active
+    // open-ended entitlement with the same plan and start.
+    const membershipRows = await db.select().from(memberships);
+    expect(membershipRows).toHaveLength(1);
+    const roleRows = await db.select().from(productRoles);
+    expect(roleRows.map((r) => [r.product, r.role, r.membershipId]).sort()).toEqual([
+      ["schedule", "Admin", membershipRows[0]?.id],
+      ["timetable", "Admin", membershipRows[0]?.id],
+    ]);
+    const entitlementRows = await db.select().from(productEntitlements);
+    expect(entitlementRows.map((e) => e.product).sort()).toEqual(["schedule", "timetable"]);
+    for (const e of entitlementRows) {
+      expect(e).toMatchObject({ schoolId, plan: "standard", status: "active", endsOn: null });
+      expect(e.startsOn).toBe(todayString());
+    }
+
     const auditRows = await db.select().from(auditLog);
-    expect(auditRows.map((r) => r.action)).toContain("setup.school");
+    const setupAudit = auditRows.find((r) => r.action === "setup.school");
+    expect(setupAudit?.summary).toContain("時間割");
 
     // First sign-in is Google with the registered email (the platform
     // links the Google id on the verified email), the one school is
@@ -220,13 +239,18 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
     // The product services read the school's type from the context
     // (Issue #158).
     expect(context.json.schoolType).toBe("compulsory");
+    const timetable = await get("/platform/api/v1/auth/context?product=timetable", { cookie });
+    expect(timetable.status).toBe(200);
+    expect(timetable.json.role).toBe("Admin");
 
     const linked = await db.select().from(persons);
     expect(linked[0]?.googleId).toBe("google-admin-1");
   });
 
-  it("refuses a second run with the same slug and changes nothing", async () => {
+  it("refuses a second run with the same slug and changes nothing, timetable rows included", async () => {
     const before = await counts();
+    // One role and one entitlement per product from the first run.
+    expect(before).toMatchObject({ schools: 1, roles: 2, entitlements: 2 });
     await expect(
       setupSchool(db, {
         slug: "first-school",
@@ -262,6 +286,9 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
     const output = `${stdout}\n${stderr}`;
     expect(output).toContain("cli-school");
     expect(output).toContain(CLI_ADMIN_EMAIL);
+    expect(output).toContain("行事予定の契約: schedule / plan=standard / active");
+    expect(output).toContain("時間割の契約: timetable / plan=standard / active");
+    expect(output).toContain("管理者の役割: schedule=Admin / timetable=Admin");
     // No credential material exists to leak; assert the shapes anyway:
     // no JWT-looking string and no bearer token in the output.
     expect(output).not.toMatch(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\./);
@@ -288,6 +315,25 @@ describe.skipIf(!url)("setup commands (Issue #127)", () => {
     expect(cliSchools).toHaveLength(1);
     expect(schoolId).not.toBe("");
   }, 60_000);
+
+  it("gives the timetable entitlement the plan named for the school", async () => {
+    const result = await setupSchool(db, {
+      slug: "plan-school",
+      schoolName: "プラン学校",
+      adminEmail: "plan@example.jp",
+      adminName: "管理者",
+      schoolType: "elementary",
+      plan: "trial",
+    });
+    const rows = await db
+      .select()
+      .from(productEntitlements)
+      .where(eq(productEntitlements.schoolId, result.schoolId));
+    expect(rows.map((e) => [e.product, e.plan]).sort()).toEqual([
+      ["schedule", "trial"],
+      ["timetable", "trial"],
+    ]);
+  });
 
   it("adds a platform operator in the same shape and refuses a duplicate", async () => {
     const store = createAuthStore(db);

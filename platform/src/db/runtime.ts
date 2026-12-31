@@ -16,11 +16,14 @@ import { createMembershipAdminStore, type MembershipAdminStore } from "./members
 import { runMigrations } from "./migrate.js";
 import {
   setupPlatformAdmin,
+  setupRegisterSchool,
   setupSchool,
   setupSchoolMasters,
   setupSchoolType,
   type SetupPlatformAdminInput,
   type SetupPlatformAdminResult,
+  type SetupRegisterSchoolInput,
+  type SetupRegisterSchoolResult,
   type SetupSchoolInput,
   type SetupSchoolMastersInput,
   type SetupSchoolMastersResult,
@@ -133,6 +136,7 @@ export interface SetupRunner {
   setupPlatformAdmin(input: SetupPlatformAdminInput): Promise<SetupPlatformAdminResult>;
   setupSchoolType(input: SetupSchoolTypeInput): Promise<SetupSchoolTypeResult>;
   setupSchoolMasters(input: SetupSchoolMastersInput): Promise<SetupSchoolMastersResult>;
+  setupRegisterSchool(input: SetupRegisterSchoolInput): Promise<SetupRegisterSchoolResult>;
   close(): Promise<void>;
 }
 
@@ -154,6 +158,10 @@ export function createSetupRunnerFromEnv(): SetupRunner {
     async setupSchoolMasters(input) {
       await runMigrations(db);
       return setupSchoolMasters(db, input);
+    },
+    async setupRegisterSchool(input) {
+      await runMigrations(db);
+      return setupRegisterSchool(db, input);
     },
     async close() {
       await queryClient.end();

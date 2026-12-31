@@ -405,6 +405,25 @@ describe.skipIf(!url)("membership administration (Issue #128)", () => {
       { cookie: admin },
     );
     expect(suspend.status).toBe(409);
+
+    // setup:school makes the first administrator Admin of both
+    // products (Issue #410), so giving up one of them is allowed
+    // while the other remains — and the administrator can still
+    // administer the school, here by taking the role back.
+    const setOwnRole = (product: string, role: string | null) =>
+      request(
+        "PUT",
+        `/platform/api/v1/members/${ownId}/roles`,
+        { product, role },
+        { cookie: admin },
+      );
+    expect((await setOwnRole("schedule", "Viewer")).status).toBe(200);
+    expect((await setOwnRole("timetable", "Viewer")).status).toBe(409);
+    expect((await setOwnRole("timetable", null)).status).toBe(409);
+    expect((await setOwnRole("schedule", "Admin")).status).toBe(200);
+    expect((await setOwnRole("timetable", null)).status).toBe(200);
+
+    // With schedule Admin the only one left, it cannot be given up.
     const demote = await request(
       "PUT",
       `/platform/api/v1/members/${ownId}/roles`,
@@ -426,6 +445,7 @@ describe.skipIf(!url)("membership administration (Issue #128)", () => {
       { cookie: admin },
     );
     expect(end.status).toBe(409);
+    expect((await setOwnRole("timetable", "Admin")).status).toBe(200);
 
     // With a second administrator approved, the first one can be
     // suspended — and the second administrator can bring them back.
@@ -533,14 +553,20 @@ describe.skipIf(!url)("membership administration (Issue #128)", () => {
 
   it("reports the per-product roles on /auth/me (Issue #130)", async () => {
     // The screens offer the membership administration from these
-    // roles: the first administrator holds schedule Admin (the
-    // setup command's grant), the invited teacher schedule Editor.
+    // roles: the first administrator holds Admin of both products
+    // (the setup command's grant, Issue #410), the invited teacher schedule Editor.
     const admin = await adminCookieA();
     const adminMe = await request("GET", "/platform/api/v1/auth/me", undefined, {
       cookie: admin,
     });
     expect(adminMe.status).toBe(200);
-    expect(adminMe.json.roles).toEqual([{ product: "schedule", role: "Admin" }]);
+    expect(adminMe.json.roles).toHaveLength(2);
+    expect(adminMe.json.roles).toEqual(
+      expect.arrayContaining([
+        { product: "schedule", role: "Admin" },
+        { product: "timetable", role: "Admin" },
+      ]),
+    );
 
     const teacher = await googleLogin(TEACHER, "google-teacher-1");
     const teacherMe = await request("GET", "/platform/api/v1/auth/me", undefined, {
