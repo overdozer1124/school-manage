@@ -309,6 +309,13 @@ export interface BootstrapData {
    * older fixtures omit it; the server always sends it.
    */
   isSchoolAdmin?: boolean;
+  /**
+   * Whether the session is a platform operator's entry into this
+   * school (Issue #417): every signed-in screen says so while it
+   * is. Display only. Optional because older fixtures omit it;
+   * the server always sends it.
+   */
+  operatorEntry?: boolean;
   permissions: string[];
   views: ViewDefinitionData[];
   itemDefinitions: ItemDefinitionData[];

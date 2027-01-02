@@ -59,6 +59,9 @@ function fakePlatform(): { fetchImpl: typeof fetch; calls: { url: string }[] } {
     if (token === "broken") return new Response("oops", { status: 500 });
     if (token === "typed-1") return contextResponse({ schoolType: "junior_high" });
     if (token === "odd-1") return contextResponse({ schoolType: "high_school" });
+    if (token === "operator-1") return contextResponse({ role: "Admin", operatorEntry: true });
+    if (token === "operator-odd") return contextResponse({ operatorEntry: "true" });
+    if (token === "operator-off") return contextResponse({ operatorEntry: false });
     return contextResponse();
   }) as typeof fetch;
   return { fetchImpl, calls };
@@ -100,6 +103,23 @@ describe("verifyRequest", () => {
     expect((await client.verifyRequest(reqWith("odd-1"))).schoolType).toBeNull();
     // No field at all (an older platform): also null.
     expect((await client.verifyRequest(reqWith("good-1"))).schoolType).toBeNull();
+  });
+
+  it("carries the operator-entry mark through, and adds no key without it (Issue #417)", async () => {
+    const { fetchImpl, calls } = fakePlatform();
+    const client = makeClient(fetchImpl);
+    expect(await client.verifyRequest(reqWith("operator-1"))).toMatchObject({
+      role: "Admin",
+      operatorEntry: true,
+    });
+    // The cached answer keeps the mark.
+    expect((await client.verifyRequest(reqWith("operator-1"))).operatorEntry).toBe(true);
+    expect(calls.length).toBe(1);
+    // No field (an ordinary session, an older platform), or anything
+    // but true: the context is the one it has always been.
+    for (const token of ["good-1", "operator-odd", "operator-off"]) {
+      expect(await client.verifyRequest(reqWith(token))).not.toHaveProperty("operatorEntry");
+    }
   });
 
   it("caches a successful lookup for the TTL and re-asks after it", async () => {
