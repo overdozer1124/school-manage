@@ -5,7 +5,16 @@ import {
   withPersonalWidths,
 } from "./personalColumnWidth";
 import { readLocal, writeLocal } from "./local";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ApiError,
   ForbiddenError,
@@ -100,6 +109,9 @@ import type {
 const SIDEBAR_ORDER_KEY = "schedule.sidebarOrder";
 const SIDEBAR_MODE_KEY = "schedule.sidebarMode";
 const SIDEBAR_RAIL_KEY = "schedule.sidebarRail";
+/** The gap a rail fly-out keeps from the screen's top and
+ *  bottom edges, in px (Issue #414). */
+const FLYOUT_EDGE = 8;
 
 /** The sidebar's reorderable items (Issue #176), in the order
  * they stand until the reader rearranges them. The school name
@@ -414,6 +426,29 @@ export function App({
     },
     [],
   );
+  // The fly-out opens level with its button, and is pulled up
+  // when it would pass the screen's bottom edge: the user menu's
+  // button stands at the rail's foot, and the logout once fell
+  // off the screen (Issue #414). Its height is known only once
+  // it stands, so it is measured in a layout effect, before it
+  // paints, and again when it or the window changes size. On a
+  // screen shorter than the fly-out the top margin wins.
+  useLayoutEffect(() => {
+    const node = flyoutRef.current;
+    if (!railActive || !railPanel || !node) return;
+    const place = () => {
+      const lowest = window.innerHeight - node.offsetHeight - FLYOUT_EDGE;
+      node.style.top = `${Math.max(FLYOUT_EDGE, Math.min(railPanel.top, lowest))}px`;
+    };
+    place();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    observer?.observe(node);
+    window.addEventListener("resize", place);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [railActive, railPanel]);
   // A press outside the sidebar closes an open rail panel, as
   // it closes the overlay sidebar (touch has no hover to leave
   // by); Escape closes it too, wherever the focus stands. The

@@ -833,6 +833,84 @@ describe("the folded sidebar rail (Issue #227)", () => {
     localStorage.clear();
   });
 
+  // Issue #414: the fly-outs open downwards from their button,
+  // and the user menu's stands at the rail's foot. jsdom lays
+  // nothing out, so the button's place and the fly-out's height
+  // are given here.
+  describe("keeps the fly-outs inside the screen", () => {
+    const MARGIN = 8;
+    const originalHeight = window.innerHeight;
+    const setScreenHeight = (height: number) => {
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        writable: true,
+        value: height,
+      });
+    };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      setScreenHeight(originalHeight);
+      localStorage.clear();
+    });
+
+    const openFlyout = async (
+      name: string,
+      at: { screen: number; buttonTop: number; height: number },
+    ) => {
+      setScreenHeight(at.screen);
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        return this.classList.contains("sidebar-flyout") ? at.height : 0;
+      });
+      await openApp();
+      await fold();
+      const button = screen.getByRole("button", { name });
+      vi.spyOn(button, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(8, at.buttonTop, 40, 40),
+      );
+      fireEvent.click(button);
+      const flyout = document.querySelector<HTMLElement>(".sidebar-flyout");
+      expect(flyout).not.toBeNull();
+      return flyout as HTMLElement;
+    };
+
+    it.each(["利用者メニュー", "期間"])("pulls %s up from the bottom edge", async (name) => {
+      const flyout = await openFlyout(name, { screen: 700, buttonTop: 650, height: 120 });
+      const top = parseFloat(flyout.style.top);
+      expect(top + 120).toBe(700 - MARGIN);
+      // Only the height moves: it still stands at the button's side.
+      expect(flyout.style.left).toBe("56px");
+    });
+
+    it("leaves a fly-out that fits level with its button", async () => {
+      const flyout = await openFlyout("期間", { screen: 700, buttonTop: 100, height: 120 });
+      expect(flyout.style.top).toBe("100px");
+    });
+
+    it("keeps the top on the screen when the fly-out is taller than it", async () => {
+      const flyout = await openFlyout("利用者メニュー", {
+        screen: 100,
+        buttonTop: 60,
+        height: 120,
+      });
+      expect(flyout.style.top).toBe(`${MARGIN}px`);
+    });
+
+    it("follows the window when it shrinks under an open fly-out", async () => {
+      const flyout = await openFlyout("利用者メニュー", {
+        screen: 700,
+        buttonTop: 500,
+        height: 120,
+      });
+      expect(flyout.style.top).toBe("500px");
+      setScreenHeight(400);
+      fireEvent(window, new Event("resize"));
+      expect(parseFloat(flyout.style.top) + 120).toBe(400 - MARGIN);
+    });
+  });
+
   it("keeps the pin toggle's work in the rail", async () => {
     await openApp();
     await fold();
