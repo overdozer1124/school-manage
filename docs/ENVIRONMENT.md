@@ -23,6 +23,7 @@
 | `GOOGLE_CLIENT_ID` | 任意 | ― | Google ログインのクライアント ID。`GOOGLE_CLIENT_SECRET` と組で設定します（片方だけはエラー）。 |
 | `GOOGLE_CLIENT_SECRET` | 任意 | 秘密 | Google ログインのクライアントシークレット。 |
 | `ALLOW_SUPERADMIN_GOOGLE_LOGIN` | 任意 | ― | `true`（または `1`）のとき、運営者（platform_admins）も Google ログインできます。未設定では運営者は Google ログインできません。 |
+| `ALLOW_OPERATOR_SCHEDULE_ENTRY` | 任意（既定 `false`） | ― | 運営者（platform_admins）が、所属のない学校の行事予定表へ入室できるようにするスイッチ（Issue #417）。`true`（または `1`）で有効になります。手順と戻し方は [OPERATIONS.md](OPERATIONS.md) の「運営者の行事予定入室」。 |
 | `LOGIN_RATE_LIMIT_MAX_FAILURES` | 任意（既定 10） | ― | メールアドレスごとに許すパスワードログイン失敗の回数（これを超えると 429）。 |
 | `LOGIN_RATE_LIMIT_WINDOW_SECONDS` | 任意（既定 900） | ― | 上の失敗回数を数える時間枠（秒）。 |
 | `LOGIN_RATE_LIMIT_IP_MAX_FAILURES` | 任意（既定 100） | ― | 接続元ごとに許す失敗の回数。学校の NAT を考えてメールアドレスごとの制限より大きくしてあります。 |
