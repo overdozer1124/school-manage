@@ -2,8 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import type { AuthConfig } from "../auth/config.js";
 import { AuthError } from "../auth/errors.js";
-import { requireSession } from "../auth/guards.js";
-import { isMembershipCandidate, todayString } from "../auth/membership.js";
+import { requireMember } from "../auth/guards.js";
+import { todayString } from "../auth/membership.js";
 import type { AuthStore } from "../db/authStore.js";
 import type { ChangeStore } from "../db/changes.js";
 import type { Product } from "../db/schema.js";
@@ -120,15 +120,9 @@ export function createChangesRouter(deps: ChangesRouterDeps): Router {
         res.json({ changes });
         return;
       }
-      const claims = requireSession(deps, req);
       // The session names the school; the membership must still be in
       // force (approved and inside its enrolment period), as at login.
-      const memberships = await deps.authStore.listMemberships(claims.personId);
-      const today = todayString();
-      const isMember = memberships.some(
-        (m) => m.schoolId === claims.schoolId && isMembershipCandidate(m, today),
-      );
-      if (!isMember) throw new AuthError(403, "権限がありません");
+      const { claims } = await requireMember(deps, req);
       const after = parseAfter(req.query.after);
       const limit = parseLimit(req.query.limit);
       const changes = await deps.changeStore.listChanges(claims.schoolId, after, limit);

@@ -1,9 +1,10 @@
 import type { Request } from "express";
 import type { AuthStore } from "../db/authStore.js";
-import type { Membership, Product } from "../db/schema.js";
+import type { Membership, Product, Role } from "../db/schema.js";
 import type { AuthConfig } from "./config.js";
 import { AuthError } from "./errors.js";
 import { isMembershipCandidate, todayString } from "./membership.js";
+import { resolveOperatorEntry } from "./operatorEntry.js";
 import { readSessionToken } from "./routes.js";
 import {
   isPasswordChangeClaims,
@@ -24,6 +25,10 @@ import {
  * need Editor or more in either product （連携5). A missing or
  * pre-selection session is 401, a session without a current
  * membership (or without the writer role) is 403.
+ *
+ * A platform operator's entry session (Issue #417) is judged by
+ * resolveOperatorEntry instead of a membership, and its effective
+ * role stands in for the product roles in every guard here.
  */
 
 /** The slice of the router deps the guards read. Every platform API
@@ -33,9 +38,32 @@ export interface GuardDeps {
   authStore: AuthStore;
 }
 
-export interface AuthedMember {
-  claims: SessionClaims;
-  membership: Membership;
+/**
+ * Who passed a guard: a member of the school, or an operator who
+ * entered it and holds an effective role instead of a membership.
+ * Routers ask memberRoles and memberTeacherId rather than reading the
+ * membership, so neither case can be forgotten.
+ */
+export type AuthedMember =
+  | { claims: SessionClaims; membership: Membership }
+  | { claims: SessionClaims; membership: null; operatorRole: Role };
+
+const PRODUCTS: readonly Product[] = ["schedule", "timetable"];
+
+/** The roles the caller holds at the school, in either product. */
+export async function memberRoles(authStore: AuthStore, authed: AuthedMember): Promise<Role[]> {
+  if (authed.membership === null) return [authed.operatorRole];
+  const roles: Role[] = [];
+  for (const product of PRODUCTS) {
+    const row = await authStore.findProductRole(authed.membership.id, product);
+    if (row) roles.push(row.role);
+  }
+  return roles;
+}
+
+/** The staff member the caller is at the school; an operator is none. */
+export function memberTeacherId(authed: AuthedMember): string | null {
+  return authed.membership?.teacherId ?? null;
 }
 
 export function requireSession(deps: GuardDeps, req: Request): SessionClaims {
@@ -49,6 +77,11 @@ export function requireSession(deps: GuardDeps, req: Request): SessionClaims {
 
 export async function requireMember(deps: GuardDeps, req: Request): Promise<AuthedMember> {
   const claims = requireSession(deps, req);
+  if (claims.operatorEntry) {
+    const entry = await resolveOperatorEntry(deps.config, deps.authStore, claims);
+    if (!entry) throw new AuthError(403, "権限がありません");
+    return { claims, membership: null, operatorRole: entry.role };
+  }
   const memberships = await deps.authStore.listMemberships(claims.personId);
   const today = todayString();
   const membership = memberships.find(
@@ -61,11 +94,8 @@ export async function requireMember(deps: GuardDeps, req: Request): Promise<Auth
 /** Editor or more in either product may write （連携5). */
 export async function requireWriter(deps: GuardDeps, req: Request): Promise<AuthedMember> {
   const authed = await requireMember(deps, req);
-  const products: Product[] = ["schedule", "timetable"];
-  for (const product of products) {
-    const role = await deps.authStore.findProductRole(authed.membership.id, product);
-    if (role && (role.role === "Admin" || role.role === "Editor")) return authed;
-  }
+  const roles = await memberRoles(deps.authStore, authed);
+  if (roles.includes("Admin") || roles.includes("Editor")) return authed;
   throw new AuthError(403, "権限がありません");
 }
 
@@ -77,10 +107,7 @@ export async function requireWriter(deps: GuardDeps, req: Request): Promise<Auth
  */
 export async function requireSchoolAdmin(deps: GuardDeps, req: Request): Promise<AuthedMember> {
   const authed = await requireMember(deps, req);
-  const products: Product[] = ["schedule", "timetable"];
-  for (const product of products) {
-    const role = await deps.authStore.findProductRole(authed.membership.id, product);
-    if (role && role.role === "Admin") return authed;
-  }
+  const roles = await memberRoles(deps.authStore, authed);
+  if (roles.includes("Admin")) return authed;
   throw new AuthError(403, "権限がありません");
 }

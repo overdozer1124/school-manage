@@ -10,6 +10,7 @@ import {
   todayString,
   UNCONFIRMED_SCHOOL_MEMBERSHIP_MESSAGE,
 } from "./membership.js";
+import { resolveOperatorEntry } from "./operatorEntry.js";
 import { createLoginOAuthState, parseLoginOAuthState } from "./oauthState.js";
 import {
   authMethodOf,
@@ -469,6 +470,18 @@ export interface MeResult {
    * by that API on every call.
    */
   roles: { product: Product; role: Role }[];
+  /**
+   * Whether the person is a platform operator (Issue #417). For
+   * showing the operator's section only: every operator call is
+   * judged again on its own.
+   */
+  isSuperAdmin: boolean;
+  /**
+   * Whether this session is an operator's entry that stands (Issue
+   * #417). For showing the way back to an ordinary session only,
+   * like isSuperAdmin: no judgment rests on it.
+   */
+  operatorEntry: boolean;
 }
 
 /**
@@ -476,22 +489,47 @@ export interface MeResult {
  * call (source: getUserFromToken refuses a token whose membership is no
  * longer confirmed), so a suspension or a period end invalidates an
  * existing token without waiting for its expiry.
+ *
+ * An operator-entry session (Issue #417) names a school the person
+ * need not belong to: it answers that school with the effective role,
+ * while `schools` stays the person's own, the way back. An entry that
+ * no longer stands is 401 here, like an ended membership, so the
+ * screens offer a fresh login instead of an error.
  */
 export async function getMe(ctx: Ctx, claims: SessionClaims): Promise<MeResult> {
   const person = await ctx.store.findPersonById(claims.personId);
   if (!person) throw new AuthError(401, "認証が必要です");
   const candidates = await candidatesFor(ctx, person, authMethodOf(claims));
+  let school: School | undefined;
+  let teacherId: string | null = null;
+  const roles: MeResult["roles"] = [];
   const membership = candidates.find((m) => m.schoolId === claims.schoolId);
-  if (!membership) throw new AuthError(401, "認証が必要です");
-  const school = await ctx.store.findSchool(claims.schoolId);
-  if (!school) throw new AuthError(401, "認証が必要です");
+  if (claims.operatorEntry) {
+    const entry = await resolveOperatorEntry(ctx.config, ctx.store, claims);
+    if (!entry) throw new AuthError(401, "認証が必要です");
+    school = entry.school;
+    // As in getAuthContext, the entry covers the schedule only; any
+    // other product shows the role the person's own membership has.
+    for (const product of PRODUCTS) {
+      if (product === "schedule") {
+        roles.push({ product, role: entry.role });
+      } else if (membership) {
+        const roleRow = await ctx.store.findProductRole(membership.id, product);
+        if (roleRow) roles.push({ product, role: roleRow.role });
+      }
+    }
+  } else {
+    if (!membership) throw new AuthError(401, "認証が必要です");
+    school = await ctx.store.findSchool(claims.schoolId);
+    if (!school) throw new AuthError(401, "認証が必要です");
+    teacherId = membership.teacherId;
+    for (const product of PRODUCTS) {
+      const roleRow = await ctx.store.findProductRole(membership.id, product);
+      if (roleRow) roles.push({ product, role: roleRow.role });
+    }
+  }
   const candidateSchools = await ctx.store.findSchoolsByIds(candidates.map((m) => m.schoolId));
   const schoolById = new Map(candidateSchools.map((s) => [s.schoolId, s]));
-  const roles: MeResult["roles"] = [];
-  for (const product of PRODUCTS) {
-    const roleRow = await ctx.store.findProductRole(membership.id, product);
-    if (roleRow) roles.push({ product, role: roleRow.role });
-  }
   return {
     user: personSummary(person),
     school: schoolSummary(school),
@@ -499,11 +537,14 @@ export async function getMe(ctx: Ctx, claims: SessionClaims): Promise<MeResult> 
       .map((m) => schoolById.get(m.schoolId))
       .filter((s): s is School => s !== undefined)
       .map(schoolSummary),
-    teacherId: membership.teacherId,
+    teacherId,
     hasPassword: person.passwordHash !== null,
     passwordScopeRestricted: person.passwordScopeRestricted,
     googleSession: authMethodOf(claims) === "google",
     roles,
+    isSuperAdmin: await ctx.store.isPlatformAdmin(person.id),
+    // An entry that no longer stands was refused above.
+    operatorEntry: claims.operatorEntry === true,
   };
 }
 
@@ -521,6 +562,13 @@ export interface AuthContextResult {
    * The products receive it through platform-client's AuthContext.
    */
   schoolType: SchoolType | null;
+  /** Present only when an operator entered the school (Issue #417). */
+  operatorEntry?: true;
+}
+
+function schoolTypeOf(school: School | undefined): SchoolType | null {
+  const parsed = schoolTypeSchema.safeParse(school?.schoolType);
+  return parsed.success ? parsed.data : null;
 }
 
 const PRODUCTS: readonly Product[] = ["schedule", "timetable"];
@@ -534,6 +582,11 @@ const PRODUCTS: readonly Product[] = ["schedule", "timetable"];
  * 403. The client distinguishes the two (4.8): 401 sends the person to
  * the login page, 403 shows why — each cause below words its own
  * message (Issue #131).
+ *
+ * An operator-entry session (Issue #417) is judged by
+ * resolveOperatorEntry alone: no membership, role or entitlement.
+ * The entry covers the schedule only; for any other product the same
+ * session is judged by the person's memberships like everyone's.
  */
 export async function getAuthContext(
   ctx: Ctx,
@@ -547,6 +600,26 @@ export async function getAuthContext(
 
   const person = await ctx.store.findPersonById(claims.personId);
   if (!person) throw new AuthError(401, "認証が必要です");
+
+  if (claims.operatorEntry && product === "schedule") {
+    const entry = await resolveOperatorEntry(ctx.config, ctx.store, claims);
+    if (!entry) {
+      throw new AuthError(
+        403,
+        "運営者としての入室が確認できませんでした。ログイン画面から自分の学校を選び直してください。",
+      );
+    }
+    return {
+      userId: person.id,
+      schoolId: entry.school.schoolId,
+      product,
+      role: entry.role,
+      isSuperAdmin: true,
+      teacherId: null,
+      schoolType: schoolTypeOf(entry.school),
+      operatorEntry: true,
+    };
+  }
 
   const candidates = await candidatesFor(ctx, person, authMethodOf(claims));
   const membership = candidates.find((m) => m.schoolId === claims.schoolId);
@@ -583,7 +656,6 @@ export async function getAuthContext(
   }
 
   const school = await ctx.store.findSchool(claims.schoolId);
-  const schoolType = schoolTypeSchema.safeParse(school?.schoolType);
 
   return {
     userId: person.id,
@@ -592,7 +664,7 @@ export async function getAuthContext(
     role: roleRow.role,
     isSuperAdmin: await ctx.store.isPlatformAdmin(person.id),
     teacherId: membership.teacherId,
-    schoolType: schoolType.success ? schoolType.data : null,
+    schoolType: schoolTypeOf(school),
   };
 }
 
@@ -624,6 +696,89 @@ export async function getOperatorStatus(
     );
   }
   return { userId: person.id, email: person.email, isSuperAdmin: true };
+}
+
+export interface OperatorSchool extends SchoolSummary {
+  slug: string;
+  schoolType: SchoolType | null;
+}
+
+/**
+ * Every school an operator may enter (Issue #417), by name. A school
+ * without a slug has no schedule address to open, so it is left out.
+ */
+export async function listOperatorSchools(
+  ctx: Ctx,
+  claims: SessionClaims,
+): Promise<{ schools: OperatorSchool[] }> {
+  await getOperatorStatus(ctx, claims);
+  const schools = await ctx.store.listSchools();
+  return {
+    schools: schools.flatMap((school) =>
+      school.slug
+        ? [
+            {
+              schoolId: school.schoolId,
+              name: school.name,
+              slug: school.slug,
+              schoolType: schoolTypeOf(school),
+            },
+          ]
+        : [],
+    ),
+  };
+}
+
+/**
+ * Issues an operator's entry session for a school (Issue #417). It
+ * replaces the session the operator holds, as a school switch does,
+ * and writes nothing but the audit row: no membership and no role. An
+ * unknown school is a 403 like the other refusals, not a 404.
+ */
+export async function enterSchoolAsOperator(
+  ctx: Ctx,
+  claims: SessionClaims,
+  schoolId: string,
+): Promise<Extract<LoginResult, { kind: "session" }>> {
+  const person = await ctx.store.findPersonById(claims.personId);
+  if (!person) throw new AuthError(401, "認証が必要です");
+
+  const refuse = async (summary: string, message: string): Promise<never> => {
+    await audit(ctx, {
+      personId: person.id,
+      action: "auth.operator_entry.failure",
+      summary,
+    });
+    throw new AuthError(403, message);
+  };
+  if (!(await ctx.store.isPlatformAdmin(person.id))) {
+    return refuse(
+      "運営者ではない",
+      "運営者の権限が確認できませんでした。この操作は運営者として登録された人だけが利用できます。",
+    );
+  }
+  if (!ctx.config.allowOperatorScheduleEntry) {
+    return refuse("運営者の入室が無効", "運営者としての入室は、現在止められています。");
+  }
+  const school = await ctx.store.findSchool(schoolId);
+  if (!school) {
+    return refuse("指定された学校が確認できない", "指定された学校に入室できません。");
+  }
+
+  const token = signSessionToken(ctx.config, {
+    personId: person.id,
+    schoolId: school.schoolId,
+    email: person.email,
+    authMethod: authMethodOf(claims),
+    operatorEntry: true,
+  });
+  await audit(ctx, {
+    schoolId: school.schoolId,
+    personId: person.id,
+    action: "auth.operator_entry",
+    summary: "運営者として入室",
+  });
+  return { kind: "session", token, user: personSummary(person), school: schoolSummary(school) };
 }
 
 /**

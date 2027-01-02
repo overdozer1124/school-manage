@@ -15,6 +15,12 @@ export interface AuthConfig {
   googleClientSecret?: string | undefined;
   /** Source parity: platform operators may not use Google login unless set. */
   allowSuperAdminGoogleLogin: boolean;
+  /**
+   * Whether platform operators may enter any school's schedule
+   * without a membership (Issue #417). Off unless set; turning it
+   * off also stops the entry sessions already issued.
+   */
+  allowOperatorScheduleEntry: boolean;
   /** Failed password logins allowed per email address before a 429 (Issue #16). */
   loginRateLimitMaxFailures: number;
   /** The sliding window those failures are counted in, in seconds. */
@@ -81,6 +87,8 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
     googleClientSecret,
     allowSuperAdminGoogleLogin:
       env.ALLOW_SUPERADMIN_GOOGLE_LOGIN === "true" || env.ALLOW_SUPERADMIN_GOOGLE_LOGIN === "1",
+    allowOperatorScheduleEntry:
+      env.ALLOW_OPERATOR_SCHEDULE_ENTRY === "true" || env.ALLOW_OPERATOR_SCHEDULE_ENTRY === "1",
     loginRateLimitMaxFailures: positiveIntEnv(env, "LOGIN_RATE_LIMIT_MAX_FAILURES", 10),
     loginRateLimitWindowSeconds: positiveIntEnv(env, "LOGIN_RATE_LIMIT_WINDOW_SECONDS", 900),
     loginRateLimitIpMaxFailures: positiveIntEnv(env, "LOGIN_RATE_LIMIT_IP_MAX_FAILURES", 100),
