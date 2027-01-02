@@ -72,6 +72,8 @@
   --warn: #b45309;
   --warn-bg: #fff4e5;
   --warn-text: #9a3412;
+  /* The operator's notice (.operator-banner) sets it while it stands. */
+  --operator-banner-height: 0px;
   --radius: 12px;
   /* The tables' cards wear a smaller corner than the rest of
      the screen (Issue #264): 6px reads as a table's frame. */
@@ -269,6 +271,42 @@ button.transposed-event:focus-visible,
   outline-offset: 2px;
 }
 
+/* The notice of an operator's entry (Issue #417; OperatorBanner):
+   one line held at the top of every signed-in screen. Its height is
+   a variable, which the screens take off the lengths they measure
+   from the window, so nothing slides under it and a screen that
+   fills the window still does. Without the notice it is 0. */
+.operator-banner {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  box-sizing: border-box;
+  height: var(--operator-banner-height);
+  padding: 0 16px;
+  overflow: hidden;
+  background: var(--warn-text);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: var(--operator-banner-height);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media screen {
+  :root:has(.operator-banner) {
+    --operator-banner-height: 32px;
+    scroll-padding-top: var(--operator-banner-height);
+  }
+}
+
+@media print {
+  .operator-banner {
+    display: none;
+  }
+}
+
 .schedule-app {
   max-width: 1200px;
   margin: 0 auto;
@@ -308,11 +346,11 @@ button.transposed-event:focus-visible,
      below replaces this one there. */
   transition: width 0.15s ease-out;
   position: sticky;
-  top: 16px;
+  top: calc(16px + var(--operator-banner-height));
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - 32px - var(--operator-banner-height));
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -323,9 +361,9 @@ button.transposed-event:focus-visible,
 
 .app-sidebar.is-overlay {
   position: fixed;
-  top: 0;
+  top: var(--operator-banner-height);
   left: 0;
-  height: 100dvh;
+  height: calc(100dvh - var(--operator-banner-height));
   max-height: none;
   border-radius: 0 12px 12px 0;
   z-index: 40;
@@ -343,10 +381,10 @@ button.transposed-event:focus-visible,
    hovering is impossible, a visible handle instead. */
 .sidebar-edge {
   position: fixed;
-  top: 0;
+  top: var(--operator-banner-height);
   left: 0;
   width: 6px;
-  height: 100dvh;
+  height: calc(100dvh - var(--operator-banner-height));
   z-index: 39;
   border: 0;
   padding: 0;
@@ -513,7 +551,7 @@ button.transposed-event:focus-visible,
   .app-content:has(> .sheet-tabs) {
     display: flex;
     flex-direction: column;
-    min-height: calc((100dvh - 32px) / var(--table-zoom, 1));
+    min-height: calc((100dvh - 32px - var(--operator-banner-height)) / var(--table-zoom, 1));
     --tabs-height: 30px;
   }
 
@@ -4184,12 +4222,17 @@ span.transposed-event.span-label-quiet {
 .app-shell .calendar-grid-wrap,
 .app-shell .timeline-wrap {
   overflow: auto;
-  max-height: calc((100dvh - 32px) / var(--table-zoom, 1) - var(--tabs-height, 0px));
+  max-height: calc(
+    (100dvh - 32px - var(--operator-banner-height)) / var(--table-zoom, 1) - var(--tabs-height, 0px)
+  );
 }
 
 .app-shell .two-column > * {
   overflow: auto;
-  max-height: calc((100dvh - 32px) / var(--table-zoom, 1) - 111px - var(--tabs-height, 0px));
+  max-height: calc(
+    (100dvh - 32px - var(--operator-banner-height)) / var(--table-zoom, 1) - 111px -
+      var(--tabs-height, 0px)
+  );
 }
 
 /* The reader's display zoom (Issue #364; TableDisplay): the content
@@ -4593,7 +4636,7 @@ span.transposed-event.span-label-quiet {
    The page's tokens are set here, so every settings rule —
    the shared parts below and the screens' own — reads them. */
 .settings-page {
-  min-height: 100vh;
+  min-height: calc(100vh - var(--operator-banner-height));
   box-sizing: border-box;
   font-size: 15px;
   line-height: 1.55;
@@ -4680,7 +4723,7 @@ span.transposed-event.span-label-quiet {
 .settings-layout {
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
-  min-height: calc(100vh - 72px);
+  min-height: calc(100vh - 72px - var(--operator-banner-height));
   align-items: stretch;
 }
 
@@ -4702,7 +4745,7 @@ span.transposed-event.span-label-quiet {
   flex-direction: column;
   gap: 2px;
   position: sticky;
-  top: 16px;
+  top: calc(16px + var(--operator-banner-height));
 }
 
 .settings-index-group {
@@ -4927,8 +4970,8 @@ span.transposed-event.span-label-quiet {
   background: var(--surface);
   padding: 12px;
   position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px);
+  top: calc(16px + var(--operator-banner-height));
+  max-height: calc(100vh - 32px - var(--operator-banner-height));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -6979,12 +7022,12 @@ ul.sx-rows:not(.sx-panel) {
 /* Outside the layout and the scrolling sidebar, even on a narrow screen. */
 .table-display {
   position: fixed;
-  top: 12px;
+  top: calc(12px + var(--operator-banner-height));
   right: 12px;
   z-index: 45;
   box-sizing: border-box;
   width: min(300px, calc(100vw - 24px));
-  max-height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 24px - var(--operator-banner-height));
   overflow: auto;
   padding: 18px;
   background: var(--surface);

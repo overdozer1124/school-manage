@@ -43,6 +43,7 @@ import {
   showEventTimeOf,
   weekdayLabel,
 } from "./lib";
+import { OperatorBanner } from "./OperatorBanner";
 import { DeadlineTaskLine } from "./tasks";
 import type {
   BootstrapData,
@@ -212,20 +213,24 @@ export function BoardApp({
 
   if (!data || !range || !day) {
     return (
-      <main className="board board-message">
-        {failure ? (
-          <p role="alert">{failure}</p>
-        ) : data && !range ? (
-          <p>表示できる表がありません。</p>
-        ) : (
-          <p>読み込み中…</p>
-        )}
-        {links}
-      </main>
+      <>
+        <OperatorBanner bootstrap={data?.bootstrap} />
+        <main className="board board-message">
+          {failure ? (
+            <p role="alert">{failure}</p>
+          ) : data && !range ? (
+            <p>表示できる表がありません。</p>
+          ) : (
+            <p>読み込み中…</p>
+          )}
+          {links}
+        </main>
+      </>
     );
   }
   return (
     <NameMarkProvider bootstrap={data.bootstrap}>
+      <OperatorBanner bootstrap={data.bootstrap} />
       <BoardDay
         bootstrap={data.bootstrap}
         range={range}

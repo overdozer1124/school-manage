@@ -39,6 +39,12 @@ export interface AuthContext {
    * type; the products only read it.
    */
   schoolType: SchoolType | null;
+  /**
+   * Present (and true) only while the session is a platform
+   * operator's entry into the school (Issue #417). It is for
+   * display: what the person may do follows `role`, as always.
+   */
+  operatorEntry?: true;
 }
 
 /** The platform's context endpoint response, before personId mapping. */
@@ -51,4 +57,7 @@ export interface PlatformContextResponse {
   teacherId: string | null;
   /** The school's 校種 (Issue #158); absent from older platforms. */
   schoolType?: SchoolType | null;
+  /** An operator's entry (Issue #417); absent from ordinary
+   *  sessions and older platforms. */
+  operatorEntry?: true;
 }

@@ -841,6 +841,17 @@ describe.skipIf(!url)("schedule range reads (getRange / getBootstrap)", () => {
     }
   });
 
+  it("bootstrap carries the operator-entry mark of the context (Issue #417)", async () => {
+    const entered = await range.getBootstrap.run(
+      { ...auth(A, "Admin"), operatorEntry: true },
+      { cookie: COOKIE },
+    );
+    expect(entered.operatorEntry).toBe(true);
+    expect(entered.school).toEqual({ id: A, name: "テスト学校" });
+    const ordinary = await range.getBootstrap.run(auth(A, "Admin"), { cookie: COOKIE });
+    expect(ordinary.operatorEntry).toBe(false);
+  });
+
   it("bootstrap reports the modal for a school that chose it (Issue #36)", async () => {
     const defs = createDefinitionActions(dbHandle);
     await defs.saveSettings.run(auth(B, "Admin"), { inputOpener: "modal" });

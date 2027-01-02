@@ -144,6 +144,10 @@ export function createPlatformClient(options: PlatformClientOptions): PlatformCl
         body.schoolType === "compulsory"
           ? body.schoolType
           : null,
+      // An operator's entry (Issue #417): the key exists only when
+      // the platform marked the session, so an ordinary answer (or
+      // an older platform's) gives the same context as before.
+      ...(body.operatorEntry === true ? { operatorEntry: true as const } : {}),
     };
     pruneCache();
     cache.set(token, { context, expiresAt: now() + cacheTtlMs });

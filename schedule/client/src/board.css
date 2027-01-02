@@ -8,8 +8,8 @@
   flex-direction: column;
   gap: 0.4em;
   width: 100vw;
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100vh - var(--operator-banner-height));
+  height: calc(100dvh - var(--operator-banner-height));
   padding: 0.4em;
   overflow: auto;
   font-size: var(--board-size);

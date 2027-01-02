@@ -52,6 +52,7 @@ import {
 } from "./lib";
 import { MonthNotesHeader } from "./MonthNotes";
 import { NavIcon } from "./NavIcon";
+import { OperatorBanner } from "./OperatorBanner";
 import { PendingPanel } from "./PendingPanel";
 import { MonthTabs, PeriodNav, ViewTabs, type PeriodNavContext } from "./PeriodNav";
 import { PublishPanel } from "./PublishPanel";
@@ -922,11 +923,14 @@ export function App({
   }
   if (error) {
     return (
-      <main className="schedule-app app-shell">
-        <p className="load-error" role="alert">
-          {error}
-        </p>
-      </main>
+      <>
+        <OperatorBanner bootstrap={bootstrap} />
+        <main className="schedule-app app-shell">
+          <p className="load-error" role="alert">
+            {error}
+          </p>
+        </main>
+      </>
     );
   }
   if (!bootstrap) {
@@ -942,26 +946,29 @@ export function App({
     // returns here — with the bootstrap re-read, as a saved
     // setting may have redrawn the table's definitions.
     return (
-      <SettingsPage
-        bootstrap={bootstrap}
-        api={screenApi}
-        onClose={() => setSettingsOpen(false)}
-        onChanged={() => {
-          setBootstrapTick((t) => t + 1);
-          setReloadTick((t) => t + 1);
-        }}
-        onOpenPublish={
-          view
-            ? () => {
-                // The print settings live on the table screen
-                // (Issue #237): the settings' 表 screen offers
-                // the way over, and this is it.
-                setSettingsOpen(false);
-                setPublishOpen(true);
-              }
-            : undefined
-        }
-      />
+      <>
+        <OperatorBanner bootstrap={bootstrap} />
+        <SettingsPage
+          bootstrap={bootstrap}
+          api={screenApi}
+          onClose={() => setSettingsOpen(false)}
+          onChanged={() => {
+            setBootstrapTick((t) => t + 1);
+            setReloadTick((t) => t + 1);
+          }}
+          onOpenPublish={
+            view
+              ? () => {
+                  // The print settings live on the table screen
+                  // (Issue #237): the settings' 表 screen offers
+                  // the way over, and this is it.
+                  setSettingsOpen(false);
+                  setPublishOpen(true);
+                }
+              : undefined
+          }
+        />
+      </>
     );
   }
   if (!view) {
@@ -975,38 +982,41 @@ export function App({
     const canApplySetup = bootstrap.permissions.includes("school.admin");
     const hasArchivedViews = bootstrap.views.length > 0;
     return (
-      <main className="schedule-app app-shell">
-        <p>
-          {hasArchivedViews
-            ? "表示できる表がありません。設定で、しまった表を戻してください。"
-            : "まだ表がありません。標準の構成を用意すると、校種に合わせた表と項目が入り、職員用月表が開きます。"}
-        </p>
-        {canApplySetup && (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={applyingSetup}
-            onClick={() => void applyStandardSetup()}
-          >
-            {applyingSetup ? "用意しています…" : "標準の構成を用意する"}
-          </button>
-        )}
-        {setupError && (
-          <p className="load-error" role="alert">
-            {setupError}
+      <>
+        <OperatorBanner bootstrap={bootstrap} />
+        <main className="schedule-app app-shell">
+          <p>
+            {hasArchivedViews
+              ? "表示できる表がありません。設定で、しまった表を戻してください。"
+              : "まだ表がありません。標準の構成を用意すると、校種に合わせた表と項目が入り、職員用月表が開きます。"}
           </p>
-        )}
-        {bootstrap.permissions.includes("definition.write") && (
-          <button
-            ref={settingsButtonRef}
-            type="button"
-            className="btn"
-            onClick={() => setSettingsOpen(true)}
-          >
-            設定
-          </button>
-        )}
-      </main>
+          {canApplySetup && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={applyingSetup}
+              onClick={() => void applyStandardSetup()}
+            >
+              {applyingSetup ? "用意しています…" : "標準の構成を用意する"}
+            </button>
+          )}
+          {setupError && (
+            <p className="load-error" role="alert">
+              {setupError}
+            </p>
+          )}
+          {bootstrap.permissions.includes("definition.write") && (
+            <button
+              ref={settingsButtonRef}
+              type="button"
+              className="btn"
+              onClick={() => setSettingsOpen(true)}
+            >
+              設定
+            </button>
+          )}
+        </main>
+      </>
     );
   }
 
@@ -1555,6 +1565,7 @@ export function App({
     // Every title the screen draws gets the school's frame for its
     // leading 【名前】 (Issue #317), matched against the roster.
     <EntryMarkProviders bootstrap={bootstrap} api={screenApi}>
+      <OperatorBanner bootstrap={bootstrap} />
       <main className="schedule-app app-shell" style={display.style}>
         {display.panel}
         <div className={`app-layout${effectiveSidebarMode === "auto" ? " is-auto" : ""}`}>

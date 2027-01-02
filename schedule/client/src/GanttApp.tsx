@@ -24,6 +24,7 @@ import {
   type GanttRow,
 } from "./gantt";
 import { dayMark, localToday, weekdayLabel } from "./lib";
+import { OperatorBanner } from "./OperatorBanner";
 import type { BootstrapData, DayGanttData } from "./types";
 import "./gantt.css";
 
@@ -103,39 +104,42 @@ export function GanttApp({
   // The table the way back opens, by the rule it opens by.
   const table = data && openingView(data.bootstrap.views, tablePlaceOf(search).viewId);
   return (
-    <main className="gantt" data-date={date}>
-      <header className="gantt-head">
-        {/* First, at the top left: near the date pressed to come
-            here (Issue #404). */}
-        <a className="btn btn-quiet gantt-back" href={ganttExitHref(pathname, search)}>
-          <span aria-hidden="true">← </span>
-          {table?.name ?? "予定表"}に戻る
-        </a>
-        <h1 className={mark ? `kind-${mark.kind || "plain"}` : undefined}>
-          {Number(date.slice(0, 4))}年{Number(date.slice(5, 7))}月{Number(date.slice(8, 10))}日
-          <span className="gantt-weekday">（{weekdayLabel(date)}）</span>
-          {mark?.sub && <small>{mark.sub}</small>}
-        </h1>
-        <nav className="gantt-nav" aria-label="日付の切り替え">
-          <button type="button" className="btn" onClick={() => show(addDays(date, -1))}>
-            前日
-          </button>
-          <button type="button" className="btn" onClick={() => show(localToday())}>
-            今日
-          </button>
-          <button type="button" className="btn" onClick={() => show(addDays(date, 1))}>
-            翌日
-          </button>
-          <BoardDatePicker key={date} date={date} onPick={show} />
-        </nav>
-      </header>
-      {failure && <p role="alert">{shown ? `更新できていません（${failure}）` : failure}</p>}
-      {shown ? (
-        <GanttChart bootstrap={shown.bootstrap} day={shown.day} />
-      ) : (
-        !failure && <p>読み込み中…</p>
-      )}
-    </main>
+    <>
+      <OperatorBanner bootstrap={data?.bootstrap} />
+      <main className="gantt" data-date={date}>
+        <header className="gantt-head">
+          {/* First, at the top left: near the date pressed to come
+              here (Issue #404). */}
+          <a className="btn btn-quiet gantt-back" href={ganttExitHref(pathname, search)}>
+            <span aria-hidden="true">← </span>
+            {table?.name ?? "予定表"}に戻る
+          </a>
+          <h1 className={mark ? `kind-${mark.kind || "plain"}` : undefined}>
+            {Number(date.slice(0, 4))}年{Number(date.slice(5, 7))}月{Number(date.slice(8, 10))}日
+            <span className="gantt-weekday">（{weekdayLabel(date)}）</span>
+            {mark?.sub && <small>{mark.sub}</small>}
+          </h1>
+          <nav className="gantt-nav" aria-label="日付の切り替え">
+            <button type="button" className="btn" onClick={() => show(addDays(date, -1))}>
+              前日
+            </button>
+            <button type="button" className="btn" onClick={() => show(localToday())}>
+              今日
+            </button>
+            <button type="button" className="btn" onClick={() => show(addDays(date, 1))}>
+              翌日
+            </button>
+            <BoardDatePicker key={date} date={date} onPick={show} />
+          </nav>
+        </header>
+        {failure && <p role="alert">{shown ? `更新できていません（${failure}）` : failure}</p>}
+        {shown ? (
+          <GanttChart bootstrap={shown.bootstrap} day={shown.day} />
+        ) : (
+          !failure && <p>読み込み中…</p>
+        )}
+      </main>
+    </>
   );
 }
 

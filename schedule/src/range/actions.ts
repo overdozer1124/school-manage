@@ -645,6 +645,9 @@ export function createRangeActions(
         teacherId: auth.teacherId,
         role: auth.role,
         isSchoolAdmin,
+        // An operator's entry (Issue #417), from the context the
+        // platform answered: the screens show it at all times.
+        operatorEntry: auth.operatorEntry === true,
         permissions,
         // The standard 職員用月表 opens first (Issue #159): the
         // store orders views by name, so the bootstrap puts the
