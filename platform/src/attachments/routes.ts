@@ -6,7 +6,13 @@ import {
 } from "@school-manage/calendar-types";
 import type { AuthConfig } from "../auth/config.js";
 import { AuthError } from "../auth/errors.js";
-import { requireMember, requireWriter, type AuthedMember } from "../auth/guards.js";
+import {
+  memberRoles,
+  memberTeacherId,
+  requireMember,
+  requireWriter,
+  type AuthedMember,
+} from "../auth/guards.js";
 import type { AuthStore } from "../db/authStore.js";
 import type { AbsenceStore } from "../db/absences.js";
 import {
@@ -18,7 +24,6 @@ import {
   type AttachmentStore,
 } from "../db/attachments.js";
 import type { EventStore } from "../db/events.js";
-import type { Product } from "../db/schema.js";
 import { isInlineContentType } from "./fileTypes.js";
 
 /**
@@ -88,22 +93,11 @@ function notFound(res: Response): void {
   res.status(404).json({ error: "見つかりません" });
 }
 
-/** Admin in either product of the session's school (the absence
- *  texts' rule asks it), computed like the absences router's. */
-async function isAdminOf(authStore: AuthStore, membershipId: string): Promise<boolean> {
-  const products: Product[] = ["schedule", "timetable"];
-  for (const product of products) {
-    const role = await authStore.findProductRole(membershipId, product);
-    if (role?.role === "Admin") return true;
-  }
-  return false;
-}
-
+/** The caller as the absence texts' rule sees them: Admin in either
+ *  product of the session's school, like the absences router's. */
 async function viewerOf(deps: AttachmentsRouterDeps, authed: AuthedMember): Promise<AbsenceViewer> {
-  return {
-    teacherId: authed.membership.teacherId,
-    isAdmin: await isAdminOf(deps.authStore, authed.membership.id),
-  };
+  const roles = await memberRoles(deps.authStore, authed);
+  return { teacherId: memberTeacherId(authed), isAdmin: roles.includes("Admin") };
 }
 
 /**

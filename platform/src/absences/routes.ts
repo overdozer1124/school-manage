@@ -21,7 +21,13 @@ import {
 } from "@school-manage/calendar-types";
 import type { AuthConfig } from "../auth/config.js";
 import { AuthError } from "../auth/errors.js";
-import { requireMember, requireWriter, type AuthedMember } from "../auth/guards.js";
+import {
+  memberRoles,
+  memberTeacherId,
+  requireMember,
+  requireWriter,
+  type AuthedMember,
+} from "../auth/guards.js";
 import type { AuthStore } from "../db/authStore.js";
 import {
   AbsenceConflictError,
@@ -32,7 +38,6 @@ import {
 } from "../db/absences.js";
 import { markFields, type AttachmentStore } from "../db/attachments.js";
 import { RevisionConflictError } from "../db/changes.js";
-import type { Membership, Product } from "../db/schema.js";
 
 /**
  * The staff absences API (Issue #25, DESIGN-INTEGRATION 2.3,
@@ -199,23 +204,14 @@ interface RoleFlags {
  *  either product is an admin. Computed from the roles directly —
  *  unlike the guards this never throws, so a route can apply the
  *  self-service rule to members who are not writers. */
-async function roleFlags(authStore: AuthStore, membershipId: string): Promise<RoleFlags> {
-  const flags: RoleFlags = { isWriter: false, isAdmin: false };
-  const products: Product[] = ["schedule", "timetable"];
-  for (const product of products) {
-    const role = await authStore.findProductRole(membershipId, product);
-    if (role?.role === "Admin") {
-      flags.isAdmin = true;
-      flags.isWriter = true;
-    } else if (role?.role === "Editor") {
-      flags.isWriter = true;
-    }
-  }
-  return flags;
+async function roleFlags(authStore: AuthStore, authed: AuthedMember): Promise<RoleFlags> {
+  const roles = await memberRoles(authStore, authed);
+  const isAdmin = roles.includes("Admin");
+  return { isWriter: isAdmin || roles.includes("Editor"), isAdmin };
 }
 
-function viewerOf(membership: Membership, flags: RoleFlags): AbsenceViewer {
-  return { teacherId: membership.teacherId, isAdmin: flags.isAdmin };
+function viewerOf(authed: AuthedMember, flags: RoleFlags): AbsenceViewer {
+  return { teacherId: memberTeacherId(authed), isAdmin: flags.isAdmin };
 }
 
 /** The staff-visibility of a school's subdivisions, by kind
@@ -266,7 +262,7 @@ function storedCertainty(input: AbsenceInput, flags: RoleFlags): Certainty {
 /** Refuses a non-writer's save that is not about themselves. */
 function assertSelfService(input: AbsenceInput, authed: AuthedMember, flags: RoleFlags): void {
   if (flags.isWriter) return;
-  if (!isOwnAbsence(input, authed.membership.teacherId)) {
+  if (!isOwnAbsence(input, memberTeacherId(authed))) {
     throw new AuthError(403, "権限がありません");
   }
 }
@@ -280,7 +276,7 @@ function assertSelfService(input: AbsenceInput, authed: AuthedMember, flags: Rol
  * the judgment a real save runs.
  */
 function canWriteAbsence(existing: Absence, authed: AuthedMember, flags: RoleFlags): boolean {
-  return flags.isWriter || isOwnAbsence(existing, authed.membership.teacherId);
+  return flags.isWriter || isOwnAbsence(existing, memberTeacherId(authed));
 }
 
 /**
@@ -399,7 +395,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       // alone (Issue #203): a writer who is not an Admin may
       // still add classifications, but they start hidden.
       if (input.visibleToStaff === true) {
-        const flags = await roleFlags(deps.authStore, authed.membership.id);
+        const flags = await roleFlags(deps.authStore, authed);
         if (!flags.isAdmin) throw new AuthError(403, "権限がありません");
       }
       const created = await deps.subdivisionStore.create(input, {
@@ -431,7 +427,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       if (input.visibleToStaff !== undefined) {
         const existing = await deps.subdivisionStore.get(claims.schoolId, id);
         if (existing && existing.visibleToStaff !== input.visibleToStaff) {
-          const flags = await roleFlags(deps.authStore, authed.membership.id);
+          const flags = await roleFlags(deps.authStore, authed);
           if (!flags.isAdmin) throw new AuthError(403, "権限がありません");
         }
       }
@@ -466,8 +462,8 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
   router.get(`${absences}/pending`, async (req, res) => {
     try {
       const authed = await requireWriter(deps, req);
-      const flags = await roleFlags(deps.authStore, authed.membership.id);
-      const viewer = viewerOf(authed.membership, flags);
+      const flags = await roleFlags(deps.authStore, authed);
+      const viewer = viewerOf(authed, flags);
       const items = await deps.absenceStore.listPending(authed.claims.schoolId);
       const visibility = await visibilityOf(authed.claims.schoolId);
       res.json({ items: await withMarks(authed.claims.schoolId, items, viewer, visibility) });
@@ -480,8 +476,8 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
     try {
       const authed = await requireMember(deps, req);
       const range = parseRange(req);
-      const flags = await roleFlags(deps.authStore, authed.membership.id);
-      const viewer = viewerOf(authed.membership, flags);
+      const flags = await roleFlags(deps.authStore, authed);
+      const viewer = viewerOf(authed, flags);
       const items = await deps.absenceStore.listRange(authed.claims.schoolId, {
         ...range,
         includeMoved: req.query.includeMoved === "1",
@@ -499,12 +495,12 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const id = req.params.id as string;
       const item = await deps.absenceStore.get(authed.claims.schoolId, id);
       if (!item) throw new AbsenceNotFoundError("absence", id);
-      const flags = await roleFlags(deps.authStore, authed.membership.id);
+      const flags = await roleFlags(deps.authStore, authed);
       const visibility = await visibilityOf(authed.claims.schoolId);
       const [body] = await withMarks(
         authed.claims.schoolId,
         [item],
-        viewerOf(authed.membership, flags),
+        viewerOf(authed, flags),
         visibility,
       );
       res.json(body);
@@ -524,7 +520,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
       const id = req.params.id as string;
       const item = await deps.absenceStore.get(authed.claims.schoolId, id);
       if (!item) throw new AbsenceNotFoundError("absence", id);
-      const flags = await roleFlags(deps.authStore, authed.membership.id);
+      const flags = await roleFlags(deps.authStore, authed);
       if (!canWriteAbsence(item, authed, flags)) {
         throw new AuthError(403, "権限がありません");
       }
@@ -538,7 +534,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
     try {
       const authed = await requireMember(deps, req);
       const input = parseAbsenceInput(withSchool(bodyObject(req), authed.claims.schoolId));
-      const flags = await roleFlags(deps.authStore, authed.membership.id);
+      const flags = await roleFlags(deps.authStore, authed);
       assertSelfService(input, authed, flags);
       // The text style is an Editor's or an Admin's to set (Issue
       // #250, ODN's decision 2026-12-18): a non-writer registering
@@ -561,7 +557,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
         storedCertainty(input, flags),
       );
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.status(201).json(readResponse(created, viewerOf(authed.membership, flags), visibility));
+      res.status(201).json(readResponse(created, viewerOf(authed, flags), visibility));
     } catch (error) {
       handleError(res, error);
     }
@@ -576,12 +572,12 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
         throw new AuthError(400, "入力が正しくありません");
       }
       const revision = parseRevision(body);
-      const flags = await roleFlags(deps.authStore, authed.membership.id);
+      const flags = await roleFlags(deps.authStore, authed);
       const existing = await deps.absenceStore.get(authed.claims.schoolId, id);
       if (!existing) throw new AbsenceNotFoundError("absence", id);
       // Fields this caller may not see keep their stored values —
       // the body's word on them is not taken (see carriedFields).
-      const viewer = viewerOf(authed.membership, flags);
+      const viewer = viewerOf(authed, flags);
       const visibility = await visibilityOf(authed.claims.schoolId);
       const carried = carriedFields(existing, viewer, visibility);
       const input = parseAbsenceInput(
@@ -606,7 +602,7 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
         // hand it to someone else in the edit either.
         if (
           !canWriteAbsence(existing, authed, flags) ||
-          !isOwnAbsence(input, authed.membership.teacherId)
+          !isOwnAbsence(input, memberTeacherId(authed))
         ) {
           throw new AuthError(403, "権限がありません");
         }
@@ -648,9 +644,9 @@ export function createAbsencesRouter(deps: AbsencesRouterDeps): Router {
         revision,
         { userId: authed.claims.personId, via: "platform" },
       );
-      const flags = await roleFlags(deps.authStore, authed.membership.id);
+      const flags = await roleFlags(deps.authStore, authed);
       const visibility = await visibilityOf(authed.claims.schoolId);
-      res.json(readResponse(confirmed, viewerOf(authed.membership, flags), visibility));
+      res.json(readResponse(confirmed, viewerOf(authed, flags), visibility));
     } catch (error) {
       handleError(res, error);
     }

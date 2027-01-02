@@ -70,6 +70,19 @@ describe("loadAuthConfig", () => {
     );
   });
 
+  it("keeps the operator entry off unless it is switched on (Issue #417)", () => {
+    const load = (value?: string) =>
+      loadAuthConfig({
+        JWT_SECRET: "unit-test-secret",
+        ...(value !== undefined ? { ALLOW_OPERATOR_SCHEDULE_ENTRY: value } : {}),
+      }).allowOperatorScheduleEntry;
+    expect(load()).toBe(false);
+    expect(load("false")).toBe(false);
+    expect(load("yes")).toBe(false);
+    expect(load("true")).toBe(true);
+    expect(load("1")).toBe(true);
+  });
+
   it("requires the Google pair to be set together", () => {
     expect(() =>
       loadAuthConfig({ JWT_SECRET: "unit-test-secret", GOOGLE_CLIENT_ID: "id-only" }),
@@ -179,6 +192,24 @@ describe("tokens and passwords", () => {
       email: "a@example.jp",
     });
     expect(claims !== null && "role" in claims).toBe(false);
+  });
+
+  it("honours the operator-entry mark only when it is exactly true (Issue #417)", () => {
+    const claims = { personId: "person-1", schoolId: "school-a", email: "a@example.jp" };
+    const marked = signSessionToken(config, { ...claims, operatorEntry: true });
+    expect(verifyAuthToken(config, marked)).toEqual({ ...claims, operatorEntry: true });
+    for (const operatorEntry of ["true", 1, false, null]) {
+      const token = jwt.sign({ ...claims, operatorEntry }, config.jwtSecret);
+      expect(verifyAuthToken(config, token)).toEqual(claims);
+    }
+    // The pre-session tokens never carry it, whatever they claim.
+    for (const purpose of ["school-selection", "password-change"]) {
+      const token = jwt.sign(
+        { personId: "person-1", purpose, operatorEntry: true },
+        config.jwtSecret,
+      );
+      expect(verifyAuthToken(config, token)).toEqual({ personId: "person-1", purpose });
+    }
   });
 
   it("selection tokens are distinguishable and carry no school", () => {

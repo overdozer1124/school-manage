@@ -40,6 +40,12 @@ export interface SessionClaims {
   schoolId: string;
   email: string;
   authMethod?: AuthMethod;
+  /**
+   * Marks a platform operator's entry into a school they need not
+   * belong to (Issue #417). The mark alone grants nothing: every use
+   * is judged again by resolveOperatorEntry.
+   */
+  operatorEntry?: true;
 }
 
 export interface SelectionClaims {
@@ -147,6 +153,8 @@ export function verifyAuthToken(config: AuthConfig, token: string): TokenClaims 
       schoolId: decoded.schoolId,
       email: decoded.email,
       ...(authMethod ? { authMethod } : {}),
+      // Only the exact value true is honoured, as with authMethod.
+      ...(decoded.operatorEntry === true ? { operatorEntry: true as const } : {}),
     };
   } catch {
     return null;

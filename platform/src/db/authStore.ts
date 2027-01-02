@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 import {
   auditLog,
@@ -32,6 +32,8 @@ export interface AuthStore {
   findSchool(schoolId: string): Promise<School | undefined>;
   findSchoolBySlug(slug: string): Promise<School | undefined>;
   findSchoolsByIds(schoolIds: string[]): Promise<School[]>;
+  /** Every school on the platform, by name (Issue #417, operators only). */
+  listSchools(): Promise<School[]>;
   isPlatformAdmin(personId: string): Promise<boolean>;
   findProductRole(membershipId: string, product: Product): Promise<ProductRole | undefined>;
   /**
@@ -112,6 +114,10 @@ export function createAuthStore(db: Db): AuthStore {
     async findSchoolsByIds(schoolIds) {
       if (schoolIds.length === 0) return [];
       return db.select().from(schools).where(inArray(schools.schoolId, schoolIds));
+    },
+
+    async listSchools() {
+      return db.select().from(schools).orderBy(asc(schools.name), asc(schools.schoolId));
     },
 
     async isPlatformAdmin(personId) {

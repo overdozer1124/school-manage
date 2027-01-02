@@ -9,9 +9,11 @@ import { createRateLimiter } from "./rateLimit.js";
 import {
   buildGoogleAuthUrl,
   completePasswordChange,
+  enterSchoolAsOperator,
   getAuthContext,
   getMe,
   getOperatorStatus,
+  listOperatorSchools,
   loginWithGoogle,
   loginWithPassword,
   selectSchool,
@@ -202,6 +204,10 @@ const loginSchema = z.object({
 });
 
 const selectSchoolSchema = z.object({
+  schoolId: z.string().min(1),
+});
+
+const operatorEntrySchema = z.object({
   schoolId: z.string().min(1),
 });
 
@@ -430,6 +436,38 @@ export function createAuthRouter(deps: AuthRouterDeps): Router {
       }
       const operator = await getOperatorStatus(ctx, claims);
       res.json(operator);
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
+  // The schools an operator may enter (Issue #417): the list behind
+  // the operator's section of the signed-in screen.
+  router.get("/operator/schools", async (req, res) => {
+    try {
+      const claims = requireClaims(deps, readSessionToken(req));
+      if (isSelectionClaims(claims) || isPasswordChangeClaims(claims)) {
+        throw new AuthError(401, "認証が必要です");
+      }
+      res.json(await listOperatorSchools(ctx, claims));
+    } catch (error) {
+      handleError(res, error);
+    }
+  });
+
+  // An operator enters a school (Issue #417): the shared session
+  // cookie is replaced with an entry session for that school. Only
+  // the session cookie counts — a login still waiting for a school
+  // or a password change is not signed in yet.
+  router.post("/operator-entry", async (req, res) => {
+    try {
+      const claims = requireClaims(deps, readSessionToken(req));
+      if (isSelectionClaims(claims) || isPasswordChangeClaims(claims)) {
+        throw new AuthError(401, "認証が必要です");
+      }
+      const input = parseBody(operatorEntrySchema, req);
+      const result = await enterSchoolAsOperator(ctx, claims, input.schoolId);
+      sendLoginResult(deps, res, result);
     } catch (error) {
       handleError(res, error);
     }
