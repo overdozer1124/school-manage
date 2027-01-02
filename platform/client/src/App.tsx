@@ -15,6 +15,7 @@ import {
   type UserSummary,
 } from "./api";
 import { MembersScreen } from "./MembersScreen";
+import { OperatorSection } from "./OperatorSection";
 import { PrivacyPolicy } from "./PrivacyPolicy";
 import { PasswordForm } from "./PasswordForm";
 
@@ -37,7 +38,9 @@ import { PasswordForm } from "./PasswordForm";
  * also carries the membership administration entry (Issue #130),
  * offered only to a school administrator; the administration
  * screen itself is MembersScreen, and a ?members arrival (the
- * schedule header's link) opens it directly.
+ * schedule header's link) opens it directly. A platform operator
+ * also finds the schools to enter as an operator there (Issue
+ * #417, OperatorSection).
  *
  * After a login the person goes back to the page they came from:
  * the return path arrives as the `return` query parameter (the
@@ -391,7 +394,15 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
           >
             {me.school.name}の画面を開く
           </button>
-          {me.schools.length >= 2 ? (
+          {/* Another school of the person's own to go to. Counting
+              them is not enough: an operator's entry (Issue #417)
+              stands in a school outside the list, and the switch
+              is the way back even to a single school. Entered as an
+              operator, the person's own school is worth choosing
+              again too: that returns an ordinary session. */}
+          {me.schools.some(
+            (school) => me.operatorEntry || school.schoolId !== me.school.schoolId,
+          ) ? (
             <button
               type="button"
               className="secondary"
@@ -422,6 +433,7 @@ function LoginApp({ api: apiProp, membersApi: membersApiProp, navigate: navigate
           <button type="button" className="secondary" onClick={() => void handleLogout()}>
             ログアウト
           </button>
+          {me.isSuperAdmin ? <OperatorSection api={api} navigate={navigate} /> : null}
         </section>
       </main>
     );

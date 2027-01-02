@@ -1,12 +1,14 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import {
   ApiError,
+  createLoginApi,
   type LoginApi,
   type LoginOutcome,
   type MeResult,
+  type OperatorSchool,
   type SchoolSummary,
   type UserSummary,
 } from "../src/api";
@@ -31,6 +33,8 @@ const meWithPassword: MeResult = {
   passwordScopeRestricted: false,
   googleSession: false,
   roles: [],
+  isSuperAdmin: false,
+  operatorEntry: false,
 };
 const meTwoSchools: MeResult = { ...meWithPassword, schools: [schoolA, schoolB] };
 
@@ -49,6 +53,8 @@ function fakeApi(overrides: Partial<LoginApi> = {}): LoginApi {
     setPassword: vi.fn(async () => {}),
     me: vi.fn(async () => null),
     logout: vi.fn(async () => {}),
+    operatorSchools: vi.fn(async () => []),
+    enterAsOperator: vi.fn(async () => {}),
     ...overrides,
   };
 }
@@ -516,5 +522,153 @@ describe("the signed-in screen's school switch (Issue #131)", () => {
     renderApp(api);
     expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "学校を選び直す" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the operator's section (Issue #417)", () => {
+  const heading = "運営者として入室する学校";
+  const operatorMe: MeResult = { ...meWithPassword, isSuperAdmin: true };
+  const schools: OperatorSchool[] = [
+    { ...schoolA, slug: "school-a", schoolType: "elementary" },
+    { schoolId: "s-c", name: "C学校", slug: "school-c", schoolType: "junior_high" },
+    { schoolId: "s-d", name: "D学校", slug: "school-d", schoolType: null },
+  ];
+  const openC = { name: "C学校の行事予定表を開く" };
+
+  function operatorApi(overrides: Partial<LoginApi> = {}) {
+    return fakeApi({
+      me: vi.fn(async () => operatorMe),
+      operatorSchools: vi.fn(async () => schools),
+      ...overrides,
+    });
+  }
+
+  it("lists every school with its type under a heading of its own", async () => {
+    renderApp(operatorApi());
+    const section = await screen.findByRole("region", { name: heading });
+    const items = await within(section).findAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "A学校小学校行事予定表を開く",
+      "C学校中学校行事予定表を開く",
+      "D学校行事予定表を開く",
+    ]);
+  });
+
+  it("shows nothing to others, and does not ask for the schools", async () => {
+    const api = operatorApi({ me: vi.fn(async () => meTwoSchools) });
+    renderApp(api);
+    expect(await screen.findByRole("heading", { name: "ログインしています" })).toBeInTheDocument();
+    expect(screen.queryByText(heading)).not.toBeInTheDocument();
+    expect(api.operatorSchools).not.toHaveBeenCalled();
+  });
+
+  it("enters the chosen school and opens its schedule, whatever the return path", async () => {
+    const api = operatorApi();
+    const { navigate } = renderApp(api, "/platform/login?return=/school-a/schedule/");
+    fireEvent.click(await screen.findByRole("button", openC));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-c/schedule/"));
+    expect(api.enterAsOperator).toHaveBeenCalledWith("s-c");
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the server's reason when the entry is refused, and stays", async () => {
+    const api = operatorApi({
+      enterAsOperator: vi.fn(async () => {
+        throw new ApiError(403, "運営者としての入室は、現在止められています。");
+      }),
+    });
+    const { navigate } = renderApp(api);
+    fireEvent.click(await screen.findByRole("button", openC));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "C学校に入室できませんでした。運営者としての入室は、現在止められています。",
+    );
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", openC)).toBeEnabled();
+  });
+
+  it("explains a lost connection in its own words", async () => {
+    const api = operatorApi({
+      enterAsOperator: vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    });
+    renderApp(api);
+    fireEvent.click(await screen.findByRole("button", openC));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("通信できませんでした");
+    expect(alert).not.toHaveTextContent("Failed to fetch");
+  });
+
+  it("keeps a failed list inside the section and reads it again on request", async () => {
+    const operatorSchools = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(500, "サーバーエラーが発生しました"))
+      .mockResolvedValue(schools);
+    renderApp(operatorApi({ operatorSchools }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "学校の一覧を読み込めませんでした。サーバーエラーが発生しました",
+    );
+    expect(screen.getByRole("button", { name: "A学校の画面を開く" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+    expect(await screen.findByRole("button", openC)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers the way back to the operator's only school while inside another", async () => {
+    const api = operatorApi({
+      me: vi.fn(async () => ({
+        ...operatorMe,
+        school: { schoolId: "s-c", name: "C学校", slug: "school-c" },
+        operatorEntry: true,
+      })),
+      selectSchool: vi.fn(async () => sessionA),
+    });
+    const { navigate } = renderApp(api);
+    fireEvent.click(await screen.findByRole("button", { name: "学校を選び直す" }));
+    fireEvent.click(await screen.findByRole("button", { name: "A学校" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
+    expect(api.selectSchool).toHaveBeenCalledWith("s-a");
+  });
+
+  it("offers the way back after entering the operator's own only school", async () => {
+    const api = operatorApi({
+      me: vi.fn(async () => ({ ...operatorMe, operatorEntry: true })),
+      selectSchool: vi.fn(async () => sessionA),
+    });
+    const { navigate } = renderApp(api);
+    fireEvent.click(await screen.findByRole("button", { name: "学校を選び直す" }));
+    fireEvent.click(await screen.findByRole("button", { name: "A学校" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/school-a/schedule/"));
+    expect(api.selectSchool).toHaveBeenCalledWith("s-a");
+  });
+
+  it("does not offer the switch in an operator's ordinary session at one school", async () => {
+    renderApp(operatorApi());
+    expect(await screen.findByRole("button", openC)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "学校を選び直す" })).not.toBeInTheDocument();
+  });
+
+  it("calls the operator endpoints with the session cookie", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ schools }))
+      .mockResolvedValueOnce(Response.json({ user, school: schools[1] }));
+    const api = createLoginApi(fetchImpl);
+    expect(await api.operatorSchools()).toEqual(schools);
+    await api.enterAsOperator("s-c");
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      1,
+      "/platform/api/v1/auth/operator/schools",
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      2,
+      "/platform/api/v1/auth/operator-entry",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "same-origin",
+        body: JSON.stringify({ schoolId: "s-c" }),
+      }),
+    );
   });
 });

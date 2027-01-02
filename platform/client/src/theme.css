@@ -374,3 +374,38 @@ main {
 .privacy-policy li + li {
   margin-top: 0.5rem;
 }
+
+/* The operator's section of the signed-in screen (Issue #417): set
+   off by a line from the person's own account above it. */
+.card .operator {
+  border-top: 1px solid var(--border);
+  padding-top: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.card .operator h2 {
+  margin: 0;
+}
+.operator-schools {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.operator-schools li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.8rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.operator-schools .school-type {
+  margin-left: 0.6rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.card .operator-schools button {
+  padding: 0.35rem 0.8rem;
+}

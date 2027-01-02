@@ -1,3 +1,5 @@
+import type { SchoolType } from "@school-manage/calendar-types";
+
 /**
  * The login screens' API口 (Issue #129): the only place the client
  * talks to the platform server. The endpoints are the login API of
@@ -51,6 +53,13 @@ export interface SchoolSummary {
   slug: string | null;
 }
 
+/** A school an operator may enter (Issue #417): the server lists
+ *  only schools with a slug, so each has a schedule to open. */
+export interface OperatorSchool extends SchoolSummary {
+  slug: string;
+  schoolType: SchoolType | null;
+}
+
 export type LoginOutcome =
   | { kind: "session"; user: UserSummary; school: SchoolSummary }
   | { kind: "selection"; user: UserSummary; schools: SchoolSummary[] }
@@ -84,6 +93,17 @@ export interface MeResult {
    * product, the server's own judgment on the members API.
    */
   roles: MemberRoleView[];
+  /**
+   * Whether the person is a platform operator (Issue #417). Only
+   * for showing the operator's section: the server judges every
+   * operator call again.
+   */
+  isSuperAdmin: boolean;
+  /**
+   * Whether this session is an operator's entry (Issue #417). Only
+   * for offering the way back to an ordinary session.
+   */
+  operatorEntry: boolean;
 }
 
 /** One product's role for a member (D-4: roles are per product). */
@@ -281,6 +301,10 @@ export interface LoginApi {
   /** The current session's identity, or null when there is none. */
   me(): Promise<MeResult | null>;
   logout(): Promise<void>;
+  /** Every school an operator may enter (Issue #417). */
+  operatorSchools(): Promise<OperatorSchool[]>;
+  /** Replaces the session with an operator's entry to the school. */
+  enterAsOperator(schoolId: string): Promise<void>;
 }
 
 export function createLoginApi(fetchImpl: typeof fetch = fetch): LoginApi {
@@ -340,6 +364,14 @@ export function createLoginApi(fetchImpl: typeof fetch = fetch): LoginApi {
     },
     async logout() {
       await call("/logout", { method: "POST", body: JSON.stringify({}) });
+    },
+    async operatorSchools() {
+      const { body } = await call<{ schools?: OperatorSchool[] }>("/operator/schools");
+      if (!body.schools) throw new ApiError(500, "サーバーからの応答が正しくありません");
+      return body.schools;
+    },
+    async enterAsOperator(schoolId) {
+      await call("/operator-entry", { method: "POST", body: JSON.stringify({ schoolId }) });
     },
   };
 }
