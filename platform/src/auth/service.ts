@@ -476,6 +476,12 @@ export interface MeResult {
    * judged again on its own.
    */
   isSuperAdmin: boolean;
+  /**
+   * Whether this session is an operator's entry that stands (Issue
+   * #417). For showing the way back to an ordinary session only,
+   * like isSuperAdmin: no judgment rests on it.
+   */
+  operatorEntry: boolean;
 }
 
 /**
@@ -537,6 +543,8 @@ export async function getMe(ctx: Ctx, claims: SessionClaims): Promise<MeResult> 
     googleSession: authMethodOf(claims) === "google",
     roles,
     isSuperAdmin: await ctx.store.isPlatformAdmin(person.id),
+    // An entry that no longer stands was refused above.
+    operatorEntry: claims.operatorEntry === true,
   };
 }
 

@@ -388,6 +388,7 @@ describe.skipIf(!url)("operator entry (Issue #417)", () => {
         // No membership here, so no timetable role at all.
         roles: [{ product: "schedule", role: "Admin" }],
         isSuperAdmin: true,
+        operatorEntry: true,
       });
     });
 
@@ -536,6 +537,37 @@ describe.skipIf(!url)("operator entry (Issue #417)", () => {
       });
       expect(other.status).toBe(403);
     });
+
+    it("leaves an entry into the operator's own school by choosing it again", async () => {
+      const entered = await enter(HOME);
+      expect((await api("GET", ME, { cookie: entered })).json).toMatchObject({
+        school: { schoolId: HOME },
+        schools: [{ schoolId: HOME }],
+        operatorEntry: true,
+      });
+      expect((await api("GET", CONTEXT, { cookie: entered })).json).toMatchObject({
+        role: "Admin",
+        operatorEntry: true,
+      });
+
+      const back = await api("POST", SELECT, { cookie: entered, body: { schoolId: HOME } });
+      expect(back.status).toBe(200);
+      const cookie = back.setCookie.split(";")[0] as string;
+      const claims = verifyAuthToken(config, cookie.slice("platform_session=".length));
+      expect(claims).toMatchObject({ personId: "p-operator", schoolId: HOME });
+      expect(claims).not.toHaveProperty("operatorEntry");
+
+      // Judged by the membership again: a Viewer, no longer an Admin.
+      const me = await api("GET", ME, { cookie });
+      expect(me.json).toMatchObject({
+        roles: [{ product: "schedule", role: "Viewer" }],
+        operatorEntry: false,
+      });
+      const context = await api("GET", CONTEXT, { cookie });
+      expect(context.status).toBe(200);
+      expect(context.json).toMatchObject({ schoolId: HOME, role: "Viewer" });
+      expect(context.json).not.toHaveProperty("operatorEntry");
+    });
   });
 
   describe("an entry that no longer stands", () => {
@@ -572,8 +604,13 @@ describe.skipIf(!url)("operator entry (Issue #417)", () => {
       school: { schoolId: HOME },
       roles: [{ product: "schedule", role: "Viewer" }],
       isSuperAdmin: true,
+      operatorEntry: false,
     });
     const other = await api("GET", ME, { cookie: teacher() });
-    expect(other.json).toMatchObject({ teacherId: "staff-1", isSuperAdmin: false });
+    expect(other.json).toMatchObject({
+      teacherId: "staff-1",
+      isSuperAdmin: false,
+      operatorEntry: false,
+    });
   });
 });
