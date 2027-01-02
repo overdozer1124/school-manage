@@ -31,6 +31,8 @@ const adminMe: MeResult = {
   passwordScopeRestricted: false,
   googleSession: false,
   roles: [{ product: "schedule", role: "Admin" }],
+  isSuperAdmin: false,
+  operatorEntry: false,
 };
 const editorMe: MeResult = {
   ...adminMe,
@@ -80,6 +82,8 @@ function fakeLoginApi(me: MeResult): LoginApi {
     setPassword: vi.fn(async () => {}),
     me: vi.fn(async () => me),
     logout: vi.fn(async () => {}),
+    operatorSchools: vi.fn(async () => []),
+    enterAsOperator: vi.fn(async () => {}),
   };
 }
 
